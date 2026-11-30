@@ -137,6 +137,12 @@ enum KeyCode {
     KEY_START = 10
 };
 
+// Games list tab kind (not a position). Recent is shown only once a played game is in the library.
+enum GameTab {
+    GAME_TAB_ALL = 0,
+    GAME_TAB_RECENT = 1
+};
+
 enum SfxKind {
     SFX_MOVE = 0,
     SFX_CONFIRM = 1,
@@ -195,9 +201,11 @@ public:
     void SetGamesLoading(bool loading);
     void SetSavesLoading(bool loading);
     void TriggerTransition(int kind); // 0 = initial/boot, 1 = returned from game
+    // Recently played game paths, most recent first. Drives the "Recent" games tab.
+    void SetRecentGames(std::vector<std::string> paths);
 
     std::vector<int> GetState() const;
-    void SetState(int screen, int mainIndex, int gameIndex, int saveIndex);
+    void SetState(int screen, int mainIndex, int gameIndex, int saveIndex, int gameTab);
 
 private:
     struct Vertex {
@@ -238,7 +246,8 @@ private:
         HIT_OVERLAY_ITEM = 14,
         HIT_OVERLAY_BACKDROP = 15,
         HIT_BOTTOM_ACTION = 16,
-        HIT_CARD_SLOT = 17
+        HIT_CARD_SLOT = 17,
+        HIT_GAME_TAB = 18
     };
 
     struct HitTarget {
@@ -361,6 +370,17 @@ private:
     void CycleSetting(int row, int delta);
     void PushSettingsToHost();
     std::vector<int> FilteredSaveIndices() const;
+    // Games of the current tab as games_ indices; game_index_ is a position in this list.
+    std::vector<int> FilteredGameIndices() const;
+    // games_ index of the focused game, or -1 when the current tab is empty.
+    int SelectedMasterGameIndex() const;
+    std::vector<int> VisibleGameTabs() const;
+    void SelectGameTab(int tab);
+    void RebuildRecentIndices();
+    void NormalizeGameTab();
+    bool LocateGameInCurrentTab(const std::string& path);
+    std::string SelectedGamePath() const;
+    void SnapGameScrollToSelected();
     void ClampSelectionIndices();
     std::string FormatClockText() const;
     std::string FormatCurrentDateText() const;
@@ -465,7 +485,9 @@ private:
     int return_screen_ = SCREEN_MAIN_MENU;
     int overlay_ = OVERLAY_NONE;
     int main_index_ = 0;
-    int game_index_ = 0;
+    int game_index_ = 0;      // position within FilteredGameIndices()
+    // Starts on Recent; NormalizeGameTab() falls back to All when nothing was played yet.
+    int game_tab_ = GAME_TAB_RECENT;
     float game_scroll_y_ = 0.0f;
     float game_scroll_target_y_ = 0.0f;
 
@@ -501,6 +523,8 @@ private:
     mutable std::mutex data_mutex_;
     std::unordered_map<std::string, std::string> strings_;
     std::vector<GameEntry> games_;
+    std::vector<std::string> recent_paths_;   // most recent first
+    std::vector<int> recent_indices_;         // games_ indices of recent_paths_, in order
     std::vector<SaveEntry> saves_;
     std::string slot1_card_name_;
     std::string slot1_card_size_;

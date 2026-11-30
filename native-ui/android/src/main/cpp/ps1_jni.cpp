@@ -670,7 +670,7 @@ Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeTriggerTransition(
 
 JNIEXPORT jintArray JNICALL
 Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeGetState(JNIEnv* env, jobject /*thiz*/) {
-    std::vector<int> st = g_renderer ? g_renderer->GetState() : std::vector<int>{0, 0, 0, 0};
+    std::vector<int> st = g_renderer ? g_renderer->GetState() : std::vector<int>{0, 0, 0, 0, 0};
     jintArray out = env->NewIntArray(static_cast<jsize>(st.size()));
     if (out && !st.empty()) {
         env->SetIntArrayRegion(out, 0, static_cast<jsize>(st.size()), reinterpret_cast<const jint*>(st.data()));
@@ -680,8 +680,14 @@ Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeGetState(JNIEnv* env, jobject 
 
 JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeSetState(
-    JNIEnv* /*env*/, jobject /*thiz*/, jint screen, jint mainIndex, jint gameIndex, jint saveIndex) {
-    if (g_renderer) g_renderer->SetState(screen, mainIndex, gameIndex, saveIndex);
+    JNIEnv* /*env*/, jobject /*thiz*/, jint screen, jint mainIndex, jint gameIndex, jint saveIndex, jint gameTab) {
+    if (g_renderer) g_renderer->SetState(screen, mainIndex, gameIndex, saveIndex, gameTab);
+}
+
+JNIEXPORT void JNICALL
+Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeSetRecentGames(
+    JNIEnv* env, jobject /*thiz*/, jobjectArray paths) {
+    if (g_renderer) g_renderer->SetRecentGames(ReadStringArray(env, paths));
 }
 
 } // extern "C"

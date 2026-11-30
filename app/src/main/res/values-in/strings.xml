@@ -2438,6 +2438,8 @@
     <string name="ps1ui_mc_slot1">KARTU MEMORI SLOT 1</string>
     <string name="ps1ui_mc_slot2">KARTU MEMORI SLOT 2</string>
     <string name="ps1ui_mc_tab_all">SEMUA SIMPANAN</string>
+    <string name="ps1ui_games_tab_recent">TERBARU</string>
+    <string name="ps1ui_games_tab_all">SEMUA GAME</string>
     <string name="ps1ui_mc_tab_cards">KARTU PS1</string>
     <string name="ps1ui_mc_tab_game">SIMPANAN GAME</string>
     <string name="ps1ui_menu_games">GAME</string>

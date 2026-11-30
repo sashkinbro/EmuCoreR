@@ -2426,6 +2426,8 @@
     <string name="ps1ui_mc_slot1">CARTÃO DE MEMÓRIA RANHURA 1</string>
     <string name="ps1ui_mc_slot2">CARTÃO DE MEMÓRIA RANHURA 2</string>
     <string name="ps1ui_mc_tab_all">TODAS</string>
+    <string name="ps1ui_games_tab_recent">RECENTES</string>
+    <string name="ps1ui_games_tab_all">TODOS OS JOGOS</string>
     <string name="ps1ui_mc_tab_cards">CARTÕES PS1</string>
     <string name="ps1ui_mc_tab_game">DO JOGO</string>
     <string name="ps1ui_menu_games">JOGOS</string>

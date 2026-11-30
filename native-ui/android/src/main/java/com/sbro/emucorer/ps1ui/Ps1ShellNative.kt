@@ -109,5 +109,9 @@ object Ps1ShellNative {
 
     external fun nativeGetState(): IntArray
 
-    external fun nativeSetState(screen: Int, mainIndex: Int, gameIndex: Int, saveIndex: Int)
+    /** gameTab: 0 = All games, 1 = Recent (falls back to All while nothing was played). */
+    external fun nativeSetState(screen: Int, mainIndex: Int, gameIndex: Int, saveIndex: Int, gameTab: Int)
+
+    /** Recently played game paths, most recent first; drives the shell's "Recent" games tab. */
+    external fun nativeSetRecentGames(paths: Array<String>)
 }

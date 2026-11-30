@@ -2426,6 +2426,8 @@
     <string name="ps1ui_mc_slot1">CARTE MÉMOIRE FENTE 1</string>
     <string name="ps1ui_mc_slot2">CARTE MÉMOIRE FENTE 2</string>
     <string name="ps1ui_mc_tab_all">TOUTES</string>
+    <string name="ps1ui_games_tab_recent">RÉCENTS</string>
+    <string name="ps1ui_games_tab_all">TOUS LES JEUX</string>
     <string name="ps1ui_mc_tab_cards">CARTES PS1</string>
     <string name="ps1ui_mc_tab_game">DU JEU</string>
     <string name="ps1ui_menu_games">JEUX</string>

@@ -2445,6 +2445,8 @@
     <string name="ps1ui_mc_slot1">KARTA PAMIĘCI SLOT 1</string>
     <string name="ps1ui_mc_slot2">KARTA PAMIĘCI SLOT 2</string>
     <string name="ps1ui_mc_tab_all">WSZYSTKIE</string>
+    <string name="ps1ui_games_tab_recent">OSTATNIE</string>
+    <string name="ps1ui_games_tab_all">WSZYSTKIE GRY</string>
     <string name="ps1ui_mc_tab_cards">KARTY PS1</string>
     <string name="ps1ui_mc_tab_game">ZAPISY GRY</string>
     <string name="ps1ui_menu_games">GRY</string>

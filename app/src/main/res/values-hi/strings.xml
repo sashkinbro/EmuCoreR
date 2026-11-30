@@ -2424,6 +2424,8 @@
     <string name="ps1ui_mc_slot1">मेमोरी कार्ड स्लॉट 1</string>
     <string name="ps1ui_mc_slot2">मेमोरी कार्ड स्लॉट 2</string>
     <string name="ps1ui_mc_tab_all">सभी सेव</string>
+    <string name="ps1ui_games_tab_recent">हाल के</string>
+    <string name="ps1ui_games_tab_all">सभी गेम</string>
     <string name="ps1ui_mc_tab_cards">PS1 कार्ड</string>
     <string name="ps1ui_mc_tab_game">गेम सेव</string>
     <string name="ps1ui_menu_games">गेम्स</string>

@@ -2426,6 +2426,8 @@
     <string name="ps1ui_mc_slot1">SPEICHERKARTE STECKPLATZ 1</string>
     <string name="ps1ui_mc_slot2">SPEICHERKARTE STECKPLATZ 2</string>
     <string name="ps1ui_mc_tab_all">ALLE SPIELSTÄNDE</string>
+    <string name="ps1ui_games_tab_recent">ZULETZT</string>
+    <string name="ps1ui_games_tab_all">ALLE SPIELE</string>
     <string name="ps1ui_mc_tab_cards">PS1-KARTEN</string>
     <string name="ps1ui_mc_tab_game">SPIELSTÄNDE</string>
     <string name="ps1ui_menu_games">SPIELE</string>

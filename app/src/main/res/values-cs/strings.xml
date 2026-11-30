@@ -2447,6 +2447,8 @@
     <string name="ps1ui_mc_slot1">PAMĚŤOVÁ KARTA SLOT 1</string>
     <string name="ps1ui_mc_slot2">PAMĚŤOVÁ KARTA SLOT 2</string>
     <string name="ps1ui_mc_tab_all">VŠECHNA ULOŽENÍ</string>
+    <string name="ps1ui_games_tab_recent">NEDÁVNÉ</string>
+    <string name="ps1ui_games_tab_all">VŠECHNY HRY</string>
     <string name="ps1ui_mc_tab_cards">KARTY PS1</string>
     <string name="ps1ui_mc_tab_game">ULOŽENÍ HRY</string>
     <string name="ps1ui_menu_games">HRY</string>

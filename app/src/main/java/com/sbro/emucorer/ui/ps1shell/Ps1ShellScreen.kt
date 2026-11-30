@@ -27,6 +27,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -58,7 +59,9 @@ import com.sbro.emucorer.ps1ui.Ps1ShellHost
 import com.sbro.emucorer.ps1ui.Ps1ShellNative
 import com.sbro.emucorer.ps1ui.Ps1ShellSurfaceRenderer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -119,6 +122,9 @@ private object Ps1ShellSessionCache {
 
     @Volatile
     var lastSystemSnapshot: Ps1SystemSnapshot = Ps1SystemSnapshot()
+
+    @Volatile
+    var lastRecentPaths: List<String> = emptyList()
 }
 
 private val PS1_STRING_BINDINGS: List<Pair<String, Int>> = listOf(
@@ -141,6 +147,8 @@ private val PS1_STRING_BINDINGS: List<Pair<String, Int>> = listOf(
     "ps1ui_discs" to R.string.ps1ui_discs,
     "ps1ui_quick_saves_lbl" to R.string.ps1ui_quick_saves_lbl,
     "ps1ui_mc_tab_all" to R.string.ps1ui_mc_tab_all,
+    "ps1ui_games_tab_recent" to R.string.ps1ui_games_tab_recent,
+    "ps1ui_games_tab_all" to R.string.ps1ui_games_tab_all,
     "ps1ui_mc_tab_game" to R.string.ps1ui_mc_tab_game,
     "ps1ui_mc_tab_cards" to R.string.ps1ui_mc_tab_cards,
     "ps1ui_mc_slot1" to R.string.ps1ui_mc_slot1,
@@ -543,6 +551,14 @@ fun Ps1ShellScreen(
     }
     val currentResolvedGames = rememberUpdatedState(resolvedGames)
 
+    // Recently played games (most recent first) feed the shell's "Recent" games tab.
+    val recentPaths by remember(appPreferences) {
+        appPreferences.recentGames
+            .map { entries -> entries.map { it.path }.filter { it.isNotBlank() } }
+            .distinctUntilChanged()
+    }.collectAsState(initial = Ps1ShellSessionCache.lastRecentPaths)
+    val currentRecentPaths = rememberUpdatedState(recentPaths)
+
     val memoryCardBundle by produceState(initialValue = Ps1MemoryCardBundle(), savesRevision, context) {
         value = withContext(Dispatchers.IO) {
             val assignments = runCatching { cardRepo.currentAssignments() }.getOrNull()
@@ -650,6 +666,7 @@ fun Ps1ShellScreen(
                 .putInt("main_index", state[1])
                 .putInt("game_index", state[2])
                 .putInt("save_index", state[3])
+                .putInt("game_tab", state.getOrElse(4) { 1 })
                 .apply()
         }
     }
@@ -682,6 +699,7 @@ fun Ps1ShellScreen(
                     val savesSnap = currentSaves.value
                     Ps1ShellNative.nativeSetGamesLoading(currentLoadingGames.value && gamesSnap.isEmpty())
                     Ps1ShellNative.nativeSetSavesLoading(!Ps1ShellSessionCache.hasLoadedSaves && savesSnap.isEmpty())
+                    Ps1ShellNative.nativeSetRecentGames(currentRecentPaths.value.toTypedArray())
                     pushGamesToNative(gamesSnap)
                     pushSavesToNative(context, savesSnap)
                     pushMemoryCardsToNative(context, currentCardBundle.value)
@@ -691,6 +709,7 @@ fun Ps1ShellScreen(
                         shellPrefs.getInt("main_index", 0),
                         shellPrefs.getInt("game_index", 0),
                         shellPrefs.getInt("save_index", 0),
+                        shellPrefs.getInt("game_tab", 1),
                     )
                     if (Ps1ShellSessionCache.returnedFromGame) {
                         Ps1ShellSessionCache.returnedFromGame = false
@@ -995,6 +1014,14 @@ fun Ps1ShellScreen(
         surface.queueEvent {
             Ps1ShellNative.nativeSetGamesLoading(loading)
             pushGamesToNative(snap)
+        }
+    }
+
+    LaunchedEffect(recentPaths) {
+        val paths = recentPaths
+        Ps1ShellSessionCache.lastRecentPaths = paths
+        surface.queueEvent {
+            Ps1ShellNative.nativeSetRecentGames(paths.toTypedArray())
         }
     }
 

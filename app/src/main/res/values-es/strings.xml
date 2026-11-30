@@ -2426,6 +2426,8 @@
     <string name="ps1ui_mc_slot1">TARJETA DE MEMORIA RANURA 1</string>
     <string name="ps1ui_mc_slot2">TARJETA DE MEMORIA RANURA 2</string>
     <string name="ps1ui_mc_tab_all">TODOS</string>
+    <string name="ps1ui_games_tab_recent">RECIENTES</string>
+    <string name="ps1ui_games_tab_all">TODOS LOS JUEGOS</string>
     <string name="ps1ui_mc_tab_cards">TARJETAS PS1</string>
     <string name="ps1ui_mc_tab_game">DEL JUEGO</string>
     <string name="ps1ui_menu_games">JUEGOS</string>

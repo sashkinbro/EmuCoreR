@@ -2425,6 +2425,8 @@
     <string name="ps1ui_mc_slot1">记忆卡 插槽 1</string>
     <string name="ps1ui_mc_slot2">记忆卡 插槽 2</string>
     <string name="ps1ui_mc_tab_all">全部存档</string>
+    <string name="ps1ui_games_tab_recent">最近</string>
+    <string name="ps1ui_games_tab_all">全部游戏</string>
     <string name="ps1ui_mc_tab_cards">PS1 记忆卡</string>
     <string name="ps1ui_mc_tab_game">当前游戏</string>
     <string name="ps1ui_menu_games">游戏</string>

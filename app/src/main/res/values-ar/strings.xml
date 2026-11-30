@@ -2432,6 +2432,8 @@
     <string name="ps1ui_mc_slot1">بطاقة الذاكرة منفذ 1</string>
     <string name="ps1ui_mc_slot2">بطاقة الذاكرة منفذ 2</string>
     <string name="ps1ui_mc_tab_all">كل الحفظ</string>
+    <string name="ps1ui_games_tab_recent">الأخيرة</string>
+    <string name="ps1ui_games_tab_all">كل الألعاب</string>
     <string name="ps1ui_mc_tab_cards">بطاقات PS1</string>
     <string name="ps1ui_mc_tab_game">حفظ اللعبة</string>
     <string name="ps1ui_menu_games">الألعاب</string>

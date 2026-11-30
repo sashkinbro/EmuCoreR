@@ -2423,6 +2423,8 @@
     <string name="ps1ui_mc_slot1">메모리 카드 슬롯 1</string>
     <string name="ps1ui_mc_slot2">메모리 카드 슬롯 2</string>
     <string name="ps1ui_mc_tab_all">전체 저장</string>
+    <string name="ps1ui_games_tab_recent">최근</string>
+    <string name="ps1ui_games_tab_all">전체 게임</string>
     <string name="ps1ui_mc_tab_cards">PS1 카드</string>
     <string name="ps1ui_mc_tab_game">게임 저장</string>
     <string name="ps1ui_menu_games">게임</string>

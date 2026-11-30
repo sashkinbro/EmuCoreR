@@ -2430,6 +2430,8 @@
     <string name="ps1ui_mc_slot1">КАРТА ПАМ\'ЯТІ СЛОТ 1</string>
     <string name="ps1ui_mc_slot2">КАРТА ПАМ\'ЯТІ СЛОТ 2</string>
     <string name="ps1ui_mc_tab_all">УСІ ЗБЕРЕЖЕННЯ</string>
+    <string name="ps1ui_games_tab_recent">НЕДАВНІ</string>
+    <string name="ps1ui_games_tab_all">УСІ ІГРИ</string>
     <string name="ps1ui_mc_tab_cards">КАРТКИ PS1</string>
     <string name="ps1ui_mc_tab_game">ЗБЕРЕЖЕННЯ ГРИ</string>
     <string name="ps1ui_menu_games">ІГРИ</string>

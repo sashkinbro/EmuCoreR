@@ -2424,6 +2424,8 @@
     <string name="ps1ui_mc_slot1">MEMORY CARD SLOT 1</string>
     <string name="ps1ui_mc_slot2">MEMORY CARD SLOT 2</string>
     <string name="ps1ui_mc_tab_all">TUTTI</string>
+    <string name="ps1ui_games_tab_recent">RECENTI</string>
+    <string name="ps1ui_games_tab_all">TUTTI I GIOCHI</string>
     <string name="ps1ui_mc_tab_cards">SCHEDE PS1</string>
     <string name="ps1ui_mc_tab_game">DEL GIOCO</string>
     <string name="ps1ui_menu_games">GIOCHI</string>

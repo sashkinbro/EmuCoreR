@@ -2439,6 +2439,8 @@
     <string name="ps1ui_mc_slot1">کارت حافظه اسلات ۱</string>
     <string name="ps1ui_mc_slot2">کارت حافظه اسلات ۲</string>
     <string name="ps1ui_mc_tab_all">همه ذخیره‌ها</string>
+    <string name="ps1ui_games_tab_recent">اخیر</string>
+    <string name="ps1ui_games_tab_all">همه بازی‌ها</string>
     <string name="ps1ui_mc_tab_cards">کارت‌های PS1</string>
     <string name="ps1ui_mc_tab_game">ذخیره‌های بازی</string>
     <string name="ps1ui_menu_games">بازی‌ها</string>

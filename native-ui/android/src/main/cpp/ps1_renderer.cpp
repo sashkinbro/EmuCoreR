@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <unordered_map>
 #include <vector>
 
 #define LOG_TAG "Ps1Renderer"
@@ -868,9 +869,12 @@ void Ps1Renderer::DrawBottomBar(float alpha) {
         btns.push_back({confirmSym, TextOr("ps1ui_hint_select", "Open"), KEY_CONFIRM, confirmCol});
         btns.push_back({backSym, TextOr("ps1ui_hint_exit", "Exit"), KEY_BACK, backCol});
     } else if (screen_ == SCREEN_GAMES) {
+        if (VisibleGameTabs().size() >= 2) {
+            btns.push_back({"L1/R1", TextOr("ps1ui_hint_tab", "Switch Tab"), KEY_NEXT_TAB, {0.58f, 0.72f, 1.0f, 1.0f}});
+        }
         btns.push_back({confirmSym, TextOr("ps1ui_btn_start", "Start"), KEY_CONFIRM, confirmCol});
-        if (!games_.empty() && game_index_ < static_cast<int>(games_.size()) &&
-            games_[game_index_].latestSaveSlot >= 0) {
+        const int selGame = SelectedMasterGameIndex();
+        if (selGame >= 0 && games_[selGame].latestSaveSlot >= 0) {
             btns.push_back({"□", TextOr("ps1ui_btn_continue", "Continue"), KEY_SECONDARY, {0.88f, 0.48f, 0.92f, 1.0f}});
         }
         btns.push_back({"△", TextOr("ps1ui_btn_options", "Options"), KEY_OPTIONS, {0.28f, 0.86f, 0.56f, 1.0f}});
@@ -1236,7 +1240,10 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
         PanelBotColor(0.90f * alpha),
         PanelBorderColor(0.85f * alpha));
 
-    if (games_.empty()) {
+    const std::vector<int> filtered = FilteredGameIndices();
+    const std::vector<int> tabs = VisibleGameTabs();
+    const bool showTabs = tabs.size() >= 2;
+    if (games_.empty() || filtered.empty()) {
         const std::string msg = games_loading_
             ? TextOr("ps1ui_loading_games", "Scanning library...")
             : TextOr("ps1ui_no_games", "No PS1 games found");
@@ -1247,19 +1254,65 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
         return;
     }
 
-    // List header strip
+    const int filteredCount = static_cast<int>(filtered.size());
+    game_index_ = std::clamp(game_index_, 0, filteredCount - 1);
+    const int selMaster = filtered[game_index_];
+
+    // List header strip: Recent / All tabs (once a game was played) + position counter
     char countBuf[48];
-    std::snprintf(countBuf, sizeof(countBuf), "%d / %zu", game_index_ + 1, games_.size());
-    DrawText(countBuf, leftX + 16.0f, topY + 9.0f, 15.0f, STYLE_MONO,
+    std::snprintf(countBuf, sizeof(countBuf), "%d / %d", game_index_ + 1, filteredCount);
+    const float headerH = showTabs ? 44.0f : 34.0f;
+    float countW = 0.0f, countH = 0.0f;
+    MeasureText(countBuf, 15.0f, STYLE_MONO, leftW - 32.0f, 1, countW, countH);
+    const float countY = showTabs ? topY + 8.0f + (30.0f - countH) * 0.5f : topY + 9.0f;
+    DrawText(countBuf, leftX + 16.0f, countY, 15.0f, STYLE_MONO,
              SecondaryTextColor(alpha), leftW - 32.0f, 1, 2, leftW - 32.0f);
 
-    const float listTop = topY + 34.0f;
-    const float listH = paneH - 44.0f;
+    if (showTabs) {
+        const float tabY = topY + 8.0f;
+        const float tabH = 30.0f;
+        const float tabGap = 8.0f;
+        const int tabCount = static_cast<int>(tabs.size());
+        const float tabsAvail = leftW - 32.0f - countW - 16.0f;
+        const float tabW = std::max(64.0f, std::min(176.0f,
+            (tabsAvail - tabGap * static_cast<float>(tabCount - 1)) / static_cast<float>(tabCount)));
+        for (int t = 0; t < tabCount; ++t) {
+            const int kind = tabs[t];
+            char lbl[128];
+            if (kind == GAME_TAB_RECENT) {
+                std::snprintf(lbl, sizeof(lbl), "%s (%zu)",
+                              TextOr("ps1ui_games_tab_recent", "RECENT").c_str(), recent_indices_.size());
+            } else {
+                std::snprintf(lbl, sizeof(lbl), "%s (%zu)",
+                              TextOr("ps1ui_games_tab_all", "ALL GAMES").c_str(), games_.size());
+            }
+            const float tx = leftX + 12.0f + static_cast<float>(t) * (tabW + tabGap);
+            const bool active = (game_tab_ == kind);
+            DrawPanel(
+                tx, tabY, tabW, tabH, 7.0f, active ? 1.6f : 1.0f,
+                active ? AccentColor(0.92f * alpha) : PanelTopColor(0.68f * alpha),
+                active ? PanelBotColor(0.95f * alpha) : PanelBotColor(0.75f * alpha),
+                active ? RgbaColor{0.84f, 0.92f, 1.0f, alpha} : PanelBorderColor(0.55f * alpha));
+            float lw = 0, lh = 0;
+            MeasureText(lbl, 14.0f, STYLE_BODY_BOLD, tabW - 12.0f, 1, lw, lh);
+            const RgbaColor fg = (active && settings_.theme == 1)
+                ? RgbaColor{1, 1, 1, alpha}
+                : (active ? PrimaryTextColor(alpha) : SecondaryTextColor(alpha));
+            DrawText(lbl, tx, tabY + (tabH - lh) * 0.5f, 14.0f, STYLE_BODY_BOLD,
+                     fg, tabW - 12.0f, 1, 1, tabW);
+            if (overlay_ == OVERLAY_NONE) {
+                RegisterHit(tx, tabY, tabW, tabH, HIT_GAME_TAB, kind);
+            }
+        }
+    }
+
+    const float listTop = topY + headerH;
+    const float listH = paneH - headerH - 10.0f;
     const float rowH = 54.0f;
     const float rowGap = 5.0f;
     const float rowStep = rowH + rowGap;
 
-    const float totalContentH = static_cast<float>(games_.size()) * rowStep - rowGap;
+    const float totalContentH = static_cast<float>(filteredCount) * rowStep - rowGap;
     const float maxScroll = std::max(0.0f, totalContentH - listH);
     game_scroll_target_y_ = std::clamp(game_scroll_target_y_, 0.0f, maxScroll);
     game_scroll_y_ += (game_scroll_target_y_ - game_scroll_y_) * 0.25f;
@@ -1279,13 +1332,12 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
     glScissor(scX, scY, scW, scH);
 
     // Prioritize decoding the currently focused game's cover art first in this frame's budget.
-    if (game_index_ >= 0 && game_index_ < static_cast<int>(games_.size())) {
-        (void)GetOrCreateImage(games_[game_index_].coverPath, 320);
-    }
+    (void)GetOrCreateImage(games_[selMaster].coverPath, 320);
 
-    for (int i = 0; i < static_cast<int>(games_.size()); ++i) {
+    for (int i = 0; i < filteredCount; ++i) {
         const float ry = listTop + static_cast<float>(i) * rowStep - game_scroll_y_;
         if (ry + rowH < listTop - 4.0f || ry > listTop + listH + 4.0f) continue;
+        const GameEntry& rowGame = games_[filtered[i]];
 
         const bool selected = (i == game_index_);
         const float rx = leftX + 10.0f;
@@ -1308,7 +1360,7 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
         const float thumbS = 40.0f;
         const float tx = rx + 30.0f;
         const float ty = ry + (rowH - thumbS) * 0.5f;
-        const auto& cov = GetOrCreateImage(games_[i].coverPath, 160);
+        const auto& cov = GetOrCreateImage(rowGame.coverPath, 160);
         if (cov.tex) {
             DrawImageAspectFit(cov, tx, ty, thumbS, thumbS, alpha, false);
         } else {
@@ -1319,9 +1371,9 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
         // Badges on right side of row
         const float textStartX = tx + thumbS + 10.0f;
         float badgeRightX = rx + rw - 10.0f;
-        if (games_[i].saveCount > 0) {
+        if (rowGame.saveCount > 0) {
             char sb[16];
-            std::snprintf(sb, sizeof(sb), "★%d", games_[i].saveCount);
+            std::snprintf(sb, sizeof(sb), "★%d", rowGame.saveCount);
             float bw = 0, bh = 0;
             MeasureText(sb, 13.5f, STYLE_MONO, 70.0f, 1, bw, bh);
             const float pw = bw + 14.0f;
@@ -1334,9 +1386,9 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
                      {1, 1, 1, alpha}, 70.0f, 1, 1, pw);
             badgeRightX -= 6.0f;
         }
-        if (games_[i].discCount > 1) {
+        if (rowGame.discCount > 1) {
             char db[16];
-            std::snprintf(db, sizeof(db), "%dD", games_[i].discCount);
+            std::snprintf(db, sizeof(db), "%dD", rowGame.discCount);
             float bw = 0, bh = 0;
             MeasureText(db, 13.5f, STYLE_MONO, 60.0f, 1, bw, bh);
             const float pw = bw + 14.0f;
@@ -1355,9 +1407,9 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
             ? RgbaColor{1.0f, 1.0f, 1.0f, alpha}
             : PrimaryTextColor(alpha);
         float tw = 0, th = 0;
-        MeasureText(games_[i].title, 18.5f, selected ? STYLE_BODY_BOLD : STYLE_BODY,
+        MeasureText(rowGame.title, 18.5f, selected ? STYLE_BODY_BOLD : STYLE_BODY,
                     rightAvail, 1, tw, th);
-        DrawText(games_[i].title, textStartX, ry + (rowH - th) * 0.5f,
+        DrawText(rowGame.title, textStartX, ry + (rowH - th) * 0.5f,
                  18.5f, selected ? STYLE_BODY_BOLD : STYLE_BODY, rowTextCol,
                  rightAvail, 1, 0);
 
@@ -1390,7 +1442,7 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
     }
 
     // Right Pane: Authentic PS1 Jewel Case + Spinning Black-Bottom Optical Disc + Metadata + Actions
-    const GameEntry& g = games_[game_index_];
+    const GameEntry& g = games_[selMaster];
     DrawPanel(
         rightX, topY, rightW, paneH, 8.0f, 1.6f,
         PanelTopColor(0.84f * alpha),
@@ -1516,8 +1568,8 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
                  {1, 1, 1, alpha}, contW - 10.0f, 1, 1, contW);
 
         if (overlay_ == OVERLAY_NONE) {
-            RegisterHit(metaX, btnY, startW, btnH, HIT_GAME_START, game_index_);
-            RegisterHit(contX, btnY, contW, btnH, HIT_GAME_CONTINUE, game_index_);
+            RegisterHit(metaX, btnY, startW, btnH, HIT_GAME_START, selMaster);
+            RegisterHit(contX, btnY, contW, btnH, HIT_GAME_CONTINUE, selMaster);
         }
     } else {
         DrawPanel(metaX, btnY, availBtnW, btnH, 7.0f, 1.4f,
@@ -1530,7 +1582,7 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
         DrawText(startLbl, metaX, btnY + (btnH - sh) * 0.5f, 17.0f, STYLE_BODY_BOLD,
                  {1, 1, 1, alpha}, availBtnW - 12.0f, 1, 1, availBtnW);
         if (overlay_ == OVERLAY_NONE) {
-            RegisterHit(metaX, btnY, availBtnW, btnH, HIT_GAME_START, game_index_);
+            RegisterHit(metaX, btnY, availBtnW, btnH, HIT_GAME_START, selMaster);
         }
     }
 
@@ -1545,7 +1597,7 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
 
     if (overlay_ == OVERLAY_NONE) {
         RegisterHit(optX, btnY, optW, btnH, HIT_GAME_OPTIONS, game_index_);
-        RegisterHit(caseX, caseY, caseSize * 1.15f, caseSize, HIT_GAME_START, game_index_);
+        RegisterHit(caseX, caseY, caseSize * 1.15f, caseSize, HIT_GAME_START, selMaster);
     }
 }
 
@@ -1562,6 +1614,99 @@ std::vector<int> Ps1Renderer::FilteredSaveIndices() const {
         }
     }
     return out;
+}
+
+std::vector<int> Ps1Renderer::FilteredGameIndices() const {
+    std::vector<int> out;
+    if (game_tab_ == GAME_TAB_RECENT && !recent_indices_.empty()) {
+        out.reserve(recent_indices_.size());
+        for (int idx : recent_indices_) {
+            if (idx >= 0 && idx < static_cast<int>(games_.size())) out.push_back(idx);
+        }
+        if (!out.empty()) return out;
+    }
+    // All tab (or a Recent tab with nothing left in it): the whole library.
+    out.reserve(games_.size());
+    for (int i = 0; i < static_cast<int>(games_.size()); ++i) out.push_back(i);
+    return out;
+}
+
+int Ps1Renderer::SelectedMasterGameIndex() const {
+    const std::vector<int> filtered = FilteredGameIndices();
+    if (filtered.empty()) return -1;
+    return filtered[std::clamp(game_index_, 0, static_cast<int>(filtered.size()) - 1)];
+}
+
+std::string Ps1Renderer::SelectedGamePath() const {
+    const int idx = SelectedMasterGameIndex();
+    return idx >= 0 ? games_[idx].path : std::string();
+}
+
+std::vector<int> Ps1Renderer::VisibleGameTabs() const {
+    std::vector<int> tabs;
+    if (recent_indices_.empty()) return tabs;
+    tabs.push_back(GAME_TAB_RECENT);
+    tabs.push_back(GAME_TAB_ALL);
+    return tabs;
+}
+
+void Ps1Renderer::SelectGameTab(int tab) {
+    game_tab_ = tab;
+    game_index_ = 0;
+    game_scroll_target_y_ = 0.0f;
+    game_scroll_y_ = 0.0f;
+    cursor_pos_init_ = false;
+}
+
+void Ps1Renderer::RebuildRecentIndices() {
+    recent_indices_.clear();
+    if (recent_paths_.empty() || games_.empty()) return;
+    // Recent entries store the launched file: the game path or one of its disc paths.
+    std::unordered_map<std::string, int> byPath;
+    byPath.reserve(games_.size() * 2);
+    for (int i = 0; i < static_cast<int>(games_.size()); ++i) {
+        byPath.emplace(games_[i].path, i);
+        for (const auto& dp : games_[i].discPaths) byPath.emplace(dp, i);
+    }
+    for (const auto& p : recent_paths_) {
+        auto it = byPath.find(p);
+        if (it != byPath.end() &&
+            std::find(recent_indices_.begin(), recent_indices_.end(), it->second) == recent_indices_.end()) {
+            recent_indices_.push_back(it->second);
+        }
+    }
+}
+
+void Ps1Renderer::NormalizeGameTab() {
+    if (game_tab_ == GAME_TAB_RECENT && recent_indices_.empty()) game_tab_ = GAME_TAB_ALL;
+    if (game_tab_ != GAME_TAB_RECENT && game_tab_ != GAME_TAB_ALL) game_tab_ = GAME_TAB_ALL;
+}
+
+bool Ps1Renderer::LocateGameInCurrentTab(const std::string& path) {
+    if (path.empty()) return false;
+    const std::vector<int> filtered = FilteredGameIndices();
+    for (int fi = 0; fi < static_cast<int>(filtered.size()); ++fi) {
+        if (games_[filtered[fi]].path == path) {
+            game_index_ = fi;
+            return true;
+        }
+    }
+    return false;
+}
+
+void Ps1Renderer::SnapGameScrollToSelected() {
+    // Matches DrawGamesScreen: 54px rows + 5px gap; the header strip is taller with tabs.
+    const float rowStep = 59.0f;
+    const float headerH = VisibleGameTabs().size() >= 2 ? 44.0f : 34.0f;
+    const float viewH = ComputeMetrics().bodyH - headerH - 10.0f;
+    const float itemTop = static_cast<float>(game_index_) * rowStep;
+    const float itemBot = itemTop + 54.0f;
+    float target = game_scroll_target_y_;
+    if (itemTop < target) target = itemTop;
+    else if (itemBot > target + viewH) target = itemBot - viewH;
+    game_scroll_target_y_ = std::max(0.0f, target);
+    game_scroll_y_ = game_scroll_target_y_;
+    cursor_pos_init_ = false;
 }
 
 void Ps1Renderer::DrawMemoryCardScreen(float alpha) {
@@ -2193,8 +2338,8 @@ void Ps1Renderer::DrawOverlay() {
     PushQuad(white_tex_, 0, 0, screen_width_, kScreenHeight, {0.0f, 0.0f, 0.04f, 0.62f});
     RegisterHit(0, 0, screen_width_, kScreenHeight, HIT_OVERLAY_BACKDROP, 0);
 
-    if (overlay_ == OVERLAY_GAME_OPTIONS && game_index_ < static_cast<int>(games_.size())) {
-        const GameEntry& g = games_[game_index_];
+    if (overlay_ == OVERLAY_GAME_OPTIONS && SelectedMasterGameIndex() >= 0) {
+        const GameEntry& g = games_[SelectedMasterGameIndex()];
         std::vector<std::string> opts;
         opts.push_back(TextOr("ps1ui_opt_start", "Start Game"));
         if (g.latestSaveSlot >= 0) {
@@ -2233,8 +2378,8 @@ void Ps1Renderer::DrawOverlay() {
         return;
     }
 
-    if (overlay_ == OVERLAY_DISC_PICKER && game_index_ < static_cast<int>(games_.size())) {
-        const GameEntry& g = games_[game_index_];
+    if (overlay_ == OVERLAY_DISC_PICKER && SelectedMasterGameIndex() >= 0) {
+        const GameEntry& g = games_[SelectedMasterGameIndex()];
         const int count = static_cast<int>(g.discPaths.size());
         const float dw = std::min(440.0f, screen_width_ - 56.0f);
         const float rowH = 46.0f;
@@ -2268,8 +2413,8 @@ void Ps1Renderer::DrawOverlay() {
         return;
     }
 
-    if (overlay_ == OVERLAY_GAME_INFO && game_index_ < static_cast<int>(games_.size())) {
-        const GameEntry& g = games_[game_index_];
+    if (overlay_ == OVERLAY_GAME_INFO && SelectedMasterGameIndex() >= 0) {
+        const GameEntry& g = games_[SelectedMasterGameIndex()];
         const float dw = std::min(540.0f, screen_width_ - 48.0f);
         const float dh = 304.0f;
         const float dx = (screen_width_ - dw) * 0.5f;
@@ -2697,8 +2842,10 @@ void Ps1Renderer::CycleSetting(int row, int delta) {
 
 void Ps1Renderer::ClampSelectionIndices() {
     main_index_ = std::clamp(main_index_, 0, 2);
-    if (!games_.empty()) {
-        game_index_ = std::clamp(game_index_, 0, static_cast<int>(games_.size()) - 1);
+    NormalizeGameTab();
+    const int gameCount = static_cast<int>(FilteredGameIndices().size());
+    if (gameCount > 0) {
+        game_index_ = std::clamp(game_index_, 0, gameCount - 1);
     } else {
         game_index_ = 0;
     }
@@ -2754,11 +2901,12 @@ void Ps1Renderer::OnKey(int key) {
         }
 
         if (overlay_ == OVERLAY_GAME_OPTIONS) {
-            if (game_index_ >= static_cast<int>(games_.size())) {
+            const int selGame = SelectedMasterGameIndex();
+            if (selGame < 0) {
                 overlay_ = OVERLAY_NONE;
                 return;
             }
-            const GameEntry& g = games_[game_index_];
+            const GameEntry& g = games_[selGame];
             const bool hasCont = (g.latestSaveSlot >= 0);
             const int optCount = hasCont ? 5 : 4;
             if (key == KEY_UP) {
@@ -2774,7 +2922,7 @@ void Ps1Renderer::OnKey(int key) {
                 int sel = options_index_;
                 overlay_ = OVERLAY_NONE;
                 if (sel == 0) {
-                    ActivateGameLaunch(game_index_);
+                    ActivateGameLaunch(selGame);
                 } else if (hasCont && sel == 1) {
                     StartLaunchQuickSave(g.path, g.latestSaveSlot, g.title, g.serial, g.coverPath);
                 } else {
@@ -2794,7 +2942,7 @@ void Ps1Renderer::OnKey(int key) {
                         HostPlaySfx(SFX_CONFIRM);
                     } else if (rem == 2) {
                         HostPlaySfx(SFX_CONFIRM);
-                        HostNotifyOpenGameSettings(game_index_);
+                        HostNotifyOpenGameSettings(selGame);
                     }
                 }
             }
@@ -2802,11 +2950,12 @@ void Ps1Renderer::OnKey(int key) {
         }
 
         if (overlay_ == OVERLAY_DISC_PICKER) {
-            if (game_index_ >= static_cast<int>(games_.size())) {
+            const int selGame = SelectedMasterGameIndex();
+            if (selGame < 0) {
                 overlay_ = OVERLAY_NONE;
                 return;
             }
-            const GameEntry& g = games_[game_index_];
+            const GameEntry& g = games_[selGame];
             const int cnt = std::min(6, static_cast<int>(g.discPaths.size()));
             if (cnt <= 0) {
                 overlay_ = OVERLAY_NONE;
@@ -2853,6 +3002,10 @@ void Ps1Renderer::OnKey(int key) {
             HostPlaySfx(SFX_CONFIRM);
             return_screen_ = SCREEN_MAIN_MENU;
             if (main_index_ == 0) {
+                // The games screen opens on Recent once at least one game has been played.
+                if (!recent_indices_.empty()) {
+                    SelectGameTab(GAME_TAB_RECENT);
+                }
                 SwitchScreen(SCREEN_GAMES);
             } else if (main_index_ == 1) {
                 mc_tab_ = 0;
@@ -2879,11 +3032,27 @@ void Ps1Renderer::OnKey(int key) {
             HostPlaySfx(SFX_CANCEL);
             return;
         }
-        if (games_.empty()) return;
-        const int n = static_cast<int>(games_.size());
+        if (key == KEY_PREV_TAB || key == KEY_NEXT_TAB || key == KEY_LEFT || key == KEY_RIGHT) {
+            const std::vector<int> tabs = VisibleGameTabs();
+            if (tabs.size() >= 2) {
+                const int count = static_cast<int>(tabs.size());
+                int pos = static_cast<int>(std::find(tabs.begin(), tabs.end(), game_tab_) - tabs.begin());
+                if (pos >= count) pos = 0;
+                const int dir = (key == KEY_PREV_TAB || key == KEY_LEFT) ? -1 : 1;
+                SelectGameTab(tabs[(pos + dir + count) % count]);
+                HostPlaySfx(SFX_MOVE);
+                return;
+            }
+        }
+        const std::vector<int> filtered = FilteredGameIndices();
+        if (filtered.empty()) return;
+        const int n = static_cast<int>(filtered.size());
+        game_index_ = std::clamp(game_index_, 0, n - 1);
+        const int selGame = filtered[game_index_];
         auto ensureGameVisible = [&]() {
             const float rowStep = 59.0f;
-            const float viewH = ComputeMetrics().bodyH - 44.0f;
+            const float headerH = VisibleGameTabs().size() >= 2 ? 44.0f : 34.0f;
+            const float viewH = ComputeMetrics().bodyH - headerH - 10.0f;
             const float itemTop = static_cast<float>(game_index_) * rowStep;
             const float itemBot = itemTop + 54.0f;
             if (itemTop < game_scroll_target_y_) {
@@ -2909,9 +3078,9 @@ void Ps1Renderer::OnKey(int key) {
             ensureGameVisible();
             HostPlaySfx(SFX_MOVE);
         } else if (key == KEY_CONFIRM || key == KEY_START) {
-            ActivateGameLaunch(game_index_);
+            ActivateGameLaunch(selGame);
         } else if (key == KEY_SECONDARY) {
-            const GameEntry& g = games_[game_index_];
+            const GameEntry& g = games_[selGame];
             if (g.latestSaveSlot >= 0) {
                 StartLaunchQuickSave(g.path, g.latestSaveSlot, g.title, g.serial, g.coverPath);
             } else {
@@ -3183,9 +3352,19 @@ void Ps1Renderer::OnTouchUp(float normX, float normY) {
             OnKey(KEY_CONFIRM);
             break;
 
+        case HIT_GAME_TAB:
+            if (game_tab_ != hit->index) {
+                const std::vector<int> tabs = VisibleGameTabs();
+                if (std::find(tabs.begin(), tabs.end(), hit->index) != tabs.end()) {
+                    SelectGameTab(hit->index);
+                    HostPlaySfx(SFX_MOVE);
+                }
+            }
+            break;
+
         case HIT_GAME_ROW:
             if (game_index_ == hit->index) {
-                ActivateGameLaunch(hit->index);
+                ActivateGameLaunch(SelectedMasterGameIndex());
             } else {
                 game_index_ = hit->index;
                 HostPlaySfx(SFX_MOVE);
@@ -3206,7 +3385,6 @@ void Ps1Renderer::OnTouchUp(float normX, float normY) {
             break;
 
         case HIT_GAME_OPTIONS:
-            game_index_ = hit->index;
             options_index_ = 0;
             overlay_ = OVERLAY_GAME_OPTIONS;
             HostPlaySfx(SFX_CONFIRM);
@@ -3338,8 +3516,36 @@ void Ps1Renderer::SetStrings(std::unordered_map<std::string, std::string> string
 }
 
 void Ps1Renderer::SetGames(std::vector<GameEntry> games) {
+    const std::string selectedPath = SelectedGamePath();
+    const bool hadRecent = !recent_indices_.empty();
     games_ = std::move(games);
+    RebuildRecentIndices();
+    // Recent tab just became available (library loaded after the recent list): open it.
+    if (!hadRecent && !recent_indices_.empty() && selectedPath.empty()) game_tab_ = GAME_TAB_RECENT;
+    NormalizeGameTab();
+    // A library refresh keeps the focused game (and the current tab when it still lists it).
+    if (!selectedPath.empty() && !LocateGameInCurrentTab(selectedPath)) {
+        game_tab_ = GAME_TAB_ALL;
+        LocateGameInCurrentTab(selectedPath);
+    }
     ClampSelectionIndices();
+}
+
+void Ps1Renderer::SetRecentGames(std::vector<std::string> paths) {
+    if (paths == recent_paths_) return;
+    const std::string selectedPath = SelectedGamePath();
+    const bool hadRecent = !recent_indices_.empty();
+    recent_paths_ = std::move(paths);
+    RebuildRecentIndices();
+    // The tab appears with the first played game: open it right away.
+    if (!hadRecent && !recent_indices_.empty()) game_tab_ = GAME_TAB_RECENT;
+    NormalizeGameTab();
+    // Keep focus on the same game as the Recent order changes (e.g. back from playing it).
+    if (!LocateGameInCurrentTab(selectedPath)) {
+        game_index_ = 0;
+    }
+    ClampSelectionIndices();
+    SnapGameScrollToSelected();
 }
 
 void Ps1Renderer::SetSaves(std::vector<SaveEntry> saves) {
@@ -3422,16 +3628,17 @@ void Ps1Renderer::TriggerTransition(int kind) {
 }
 
 std::vector<int> Ps1Renderer::GetState() const {
-    return {screen_, main_index_, game_index_, mc_slot_index_};
+    return {screen_, main_index_, game_index_, mc_slot_index_, game_tab_};
 }
 
-void Ps1Renderer::SetState(int screen, int mainIndex, int gameIndex, int saveIndex) {
+void Ps1Renderer::SetState(int screen, int mainIndex, int gameIndex, int saveIndex, int gameTab) {
     screen_ = std::clamp(screen, 0, 3);
     main_index_ = std::clamp(mainIndex, 0, 2);
+    game_tab_ = (gameTab == GAME_TAB_ALL) ? GAME_TAB_ALL : GAME_TAB_RECENT;
     game_index_ = std::max(0, gameIndex);
     mc_slot_index_ = std::clamp(saveIndex, 0, 14);
     ClampSelectionIndices();
-    cursor_pos_init_ = false;
+    SnapGameScrollToSelected();
 }
 
 } // namespace ps1ui
