@@ -38,8 +38,9 @@ class CoverArtRepository(context: Context) {
 
     private val context = context.applicationContext
 
-    private val coverCacheDirectory = File(this.context.cacheDir, "game-covers")
-    private val remoteImageCacheDirectory = File(this.context.cacheDir, "remote-image-cache")
+    private val coverCacheDirectory = CoverStorage.coverRoot(this.context)
+    private val remoteImageCacheDirectory = CoverStorage.remoteImageRoot(this.context)
+    private val legacyCacheRoots = CoverStorage.legacyRoots(this.context)
 
     private val cacheDirectory by lazy {
         coverCacheDirectory.apply {
@@ -49,14 +50,15 @@ class CoverArtRepository(context: Context) {
     }
 
     /** Clears only automatically downloaded covers. User-selected covers live in filesDir and are preserved. */
-    fun clearCache(): CoverCacheClearResult = clearDirectories(listOf(coverCacheDirectory))
+    fun clearCache(): CoverCacheClearResult = clearDirectories(listOf(coverCacheDirectory, legacyCacheRoots.first()))
 
     /** Clears all temporary cover/image downloads without touching library metadata or custom artwork. */
     fun clearAllTemporaryImageCaches(): CoverCacheClearResult =
-        clearDirectories(listOf(coverCacheDirectory, remoteImageCacheDirectory))
+        clearDirectories(listOf(coverCacheDirectory, remoteImageCacheDirectory) + legacyCacheRoots)
 
     fun isManagedCoverCachePath(path: String?): Boolean =
-        CoverCachePolicy.isPathInside(path, coverCacheDirectory)
+        CoverCachePolicy.isPathInside(path, coverCacheDirectory) ||
+            legacyCacheRoots.any { CoverCachePolicy.isPathInside(path, it) }
 
     fun isMissingManagedCover(path: String?): Boolean =
         isManagedCoverCachePath(path) && !path.isNullOrBlank() && !isUsableCoverFile(File(path))
@@ -120,6 +122,10 @@ class CoverArtRepository(context: Context) {
             Log.w(TAG, "Cannot download cover: invalid serial '$serial'")
             return null
         }
+        // Any usable cover on disk (incl. the png/jpg fallback extension) wins over a new
+        // request: probing the preferred extension first wrote a .miss marker that then hid
+        // the existing file for a week.
+        findCachedCoverPath(serial, style, ignoreDisabled = true)?.let { return it }
         val coverBaseUrl = resolveCoverBaseUrl(style)
         val flightKey = "$style|$coverBaseUrl|$normalizedSerial"
         lateinit var flight: PendingCoverDownload
