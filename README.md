@@ -127,19 +127,20 @@ This repository contains the Android application, its Compose UI, the C++17 Open
 
 ## Current App Scope
 
-EmuCoreR version `0.1.9` (`versionCode 57`) targets Android with:
+EmuCoreR version `0.2.1` (`versionCode 60`) targets Android with:
 
 - `minSdk 26` / `targetSdk 37` / `compileSdk 37` (minor API level 2)
 - ABI: `arm64-v8a` (both 4 KiB and 16 KiB ELF/fastmem page-size support)
 - package id: `com.sbro.emucorer`
-- version: `0.1.9`
+- version: `0.2.1`
+- toolchain: AGP `9.5.3`, Gradle `9.6.0`, Kotlin `2.4.21`, JDK 17 (`compileOptions`), Compose BOM `2026.11.01` — every dependency version is pinned in `gradle/libs.versions.toml`
 
 ## Building Locally
 
 ### Requirements
 
 - Android Studio with Android SDK, CMake `3.30.5`, and NDK `29.0.14206865`
-- JDK 17+ compatible with AGP / Gradle
+- JDK 17+ for AGP `9.5.3` / Gradle `9.6.0` (`compileOptions` targets Java 17)
 - Rust toolchain (only when building with `librashader` sources present)
 - An `arm64-v8a` Android device for on-device runtime & hardware tests
 
