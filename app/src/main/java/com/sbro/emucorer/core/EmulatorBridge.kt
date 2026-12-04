@@ -997,7 +997,7 @@ object EmulatorBridge {
         }
     }
 
-    fun onSurfaceDestroyed(generation: Long) {
+    fun onSurfaceDestroyed(generation: Long, pauseSession: Boolean = true) {
         if (!isNativeLoaded) return
         if (generation != _presentationSurfaceGeneration.value) {
             Log.i(TAG, "Ignoring stale surfaceDestroyed generation=$generation")
@@ -1011,8 +1011,8 @@ object EmulatorBridge {
         Log.i(TAG, "onSurfaceDestroyed: called, version $oldVersion -> $surfaceEventVersion")
         NativeApp.setCrashContextString("emu_surface_state", "destroyed")
         NativeApp.logCrashBreadcrumb("surfaceDestroyed")
-        runCatching { NativeApp.pause() }
-        Log.i(TAG, "onSurfaceDestroyed: pause done, calling native destroy")
+        // Reparenting the same SurfaceView keeps the user's pause state.
+        if (pauseSession) runCatching { NativeApp.pause() }
         // Android invalidates the BufferQueue as soon as this callback returns.
         // Detach GS synchronously so it cannot keep presenting to an abandoned Surface.
         try {
