@@ -229,7 +229,7 @@ void Texture::TransitionSubresourcesToLayout(VkCommandBuffer command_buffer, uin
     case VK_IMAGE_LAYOUT_UNDEFINED:
       // Layout undefined therefore contents undefined, and we don't care what happens to it.
       barrier.srcAccessMask = 0;
-      srcStageMask = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+      srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
       break;
 
     case VK_IMAGE_LAYOUT_PREINITIALIZED:
@@ -269,6 +269,11 @@ void Texture::TransitionSubresourcesToLayout(VkCommandBuffer command_buffer, uin
       srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
       break;
 
+    case VK_IMAGE_LAYOUT_GENERAL:
+      barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+      srcStageMask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+      break;
+
     default:
       srcStageMask = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
       break;
@@ -305,6 +310,11 @@ void Texture::TransitionSubresourcesToLayout(VkCommandBuffer command_buffer, uin
     case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
       barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
       dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
+      break;
+
+    case VK_IMAGE_LAYOUT_GENERAL:
+      barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+      dstStageMask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
       break;
 
     case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:

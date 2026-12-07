@@ -302,6 +302,7 @@ void GraphicsPipelineBuilder::ClearBlendAttachments()
 {
   m_blend_attachments = {};
   m_blend_state.attachmentCount = 0;
+  m_blend_state.pAttachments = nullptr;
 }
 
 void GraphicsPipelineBuilder::SetNoBlendingState()

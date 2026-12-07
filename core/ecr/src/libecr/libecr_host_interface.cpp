@@ -334,7 +334,7 @@ RETRO_API void retro_get_system_info(struct retro_system_info* info)
 #ifndef GIT_VERSION
 #define GIT_VERSION "undefined"
 #endif
-  info->library_version = "1.0.0 " GIT_VERSION;
+  info->library_version = "1.0.1 " GIT_VERSION;
   info->valid_extensions = "exe|psexe|cue|bin|img|iso|chd|pbp|ecm|mds|psf|m3u";
   info->need_fullpath = true;
   info->block_extract = false;

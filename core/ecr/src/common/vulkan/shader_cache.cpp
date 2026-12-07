@@ -116,7 +116,8 @@ VkPipelineCache ShaderCache::GetPipelineCache(bool set_dirty /*= true*/)
   if (m_pipeline_cache == VK_NULL_HANDLE)
     return VK_NULL_HANDLE;
 
-  m_pipeline_cache_dirty |= set_dirty;
+  if (set_dirty)
+    m_pipeline_cache_dirty.store(true, std::memory_order_relaxed);
   return m_pipeline_cache;
 }
 
@@ -163,7 +164,7 @@ void ShaderCache::MergeTransientPipelineCache(VkPipelineCache cache)
     {
       const VkResult res = vkMergePipelineCaches(device, m_pipeline_cache, 1, &cache);
       if (res == VK_SUCCESS)
-        m_pipeline_cache_dirty = true;
+        m_pipeline_cache_dirty.store(true, std::memory_order_relaxed);
       else
         LOG_VULKAN_ERROR(res, "vkMergePipelineCaches() from worker failed: ");
     }
@@ -207,7 +208,7 @@ bool ShaderCache::CreateNewPipelineCache()
     return false;
   }
 
-  m_pipeline_cache_dirty = true;
+  m_pipeline_cache_dirty.store(true, std::memory_order_relaxed);
   return true;
 }
 
@@ -242,25 +243,32 @@ bool ShaderCache::ReadExistingPipelineCache()
 
 bool ShaderCache::FlushPipelineCache()
 {
-  if (m_pipeline_cache == VK_NULL_HANDLE || !m_pipeline_cache_dirty || m_pipeline_cache_filename.empty())
+  if (m_pipeline_cache_filename.empty() || !m_pipeline_cache_dirty.load(std::memory_order_relaxed))
     return false;
 
-  size_t data_size;
-  VkResult res = vkGetPipelineCacheData(g_vulkan_context->GetDevice(), m_pipeline_cache, &data_size, nullptr);
-  if (res != VK_SUCCESS)
+  std::vector<uint8_t> data;
   {
-    LOG_VULKAN_ERROR(res, "vkGetPipelineCacheData() failed: ");
-    return false;
-  }
+    std::lock_guard<std::mutex> lock(m_pipeline_cache_mutex);
+    if (m_pipeline_cache == VK_NULL_HANDLE || !m_pipeline_cache_dirty.load(std::memory_order_relaxed))
+      return false;
 
-  std::vector<uint8_t> data(data_size);
-  res = vkGetPipelineCacheData(g_vulkan_context->GetDevice(), m_pipeline_cache, &data_size, data.data());
-  if (res != VK_SUCCESS)
-  {
-    LOG_VULKAN_ERROR(res, "vkGetPipelineCacheData() (data) failed: ");
-    return false;
+    size_t data_size;
+    VkResult res = vkGetPipelineCacheData(g_vulkan_context->GetDevice(), m_pipeline_cache, &data_size, nullptr);
+    if (res != VK_SUCCESS)
+    {
+      LOG_VULKAN_ERROR(res, "vkGetPipelineCacheData() failed: ");
+      return false;
+    }
+
+    data.resize(data_size);
+    res = vkGetPipelineCacheData(g_vulkan_context->GetDevice(), m_pipeline_cache, &data_size, data.data());
+    if (res != VK_SUCCESS)
+    {
+      LOG_VULKAN_ERROR(res, "vkGetPipelineCacheData() (data) failed: ");
+      return false;
+    }
+    data.resize(data_size);
   }
-  data.resize(data_size);
 
   if (!FileSystem::WriteBinaryFile(m_pipeline_cache_filename.c_str(), data.data(), data.size()))
   {
@@ -268,8 +276,8 @@ bool ShaderCache::FlushPipelineCache()
     return false;
   }
 
-  Log_InfoPrintf("Saved %zu bytes to '%s'", data_size, m_pipeline_cache_filename.c_str());
-  m_pipeline_cache_dirty = false;
+  Log_InfoPrintf("Saved %zu bytes to '%s'", data.size(), m_pipeline_cache_filename.c_str());
+  m_pipeline_cache_dirty.store(false, std::memory_order_relaxed);
   return true;
 }
 

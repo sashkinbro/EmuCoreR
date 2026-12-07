@@ -1177,7 +1177,8 @@ bool RecordPresentBlit(uint32_t swapchain_index, uint32_t source_width, uint32_t
     source_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     source_barrier.image = source_image;
     source_barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    source_barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT;
+    source_barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT |
+                                   VK_ACCESS_MEMORY_WRITE_BIT;
     source_barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
     vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0,
                          nullptr, 0, nullptr, 1, &source_barrier);
@@ -1196,10 +1197,22 @@ bool RecordPresentBlit(uint32_t swapchain_index, uint32_t source_width, uint32_t
     vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0,
                          nullptr, 0, nullptr, 1, &target_barrier);
 
-    VkClearColorValue clear{};
-    const VkImageSubresourceRange clear_range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCmdClearColorImage(command_buffer, target_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1,
-                         &clear_range);
+    const bool needs_clear = dst.x > 0 || dst.y > 0 ||
+                             static_cast<uint32_t>(dst.width) < g_vk.swapchain_extent.width ||
+                             static_cast<uint32_t>(dst.height) < g_vk.swapchain_extent.height;
+    if (needs_clear) {
+        VkClearColorValue clear{};
+        const VkImageSubresourceRange clear_range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdClearColorImage(command_buffer, target_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1,
+                             &clear_range);
+
+        target_barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        target_barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        target_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        target_barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0,
+                             nullptr, 0, nullptr, 1, &target_barrier);
+    }
 
     VkImageBlit blit{};
     blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -1215,7 +1228,8 @@ bool RecordPresentBlit(uint32_t swapchain_index, uint32_t source_width, uint32_t
     source_barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     source_barrier.newLayout = source_layout;
     source_barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    source_barrier.dstAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+    source_barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                   VK_ACCESS_SHADER_READ_BIT;
     vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0,
                          nullptr, 0, nullptr, 1, &source_barrier);
 
@@ -1492,10 +1506,22 @@ bool RecordPresentShaderChain(uint32_t swapchain_index, uint32_t source_width, u
     vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0,
                          nullptr, 0, nullptr, 1, &swapchain_barrier);
 
-    VkClearColorValue clear{};
-    const VkImageSubresourceRange clear_range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCmdClearColorImage(command_buffer, g_vk.swapchain_images[swapchain_index],
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &clear_range);
+    const bool needs_clear = dst.x > 0 || dst.y > 0 ||
+                             static_cast<uint32_t>(dst.width) < g_vk.swapchain_extent.width ||
+                             static_cast<uint32_t>(dst.height) < g_vk.swapchain_extent.height;
+    if (needs_clear) {
+        VkClearColorValue clear{};
+        const VkImageSubresourceRange clear_range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdClearColorImage(command_buffer, g_vk.swapchain_images[swapchain_index],
+                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &clear_range);
+
+        swapchain_barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        swapchain_barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        swapchain_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        swapchain_barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0,
+                             nullptr, 0, nullptr, 1, &swapchain_barrier);
+    }
 
     VkImageBlit blit{};
     blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -1646,7 +1672,6 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
         VK_LOGW("Vulkan frame fence timed out");
         return false;
     }
-    vkResetFences(g_vk.device, 1, &g_vk.frame_fence);
 
     uint32_t swapchain_index = 0;
     VkResult result = g_vk.pfn_acquire(g_vk.device, g_vk.swapchain, UINT64_MAX, g_vk.acquire_semaphore,
@@ -1725,19 +1750,31 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
     submit_info.pCommandBuffers = &g_vk.command_buffer;
     submit_info.signalSemaphoreCount = 1;
     submit_info.pSignalSemaphores = &g_vk.present_semaphore;
-    if (vkQueueSubmit(g_vk.queue, 1, &submit_info, g_vk.frame_fence) != VK_SUCCESS) {
-        VK_LOGW("vkQueueSubmit failed");
-        return false;
-    }
+    {
+        std::lock_guard<std::mutex> queue_lock(g_queue_mutex);
+        vkResetFences(g_vk.device, 1, &g_vk.frame_fence);
+        if (vkQueueSubmit(g_vk.queue, 1, &submit_info, g_vk.frame_fence) != VK_SUCCESS) {
+            VK_LOGW("vkQueueSubmit failed");
+            vkDestroyFence(g_vk.device, g_vk.frame_fence, nullptr);
+            g_vk.frame_fence = VK_NULL_HANDLE;
+            VkFenceCreateInfo fence_info{};
+            fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+            fence_info.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+            if (vkCreateFence(g_vk.device, &fence_info, nullptr, &g_vk.frame_fence) != VK_SUCCESS) {
+                VK_LOGE("Failed to recreate Vulkan frame fence");
+            }
+            return false;
+        }
 
-    VkPresentInfoKHR present_info{};
-    present_info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-    present_info.waitSemaphoreCount = 1;
-    present_info.pWaitSemaphores = &g_vk.present_semaphore;
-    present_info.swapchainCount = 1;
-    present_info.pSwapchains = &g_vk.swapchain;
-    present_info.pImageIndices = &swapchain_index;
-    result = g_vk.pfn_queue_present(g_vk.present_queue, &present_info);
+        VkPresentInfoKHR present_info{};
+        present_info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+        present_info.waitSemaphoreCount = 1;
+        present_info.pWaitSemaphores = &g_vk.present_semaphore;
+        present_info.swapchainCount = 1;
+        present_info.pSwapchains = &g_vk.swapchain;
+        present_info.pImageIndices = &swapchain_index;
+        result = g_vk.pfn_queue_present(g_vk.present_queue, &present_info);
+    }
     g_vk.swapchain_initialized[swapchain_index] = true;
     g_vk.sync_index = swapchain_index;
 

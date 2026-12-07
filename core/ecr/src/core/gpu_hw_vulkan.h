@@ -354,6 +354,7 @@ private:
   VkRenderPass m_current_render_pass = VK_NULL_HANDLE;
 
   VkRenderPass m_vram_render_pass = VK_NULL_HANDLE;
+  VkRenderPass m_vram_clear_render_pass = VK_NULL_HANDLE;
   VkRenderPass m_vram_update_depth_render_pass = VK_NULL_HANDLE;
   VkRenderPass m_display_load_render_pass = VK_NULL_HANDLE;
   VkRenderPass m_display_discard_render_pass = VK_NULL_HANDLE;

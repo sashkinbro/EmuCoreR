@@ -1,5 +1,6 @@
 #pragma once
 #include "vulkan_loader.h"
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -84,7 +85,7 @@ public:
 
 private:
   VkPipelineCache m_pipeline_cache = VK_NULL_HANDLE;
-  bool m_pipeline_cache_dirty = false;
+  std::atomic<bool> m_pipeline_cache_dirty{false};
 };
 
 } // namespace Vulkan

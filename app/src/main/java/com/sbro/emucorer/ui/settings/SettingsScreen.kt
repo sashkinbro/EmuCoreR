@@ -2733,12 +2733,6 @@ private fun SettingsContent(
                             linkUrl = stringResource(R.string.settings_about_app_source_url)
                         )
                         AboutNote(
-                            title = stringResource(R.string.settings_about_core_source),
-                            body = stringResource(R.string.settings_about_core_source_desc),
-                            linkLabel = stringResource(R.string.settings_about_core_source_link),
-                            linkUrl = stringResource(R.string.settings_about_core_source_url)
-                        )
-                        AboutNote(
                             title = stringResource(R.string.settings_about_support_project),
                             body = stringResource(R.string.settings_about_support_project_desc),
                             linkLabel = stringResource(R.string.settings_about_support_project_link),

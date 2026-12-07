@@ -831,6 +831,9 @@ void GPU_HW_Vulkan::RestoreGraphicsAPIState()
 void GPU_HW_Vulkan::UpdateSettings()
 {
   const bool cache_was_enabled = IsTexturePageCacheEnabled();
+  const uint32_t old_resolution_scale = m_resolution_scale;
+  const uint32_t old_multisamples = m_multisamples;
+  const GPUDownsampleMode old_downsample_mode = m_downsample_mode;
 
   GPU_HW::UpdateSettings();
 
@@ -859,17 +862,38 @@ void GPU_HW_Vulkan::UpdateSettings()
 
   if (framebuffer_changed)
   {
+    const uint32_t new_resolution_scale = m_resolution_scale;
+    const uint32_t new_multisamples = m_multisamples;
+    m_resolution_scale = old_resolution_scale;
+    m_multisamples = old_multisamples;
     RestoreGraphicsAPIState();
     ReadVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
     ResetGraphicsAPIState();
+    m_resolution_scale = new_resolution_scale;
+    m_multisamples = new_multisamples;
   }
 
   // Everything should be finished executing before recreating resources.
   m_host_display->ClearDisplayTexture();
   g_vulkan_context->ExecuteCommandBuffer(true);
+  g_vulkan_context->WaitForGPUIdle();
 
   if (framebuffer_changed)
-    CreateFramebuffer();
+  {
+    if (!CreateFramebuffer())
+    {
+      Log_ErrorPrintf("Failed to recreate framebuffer at %ux scale (%ux MSAA), reverting to %ux (%ux MSAA)",
+                      m_resolution_scale, m_multisamples, old_resolution_scale, old_multisamples);
+      m_resolution_scale = old_resolution_scale;
+      m_multisamples = old_multisamples;
+      m_downsample_mode = old_downsample_mode;
+      m_batch_ubo_data.u_resolution_scale = m_resolution_scale;
+      m_batch_ubo_dirty = true;
+      g_texture_replacements.SetResolutionScale(m_resolution_scale);
+      if (!CreateFramebuffer())
+        Log_ErrorPrintf("Fallback CreateFramebuffer() failed");
+    }
+  }
 
   // Downsample-only resource rebuild. Triggered when downsample mode
   // changed but framebuffer_changed did NOT (i.e. Disabled <-> Box,
@@ -1560,7 +1584,8 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
                                    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
       !m_vram_read_texture.Create(texture_width, texture_height, 1, 1, texture_format, VK_SAMPLE_COUNT_1_BIT,
                                   VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
-                                  VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
+                                  VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                    VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
       !m_display_texture.Create(
         ((m_downsample_mode == GPUDownsampleMode::Adaptive) ? VRAM_WIDTH : GPU_MAX_DISPLAY_WIDTH) * m_resolution_scale,
         GPU_MAX_DISPLAY_HEIGHT * m_resolution_scale, 1, 1, texture_format, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D,
@@ -1578,6 +1603,8 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
 
   m_vram_render_pass =
     g_vulkan_context->GetRenderPass(texture_format, depth_format, samples, VK_ATTACHMENT_LOAD_OP_LOAD);
+  m_vram_clear_render_pass =
+    g_vulkan_context->GetRenderPass(texture_format, depth_format, samples, VK_ATTACHMENT_LOAD_OP_CLEAR);
   m_vram_update_depth_render_pass =
     g_vulkan_context->GetRenderPass(VK_FORMAT_UNDEFINED, depth_format, samples, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
   m_display_load_render_pass = g_vulkan_context->GetRenderPass(
@@ -1589,8 +1616,9 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
     g_vulkan_context->GetRenderPass(m_vram_readback_texture.GetFormat(), VK_FORMAT_UNDEFINED,
                                     m_vram_readback_texture.GetSamples(), VK_ATTACHMENT_LOAD_OP_DONT_CARE);
 
-  if (m_vram_render_pass == VK_NULL_HANDLE || m_vram_update_depth_render_pass == VK_NULL_HANDLE ||
-      m_display_load_render_pass == VK_NULL_HANDLE || m_vram_readback_render_pass == VK_NULL_HANDLE)
+  if (m_vram_render_pass == VK_NULL_HANDLE || m_vram_clear_render_pass == VK_NULL_HANDLE ||
+      m_vram_update_depth_render_pass == VK_NULL_HANDLE || m_display_load_render_pass == VK_NULL_HANDLE ||
+      m_vram_readback_render_pass == VK_NULL_HANDLE)
   {
     return false;
   }
@@ -1615,8 +1643,11 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
   }
   VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
 
-  m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-  m_vram_depth_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+  m_vram_read_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  static constexpr VkClearColorValue read_clear = {};
+  static constexpr VkImageSubresourceRange read_clear_range = {VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u};
+  vkCmdClearColorImage(cmdbuf, m_vram_read_texture.GetImage(), m_vram_read_texture.GetLayout(), &read_clear, 1u,
+                       &read_clear_range);
   m_vram_read_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
   Vulkan::DescriptorSetUpdateBuilder dsubuilder;
@@ -1653,8 +1684,8 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
   // decoded pages from the previous framebuffer cycle are stale.
   m_texture_page_cache.InvalidateAll();
 
+  ClearFramebuffer();
   ClearDisplay();
-  SetFullVRAMDirtyRectangle();
   return true;
 }
 
@@ -1790,21 +1821,28 @@ void GPU_HW_Vulkan::DestroyDownsamplePipelines()
 
 void GPU_HW_Vulkan::ClearFramebuffer()
 {
+  EndRenderPass();
+
   VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
-
-  m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-  m_vram_depth_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-
-  static constexpr VkClearColorValue cc = {};
-  const VkClearDepthStencilValue cds = {m_pgxp_depth_buffer ? 1.0f : 0.0f, 0};
-  static constexpr VkImageSubresourceRange csrr = {VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u};
-  static constexpr VkImageSubresourceRange dsrr = {VK_IMAGE_ASPECT_DEPTH_BIT, 0u, 1u, 0u, 1u};
-  vkCmdClearColorImage(cmdbuf, m_vram_texture.GetImage(), m_vram_texture.GetLayout(), &cc, 1u, &csrr);
-  vkCmdClearDepthStencilImage(cmdbuf, m_vram_depth_texture.GetImage(), m_vram_depth_texture.GetLayout(), &cds, 1u,
-                              &dsrr);
 
   m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
   m_vram_depth_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+
+  VkClearValue clear_values[2] = {};
+  clear_values[0].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+  clear_values[1].depthStencil = {m_pgxp_depth_buffer ? 1.0f : 0.0f, 0};
+  const VkRenderPassBeginInfo bi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+                                    nullptr,
+                                    m_vram_clear_render_pass,
+                                    m_vram_framebuffer,
+                                    {{0, 0}, {m_vram_texture.GetWidth(), m_vram_texture.GetHeight()}},
+                                    2u,
+                                    clear_values};
+  vkCmdBeginRenderPass(cmdbuf, &bi, VK_SUBPASS_CONTENTS_INLINE);
+  vkCmdEndRenderPass(cmdbuf);
+  m_current_render_pass = VK_NULL_HANDLE;
+  InvalidateBatchState();
+
   m_last_depth_z = 1.0f;
 
   SetFullVRAMDirtyRectangle();
@@ -1834,6 +1872,7 @@ void GPU_HW_Vulkan::DestroyFramebuffer()
   m_display_texture.Destroy(false);
   m_vram_readback_staging_texture.Destroy(false);
   DestroyReadbackResources();
+  m_vram_clear_render_pass = VK_NULL_HANDLE;
 }
 
 bool GPU_HW_Vulkan::CreateVertexBuffer()
@@ -2295,42 +2334,38 @@ void GPU_HW_Vulkan::StartShaderCompileThreads()
   // cells and can exit within ~one PSO compile.
   m_shader_compile_cells.clear();
   const bool dual_source = m_supports_dual_source_blend;
-  const uint8_t current_filter = static_cast<uint8_t>(m_texture_filtering);
-  for (uint8_t f_offset = 0; f_offset < static_cast<uint8_t>(GPUTextureFilter::Count); f_offset++)
+  const uint8_t filter_idx = static_cast<uint8_t>(m_texture_filtering);
+  if (!dual_source && TextureFilterRequiresDualSourceBlend(static_cast<GPUTextureFilter>(filter_idx)))
+    return;
+
+  for (uint8_t depth_test = 0; depth_test < 3; depth_test++)
   {
-    const uint8_t filter_idx = (current_filter + f_offset) % static_cast<uint8_t>(GPUTextureFilter::Count);
-    if (!dual_source && TextureFilterRequiresDualSourceBlend(static_cast<GPUTextureFilter>(filter_idx)))
-      continue;
-
-    for (uint8_t depth_test = 0; depth_test < 3; depth_test++)
+    for (uint8_t render_mode = 0; render_mode < 4; render_mode++)
     {
-      for (uint8_t render_mode = 0; render_mode < 4; render_mode++)
+      for (uint8_t transparency_mode = 0; transparency_mode < 5; transparency_mode++)
       {
-        for (uint8_t transparency_mode = 0; transparency_mode < 5; transparency_mode++)
+        for (uint8_t texture_mode = 0; texture_mode < 9; texture_mode++)
         {
-          for (uint8_t texture_mode = 0; texture_mode < 9; texture_mode++)
-          {
-            if (!IsBatchShaderReachable(static_cast<BatchRenderMode>(render_mode), texture_mode, dual_source))
-              continue;
+          if (!IsBatchShaderReachable(static_cast<BatchRenderMode>(render_mode), texture_mode, dual_source))
+            continue;
 
-            for (uint8_t dithering = 0; dithering < 2; dithering++)
+          for (uint8_t dithering = 0; dithering < 2; dithering++)
+          {
+            for (uint8_t interlacing = 0; interlacing < 2; interlacing++)
             {
-              for (uint8_t interlacing = 0; interlacing < 2; interlacing++)
+              m_shader_compile_cells.push_back(PackBatchCell(filter_idx, depth_test, render_mode, texture_mode,
+                                                             transparency_mode, dithering, interlacing, 0));
+              // The cached-page variants only exist for the Nearest filter and
+              // the texture modes the page cache can serve. Warm them in the
+              // same pass so the first heavy effect does not compile a PSO on
+              // the main thread mid-frame.
+              const uint8_t cache_mode =
+                texture_mode & ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit);
+              if (filter_idx == static_cast<uint8_t>(GPUTextureFilter::Nearest) &&
+                  GPUTexturePageCache::IsCacheableTextureMode(static_cast<GPUTextureMode>(cache_mode)))
               {
                 m_shader_compile_cells.push_back(PackBatchCell(filter_idx, depth_test, render_mode, texture_mode,
-                                                               transparency_mode, dithering, interlacing, 0));
-                // The cached-page variants only exist for the Nearest filter and
-                // the texture modes the page cache can serve. Warm them in the
-                // same pass so the first heavy effect does not compile a PSO on
-                // the main thread mid-frame.
-                const uint8_t cache_mode =
-                  texture_mode & ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit);
-                if (filter_idx == static_cast<uint8_t>(GPUTextureFilter::Nearest) &&
-                    GPUTexturePageCache::IsCacheableTextureMode(static_cast<GPUTextureMode>(cache_mode)))
-                {
-                  m_shader_compile_cells.push_back(PackBatchCell(filter_idx, depth_test, render_mode, texture_mode,
-                                                                 transparency_mode, dithering, interlacing, 1));
-                }
+                                                               transparency_mode, dithering, interlacing, 1));
               }
             }
           }
@@ -2342,14 +2377,11 @@ void GPU_HW_Vulkan::StartShaderCompileThreads()
   m_shader_compile_next_cell.store(0, std::memory_order_relaxed);
   m_shader_compile_thread_quit.store(false, std::memory_order_relaxed);
 
-  // A small pool is plenty: the work is driver-bound and a couple of workers
-  // already saturate the driver's compiler while still leaving the big cores
-  // to emulation.
-  const uint32_t hw_threads = std::max(1u, std::thread::hardware_concurrency());
-  const uint32_t worker_count = std::min(3u, std::max(1u, hw_threads / 2));
-  m_shader_compile_threads.reserve(worker_count);
-  for (uint32_t i = 0; i < worker_count; i++)
-    m_shader_compile_threads.emplace_back(&GPU_HW_Vulkan::ShaderCompileThreadEntryPoint, this);
+  // Use a single background worker serialized against the main thread via
+  // PipelineCacheMutex() so mobile Vulkan drivers (PowerVR, Adreno) never
+  // suffer concurrent vkCreateGraphicsPipelines / vkMergePipelineCaches bugs.
+  m_shader_compile_threads.reserve(1);
+  m_shader_compile_threads.emplace_back(&GPU_HW_Vulkan::ShaderCompileThreadEntryPoint, this);
 }
 
 void GPU_HW_Vulkan::StopShaderCompileThread()
@@ -2395,10 +2427,8 @@ void GPU_HW_Vulkan::ShaderCompileThreadEntryPoint()
   const bool true_color = m_true_color;
   const bool scaled_dithering = m_scaled_dithering;
 
-  // Compile through a private pipeline cache. A transient cache per worker
-  // lets the driver run PSO compiles truly in parallel instead of serialising
-  // every worker on the shared cache; results are merged back on exit.
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->CreateTransientPipelineCache();
+  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache(true);
+  std::mutex* pipeline_cache_mutex = &g_vulkan_shader_cache->PipelineCacheMutex();
 
   const uint32_t cell_count = static_cast<uint32_t>(m_shader_compile_cells.size());
   for (;;)
@@ -2421,10 +2451,9 @@ void GPU_HW_Vulkan::ShaderCompileThreadEntryPoint()
     const bool cached_pages = ((cell >> 16) & 0x1u) != 0;
 
     GetBatchPipeline(static_cast<GPUTextureFilter>(filter), true_color, scaled_dithering, depth_test, render_mode,
-                     texture_mode, transparency_mode, dithering, interlacing, cached_pages, pipeline_cache, nullptr);
+                     texture_mode, transparency_mode, dithering, interlacing, cached_pages, pipeline_cache,
+                     pipeline_cache_mutex);
   }
-
-  g_vulkan_shader_cache->MergeTransientPipelineCache(pipeline_cache);
 }
 
 VkShaderModule GPU_HW_Vulkan::GetBatchFragmentShader(GPUTextureFilter filter, uint8_t render_mode, uint8_t texture_mode,
@@ -3050,8 +3079,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMUpdateDepthPipeline()
   gpbuilder.SetFragmentShader(fs);
   gpbuilder.SetMultisamples(m_multisamples, false);
   gpbuilder.SetDepthState(true, true, VK_COMPARE_OP_ALWAYS);
-  gpbuilder.SetBlendAttachment(0, false, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD,
-                               VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD, 0);
+  gpbuilder.ClearBlendAttachments();
 
   {
     std::lock_guard<std::mutex> pc_lock(g_vulkan_shader_cache->PipelineCacheMutex());
@@ -3670,16 +3698,17 @@ void GPU_HW_Vulkan::UpdateDisplay()
       // NOT the local resolution_scale (which is forced to 1 in
       // 24-bit mode for coord scaling) - the shader's RESOLUTION_SCALE
       // macro has always been the session m_resolution_scale.
-      const uint32_t uniforms[6] = {reinterpret_start_x, scaled_vram_offset_y + reinterpret_field_offset,
-                               reinterpret_crop_left, field_offset,
-                               m_resolution_scale, static_cast<uint32_t>(deinterlacing_mode)};
+      const uint32_t uniforms[5] = {reinterpret_start_x, scaled_vram_offset_y + reinterpret_field_offset,
+                               reinterpret_crop_left, field_offset, static_cast<uint32_t>(deinterlacing_mode)};
+      const uint32_t rp_width = std::min(scaled_display_width, m_display_texture.GetWidth());
+      const uint32_t rp_height = std::min(scaled_display_height, m_display_texture.GetHeight());
 
       m_display_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
       m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
       BeginRenderPass((interlaced != InterlacedRenderMode::None) ? m_display_load_render_pass :
                                                                    m_display_discard_render_pass,
-                      m_display_framebuffer, 0, 0, scaled_display_width, scaled_display_height);
+                      m_display_framebuffer, 0, 0, rp_width, rp_height);
 
       vkCmdBindPipeline(
         cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -3689,7 +3718,7 @@ void GPU_HW_Vulkan::UpdateDisplay()
                          uniforms);
       vkCmdBindDescriptorSets(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_single_sampler_pipeline_layout, 0, 1,
                               &m_vram_read_descriptor_set, 0, nullptr);
-      Vulkan::Util::SetViewportAndScissor(cmdbuf, 0, 0, scaled_display_width, scaled_display_height);
+      Vulkan::Util::SetViewportAndScissor(cmdbuf, 0, 0, rp_width, rp_height);
 
       vkCmdDraw(cmdbuf, 3, 1, 0, 0);
 
@@ -4001,6 +4030,12 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
     return;
   }
 
+  const Common::Rectangle<uint32_t> src_bounds = GetVRAMTransferBounds(src_x, src_y, width, height);
+  const Common::Rectangle<uint32_t> dst_bounds = GetVRAMTransferBounds(dst_x, dst_y, width, height);
+  if (m_vram_dirty_rect.Intersects(src_bounds))
+    UpdateVRAMReadTexture();
+  IncludeVRAMDirtyRectangle(dst_bounds);
+
   src_x *= m_resolution_scale;
   src_y *= m_resolution_scale;
   dst_x *= m_resolution_scale;
@@ -4010,16 +4045,18 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
 
   EndRenderPass();
 
-  m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_GENERAL);
+  m_vram_read_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+  m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
   const VkImageCopy ic{{VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u},
                        {static_cast<int32_t>(src_x), static_cast<int32_t>(src_y), 0},
                        {VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u},
                        {static_cast<int32_t>(dst_x), static_cast<int32_t>(dst_y), 0},
                        {width, height, 1u}};
-  vkCmdCopyImage(cmdbuf, m_vram_texture.GetImage(), m_vram_texture.GetLayout(), m_vram_texture.GetImage(),
+  vkCmdCopyImage(cmdbuf, m_vram_read_texture.GetImage(), m_vram_read_texture.GetLayout(), m_vram_texture.GetImage(),
                  m_vram_texture.GetLayout(), 1, &ic);
 
+  m_vram_read_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
   m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 }
 
@@ -4091,6 +4128,33 @@ void GPU_HW_Vulkan::ClearDepthBuffer()
   EndRenderPass();
 
   VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
+  if (m_vram_depth_texture.GetSamples() > VK_SAMPLE_COUNT_1_BIT)
+  {
+    const VkRenderPass clear_depth_rp = g_vulkan_context->GetRenderPass(
+      VK_FORMAT_UNDEFINED, m_vram_depth_texture.GetFormat(), m_vram_depth_texture.GetSamples(),
+      VK_ATTACHMENT_LOAD_OP_CLEAR);
+    if (clear_depth_rp != VK_NULL_HANDLE)
+    {
+      m_vram_depth_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+      VkClearValue clear_value = {};
+      clear_value.depthStencil = {1.0f, 0};
+      const VkRenderPassBeginInfo bi = {
+        VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+        nullptr,
+        clear_depth_rp,
+        m_vram_update_depth_framebuffer,
+        {{0, 0}, {m_vram_depth_texture.GetWidth(), m_vram_depth_texture.GetHeight()}},
+        1u,
+        &clear_value};
+      vkCmdBeginRenderPass(cmdbuf, &bi, VK_SUBPASS_CONTENTS_INLINE);
+      vkCmdEndRenderPass(cmdbuf);
+      m_current_render_pass = VK_NULL_HANDLE;
+      InvalidateBatchState();
+      m_last_depth_z = 1.0f;
+      return;
+    }
+  }
+
   m_vram_depth_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
   static const VkClearDepthStencilValue cds = {1.0f, 0};
