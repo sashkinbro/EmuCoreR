@@ -32,12 +32,9 @@ val feedbackEndpoint = localProperty("emucorex.feedback.endpoint").orEmpty()
 val feedbackApiKey = localProperty("emucorex.feedback.apiKey").orEmpty()
 val emucorerCmakeVersion = "3.30.5"
 val emucorerNdkVersion = "29.0.14206865"
-val featureKey = localProperty("emucorex.features.key").orEmpty()
 val featureKeyDigest = localProperty("emucorex.features.key")
     ?.let { sha256Hex("emucorex-features-v1:$it") }
     .orEmpty()
-val catalogWorkerUrl = localProperty("emucorex.catalog.workerUrl")
-    ?: "https://emucorex-catalog.kyivstar19971502.workers.dev"
 val multiplayerSignalingUrl = "https://emucorex-multiplayer.kyivstar19971502.workers.dev"
 val multiplayerClientCode = "ecx-mp-v1-7H4K9M2Q"
 val discordApplicationId = "1536775623287115786"
@@ -82,9 +79,7 @@ android {
 
         buildConfigField("String", "FEEDBACK_ENDPOINT", buildConfigString(feedbackEndpoint))
         buildConfigField("String", "FEEDBACK_API_KEY", buildConfigString(feedbackApiKey))
-        buildConfigField("String", "FEATURE_KEY", buildConfigString(featureKey))
         buildConfigField("String", "FEATURE_KEY_DIGEST", buildConfigString(featureKeyDigest))
-        buildConfigField("String", "CATALOG_WORKER_URL", buildConfigString(catalogWorkerUrl))
         buildConfigField("String", "MULTIPLAYER_SIGNALING_URL", buildConfigString(multiplayerSignalingUrl))
         buildConfigField("String", "MULTIPLAYER_CLIENT_CODE", buildConfigString(multiplayerClientCode))
         buildConfigField("long", "DISCORD_APPLICATION_ID", "${discordApplicationId}L")

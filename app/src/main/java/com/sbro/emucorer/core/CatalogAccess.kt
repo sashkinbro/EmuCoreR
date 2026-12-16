@@ -1,44 +1,83 @@
 package com.sbro.emucorer.core
 
-import android.content.Context
-import com.sbro.emucorer.BuildConfig
-import java.net.HttpURLConnection
+import java.net.URI
 
+/**
+ * Where the cheat and texture catalogs live.
+ *
+ * Both repositories are public, so the app reads them straight from GitHub and
+ * falls back to mirrors when GitHub is slow or blocked. Older builds went
+ * through a Cloudflare worker; [normalizeLegacyUrl] turns any URL saved by
+ * those builds (a paused texture download) back into the direct one.
+ */
 object CatalogAccess {
-    private const val CHEAT_REPO_PREFIX =
-        "https://raw.githubusercontent.com/sashkinbro/EmuCoreR-Cheat/"
+    private const val OWNER = "sashkinbro"
+    private const val CHEAT_REPO = "EmuCoreR-Cheat"
+    private const val TEXTURE_REPO = "EmuCoreR-Textures"
+    private const val BRANCH = "main"
+
+    private const val RAW_HOST = "https://raw.githubusercontent.com/"
+    private const val RAW_HOST_PREFIX = "$RAW_HOST$OWNER/"
+    private const val CHEAT_REPO_PREFIX = "$RAW_HOST_PREFIX$CHEAT_REPO/"
     private const val TEXTURE_RELEASE_PREFIX =
-        "https://github.com/sashkinbro/EmuCoreR-Textures/releases/download/"
+        "https://github.com/$OWNER/$TEXTURE_REPO/releases/download/"
 
-    val workerBaseUrl: String
-        get() = BuildConfig.CATALOG_WORKER_URL.trim().trimEnd('/')
+    private const val LEGACY_WORKER_HOST_PREFIX = "emucorex-catalog."
+    private const val LEGACY_WORKER_HOST_SUFFIX = ".workers.dev"
+    private const val LEGACY_CHEAT_FILE_PATH = "/v1/cheats/file/"
+    private const val LEGACY_TEXTURE_ASSET_PATH = "/v1/textures/asset/"
 
-    val isConfigured: Boolean
-        get() = workerBaseUrl.startsWith("https://")
+    fun textureCatalogUrls(): List<String> = repoFileMirrors(TEXTURE_REPO, "textures.json")
 
-    fun textureCatalogUrls(): List<String> = catalogUrls("textures/catalog.json")
+    fun cheatCatalogUrls(): List<String> = repoFileMirrors(CHEAT_REPO, "cheats.json")
 
-    fun cheatCatalogUrls(): List<String> = catalogUrls("cheats/catalog.json")
+    /**
+     * The URLs to try, in order, for one file of a public repository: GitHub's
+     * raw host, then github.com's own raw route, then jsDelivr. Statically is
+     * left out on purpose: it truncates large files such as the cheat catalog.
+     */
+    private fun repoFileMirrors(repo: String, path: String): List<String> = listOf(
+        "$RAW_HOST_PREFIX$repo/$BRANCH/$path",
+        "https://github.com/$OWNER/$repo/raw/$BRANCH/$path",
+        "https://cdn.jsdelivr.net/gh/$OWNER/$repo@$BRANCH/$path"
+    )
 
-    fun authorize(connection: HttpURLConnection, context: Context, url: String) {
-        if (!isConfigured || !url.startsWith("$workerBaseUrl/")) return
-        val key = BuildConfig.FEATURE_KEY
-        if (key.isBlank() || !FeatureGate.hasValidKey()) return
-        connection.setRequestProperty("X-EmuCoreR-Key", key)
-        connection.setRequestProperty("X-EmuCoreR-Package", context.packageName)
+    /**
+     * Mirrors for a cheat file referenced by the catalog. Most entries point at
+     * raw.githubusercontent.com (our repository or a pinned commit of a public
+     * cheat database); those get github.com's raw route and jsDelivr as
+     * fallbacks. Any other URL is returned as it is.
+     */
+    fun cheatFileUrls(url: String): List<String> {
+        val direct = normalizeLegacyUrl(url)
+        if (!direct.startsWith(RAW_HOST)) return listOf(direct)
+        val segments = direct.removePrefix(RAW_HOST).split('/', limit = 4)
+        if (segments.size < 4 || segments.any(String::isEmpty)) return listOf(direct)
+        val (owner, repo, ref, path) = segments
+        return listOf(
+            direct,
+            "https://github.com/$owner/$repo/raw/$ref/$path",
+            "https://cdn.jsdelivr.net/gh/$owner/$repo@$ref/$path"
+        )
     }
 
-    fun rewriteDownloadUrl(url: String): String {
-        if (!isConfigured) return url
-        if (url.startsWith(CHEAT_REPO_PREFIX)) {
-            return "$workerBaseUrl/v1/cheats/file/" + url.removePrefix(CHEAT_REPO_PREFIX)
+    /** Maps a URL of the retired catalog worker back to its GitHub source. */
+    fun normalizeLegacyUrl(url: String): String {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return url
+        val host = uri.host?.lowercase() ?: return url
+        if (!uri.scheme.equals("https", ignoreCase = true) ||
+            !host.startsWith(LEGACY_WORKER_HOST_PREFIX) ||
+            !host.endsWith(LEGACY_WORKER_HOST_SUFFIX)
+        ) {
+            return url
         }
-        if (url.startsWith(TEXTURE_RELEASE_PREFIX)) {
-            return "$workerBaseUrl/v1/textures/asset/" + url.removePrefix(TEXTURE_RELEASE_PREFIX)
+        val path = uri.rawPath ?: return url
+        return when {
+            path.startsWith(LEGACY_CHEAT_FILE_PATH) ->
+                CHEAT_REPO_PREFIX + path.removePrefix(LEGACY_CHEAT_FILE_PATH)
+            path.startsWith(LEGACY_TEXTURE_ASSET_PATH) ->
+                TEXTURE_RELEASE_PREFIX + path.removePrefix(LEGACY_TEXTURE_ASSET_PATH)
+            else -> url
         }
-        return url
     }
-
-    private fun catalogUrls(path: String): List<String> =
-        if (isConfigured) listOf("$workerBaseUrl/v1/$path") else emptyList()
 }

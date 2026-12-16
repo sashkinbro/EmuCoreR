@@ -83,7 +83,17 @@ class RemoteContentCatalogRepository(context: Context) {
 
     fun downloadCheatText(pack: RemoteCheatPack): String {
         require(pack.downloadUrl.isHttpsUrl()) { "Cheat download must use HTTPS" }
-        val bytes = fetchBytes(pack.downloadUrl, MAX_CHEAT_BYTES)
+        var lastError: Throwable? = null
+        for (url in CatalogAccess.cheatFileUrls(pack.downloadUrl)) {
+            val result = runCatching { parseCheatText(fetchBytes(url, MAX_CHEAT_BYTES)) }
+            result.getOrNull()?.let { return it }
+            lastError = result.exceptionOrNull()
+            Log.w(TAG, "Cheat download failed for $url", lastError)
+        }
+        throw lastError ?: IOException("Cheat download failed")
+    }
+
+    private fun parseCheatText(bytes: ByteArray): String {
         val text = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
         require(
             text.lineSequence().any { line ->
@@ -184,7 +194,7 @@ class RemoteContentCatalogRepository(context: Context) {
                     authors = item.stringList("authors").filter(String::isNotBlank),
                     credits = item.string("credits"),
                     description = item.string("description"),
-                    downloadUrl = CatalogAccess.rewriteDownloadUrl(item.requiredString("downloadUrl").requireHttps()),
+                    downloadUrl = item.requiredString("downloadUrl").requireHttps(),
                     sourceUrl = item.requiredString("sourceUrl").requireHttps(),
                     license = item.string("license"),
                     sizeBytes = item.long("sizeBytes"),
@@ -194,7 +204,7 @@ class RemoteContentCatalogRepository(context: Context) {
                     parts = item.array("parts").map { partElement ->
                         val part = partElement.jsonObject
                         RemoteTexturePart(
-                            downloadUrl = CatalogAccess.rewriteDownloadUrl(part.requiredString("downloadUrl").requireHttps()),
+                            downloadUrl = part.requiredString("downloadUrl").requireHttps(),
                             sizeBytes = part.long("sizeBytes"),
                             sha256 = part.requiredString("sha256").uppercase(Locale.US)
                         )
@@ -228,7 +238,7 @@ class RemoteContentCatalogRepository(context: Context) {
                     crc = item.string("crc").uppercase(Locale.US),
                     authors = item.stringList("authors").filter(String::isNotBlank),
                     description = item.string("description"),
-                    downloadUrl = CatalogAccess.rewriteDownloadUrl(item.requiredString("downloadUrl").requireHttps()),
+                    downloadUrl = item.requiredString("downloadUrl").requireHttps(),
                     sourceUrl = item.requiredString("sourceUrl").requireHttps(),
                     sourceName = item.requiredString("sourceName"),
                     license = item.string("license"),
@@ -273,7 +283,6 @@ class RemoteContentCatalogRepository(context: Context) {
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("Accept", "application/json, application/octet-stream, text/plain, */*")
         connection.setRequestProperty("User-Agent", "EmuCoreR-Android")
-        CatalogAccess.authorize(connection, appContext, url)
         connection.connect()
         if (connection.responseCode !in 200..299) {
             val code = connection.responseCode

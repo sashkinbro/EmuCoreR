@@ -374,7 +374,6 @@ class TextureDownloadWorker(
                 setRequestProperty("Accept-Encoding", "identity")
                 setRequestProperty("User-Agent", "EmuCoreR-Android")
                 if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
-                CatalogAccess.authorize(this, applicationContext, next.toString())
             }
             try {
                 connection.connect()
@@ -603,7 +602,7 @@ internal object TextureDownloadStore {
                 packName = json.getString("packName"),
                 version = json.getString("version"),
                 serial = json.getString("serial"),
-                downloadUrl = json.getString("downloadUrl"),
+                downloadUrl = CatalogAccess.normalizeLegacyUrl(json.getString("downloadUrl")),
                 sha256 = json.getString("sha256"),
                 totalBytes = json.getLong("totalBytes"),
                 downloadedBytes = json.optLong("downloadedBytes", 0L),
@@ -616,7 +615,7 @@ internal object TextureDownloadStore {
                     (0 until array.length()).map { index ->
                         val part = array.getJSONObject(index)
                         RemoteTexturePart(
-                            downloadUrl = part.getString("downloadUrl"),
+                            downloadUrl = CatalogAccess.normalizeLegacyUrl(part.getString("downloadUrl")),
                             sizeBytes = part.getLong("sizeBytes"),
                             sha256 = part.getString("sha256")
                         )
