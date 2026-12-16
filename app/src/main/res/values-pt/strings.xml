@@ -2733,4 +2733,29 @@
     <string name="game_screenshot">Captura</string>
     <string name="game_screenshot_failed">Não foi possível salvar a captura</string>
     <string name="game_screenshot_saved">Captura salva em Pictures/EmuCoreR</string>
+    <string name="formats_overview_title">Formatos de Jogo</string>
+    <string name="formats_overview_body">O EmuCoreR suporta os principais formatos de imagem usados para jogos de PlayStation.</string>
+    <string name="detail_comment_device">Dispositivo</string>
+    <string name="detail_comment_placeholder">Escrever um comentário</string>
+    <string name="detail_comment_post">Publicar comentário</string>
+    <string name="detail_comment_unknown_user">Jogador</string>
+    <string name="detail_comments">Comentários da comunidade</string>
+    <string name="detail_comments_empty">Ainda não há comentários para este jogo.</string>
+    <string name="detail_comments_error">Os comentários estão temporariamente indisponíveis.</string>
+    <string name="detail_comments_load_more">Carregar mais 3</string>
+    <string name="detail_comments_loading">Carregando comentários…</string>
+    <string name="emulation_help_auto_save">Salva o estado atual do jogo no slot de salvamento automático em intervalos regulares enquanto você joga. Isso protege o progresso em sessões longas, mas cada salvamento grava no armazenamento e pode causar uma breve travada em aparelhos lentos. Ative se não puder salvar manualmente com frequência; deixe desligado se usar os salvamentos normais.</string>
+    <string name="emulation_help_auto_save_interval">Define de quanto em quanto tempo o salvamento automático é executado, em minutos (1–999). Intervalos curtos protegem mais progresso, mas gravam com mais frequência e podem causar pequenas travadas; intervalos longos poupam o aparelho e a bateria, mas você pode perder mais avanço se o app fechar.</string>
+    <string name="settings_gamepad_external_player_one">Preferir controle externo para o Jogador 1</string>
+    <string name="settings_gamepad_external_player_one_desc">Atribuir um controle Bluetooth ou USB ao Jogador 1 antes dos controles integrados do portátil</string>
+    <string name="settings_gamepad_left_stick_anti_deadzone">Anti-zona morta do analógico esquerdo</string>
+    <string name="settings_gamepad_left_stick_curve">Curva do analógico esquerdo</string>
+    <string name="settings_gamepad_left_stick_negative_deadzone">Zona morta negativa do analógico esquerdo</string>
+    <string name="settings_gamepad_right_stick_anti_deadzone">Anti-zona morta do analógico direito</string>
+    <string name="settings_gamepad_right_stick_curve">Curva do analógico direito</string>
+    <string name="settings_gamepad_right_stick_negative_deadzone">Zona morta negativa do analógico direito</string>
+    <string name="settings_help_gamepad_external_player_one">Mantenha ativado ao conectar um portátil à TV: o controle Bluetooth ou USB externo se torna automaticamente o Jogador 1, enquanto os controles integrados passam para o Jogador 2. Desative se quiser manter os controles integrados como Jogador 1 no multijogador local.</string>
+    <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Define o menor valor enviado assim que o analógico sai da zona morta. Aumente para jogos cuja própria zona morta ignora inclinações leves, para o movimento começar imediatamente em vez de chegar atrasado. 0% está desligado.</string>
+    <string name="settings_help_gamepad_stick_curve" formatted="false">Define a rapidez com que a saída do analógico aumenta com o curso. 100% é linear; acima de 100% dá controle mais fino perto do centro para dirigir ou mirar com precisão, abaixo de 100% reage mais rápido a inclinações pequenas.</string>
+    <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Amplia pequenos movimentos do analógico antes da aplicação da zona morta, então o analógico sai da zona morta mais cedo e a direção ou a mira reage antes. Aumente se um jogo ou controle tiver uma zona morta grande própria; 0% mantém a resposta padrão.</string>
 </resources>

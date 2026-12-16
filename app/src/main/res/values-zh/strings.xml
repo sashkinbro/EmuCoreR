@@ -2732,4 +2732,29 @@
     <string name="game_screenshot">截图</string>
     <string name="game_screenshot_failed">无法保存截图</string>
     <string name="game_screenshot_saved">截图已保存到 Pictures/EmuCoreR</string>
+    <string name="formats_overview_title">遊戲格式</string>
+    <string name="formats_overview_body">EmuCoreR 支援 PlayStation 遊戲使用的主要映像檔格式。</string>
+    <string name="detail_comment_device">设备</string>
+    <string name="detail_comment_placeholder">写评论</string>
+    <string name="detail_comment_post">发表评论</string>
+    <string name="detail_comment_unknown_user">玩家</string>
+    <string name="detail_comments">社区评论</string>
+    <string name="detail_comments_empty">此游戏暂无评论。</string>
+    <string name="detail_comments_error">评论暂时不可用。</string>
+    <string name="detail_comments_load_more">再加载 3 条</string>
+    <string name="detail_comments_loading">正在加载评论…</string>
+    <string name="emulation_help_auto_save">遊玩時每隔一段時間將目前遊戲狀態存入自動存檔欄位。這能在長時間遊玩中保護進度，但每次存檔都會寫入儲存空間，較慢的裝置可能出現短暫卡頓。若無法經常手動存檔可開啟；若使用一般存檔狀態則保持關閉。</string>
+    <string name="emulation_help_auto_save_interval">設定自動存檔的執行間隔（分鐘，1–999）。間隔越短越能保護進度，但寫入儲存空間越頻繁，可能造成短暫卡頓；間隔越長對裝置與電池越友善，但應用程式突然關閉時可能損失更多進度。</string>
+    <string name="settings_gamepad_external_player_one">优先将外接手柄设为玩家 1</string>
+    <string name="settings_gamepad_external_player_one_desc">优先于掌机内置控制，将 Bluetooth 或 USB 手柄分配给玩家 1</string>
+    <string name="settings_gamepad_left_stick_anti_deadzone">左摇杆反死区</string>
+    <string name="settings_gamepad_left_stick_curve">左摇杆曲线</string>
+    <string name="settings_gamepad_left_stick_negative_deadzone">左摇杆负死区</string>
+    <string name="settings_gamepad_right_stick_anti_deadzone">右摇杆反死区</string>
+    <string name="settings_gamepad_right_stick_curve">右摇杆曲线</string>
+    <string name="settings_gamepad_right_stick_negative_deadzone">右摇杆负死区</string>
+    <string name="settings_help_gamepad_external_player_one">将掌机连接到电视时请保持开启：外接 Bluetooth 或 USB 手柄会自动成为玩家 1，内置控制则移至玩家 2。如果本地多人游戏需要内置控制保持为玩家 1，请关闭此选项。</string>
+    <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">设置摇杆离开死区后发送的最小输出值。对于自身死区会忽略轻微倾斜的游戏，调高此值可让移动立即开始而不是延迟触发。0% 为关闭。</string>
+    <string name="settings_help_gamepad_stick_curve" formatted="false">调整摇杆输出随行程上升的速度。100% 为线性；高于 100% 时中心附近控制更精细，便于精准转向或瞄准；低于 100% 时对小幅倾斜反应更快。</string>
+    <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">在应用死区前放大摇杆的微小移动，使摇杆更早离开死区，转向或瞄准响应更快。当游戏或手柄自身死区较大时调高；0% 保持标准响应。</string>
 </resources>

@@ -2733,4 +2733,29 @@
     <string name="game_screenshot">Capture</string>
     <string name="game_screenshot_failed">Impossible d’enregistrer la capture</string>
     <string name="game_screenshot_saved">Capture enregistrée dans Pictures/EmuCoreR</string>
+    <string name="formats_overview_title">Formats de jeux</string>
+    <string name="formats_overview_body">EmuCoreR prend en charge les principaux formats d\'image utilisés pour les jeux PlayStation.</string>
+    <string name="detail_comment_device">Appareil</string>
+    <string name="detail_comment_placeholder">Écrire un commentaire</string>
+    <string name="detail_comment_post">Publier le commentaire</string>
+    <string name="detail_comment_unknown_user">Joueur</string>
+    <string name="detail_comments">Commentaires de la communauté</string>
+    <string name="detail_comments_empty">Aucun commentaire pour ce jeu pour le moment.</string>
+    <string name="detail_comments_error">Les commentaires sont temporairement indisponibles.</string>
+    <string name="detail_comments_load_more">Charger 3 de plus</string>
+    <string name="detail_comments_loading">Chargement des commentaires…</string>
+    <string name="emulation_help_auto_save">Enregistre régulièrement l’état de la partie dans l’emplacement d’auto-sauvegarde pendant que vous jouez. Cela protège la progression lors de longues sessions, mais chaque sauvegarde écrit sur le stockage et peut provoquer un léger micro-freeze sur les appareils lents. Activez-le si vous ne pouvez pas sauvegarder souvent ; laissez-le désactivé si vous utilisez les sauvegardes classiques.</string>
+    <string name="emulation_help_auto_save_interval">Définit la fréquence de l’auto-sauvegarde, en minutes (1–999). Des intervalles courts protègent davantage de progression, mais écrivent plus souvent sur le stockage et peuvent causer de légers micro-freezes ; des intervalles longs ménagent l’appareil et la batterie, mais vous pouvez perdre plus de progression si l’application se ferme.</string>
+    <string name="settings_gamepad_external_player_one">Priorité à la manette externe pour le joueur 1</string>
+    <string name="settings_gamepad_external_player_one_desc">Attribuer une manette Bluetooth ou USB au joueur 1 avant les commandes intégrées de la console portable</string>
+    <string name="settings_gamepad_left_stick_anti_deadzone">Anti-zone morte du stick gauche</string>
+    <string name="settings_gamepad_left_stick_curve">Courbe du stick gauche</string>
+    <string name="settings_gamepad_left_stick_negative_deadzone">Zone morte négative du stick gauche</string>
+    <string name="settings_gamepad_right_stick_anti_deadzone">Anti-zone morte du stick droit</string>
+    <string name="settings_gamepad_right_stick_curve">Courbe du stick droit</string>
+    <string name="settings_gamepad_right_stick_negative_deadzone">Zone morte négative du stick droit</string>
+    <string name="settings_help_gamepad_external_player_one">Laissez cette option activée lorsque vous connectez une console portable au téléviseur : la manette Bluetooth ou USB externe devient automatiquement le joueur 1 et les commandes intégrées passent au joueur 2. Désactivez-la si vous souhaitez conserver les commandes intégrées pour le joueur 1 en multijoueur local.</string>
+    <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Définit la plus petite valeur envoyée dès que le stick quitte la zone morte. Augmentez-la pour les jeux dont la zone morte ignore les légers inclinaisons, afin que le mouvement démarre immédiatement au lieu d\'arriver tard. 0 % désactive.</string>
+    <string name="settings_help_gamepad_stick_curve" formatted="false">Définit la vitesse à laquelle la sortie du stick augmente avec la course. 100 % est linéaire ; au-dessus de 100 %, le contrôle près du centre est plus fin pour diriger ou viser précisément, en dessous de 100 %, la réaction aux petits mouvements est plus rapide.</string>
+    <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Étend les petits mouvements du stick avant l\'application de la zone morte : le stick sort plus tôt de la zone morte et la direction ou la visée réagit plus tôt. Augmentez-la si un jeu ou une manette a une grande zone morte intégrée ; 0 % conserve la réponse standard.</string>
 </resources>

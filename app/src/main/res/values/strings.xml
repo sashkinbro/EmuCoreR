@@ -2764,4 +2764,29 @@
     <string name="game_screenshot">Screenshot</string>
     <string name="game_screenshot_failed">Couldn’t save the screenshot</string>
     <string name="game_screenshot_saved">Screenshot saved to Pictures/EmuCoreR</string>
+    <string name="formats_overview_title">Game Formats</string>
+    <string name="formats_overview_body">EmuCoreR supports the main image formats used for PlayStation games.</string>
+    <string name="detail_comment_device">Device</string>
+    <string name="detail_comment_placeholder">Write a comment</string>
+    <string name="detail_comment_post">Post comment</string>
+    <string name="detail_comment_unknown_user">Player</string>
+    <string name="detail_comments">Community comments</string>
+    <string name="detail_comments_empty">No comments for this game yet.</string>
+    <string name="detail_comments_error">Comments are temporarily unavailable.</string>
+    <string name="detail_comments_load_more">Load 3 more</string>
+    <string name="detail_comments_loading">Loading comments…</string>
+    <string name="emulation_help_auto_save">Periodically saves the current game state to the auto-save slot while you play. It protects progress during long sessions, but each save writes to storage and may cause a brief hitch on slower devices. Enable it when you cannot save manually often; leave it off if you rely on regular save states.</string>
+    <string name="emulation_help_auto_save_interval">Sets how often the auto-save runs, in minutes (1-999). Shorter intervals protect more progress but write to storage more often and can add small hitches; longer intervals are lighter on the device and battery, but you may lose more play time if the app closes unexpectedly.</string>
+    <string name="settings_gamepad_external_player_one">Prefer External Controller for Player 1</string>
+    <string name="settings_gamepad_external_player_one_desc">Assign a Bluetooth or USB controller to Player 1 ahead of built-in handheld controls</string>
+    <string name="settings_gamepad_left_stick_anti_deadzone">Left Stick Anti-Deadzone</string>
+    <string name="settings_gamepad_left_stick_curve">Left Stick Curve</string>
+    <string name="settings_gamepad_left_stick_negative_deadzone">Left Stick Negative Deadzone</string>
+    <string name="settings_gamepad_right_stick_anti_deadzone">Right Stick Anti-Deadzone</string>
+    <string name="settings_gamepad_right_stick_curve">Right Stick Curve</string>
+    <string name="settings_gamepad_right_stick_negative_deadzone">Right Stick Negative Deadzone</string>
+    <string name="settings_help_gamepad_external_player_one">Keep this enabled when connecting a handheld to a TV: an external Bluetooth or USB controller becomes Player 1 automatically, while the built-in controls move to Player 2. Disable it when you want the handheld controls to remain Player 1 for local multiplayer.</string>
+    <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Sets the smallest output sent once the stick leaves the deadzone. Raise it for games whose own deadzone ignores gentle tilts, so movement starts immediately instead of jumping in late. 0% is off.</string>
+    <string name="settings_help_gamepad_stick_curve" formatted="false">Shapes how quickly stick output rises with travel. 100% is linear; above 100% gives finer control near center for precise steering or aiming, below 100% reacts faster at small tilts.</string>
+    <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Expands small stick movements before the deadzone is applied, so the stick leaves the deadzone sooner and steering or aiming reacts earlier. Raise it when a game or controller has a large built-in deadzone; 0% keeps the standard response.</string>
 </resources>

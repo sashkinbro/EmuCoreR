@@ -2754,4 +2754,29 @@
     <string name="game_screenshot">Snímek</string>
     <string name="game_screenshot_failed">Snímek se nepodařilo uložit</string>
     <string name="game_screenshot_saved">Snímek uložen do Pictures/EmuCoreR</string>
+    <string name="formats_overview_title">Formáty her</string>
+    <string name="formats_overview_body">EmuCoreR podporuje hlavní formáty obrazů používané pro hry na PlayStation.</string>
+    <string name="detail_comment_device">Zařízení</string>
+    <string name="detail_comment_placeholder">Napsat komentář</string>
+    <string name="detail_comment_post">Odeslat komentář</string>
+    <string name="detail_comment_unknown_user">Hráč</string>
+    <string name="detail_comments">Komentáře komunity</string>
+    <string name="detail_comments_empty">Zatím žádné komentáře k této hře.</string>
+    <string name="detail_comments_error">Komentáře jsou dočasně nedostupné.</string>
+    <string name="detail_comments_load_more">Načíst další 3</string>
+    <string name="detail_comments_loading">Načítání komentářů…</string>
+    <string name="emulation_help_auto_save">V pravidelných intervalech ukládá aktuální stav hry do slotu automatického ukládání. Chrání postup v dlouhých sezeních, ale každé uložení zapisuje na úložiště a na pomalejších zařízeních může krátce škubnout. Zapněte, pokud nemůžete často ukládat ručně; ponechte vypnuté, pokud používáte běžné uložené pozice.</string>
+    <string name="emulation_help_auto_save_interval">Určuje, jak často se automatické ukládání spouští, v minutách (1–999). Kratší intervaly chrání více postupu, ale častěji zapisují na úložiště a mohou způsobit drobné škubání; delší šetří zařízení i baterii, ale při neočekávaném zavření aplikace můžete ztratit více.</string>
+    <string name="settings_gamepad_external_player_one">Upřednostnit externí ovladač pro hráče 1</string>
+    <string name="settings_gamepad_external_player_one_desc">Přiřadit ovladač Bluetooth nebo USB hráči 1 před vestavěným ovládáním handheldu</string>
+    <string name="settings_gamepad_left_stick_anti_deadzone">Anti-mrtvá zóna levé páčky</string>
+    <string name="settings_gamepad_left_stick_curve">Křivka levé páčky</string>
+    <string name="settings_gamepad_left_stick_negative_deadzone">Negativní mrtvá zóna levé páčky</string>
+    <string name="settings_gamepad_right_stick_anti_deadzone">Anti-mrtvá zóna pravé páčky</string>
+    <string name="settings_gamepad_right_stick_curve">Křivka pravé páčky</string>
+    <string name="settings_gamepad_right_stick_negative_deadzone">Negativní mrtvá zóna pravé páčky</string>
+    <string name="settings_help_gamepad_external_player_one">Při připojení handheldu k televizi ponechte zapnuto: externí ovladač Bluetooth nebo USB se automaticky stane hráčem 1 a vestavěné ovládání se přesune na hráče 2. Vypněte, pokud má při místní hře pro více hráčů zůstat hráčem 1 vestavěné ovládání.</string>
+    <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Nastavuje nejmenší hodnotu odesílanou, jakmile páčka opustí mrtvou zónu. Zvyšte u her, jejichž vlastní mrtvá zóna ignoruje jemné náklony, aby pohyb začal okamžitě místo pozdního nástupu. 0 % je vypnuto.</string>
+    <string name="settings_help_gamepad_stick_curve" formatted="false">Určuje, jak rychle výstup páčky roste s výchylkou. 100 % je lineární; nad 100 % dává jemnější kontrolu u středu pro přesné řízení či míření, pod 100 % reaguje rychleji na malé výchylky.</string>
+    <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Rozšiřuje malé pohyby páčky před uplatněním mrtvé zóny, takže páčka opustí mrtvou zónu dříve a řízení či míření reaguje rychleji. Zvyšte, pokud má hra nebo ovladač velkou vlastní mrtvou zónu; 0 % zachová standardní odezvu.</string>
 </resources>

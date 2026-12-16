@@ -2731,4 +2731,29 @@
     <string name="game_screenshot">Görüntü al</string>
     <string name="game_screenshot_failed">Ekran görüntüsü kaydedilemedi</string>
     <string name="game_screenshot_saved">Ekran görüntüsü Pictures/EmuCoreR klasörüne kaydedildi</string>
+    <string name="formats_overview_title">Oyun Formatları</string>
+    <string name="formats_overview_body">EmuCoreR, PlayStation oyunları için kullanılan ana imaj formatlarını destekler.</string>
+    <string name="detail_comment_device">Cihaz</string>
+    <string name="detail_comment_placeholder">Yorum yaz</string>
+    <string name="detail_comment_post">Yorumu gönder</string>
+    <string name="detail_comment_unknown_user">Oyuncu</string>
+    <string name="detail_comments">Topluluk yorumları</string>
+    <string name="detail_comments_empty">Bu oyun için henüz yorum yok.</string>
+    <string name="detail_comments_error">Yorumlar geçici olarak kullanılamıyor.</string>
+    <string name="detail_comments_load_more">3 tane daha yükle</string>
+    <string name="detail_comments_loading">Yorumlar yükleniyor…</string>
+    <string name="emulation_help_auto_save">Oynarken mevcut oyun durumunu belirli aralıklarla otomatik kayıt yuvasına kaydeder. Uzun oturumlarda ilerlemeyi korur, ancak her kayıt depolamaya yazılır ve yavaş cihazlarda kısa bir takılmaya neden olabilir. Sık manuel kayıt yapamıyorsanız açın; normal kayıt durumlarını kullanıyorsanız kapalı bırakın.</string>
+    <string name="emulation_help_auto_save_interval">Otomatik kaydın ne sıklıkla çalışacağını dakika cinsinden ayarlar (1–999). Kısa aralıklar daha çok ilerlemeyi korur ama depolamaya daha sık yazar ve küçük takılmalara yol açabilir; uzun aralıklar cihazı ve pili daha az yorar, ancak uygulama beklenmedik şekilde kapanırsa daha fazla ilerleme kaybedebilirsiniz.</string>
+    <string name="settings_gamepad_external_player_one">Oyuncu 1 için Harici Kumandaya Öncelik Ver</string>
+    <string name="settings_gamepad_external_player_one_desc">Bluetooth veya USB kumandayı dahili el konsolu kontrollerinden önce Oyuncu 1 olarak ata</string>
+    <string name="settings_gamepad_left_stick_anti_deadzone">Sol Çubuk Anti-Ölü Bölge</string>
+    <string name="settings_gamepad_left_stick_curve">Sol Çubuk Eğrisi</string>
+    <string name="settings_gamepad_left_stick_negative_deadzone">Sol Çubuk Negatif Ölü Bölge</string>
+    <string name="settings_gamepad_right_stick_anti_deadzone">Sağ Çubuk Anti-Ölü Bölge</string>
+    <string name="settings_gamepad_right_stick_curve">Sağ Çubuk Eğrisi</string>
+    <string name="settings_gamepad_right_stick_negative_deadzone">Sağ Çubuk Negatif Ölü Bölge</string>
+    <string name="settings_help_gamepad_external_player_one">El konsolunu TV\'ye bağlarken bunu açık tutun: harici Bluetooth veya USB kumanda otomatik olarak Oyuncu 1 olur, dahili kontroller ise Oyuncu 2\'ye geçer. Yerel çok oyunculu modda dahili kontrollerin Oyuncu 1 olarak kalmasını istiyorsanız kapatın.</string>
+    <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Çubuk ölü bölgeden çıktığında gönderilen en küçük değeri belirler. Kendi ölü bölgesi hafif eğimleri yok sayan oyunlarda artırın; böylece hareket geç başlamak yerine hemen başlar. %0 kapalıdır.</string>
+    <string name="settings_help_gamepad_stick_curve" formatted="false">Çubuk çıkışının hareketle ne kadar hızlı arttığını belirler. %100 doğrusaldır; %100 üzeri hassas direksiyon veya nişan için merkeze yakın daha ince kontrol sağlar, %100 altı küçük eğimlerde daha hızlı tepki verir.</string>
+    <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Ölü bölge uygulanmadan önce küçük çubuk hareketlerini genişletir; böylece çubuk ölü bölgeden daha erken çıkar ve direksiyon veya nişan alma daha erken tepki verir. Oyunun veya kontrolcünün kendi ölü bölgesi büyükse artırın; %0 standart tepkiyi korur.</string>
 </resources>

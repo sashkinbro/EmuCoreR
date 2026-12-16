@@ -169,6 +169,8 @@ fun SupportedFormatsScreen(
                     .padding(horizontal = ScreenHorizontalPadding),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                HeroFormatsCard()
+
                 FormatGroupCard(
                     icon = Icons.Rounded.Description,
                     title = stringResource(R.string.formats_ps1_supported_title),
@@ -338,6 +340,32 @@ private fun FormatGroupCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HeroFormatsCard() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = neonShape(30.dp),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+        tonalElevation = 2.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.formats_overview_title),
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = stringResource(R.string.formats_overview_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

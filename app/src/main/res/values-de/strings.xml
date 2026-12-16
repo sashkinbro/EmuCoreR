@@ -2733,4 +2733,29 @@
     <string name="game_screenshot">Screenshot</string>
     <string name="game_screenshot_failed">Screenshot konnte nicht gespeichert werden</string>
     <string name="game_screenshot_saved">Screenshot in Pictures/EmuCoreR gespeichert</string>
+    <string name="formats_overview_title">Spieleformate</string>
+    <string name="formats_overview_body">EmuCoreR unterstützt die wichtigsten Image-Formate, die für PlayStation-Spiele verwendet werden.</string>
+    <string name="detail_comment_device">Gerät</string>
+    <string name="detail_comment_placeholder">Schreibe einen Kommentar</string>
+    <string name="detail_comment_post">Kommentar posten</string>
+    <string name="detail_comment_unknown_user">Spieler</string>
+    <string name="detail_comments">Community-Kommentare</string>
+    <string name="detail_comments_empty">Noch keine Kommentare für dieses Spiel.</string>
+    <string name="detail_comments_error">Kommentare sind vorübergehend nicht verfügbar.</string>
+    <string name="detail_comments_load_more">3 weitere laden</string>
+    <string name="detail_comments_loading">Kommentare werden geladen…</string>
+    <string name="emulation_help_auto_save">Speichert den aktuellen Spielstand in einem festen Intervall im Auto-Speicher-Slot. Das schützt Fortschritt in langen Sitzungen, aber jeder Speichervorgang schreibt auf den Datenträger und kann auf langsameren Geräten kurz ruckeln. Aktiviere es, wenn du nicht oft manuell speichern kannst; lass es aus, wenn du normale Speicherstände nutzt.</string>
+    <string name="emulation_help_auto_save_interval">Legt fest, wie oft das Auto-Speichern ausgeführt wird, in Minuten (1–999). Kürzere Intervalle sichern mehr Fortschritt, schreiben aber häufiger auf den Datenträger und können kleine Ruckler verursachen; längere Intervalle sind schonender für Gerät und Akku, kosten aber mehr Spielfortschritt, wenn die App unerwartet schließt.</string>
+    <string name="settings_gamepad_external_player_one">Externen Controller für Spieler 1 bevorzugen</string>
+    <string name="settings_gamepad_external_player_one_desc">Einen Bluetooth- oder USB-Controller vor der integrierten Handheld-Steuerung Spieler 1 zuweisen</string>
+    <string name="settings_gamepad_left_stick_anti_deadzone">Anti-Deadzone des linken Sticks</string>
+    <string name="settings_gamepad_left_stick_curve">Kurve des linken Sticks</string>
+    <string name="settings_gamepad_left_stick_negative_deadzone">Negative Deadzone des linken Sticks</string>
+    <string name="settings_gamepad_right_stick_anti_deadzone">Anti-Deadzone des rechten Sticks</string>
+    <string name="settings_gamepad_right_stick_curve">Kurve des rechten Sticks</string>
+    <string name="settings_gamepad_right_stick_negative_deadzone">Negative Deadzone des rechten Sticks</string>
+    <string name="settings_help_gamepad_external_player_one">Beim Anschluss eines Handhelds an einen Fernseher aktiviert lassen: Ein externer Bluetooth- oder USB-Controller wird automatisch Spieler 1, während die integrierte Steuerung zu Spieler 2 wechselt. Deaktivieren, wenn die integrierte Steuerung im lokalen Mehrspielermodus Spieler 1 bleiben soll.</string>
+    <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Legt den kleinsten Wert fest, der gesendet wird, sobald der Stick die Deadzone verlässt. Erhöhe ihn für Spiele, deren eigene Deadzone sanfte Neigungen ignoriert, damit Bewegung sofort beginnt statt verspätet einzusetzen. 0% ist aus.</string>
+    <string name="settings_help_gamepad_stick_curve" formatted="false">Bestimmt, wie schnell der Stick-Ausgang mit dem Weg ansteigt. 100% ist linear; über 100% ermöglicht feinere Kontrolle nahe der Mitte für präzises Lenken oder Zielen, unter 100% reagiert bei kleinen Neigungen schneller.</string>
+    <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Erweitert kleine Stick-Bewegungen, bevor die Deadzone greift. Dadurch verlässt der Stick die Deadzone früher und Lenkung oder Zielen reagiert schneller. Erhöhe den Wert, wenn ein Spiel oder Controller eine große eigene Deadzone hat; 0% lässt die Standardreaktion.</string>
 </resources>

@@ -2733,4 +2733,29 @@
     <string name="game_screenshot">Captura</string>
     <string name="game_screenshot_failed">No se pudo guardar la captura</string>
     <string name="game_screenshot_saved">Captura guardada en Pictures/EmuCoreR</string>
+    <string name="formats_overview_title">Formatos de juego</string>
+    <string name="formats_overview_body">EmuCoreR es compatible con los principales formatos de imagen utilizados para los juegos de PlayStation.</string>
+    <string name="detail_comment_device">Dispositivo</string>
+    <string name="detail_comment_placeholder">Escribe un comentario</string>
+    <string name="detail_comment_post">Publicar comentario</string>
+    <string name="detail_comment_unknown_user">Jugador</string>
+    <string name="detail_comments">Comentarios de la comunidad</string>
+    <string name="detail_comments_empty">Aún no hay comentarios para este juego.</string>
+    <string name="detail_comments_error">Los comentarios no están disponibles temporalmente.</string>
+    <string name="detail_comments_load_more">Cargar 3 más</string>
+    <string name="detail_comments_loading">Cargando comentarios…</string>
+    <string name="emulation_help_auto_save">Guarda el estado actual de la partida en la ranura de autoguardado cada cierto intervalo mientras juegas. Protege el progreso en sesiones largas, pero cada guardado escribe en el almacenamiento y puede provocar un breve tirón en dispositivos lentos. Actívalo si no puedes guardar a menudo; déjalo desactivado si usas guardados normales.</string>
+    <string name="emulation_help_auto_save_interval">Define cada cuánto se ejecuta el autoguardado, en minutos (1–999). Los intervalos cortos protegen más progreso, pero escriben más en el almacenamiento y pueden causar pequeños tirones; los largos cuidan más el dispositivo y la batería, pero puedes perder más avance si la app se cierra de golpe.</string>
+    <string name="settings_gamepad_external_player_one">Preferir mando externo para el jugador 1</string>
+    <string name="settings_gamepad_external_player_one_desc">Asignar un mando Bluetooth o USB al jugador 1 antes que los controles integrados de la consola portátil</string>
+    <string name="settings_gamepad_left_stick_anti_deadzone">Antizona muerta del stick izquierdo</string>
+    <string name="settings_gamepad_left_stick_curve">Curva del stick izquierdo</string>
+    <string name="settings_gamepad_left_stick_negative_deadzone">Zona muerta negativa del stick izquierdo</string>
+    <string name="settings_gamepad_right_stick_anti_deadzone">Antizona muerta del stick derecho</string>
+    <string name="settings_gamepad_right_stick_curve">Curva del stick derecho</string>
+    <string name="settings_gamepad_right_stick_negative_deadzone">Zona muerta negativa del stick derecho</string>
+    <string name="settings_help_gamepad_external_player_one">Déjalo activado al conectar una consola portátil al televisor: el mando Bluetooth o USB externo se convierte automáticamente en el jugador 1 y los controles integrados pasan al jugador 2. Desactívalo si quieres que los controles integrados sigan siendo el jugador 1 en el multijugador local.</string>
+    <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Define el valor más pequeño que se envía en cuanto el stick sale de la zona muerta. Súbela en juegos cuya propia zona muerta ignora inclinaciones suaves, para que el movimiento empiece de inmediato en vez de llegar tarde. 0 % está desactivado.</string>
+    <string name="settings_help_gamepad_stick_curve" formatted="false">Define con qué rapidez aumenta la salida del stick según el recorrido. 100 % es lineal; por encima de 100 % da un control más fino cerca del centro para dirigir o apuntar con precisión, y por debajo reacciona antes a inclinaciones pequeñas.</string>
+    <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Amplía los movimientos pequeños del stick antes de aplicar la zona muerta, así el stick sale antes de ella y la dirección o la puntería reaccionan más pronto. Súbela si un juego o mando tiene una zona muerta grande propia; 0 % mantiene la respuesta estándar.</string>
 </resources>

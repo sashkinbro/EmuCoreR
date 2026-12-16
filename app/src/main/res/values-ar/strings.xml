@@ -2739,4 +2739,29 @@
     <string name="game_screenshot">لقطة</string>
     <string name="game_screenshot_failed">تعذّر حفظ اللقطة</string>
     <string name="game_screenshot_saved">تم حفظ اللقطة في Pictures/EmuCoreR</string>
+    <string name="formats_overview_title">صيغ الألعاب</string>
+    <string name="formats_overview_body">يدعم EmuCoreR الصيغ الرئيسية لصور الألعاب المستخدمة لألعاب PlayStation.</string>
+    <string name="detail_comment_device">الجهاز</string>
+    <string name="detail_comment_placeholder">اكتب تعليقًا</string>
+    <string name="detail_comment_post">نشر التعليق</string>
+    <string name="detail_comment_unknown_user">لاعب</string>
+    <string name="detail_comments">تعليقات المجتمع</string>
+    <string name="detail_comments_empty">لا توجد تعليقات لهذه اللعبة حتى الآن.</string>
+    <string name="detail_comments_error">التعليقات غير متاحة مؤقتًا.</string>
+    <string name="detail_comments_load_more">تحميل 3 إضافية</string>
+    <string name="detail_comments_loading">جاري تحميل التعليقات…</string>
+    <string name="emulation_help_auto_save">يحفظ حالة اللعبة الحالية في خانة الحفظ التلقائي على فترات منتظمة أثناء اللعب. يحمي التقدم في الجلسات الطويلة، لكن كل حفظ يكتب على التخزين وقد يسبب تعليقًا قصيرًا على الأجهزة البطيئة. فعّله إذا لم تستطع الحفظ اليدوي كثيرًا؛ واتركه معطّلًا إذا كنت تعتمد على حفظ الحالة العادي.</string>
+    <string name="emulation_help_auto_save_interval">يحدد عدد الدقائق بين كل حفظ تلقائي وآخر (1–999). الفترات القصيرة تحمي تقدمًا أكبر لكنها تكتب على التخزين أكثر وقد تسبب تعليقًا بسيطًا؛ الفترات الطويلة أخف على الجهاز والبطارية، لكنك قد تخسر تقدمًا أكبر إذا أُغلق التطبيق فجأة.</string>
+    <string name="settings_gamepad_external_player_one">تفضيل وحدة التحكم الخارجية للاعب 1</string>
+    <string name="settings_gamepad_external_player_one_desc">تعيين وحدة تحكم Bluetooth أو USB للاعب 1 قبل عناصر التحكم المدمجة في الجهاز المحمول</string>
+    <string name="settings_gamepad_left_stick_anti_deadzone">المنطقة الميتة المضادة للعصا اليسرى</string>
+    <string name="settings_gamepad_left_stick_curve">منحنى العصا اليسرى</string>
+    <string name="settings_gamepad_left_stick_negative_deadzone">المنطقة الميتة السلبية للعصا اليسرى</string>
+    <string name="settings_gamepad_right_stick_anti_deadzone">المنطقة الميتة المضادة للعصا اليمنى</string>
+    <string name="settings_gamepad_right_stick_curve">منحنى العصا اليمنى</string>
+    <string name="settings_gamepad_right_stick_negative_deadzone">المنطقة الميتة السلبية للعصا اليمنى</string>
+    <string name="settings_help_gamepad_external_player_one">اترك هذا الخيار مفعلاً عند توصيل الجهاز المحمول بالتلفاز: تصبح وحدة تحكم Bluetooth أو USB الخارجية هي اللاعب 1 تلقائياً، بينما تنتقل عناصر التحكم المدمجة إلى اللاعب 2. عطّله إذا أردت أن تبقى عناصر التحكم المدمجة هي اللاعب 1 في اللعب الجماعي المحلي.</string>
+    <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">يحدد أصغر قيمة تُرسل بمجرد خروج العصا من المنطقة الميتة. ارفعه للألعاب التي تتجاهل منطقتها الميتة الإمالات الخفيفة، ليبدأ الحركة فورًا بدلًا من التأخر. 0% يعني إيقاف.</string>
+    <string name="settings_help_gamepad_stick_curve" formatted="false">يحدد مدى سرعة ارتفاع خرج العصا مع مقدار الحركة. 100% خطي؛ فوق 100% يمنح تحكمًا أدق قرب المركز للتوجيه أو التصويب الدقيق، وتحت 100% يستجيب أسرع للإمالات الصغيرة.</string>
+    <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">يوسّع حركات العصا الصغيرة قبل تطبيق المنطقة الميتة، فتخرج العصا من المنطقة الميتة أبكر ويستجيب التوجيه أو التصويب أسرع. ارفعه إذا كانت اللعبة أو وحدة التحكم لديها منطقة ميتة كبيرة مدمجة؛ 0% يحافظ على الاستجابة القياسية.</string>
 </resources>

@@ -2746,4 +2746,29 @@
     <string name="game_screenshot">عکس صفحه</string>
     <string name="game_screenshot_failed">ذخیره عکس صفحه ممکن نشد</string>
     <string name="game_screenshot_saved">عکس صفحه در Pictures/EmuCoreR ذخیره شد</string>
+    <string name="formats_overview_title">فرمت‌های بازی</string>
+    <string name="formats_overview_body">EmuCoreR از فرمت‌های اصلی تصویر مورد استفاده برای بازی‌های PlayStation پشتیبانی می‌کند.</string>
+    <string name="detail_comment_device">دستگاه</string>
+    <string name="detail_comment_placeholder">نظری بنویسید</string>
+    <string name="detail_comment_post">ارسال نظر</string>
+    <string name="detail_comment_unknown_user">بازیکن</string>
+    <string name="detail_comments">نظرات جامعه</string>
+    <string name="detail_comments_empty">هنوز نظری برای این بازی ثبت نشده است.</string>
+    <string name="detail_comments_error">نظرات موقتاً در دسترس نیستند.</string>
+    <string name="detail_comments_load_more">بارگذاری ۳ مورد دیگر</string>
+    <string name="detail_comments_loading">در حال بارگذاری نظرات…</string>
+    <string name="emulation_help_auto_save">در حین بازی، وضعیت فعلی بازی را با فاصله زمانی مشخص در جایگاه ذخیره خودکار ذخیره می‌کند. این کار پیشرفت را در نشست‌های طولانی حفظ می‌کند، اما هر ذخیره روی حافظه نوشته می‌شود و ممکن است روی دستگاه‌های کند وقفه کوتاهی ایجاد کند. اگر نمی‌توانید مرتب دستی ذخیره کنید آن را روشن کنید؛ اگر از ذخیره حالت معمول استفاده می‌کنید خاموش بگذارید.</string>
+    <string name="emulation_help_auto_save_interval">تعیین می‌کند ذخیره خودکار هر چند دقیقه اجرا شود (۱ تا ۹۹۹). بازه‌های کوتاه‌تر پیشرفت بیشتری را حفظ می‌کنند اما بیشتر روی حافظه می‌نویسند و ممکن است وقفه‌های کوچک ایجاد کنند؛ بازه‌های بلندتر برای دستگاه و باتری سبک‌ترند، اما اگر برنامه ناگهانی بسته شود ممکن است بیشتر از دست بدهید.</string>
+    <string name="settings_gamepad_external_player_one">اولویت کنترلر خارجی برای بازیکن ۱</string>
+    <string name="settings_gamepad_external_player_one_desc">اختصاص کنترلر Bluetooth یا USB به بازیکن ۱ پیش از کنترل‌های داخلی دستگاه دستی</string>
+    <string name="settings_gamepad_left_stick_anti_deadzone">نقطه کور معکوس استیک چپ</string>
+    <string name="settings_gamepad_left_stick_curve">منحنی استیک چپ</string>
+    <string name="settings_gamepad_left_stick_negative_deadzone">نقطه کور منفی استیک چپ</string>
+    <string name="settings_gamepad_right_stick_anti_deadzone">نقطه کور معکوس استیک راست</string>
+    <string name="settings_gamepad_right_stick_curve">منحنی استیک راست</string>
+    <string name="settings_gamepad_right_stick_negative_deadzone">نقطه کور منفی استیک راست</string>
+    <string name="settings_help_gamepad_external_player_one">هنگام اتصال دستگاه دستی به تلویزیون این گزینه را روشن نگه دارید: کنترلر خارجی Bluetooth یا USB به‌طور خودکار بازیکن ۱ می‌شود و کنترل‌های داخلی به بازیکن ۲ منتقل می‌شوند. اگر می‌خواهید در بازی چندنفره محلی کنترل‌های داخلی بازیکن ۱ باقی بمانند، آن را خاموش کنید.</string>
+    <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">کمترین مقداری را تعیین می‌کند که پس از خروج استیک از نقطه کور ارسال می‌شود. برای بازی‌هایی که نقطه کور خودشان شیب‌های ملایم را نادیده می‌گیرد آن را افزایش دهید تا حرکت بی‌درنگ شروع شود. ۰٪ خاموش است.</string>
+    <string name="settings_help_gamepad_stick_curve" formatted="false">تعیین می‌کند خروجی استیک با حرکت چقدر سریع بالا برود. ۱۰۰٪ خطی است؛ بالای ۱۰۰٪ کنترل دقیق‌تر نزدیک مرکز برای فرمان یا نشانه‌گیری فراهم می‌کند و زیر ۱۰۰٪ به شیب‌های کوچک سریع‌تر واکنش می‌دهد.</string>
+    <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">حرکات کوچک استیک را پیش از اعمال نقطه کور گسترش می‌دهد تا استیک زودتر از نقطه کور خارج شود و فرمان یا نشانه‌گیری سریع‌تر واکنش دهد. اگر بازی یا دسته نقطه کور داخلی بزرگی دارد آن را افزایش دهید؛ ۰٪ پاسخ استاندارد را حفظ می‌کند.</string>
 </resources>

@@ -2737,4 +2737,29 @@
     <string name="game_screenshot">Знімок</string>
     <string name="game_screenshot_failed">Не вдалося зберегти знімок</string>
     <string name="game_screenshot_saved">Знімок збережено в Pictures/EmuCoreR</string>
+    <string name="formats_overview_title">Формати Ігор</string>
+    <string name="formats_overview_body">EmuCoreR підтримує основні формати образів для ігор PlayStation.</string>
+    <string name="detail_comment_device">Пристрій</string>
+    <string name="detail_comment_placeholder">Написати коментар</string>
+    <string name="detail_comment_post">Опублікувати коментар</string>
+    <string name="detail_comment_unknown_user">Гравець</string>
+    <string name="detail_comments">Коментарі спільноти</string>
+    <string name="detail_comments_empty">Для цієї гри поки немає коментарів.</string>
+    <string name="detail_comments_error">Коментарі тимчасово недоступні.</string>
+    <string name="detail_comments_load_more">Завантажити ще 3</string>
+    <string name="detail_comments_loading">Завантаження коментарів…</string>
+    <string name="emulation_help_auto_save">Періодично зберігає поточний стан гри у слот автозбереження під час гри. Це захищає прогрес у довгих сесіях, але кожне збереження пише на носій і може спричинити короткий ривок на повільніших пристроях. Увімкніть, якщо не можете часто зберігатися вручну; вимкніть, якщо користуєтесь звичайними збереженнями стану.</string>
+    <string name="emulation_help_auto_save_interval">Задає, як часто виконується автозбереження, у хвилинах (1–999). Коротші інтервали зберігають більше прогресу, але частіше пишуть на носій і можуть додавати дрібні ривки; довші — легші для пристрою та батареї, але в разі раптового закриття додатка ви можете втратити більше часу.</string>
+    <string name="settings_gamepad_external_player_one">Зовнішній контролер як Гравець 1</string>
+    <string name="settings_gamepad_external_player_one_desc">Призначати Bluetooth- або USB-контролер Гравцем 1 замість вбудованого керування консолі</string>
+    <string name="settings_gamepad_left_stick_anti_deadzone">Анти-мертва зона лівого стіка</string>
+    <string name="settings_gamepad_left_stick_curve">Крива лівого стіка</string>
+    <string name="settings_gamepad_left_stick_negative_deadzone">Негативна мертва зона лівого стіка</string>
+    <string name="settings_gamepad_right_stick_anti_deadzone">Анти-мертва зона правого стіка</string>
+    <string name="settings_gamepad_right_stick_curve">Крива правого стіка</string>
+    <string name="settings_gamepad_right_stick_negative_deadzone">Негативна мертва зона правого стіка</string>
+    <string name="settings_help_gamepad_external_player_one">Залиште ввімкненим при підключенні портативної консолі до телевізора: зовнішній Bluetooth- або USB-контролер автоматично стане Гравцем 1, а вбудоване керування — Гравцем 2. Вимкніть, якщо для локальної гри вбудоване керування має залишатися Гравцем 1.</string>
+    <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Визначає найменше значення, яке надсилається, щойно стік вийде з мертвої зони. Збільште для ігор, чия власна мертва зона ігнорує легкі нахили, щоб рух починався одразу, а не із запізненням. 0% — вимкнено.</string>
+    <string name="settings_help_gamepad_stick_curve" formatted="false">Визначає, як швидко вихідне значення стіка зростає з його відхиленням. 100% — лінійно; понад 100% дає точніше керування поблизу центру для точного кермування чи прицілювання, нижче 100% — швидшу реакцію на малих нахилах.</string>
+    <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Розширює невеликі рухи стіка до застосування мертвої зони, тому стік виходить із неї раніше і кермування чи прицілювання реагує швидше. Збільште, якщо гра або контролер має велику власну мертву зону; 0% — стандартна реакція.</string>
 </resources>
