@@ -94,15 +94,33 @@ class RemoteContentInstallState(context: Context) {
         writeState(root)
     }
 
-    fun removeTexturesForSerial(serial: String) = synchronized(STATE_LOCK) {
+    /**
+     * Forgets the packs recorded for [serial]. Packs of the split set [keepSetOf] (a catalog pack
+     * shipped as "Part N of M") stay recorded, because their files are merged into the same folder.
+     */
+    fun removeTexturesForSerial(serial: String, keepSetOf: String? = null) = synchronized(STATE_LOCK) {
+        val keepSet = keepSetOf?.let(::splitTexturePackSetKey)
         val root = readState()
         val textures = root.optJSONObject("textures") ?: return@synchronized
         textures.keys().asSequence().toList().forEach { id ->
-            if (textures.optJSONObject(id)?.optString("serial").equals(serial, ignoreCase = true)) {
+            if (textures.optJSONObject(id)?.optString("serial").equals(serial, ignoreCase = true) &&
+                (keepSet == null || splitTexturePackSetKey(id) != keepSet)
+            ) {
                 textures.remove(id)
             }
         }
         writeState(root)
+    }
+
+    /** True when another part of [packId]'s split set is already installed for [serial]. */
+    fun hasInstalledSiblingPart(packId: String, serial: String): Boolean = synchronized(STATE_LOCK) {
+        val set = splitTexturePackSetKey(packId) ?: return@synchronized false
+        val textures = readState().optJSONObject("textures") ?: return@synchronized false
+        textures.keys().asSequence().any { id ->
+            id != packId &&
+                splitTexturePackSetKey(id) == set &&
+                textures.optJSONObject(id)?.optString("serial").equals(serial, ignoreCase = true)
+        }
     }
 
     private fun readState(): JSONObject {
@@ -126,4 +144,15 @@ class RemoteContentInstallState(context: Context) {
         // create their own RemoteContentInstallState.
         val STATE_LOCK = Any()
     }
+}
+
+private val SPLIT_TEXTURE_PACK_SUFFIX = Regex("-p\\d+of\\d+$", RegexOption.IGNORE_CASE)
+
+/**
+ * Catalog packs too big for one archive ship as "Part N of M" entries whose ids end in
+ * "-p<N>of<M>". Returns the id shared by all parts of such a set, or null for a whole pack.
+ */
+internal fun splitTexturePackSetKey(packId: String): String? {
+    val match = SPLIT_TEXTURE_PACK_SUFFIX.find(packId) ?: return null
+    return packId.substring(0, match.range.first).lowercase().takeIf(String::isNotEmpty)
 }

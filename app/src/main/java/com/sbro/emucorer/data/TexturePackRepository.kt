@@ -80,14 +80,22 @@ class TexturePackRepository(
         return input.use { importPackZip(it, displayName) }
     }
 
-    fun installRemotePack(archive: File, targetSerial: String): TextureImportResult {
+    /**
+     * Installs a catalog pack. A whole pack replaces whatever the game folder held; with
+     * [mergeIntoExisting] (another part of the same split pack is installed) the files are added.
+     */
+    fun installRemotePack(
+        archive: File,
+        targetSerial: String,
+        mergeIntoExisting: Boolean = false
+    ): TextureImportResult {
         if (!archive.isFile) return TextureImportResult(success = false)
         return archive.inputStream().use { input ->
             importPackZip(
                 input = input,
                 displayName = archive.name,
                 targetSerial = targetSerial,
-                replaceExisting = true
+                replaceExisting = !mergeIntoExisting
             )
         }
     }

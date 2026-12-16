@@ -182,12 +182,14 @@ class TextureDownloadWorker(
                 it.copy(status = TextureDownloadStatus.INSTALLING, bytesPerSecond = 0L, etaSeconds = 0L)
             }
             val preferences = AppPreferences(applicationContext)
+            val installState = RemoteContentInstallState(applicationContext)
+            // Parts of a split pack add to each other; any other pack replaces the game's folder.
+            val mergePart = installState.hasInstalledSiblingPart(task.packId, task.serial)
             val installed = TexturePackRepository(applicationContext, preferences)
-                .installRemotePack(archive, task.serial)
+                .installRemotePack(archive, task.serial, mergeIntoExisting = mergePart)
             if (!installed.success) throw PermanentDownloadException("Texture archive could not be installed")
 
-            val installState = RemoteContentInstallState(applicationContext)
-            installState.removeTexturesForSerial(task.serial)
+            installState.removeTexturesForSerial(task.serial, keepSetOf = if (mergePart) task.packId else null)
             installState.recordTexture(task.packId, task.version, task.serial)
             preferences.setTextureReplacementsEnabled(true)
             TextureDownloadStore.discardPayload(applicationContext, key)
