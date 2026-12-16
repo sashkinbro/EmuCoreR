@@ -1,6 +1,9 @@
 
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.ui.common.safeLaunch
+import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
+import com.sbro.emucorer.ui.common.FadingLazyRow
 import android.annotation.SuppressLint
 import android.content.pm.ActivityInfo
 import android.graphics.PixelFormat
@@ -56,7 +59,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
@@ -1707,7 +1709,7 @@ fun EmulationScreen(
                     overlayDefaults = overlayDefaults,
                     onClose = toggleMenuClick,
                     onPauseToggle = togglePauseClick,
-                    onSwapDisc = { swapDiscPicker.launch(DISC_SWAP_MIME_TYPES) },
+                    onSwapDisc = { swapDiscPicker.safeLaunch(DISC_SWAP_MIME_TYPES) { context.showNoDocumentPickerMessage() } },
                     onQuickSave = requestQuickSaveClick,
                     onQuickLoad = requestQuickLoadClick,
                     onLoadAutoSave = requestAutoSaveLoadClick,
@@ -4581,7 +4583,7 @@ private fun GameMenuHorizontalNavigation(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LazyRow(
+            FadingLazyRow(
                 modifier = Modifier
                     .weight(1f)
                     .tvFocusGroup(),
@@ -4614,7 +4616,7 @@ private fun GameMenuHorizontalNavigation(
         return
     }
 
-    LazyRow(
+    FadingLazyRow(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusGroup(),
@@ -5064,7 +5066,7 @@ private fun LiveSelectionRow(
                 }
             }
         } else if (horizontalScrolling) {
-            LazyRow(
+            FadingLazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalViewportBleed(18.dp),
@@ -5742,7 +5744,7 @@ private fun LiveBitmaskChoiceRow(
                 SettingHelpButton(title = title, description = it)
             }
         }
-        LazyRow(
+        FadingLazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalViewportBleed(18.dp),

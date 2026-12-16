@@ -1,5 +1,8 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.ui.common.safeLaunch
+import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
+import com.sbro.emucorer.ui.common.FadingLazyRow
 import android.graphics.Color
 import android.os.Build
 import android.view.Gravity
@@ -35,7 +38,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -405,7 +407,7 @@ fun PerGameSettingsManagerScreen(
                                 },
                                 onClick = {
                                     showTopBarMenu = false
-                                    exportLauncher.launch("emucorer-game-settings.json")
+                                    exportLauncher.safeLaunch("emucorer-game-settings.json") { context.showNoDocumentPickerMessage() }
                                 }
                             )
                             DropdownMenuItem(
@@ -418,7 +420,7 @@ fun PerGameSettingsManagerScreen(
                                 },
                                 onClick = {
                                     showTopBarMenu = false
-                                    importLauncher.launch(arrayOf("application/json", "*/*"))
+                                    importLauncher.safeLaunch(arrayOf("application/json", "*/*")) { context.showNoDocumentPickerMessage() }
                                 }
                             )
                             selectedProfile?.let { profile ->
@@ -813,7 +815,7 @@ private fun GameSettingsManagerTabRow(
     selectedTab: GameSettingsManagerTab,
     onSelected: (GameSettingsManagerTab) -> Unit
 ) {
-    LazyRow(
+    FadingLazyRow(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusGroup(),
@@ -1743,7 +1745,7 @@ private fun SelectionRow(
             }
         }
         if (alwaysScroll || options.size > 3) {
-            LazyRow(
+            FadingLazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .sectionContentFullBleed(GameSettingsSectionContentPadding)

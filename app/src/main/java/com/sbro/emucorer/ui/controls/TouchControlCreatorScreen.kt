@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.controls
 
+import com.sbro.emucorer.ui.common.FadingLazyRow
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,7 +35,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AlertDialog
+import com.sbro.emucorer.ui.common.AppAlertDialog as AlertDialog
 import com.sbro.emucorer.ui.theme.style.Button
 import com.sbro.emucorer.ui.theme.style.FilterChip
 import androidx.compose.material3.Icon
@@ -396,7 +396,7 @@ fun TouchControlCreatorScreen(
                         }
                     }
                 } else {
-                    LazyRow(
+                    FadingLazyRow(
                         modifier = Modifier.creatorSectionHorizontalViewport(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 2.dp)
@@ -452,7 +452,7 @@ fun TouchControlCreatorScreen(
         }
         item {
             CreatorSection(title = stringResource(R.string.touch_control_creator_presets)) {
-                LazyRow(
+                FadingLazyRow(
                     modifier = Modifier.creatorSectionHorizontalViewport(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 2.dp)
@@ -471,7 +471,7 @@ fun TouchControlCreatorScreen(
         }
         item {
             CreatorSection(title = stringResource(R.string.touch_control_creator_studio)) {
-                LazyRow(
+                FadingLazyRow(
                     modifier = Modifier
                         .creatorSectionHorizontalViewport()
                         .testTag("touch_control_creator_categories"),

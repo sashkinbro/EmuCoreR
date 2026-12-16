@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SportsEsports
 import com.sbro.emucorer.ui.theme.style.Button
@@ -393,6 +394,7 @@ private fun AccountSection(
                     value = username,
                     onValueChange = { username = it },
                     label = { Text(stringResource(R.string.achievements_username)) },
+                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                     singleLine = true,
                     shape = neonShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -402,6 +404,7 @@ private fun AccountSection(
                     textObfuscationMode = TextObfuscationMode.Hidden,
                     keyboardOptions = KeyboardOptions.Default,
                     label = { Text(stringResource(R.string.achievements_password)) },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                     shape = neonShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 )

@@ -1,5 +1,7 @@
 package com.sbro.emucorer.ui.formats
 
+import com.sbro.emucorer.ui.common.safeLaunch
+import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -121,7 +123,7 @@ fun SupportedFormatsScreen(
                 pendingOutputFile = result.outputFile
                 pendingOutputName = result.suggestedFileName ?: "game.chd"
                 conversionState = ConversionUiState.ReadyToSave
-                saveChdLauncher.launch(pendingOutputName)
+                saveChdLauncher.safeLaunch(pendingOutputName) { context.showNoDocumentPickerMessage() }
             } else {
                 conversionState = ConversionUiState.Error
                 dialogMessage = when (result.message) {
@@ -141,9 +143,9 @@ fun SupportedFormatsScreen(
             return@rememberDebouncedClick
         }
         if (pendingOutputFile != null) {
-            saveChdLauncher.launch(pendingOutputName)
+            saveChdLauncher.safeLaunch(pendingOutputName) { context.showNoDocumentPickerMessage() }
         } else {
-            pickIsoLauncher.launch(ImageConversionManager.isoMimeTypes)
+            pickIsoLauncher.safeLaunch(ImageConversionManager.isoMimeTypes) { context.showNoDocumentPickerMessage() }
         }
     }
 

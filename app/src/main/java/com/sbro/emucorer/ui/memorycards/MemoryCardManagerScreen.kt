@@ -1,5 +1,7 @@
 package com.sbro.emucorer.ui.memorycards
 
+import com.sbro.emucorer.ui.common.safeLaunch
+import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
 import android.annotation.SuppressLint
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -425,7 +427,7 @@ fun MemoryCardManagerScreen(
                     }
                     FilledTonalButton(
                         shape = neonButtonShape(),
-                        onClick = { backupLauncher.launch("EmuCoreR-memory-cards.zip") },
+                        onClick = { backupLauncher.safeLaunch("EmuCoreR-memory-cards.zip") { context.showNoDocumentPickerMessage() } },
                         enabled = cards.isNotEmpty() && !isWorking,
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
@@ -438,7 +440,7 @@ fun MemoryCardManagerScreen(
                     }
                     OutlinedButton(
                         shape = neonButtonShape(),
-                        onClick = { restoreLauncher.launch(arrayOf("application/zip", "*/*")) },
+                        onClick = { restoreLauncher.safeLaunch(arrayOf("application/zip", "*/*")) { context.showNoDocumentPickerMessage() } },
                         enabled = !isWorking
                     ) {
                         Icon(Icons.Rounded.CloudDownload, contentDescription = null)
@@ -490,7 +492,7 @@ fun MemoryCardManagerScreen(
                         },
                         onExport = {
                             pendingExport.value = card
-                            exportLauncher.launch(card.exportFileName())
+                            exportLauncher.safeLaunch(card.exportFileName()) { context.showNoDocumentPickerMessage() }
                         },
                         onDuplicate = { pendingDuplicate.value = card },
                         onRename = { pendingRename.value = card },

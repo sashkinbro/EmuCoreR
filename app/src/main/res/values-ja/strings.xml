@@ -2606,4 +2606,6 @@
     <string name="companion_speed_normal">1× 速度</string>
     <string name="companion_speed_fast">無制限</string>
     <string name="settings_dual_screen_gameplay">ゲームをセカンドディスプレイに表示</string>
+    <string name="picker_no_document_handler">フォルダーを選択するためのファイルマネージャーが見つかりません。ファイルマネージャーアプリをインストールして、もう一度お試しください。</string>
+    <string name="settings_reset_all_confirm_button">リセット</string>
 </resources>
