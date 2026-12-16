@@ -380,7 +380,7 @@
     <string name="onboarding_page_4_subtitle">Aggiungi un file BIOS e scegli la cartella dei giochi per iniziare.</string>
     <string name="onboarding_title">Preparati a giocare</string>
     <string name="onboarding_subtitle">Aggiungi un file BIOS e scegli la tua cartella dei giochi.</string>
-    <string name="onboarding_bios_title">Scegli file BIOS</string>
+    <string name="onboarding_bios_title">Scegli cartella BIOS</string>
     <string name="onboarding_bios_desc">Seleziona una cartella con un dump pulito del BIOS PS1 di esattamente 512 KiB in formato .bin o .rom.</string>
     <string name="onboarding_games_title">Scegli cartella giochi</string>
     <string name="onboarding_games_desc">Seleziona la cartella che contiene i tuoi giochi.</string>

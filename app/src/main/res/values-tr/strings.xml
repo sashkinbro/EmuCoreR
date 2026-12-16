@@ -419,7 +419,7 @@
     <string name="onboarding_page_4_subtitle">Başlamak için bir BIOS dosyası ekleyin ve oyun klasörünüzü seçin.</string>
     <string name="onboarding_title">Oynamak için hazırlanın</string>
     <string name="onboarding_subtitle">Bir BIOS dosyası ekleyin, oyun klasörünüzü seçin ve tam dosya erişimi verin.</string>
-    <string name="onboarding_bios_title">BIOS Dosyası Seç</string>
+    <string name="onboarding_bios_title">BIOS Klasörü Seç</string>
     <string name="onboarding_bios_desc">.bin veya .rom biçiminde, tam 512 KiB boyutunda temiz bir PS1 BIOS dökümü içeren klasörü seçin.</string>
     <string name="onboarding_games_title">Oyun klasörünü seç</string>
     <string name="onboarding_games_desc">Oyunlarınızı içeren klasörü seçin.</string>

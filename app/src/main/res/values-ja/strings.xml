@@ -419,7 +419,7 @@
     <string name="onboarding_page_4_subtitle">開始するには、BIOSファイルを追加し、ゲームフォルダを選択してください。</string>
     <string name="onboarding_title">プレイの準備をしましょう</string>
     <string name="onboarding_subtitle">BIOSファイルを追加し、ゲームフォルダを選択し、すべてのファイルへのアクセスを許可します。</string>
-    <string name="onboarding_bios_title">BIOSファイルの選択</string>
+    <string name="onboarding_bios_title">BIOSフォルダーの選択</string>
     <string name="onboarding_bios_desc">正確に512 KiBのクリーンなPS1 BIOSダンプ（.binまたは.rom）を含むフォルダーを選択してください。</string>
     <string name="onboarding_games_title">ゲームフォルダを選択</string>
     <string name="onboarding_games_desc">ゲームが含まれているフォルダを選択します。</string>

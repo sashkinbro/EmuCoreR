@@ -253,7 +253,7 @@
     <string name="onboarding_page_4_subtitle">Добавьте файл BIOS и выберите папку с играми для начала.</string>
     <string name="onboarding_title">Подготовьтесь к игре</string>
     <string name="onboarding_subtitle">Добавьте файл BIOS и выберите папку с играми.</string>
-    <string name="onboarding_bios_title">Выберите файл BIOS</string>
+    <string name="onboarding_bios_title">Выберите папку BIOS</string>
     <string name="onboarding_bios_desc">Выберите папку с чистым дампом BIOS PS1 размером 512 КиБ в формате .bin или .rom.</string>
     <string name="onboarding_games_title">Выберите папку с играми</string>
     <string name="onboarding_games_desc">Выберите папку, которая содержит ваши игры.</string>

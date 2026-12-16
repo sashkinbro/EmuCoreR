@@ -419,7 +419,7 @@
     <string name="onboarding_page_4_subtitle">أضف ملف BIOS واختر مجلد الألعاب للبدء.</string>
     <string name="onboarding_title">استعد للعب</string>
     <string name="onboarding_subtitle">أضف ملف BIOS، واختر مجلد ألعابك، وامنح وصولاً كاملاً للملفات.</string>
-    <string name="onboarding_bios_title">اختر ملف BIOS</string>
+    <string name="onboarding_bios_title">اختر مجلد BIOS</string>
     <string name="onboarding_bios_desc">اختر مجلدًا يحتوي على تفريغ BIOS نظيف لـ PS1 بحجم 512 KiB بالضبط وبتنسيق .bin أو .rom.</string>
     <string name="onboarding_games_title">اختر مجلد الألعاب</string>
     <string name="onboarding_games_desc">حدد المجلد الذي يحتوي على ألعابك.</string>

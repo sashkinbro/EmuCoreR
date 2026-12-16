@@ -380,7 +380,7 @@
     <string name="onboarding_page_4_subtitle">शुरू करने के लिए एक BIOS फ़ाइल जोड़ें और अपना गेम्स फ़ोल्डर चुनें।</string>
     <string name="onboarding_title">खेलने के लिए तैयार हो जाएं</string>
     <string name="onboarding_subtitle">एक BIOS फ़ाइल जोड़ें और अपना गेम्स फ़ोल्डर चुनें।</string>
-    <string name="onboarding_bios_title">BIOS फ़ाइल चुनें</string>
+    <string name="onboarding_bios_title">BIOS फ़ोल्डर चुनें</string>
     <string name="onboarding_bios_desc">ठीक 512 KiB आकार वाला साफ़ PS1 BIOS डंप रखने वाला फ़ोल्डर चुनें; फ़ाइल .bin या .rom प्रारूप में होनी चाहिए।</string>
     <string name="onboarding_games_title">गेम्स फ़ोल्डर चुनें</string>
     <string name="onboarding_games_desc">वह फ़ोल्डर चुनें जिसमें आपके गेम्स हैं।</string>

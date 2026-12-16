@@ -249,7 +249,7 @@
     <string name="onboarding_page_4_subtitle">Додайте файл BIOS та виберіть папку з іграми для початку.</string>
     <string name="onboarding_title">Готуйтеся до гри</string>
     <string name="onboarding_subtitle">Додайте файл BIOS та виберіть папку з іграми.</string>
-    <string name="onboarding_bios_title">Виберіть файл BIOS</string>
+    <string name="onboarding_bios_title">Виберіть папку BIOS</string>
     <string name="onboarding_bios_desc">Виберіть папку з BIOS PlayStation у форматі .bin або .rom.</string>
     <string name="onboarding_games_title">Виберіть папку з іграми</string>
     <string name="onboarding_games_desc">Виберіть папку, яка містить ваші ігри.</string>
