@@ -4,6 +4,10 @@
 #include "common/timer.h"
 #include "settings.h"
 
+#if defined(__ANDROID__)
+#include <pthread.h>
+#endif
+
 GPUBackend::GPUBackend() = default;
 
 GPUBackend::~GPUBackend() = default;
@@ -202,6 +206,11 @@ void GPUBackend::Sync(bool allow_sleep)
 
 void GPUBackend::RunGPULoop()
 {
+#if defined(__ANDROID__)
+  // Named so the frontend can add this thread to its ADPF performance hint session.
+  pthread_setname_np(pthread_self(), "EmuCoreR-GPU");
+#endif
+
   // 1ms spin window before the GPU thread sleeps, expressed in the timer's
   // native integer units (handles the Windows QPC tick scale via the same
   // conversion). Comparing Values directly avoids a per-iteration trip

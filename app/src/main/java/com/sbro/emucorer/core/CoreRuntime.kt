@@ -1055,6 +1055,13 @@ internal object CoreRuntime {
         var metricsFrameTotalNanos = 0L
         var metricsStartCpuMs = 0L
         var frameDeadlineNanos = 0L
+        var hintTargetNanos = -1L
+        fun updatePerformanceHint(targetNanos: Long) {
+            if (targetNanos == hintTargetNanos) return
+            hintTargetNanos = targetNanos
+            runCatching { bridge.setPerformanceHintTarget(targetNanos) }
+                .onFailure { Log.w(TAG, "Performance hint target update failed", it) }
+        }
         try {
             while (running) {
                 // Owns the thread-affine EGL context, so any queued save/load
@@ -1062,6 +1069,7 @@ internal object CoreRuntime {
                 bridge.ensureHardwareContext()
                 drainFrameTasks()
                 if (paused) {
+                    updatePerformanceHint(0L)
                     Thread.sleep(8)
                     continue
                 }
@@ -1077,6 +1085,7 @@ internal object CoreRuntime {
                     } else {
                         runCatching { bridge.getFrameRate(session) }.getOrDefault(0.0)
                     }
+                    updatePerformanceHint(performanceHintTargetNanos(frameLimitEnabled = true, frameRate = frameRate))
                     if (frameRate > 1.0) {
                         val basePeriodNanos = (1_000_000_000.0 / frameRate).toLong()
                         if (frameDeadlineNanos == 0L) frameDeadlineNanos = System.nanoTime()
@@ -1104,6 +1113,7 @@ internal object CoreRuntime {
                     }
                 } else {
                     frameDeadlineNanos = 0L
+                    updatePerformanceHint(0L)
                 }
                 val measureFrame = performanceMetricsEnabled
                 val t0 = if (measureFrame) System.nanoTime() else 0L
@@ -1186,6 +1196,7 @@ internal object CoreRuntime {
             Log.e(TAG, "Emulation frame loop stopped", error)
             reportFailure("Emulation frame loop stopped: ${error.javaClass.simpleName}: ${error.message.orEmpty()}")
         } finally {
+            updatePerformanceHint(0L)
             drainFrameTasks()
             running = false
         }
@@ -1385,4 +1396,14 @@ internal object CoreRuntime {
         "ecr_GPU_PGXPCulling",
         "ecr_GPU_PGXPTextureCorrection",
     )
+}
+
+/**
+ * Target work duration for the ADPF hint session: one frame period at the rate
+ * the frame loop paces to (the console's 59.94/50 Hz or the manual target), or
+ * 0 for no session when nothing is paced (frame limit off, unknown rate).
+ */
+internal fun performanceHintTargetNanos(frameLimitEnabled: Boolean, frameRate: Double): Long {
+    if (!frameLimitEnabled || frameRate.isNaN() || frameRate <= 1.0) return 0L
+    return (1_000_000_000.0 / frameRate).toLong()
 }

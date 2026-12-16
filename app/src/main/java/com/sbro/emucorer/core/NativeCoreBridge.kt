@@ -88,6 +88,12 @@ class NativeCoreBridge {
     /** Runs one guest frame; audio is pulled by the output stream callback. */
     external fun runFrame(handle: Long)
     /**
+     * Frame period the frame loop paces to, for the Android performance hint
+     * (ADPF) session over the frame and GPU threads; 0 closes the session
+     * (paused, frame limit off, loop ended). No-op where the API is missing.
+     */
+    external fun setPerformanceHintTarget(targetNanos: Long)
+    /**
      * Creates/rebinds the hardware renderer context on the calling thread.
      * Must be invoked from the frame worker so GL state stays thread-affine.
      */

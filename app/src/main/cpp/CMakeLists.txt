@@ -99,6 +99,7 @@ add_library(emucorer_jni SHARED
     native_crash_handler.cpp
     shader_chain.cpp
     vulkan_frontend.cpp
+    android_adpf.cpp
 )
 
 target_include_directories(emucorer_jni PRIVATE
