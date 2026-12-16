@@ -33,6 +33,7 @@ import com.sbro.emucorer.core.resolveAndroidGamePhase
 import com.sbro.emucorer.core.normalizeUpscale
 import com.sbro.emucorer.data.ActivePatchNotice
 import com.sbro.emucorer.data.AppPreferences
+import com.sbro.emucorer.data.InputRemapRepository
 import com.sbro.emucorer.data.SettingsSnapshot
 import com.sbro.emucorer.data.AppPreferences.Companion.FPS_OVERLAY_MODE_SIMPLE
 import com.sbro.emucorer.data.AppPreferences.Companion.FPS_OVERLAY_MODE_DETAILED
@@ -232,6 +233,8 @@ data class EmulationUiState(
     val cheatsGameKey: String? = null,
     val availableCheats: List<CheatBlock> = emptyList(),
     val frameLimitEnabled: Boolean = true,
+    /** Turbo from the quick dock or the Select hotkey: the speed limit is lifted until released. */
+    val fastForwardLatched: Boolean = false,
     val targetFps: Int = 0,
     val currentGameTitle: String = "",
     val currentGameSubtitle: String = "",
@@ -1168,6 +1171,11 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
 
                 finalLaunchPath = launchPath
                 Log.i(TAG, "Prepared launch path=$launchPath originalPath=$path bootBios=$bootToBios")
+                // Button remaps follow the game: its own profile, or the global one.
+                runCatching {
+                    InputRemapRepository(getApplication())
+                        .activateGame(if (autotestMode || bootToBios) null else activePerGameKey())
+                }
                 if (bootToBios) {
                     currentGameTitle = "PlayStation BIOS"
                     currentGamePath = null
@@ -1478,6 +1486,20 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
                 delay(2500.milliseconds)
                 _uiState.value = _uiState.value.copy(toastMessage = null)
             }
+        }
+    }
+
+    /**
+     * Turbo from the quick dock (a toggle) or the Select hotkey (while held): the speed limit is
+     * lifted for this session only and the saved frame-limit choice comes back when it ends.
+     */
+    fun setFastForwardHeld(held: Boolean) {
+        val state = _uiState.value
+        if (state.fastForwardLatched == held) return
+        if (held && !state.isRunning) return
+        _uiState.value = state.copy(fastForwardLatched = held)
+        viewModelScope.launch {
+            EmulatorBridge.setFrameLimitEnabled(if (held) false else _uiState.value.frameLimitEnabled)
         }
     }
 
@@ -1969,6 +1991,15 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /** Replaces the whole layout of the current scope (editor undo/redo and saved layouts). */
+    fun restoreTouchControlsLayout(layouts: Map<String, OverlayControlLayout>, library: CustomTouchControlLibrary) {
+        viewModelScope.launch {
+            persistTouchControlsLayout(_uiState.value.copy(controlLayouts = layouts))
+            val sanitized = library.sanitized()
+            if (sanitized != _uiState.value.customTouchControls) setCustomTouchControls(sanitized)
+        }
+    }
+
     fun resetTouchControlsLayout() {
         viewModelScope.launch {
             resetTouchControlsLayoutForCurrentScope()
@@ -2441,7 +2472,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setFrameLimitEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            persistRuntimeState(_uiState.value.copy(frameLimitEnabled = enabled)) {
+            persistRuntimeState(_uiState.value.copy(frameLimitEnabled = enabled, fastForwardLatched = false)) {
                 preferences.setFrameLimitEnabled(enabled)
             }
             EmulatorBridge.setFrameLimitEnabled(enabled)
@@ -3708,6 +3739,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun stopEmulation(onExit: (() -> Unit)? = null) {
         cancelPendingStart = true
+        if (_uiState.value.fastForwardLatched) setFastForwardHeld(false)
         pausedForBackground = false
         viewModelScope.launch(Dispatchers.IO) {
             if (_uiState.value.shouldAutoSaveOnExit(currentGamePath, EmulatorBridge.runtimeFailure.value)) {

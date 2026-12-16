@@ -907,7 +907,20 @@ object EmulatorBridge {
         setSetting("EmuCore/GS", "TargetFps", "int", targetFps.coerceIn(0, 120).toString())
     }
 
+    init {
+        InputRemapper.sink = InputRemapper.Sink { pad, key, range, pressed, source ->
+            if (source == InputRemapper.SOURCE_DIRECT) sendPadButton(pad, key, range, pressed)
+            else sendPadButtonFromSource(pad, key, range, pressed, source)
+        }
+    }
+
     fun setPadButton(padIndex: Int, index: Int, range: Int, pressed: Boolean) {
+        if (!isNativeLoaded) return
+        if (InputRemapper.process(padIndex, index, range, pressed, InputRemapper.SOURCE_DIRECT)) return
+        sendPadButton(padIndex, index, range, pressed)
+    }
+
+    private fun sendPadButton(padIndex: Int, index: Int, range: Int, pressed: Boolean) {
         if (!isNativeLoaded) return
         try {
             NativeApp.setPadButton(padIndex, index, range, pressed)
@@ -922,12 +935,19 @@ object EmulatorBridge {
         source: Int
     ) {
         if (!isNativeLoaded) return
+        if (InputRemapper.process(padIndex, index, range, pressed, source)) return
+        sendPadButtonFromSource(padIndex, index, range, pressed, source)
+    }
+
+    private fun sendPadButtonFromSource(padIndex: Int, index: Int, range: Int, pressed: Boolean, source: Int) {
+        if (!isNativeLoaded) return
         try {
             NativeApp.setPadButtonFromSource(padIndex, index, range, pressed, source)
         } catch (_: Exception) { }
     }
 
     fun resetKeyStatus() {
+        InputRemapper.reset()
         if (!isNativeLoaded || !isVmActive) return
         launchSerial {
             if (!isVmActive || !runCatching { NativeApp.hasValidVm() }.getOrDefault(false)) return@launchSerial
@@ -938,6 +958,7 @@ object EmulatorBridge {
     }
 
     fun resetPadState(padIndex: Int) {
+        InputRemapper.reset(padIndex)
         if (!isNativeLoaded || !isVmActive) return
         launchSerial {
             if (!isVmActive || !runCatching { NativeApp.hasValidVm() }.getOrDefault(false)) return@launchSerial

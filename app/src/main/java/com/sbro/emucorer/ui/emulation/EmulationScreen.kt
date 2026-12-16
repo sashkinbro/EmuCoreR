@@ -76,6 +76,8 @@ import androidx.compose.material.icons.rounded.Gradient
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -103,6 +105,7 @@ import com.sbro.emucorer.ui.theme.style.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -287,7 +290,11 @@ private object PadKey {
     const val RIGHT_STICK_DOWN = 122
     const val RIGHT_STICK_LEFT = 123
     const val PRESSURE = 124
+    const val WALK = com.sbro.emucorer.data.PadKeys.WALK
 }
+
+/** How long the edge handle's quick-actions dock stays open without being touched. */
+private const val QUICK_DOCK_AUTO_CLOSE_MILLIS = 5_000L
 
 private enum class EmulationMenuTab {
     Session,
@@ -854,6 +861,25 @@ fun EmulationScreen(
         }
     }
 
+    // Stick feel and gamepad hotkeys live in their own preferences (the settings snapshot is full).
+    val controlPreferences = remember(context) { AppPreferences(context) }
+    val floatingLeftStick by controlPreferences.touchStickFloatingLeft.collectAsState(initial = false)
+    val floatingRightStick by controlPreferences.touchStickFloatingRight.collectAsState(initial = false)
+    val touchStickDeadzone by controlPreferences.touchStickDeadzone.collectAsState(initial = AppPreferences.DEFAULT_TOUCH_STICK_DEADZONE)
+    val touchStickResponse by controlPreferences.touchStickResponse.collectAsState(initial = AppPreferences.TOUCH_STICK_RESPONSE_LINEAR)
+    val touchStickSnap8 by controlPreferences.touchStickSnap8.collectAsState(initial = false)
+    // A game's own feel (Game manager → Controls) wins over the app settings.
+    val gameControlFeel by com.sbro.emucorer.data.InputRemapRepository.activeFeel.collectAsState()
+    val touchStickFeel = remember(gameControlFeel, floatingLeftStick, floatingRightStick, touchStickDeadzone, touchStickResponse, touchStickSnap8) {
+        gameControlFeel?.let { TouchStickFeel(it.floatingLeft, it.floatingRight, it.deadzonePercent, it.response, it.snap8) }
+            ?: TouchStickFeel(floatingLeftStick, floatingRightStick, touchStickDeadzone, touchStickResponse, touchStickSnap8)
+    }
+    SideEffect { TouchStickFeel.current = touchStickFeel }
+    val hotkeysEnabled by controlPreferences.gamepadHotkeysEnabled.collectAsState(initial = false)
+    val hotkeys by controlPreferences.gamepadHotkeys.collectAsState(initial = AppPreferences.DEFAULT_HOTKEYS)
+    LaunchedEffect(hotkeysEnabled, hotkeys) { GamepadManager.setHotkeys(hotkeysEnabled, hotkeys) }
+    DisposableEffect(Unit) { onDispose { GamepadManager.setHotkeys(false, emptyMap()) } }
+
     LaunchedEffect(uiState.confirmSaveLoadActions) {
         GamepadManager.gamepadShortcutActions.collect { action ->
             when (action.actionId) {
@@ -871,6 +897,10 @@ fun EmulationScreen(
                         viewModel.quickLoad()
                     }
                 }
+                GamepadManager.ACTION_PAUSE -> viewModel.togglePause()
+                GamepadManager.ACTION_OPEN_MENU -> viewModel.toggleMenu()
+                GamepadManager.ACTION_FAST_FORWARD -> viewModel.setFastForwardHeld(true)
+                GamepadManager.ACTION_FAST_FORWARD_RELEASE -> viewModel.setFastForwardHeld(false)
             }
         }
     }
@@ -1534,23 +1564,168 @@ fun EmulationScreen(
             }
         }
 
+        // Idle dimming is shared by the on-screen controls and the game-menu edge handle, so it is
+        // hoisted out of the overlay block; touching either one wakes both.
+        val globalAutoDimSeconds by controlPreferences.overlayAutoDimSeconds.collectAsState(initial = AppPreferences.DEFAULT_OVERLAY_AUTO_DIM_SECONDS)
+        val globalDimOpacity by controlPreferences.overlayDimOpacity.collectAsState(initial = AppPreferences.DEFAULT_OVERLAY_DIM_OPACITY)
+        val autoDimSeconds = gameControlFeel?.autoDimSeconds ?: globalAutoDimSeconds
+        val dimOpacity = gameControlFeel?.dimOpacity ?: globalDimOpacity
+        var lastOverlayTouchNanos by remember { mutableLongStateOf(0L) }
+        var overlayIdle by remember { mutableStateOf(false) }
+        LaunchedEffect(lastOverlayTouchNanos, autoDimSeconds) {
+            overlayIdle = false
+            if (autoDimSeconds > 0) {
+                kotlinx.coroutines.delay(autoDimSeconds * 1000L)
+                overlayIdle = true
+            }
+        }
+        val dimFactor by animateFloatAsState(
+            targetValue = if (overlayIdle) dimOpacity / 100f else 1f,
+            animationSpec = tween(durationMillis = if (overlayIdle) 600 else 120),
+            label = "overlay_auto_dim"
+        )
+        val gameMenuEdgeHandle by controlPreferences.gameMenuEdgeHandle.collectAsState(initial = true)
+        val gameMenuHandleStyle by controlPreferences.gameMenuHandleStyle.collectAsState(initial = AppPreferences.GAME_MENU_HANDLE_STYLE_PILL)
+        val gameMenuHandleSize by controlPreferences.gameMenuHandleSize.collectAsState(initial = AppPreferences.DEFAULT_GAME_MENU_HANDLE_SIZE)
+        val gameMenuHandleOpacity by controlPreferences.gameMenuHandleOpacity.collectAsState(initial = AppPreferences.DEFAULT_GAME_MENU_HANDLE_OPACITY)
+        val gameMenuHandleLeft by controlPreferences.gameMenuHandleLeft.collectAsState(initial = false)
+        val gameMenuHandlePosition by controlPreferences.gameMenuHandlePosition.collectAsState(initial = AppPreferences.DEFAULT_GAME_MENU_HANDLE_POSITION)
+        val gameMenuHandleGestures by controlPreferences.gameMenuHandleGestures.collectAsState(initial = AppPreferences.GAME_MENU_HANDLE_GESTURES_TAP_DOCK)
+        var quickDockOpen by remember { mutableStateOf(false) }
+        var quickDockTouchNanos by remember { mutableLongStateOf(0L) }
+        // The dock closes by itself a few seconds after the last touch, and whenever the menu opens.
+        // While the game is paused it stays, so the Resume button is right where the player left it.
+        LaunchedEffect(quickDockOpen, quickDockTouchNanos, uiState.isPaused) {
+            if (quickDockOpen && !uiState.isPaused) {
+                kotlinx.coroutines.delay(QUICK_DOCK_AUTO_CLOSE_MILLIS)
+                quickDockOpen = false
+            }
+        }
+        LaunchedEffect(uiState.showMenu, showControlsEditor, gameMenuEdgeHandle) {
+            if (uiState.showMenu || showControlsEditor || !gameMenuEdgeHandle) quickDockOpen = false
+        }
+        val handleOpen: (HandleTarget) -> Unit = { target ->
+            when (target) {
+                HandleTarget.MENU -> {
+                    quickDockOpen = false
+                    toggleMenuClick()
+                }
+                HandleTarget.DOCK -> {
+                    quickDockTouchNanos = System.nanoTime()
+                    quickDockOpen = !quickDockOpen
+                }
+            }
+        }
+        val screenshotSaved = stringResource(R.string.game_screenshot_saved)
+        val screenshotFailed = stringResource(R.string.game_screenshot_failed)
+        val quickDockConfig by controlPreferences.quickDockActions.collectAsState(initial = com.sbro.emucorer.data.QuickDockConfig.DEFAULT)
+        val takeScreenshot: () -> Unit = {
+            val surface = secondDisplaySession.gameplaySurface
+            val title = uiState.currentGameTitle
+            scope.launch {
+                // Let the dock fade first; PixelCopy only reads the game surface, but a short
+                // pause keeps the feedback after the panel is gone.
+                kotlinx.coroutines.delay(160)
+                val saved = surface != null && captureGameScreenshot(context, surface, title)
+                Toast.makeText(context, if (saved) screenshotSaved else screenshotFailed, Toast.LENGTH_SHORT).show()
+            }
+        }
+        val quickDockActions = com.sbro.emucorer.data.QuickDockConfig.visible(
+            quickDockConfig,
+            menuReachableOtherwise = gameMenuHandleGestures != AppPreferences.GAME_MENU_HANDLE_GESTURES_DOCK_ONLY
+        ).map { id ->
+            val paused = uiState.isPaused
+            QuickDockAction(
+                icon = quickDockIcon(id, paused),
+                label = quickDockLabel(id, paused),
+                enabled = when (id) {
+                    com.sbro.emucorer.data.QuickDockActionId.SAVE -> !uiState.isActionInProgress
+                    com.sbro.emucorer.data.QuickDockActionId.LOAD -> !uiState.isActionInProgress
+                    com.sbro.emucorer.data.QuickDockActionId.SCREENSHOT -> uiState.isRunning
+                    else -> true
+                },
+                active = when (id) {
+                    com.sbro.emucorer.data.QuickDockActionId.TURBO -> uiState.fastForwardLatched
+                    com.sbro.emucorer.data.QuickDockActionId.PAUSE -> paused
+                    com.sbro.emucorer.data.QuickDockActionId.CONTROLS -> !uiState.controlsVisible
+                    else -> false
+                },
+                onClick = {
+                    when (id) {
+                        com.sbro.emucorer.data.QuickDockActionId.SAVE -> { quickDockOpen = false; requestQuickSaveClick() }
+                        com.sbro.emucorer.data.QuickDockActionId.LOAD -> { quickDockOpen = false; requestQuickLoadClick() }
+                        com.sbro.emucorer.data.QuickDockActionId.TURBO ->
+                            viewModel.setFastForwardHeld(!uiState.fastForwardLatched)
+                        com.sbro.emucorer.data.QuickDockActionId.SCREENSHOT -> { quickDockOpen = false; takeScreenshot() }
+                        com.sbro.emucorer.data.QuickDockActionId.PAUSE -> togglePauseClick()
+                        com.sbro.emucorer.data.QuickDockActionId.CONTROLS -> toggleControlsClick()
+                        com.sbro.emucorer.data.QuickDockActionId.MENU -> handleOpen(HandleTarget.MENU)
+                    }
+                }
+            )
+        }
+        AnimatedVisibility(
+            visible = gameMenuEdgeHandle && !uiState.showMenu && !showControlsEditor,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(140)),
+            modifier = Modifier.fillMaxSize().zIndex(27f)
+        ) {
+            GameMenuEdgeHandleHost(
+                look = GameMenuHandleLook(
+                    style = gameMenuHandleStyle,
+                    sizePercent = gameMenuHandleSize,
+                    opacityPercent = gameMenuHandleOpacity,
+                    left = gameMenuHandleLeft
+                ),
+                position = gameMenuHandlePosition,
+                dimFactor = if (shouldShowOverlay) dimFactor else 1f,
+                contentDescription = stringResource(R.string.game_menu_edge_handle_open),
+                onInteraction = { lastOverlayTouchNanos = System.nanoTime() },
+                onPositionCommit = { fraction -> scope.launch { controlPreferences.setGameMenuHandlePosition(fraction) } },
+                onOpen = { handleOpen(gameMenuHandlePullTarget(gameMenuHandleGestures)) },
+                onTap = { handleOpen(gameMenuHandleTapTarget(gameMenuHandleGestures)) },
+                dockVisible = quickDockOpen,
+                dock = {
+                    GameQuickDock(
+                        actions = quickDockActions,
+                        onInteraction = {
+                            quickDockTouchNanos = System.nanoTime()
+                            lastOverlayTouchNanos = System.nanoTime()
+                        }
+                    )
+                }
+            )
+        }
+
         // On-screen controls
         if (shouldShowOverlay && !uiState.showMenu && !showControlsEditor) {
             val scaleFactor = uiState.overlayScale / 100f
-            val alpha = uiState.overlayOpacity / 100f
+            val alpha = uiState.overlayOpacity / 100f * dimFactor
+            // Observes touches on the overlay without consuming them, to wake it from idle dimming.
+            val overlayActivity = Modifier.pointerInput(autoDimSeconds) {
+                if (autoDimSeconds <= 0) return@pointerInput
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        lastOverlayTouchNanos = System.nanoTime()
+                    }
+                }
+            }
             // A gamepad is a physical control surface, so its layout must not mirror with
             // the app's RTL locale. The touch hit boxes use absolute screen coordinates;
             // keeping the visual overlay LTR guarantees that visible and logical buttons
             // stay aligned in Arabic, Persian, and every other RTL language.
             CompositionLocalProvider(
                 LocalLayoutDirection provides LayoutDirection.Ltr,
-                com.sbro.emucorer.ui.common.LocalControlSkin provides com.sbro.emucorer.ui.common.rememberAppliedControlSkin()
+                com.sbro.emucorer.ui.common.LocalControlSkin provides com.sbro.emucorer.ui.common.rememberAppliedControlSkin(),
+                LocalTouchStickFeel provides touchStickFeel
             ) {
                 if (uiState.localMultiplayerMode == AppPreferences.LOCAL_MULTIPLAYER_OFF) {
                     OnScreenControls(
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(20f)
+                        .then(overlayActivity)
                         .graphicsLayer(alpha = alpha),
                     scaleFactor = scaleFactor,
                     stickScaleFactor = uiState.stickScale / 100f,
@@ -1599,7 +1774,8 @@ fun EmulationScreen(
                     LocalMultiplayerTouchControls(
                         modifier = Modifier
                             .fillMaxSize()
-                            .zIndex(20f),
+                            .zIndex(20f)
+                            .then(overlayActivity),
                         mode = uiState.localMultiplayerMode,
                         uiState = uiState,
                         scaleFactor = scaleFactor,
@@ -1670,7 +1846,8 @@ fun EmulationScreen(
                 onSetControlVisible = viewModel::setTouchControlVisible,
                 onSetStickSurfaceMode = viewModel::setTouchStickSurfaceMode,
                 onResetLayout = viewModel::resetTouchControlsLayout,
-                onCustomControlsChange = viewModel::setCustomTouchControls
+                onCustomControlsChange = viewModel::setCustomTouchControls,
+                onRestoreLayout = viewModel::restoreTouchControlsLayout
             )
         }
 
@@ -1886,7 +2063,7 @@ fun EmulationScreen(
             },
             confirmButton = {
                 TextButton(onClick = confirmQuickLoadClick) {
-                    Text(stringResource(R.string.emulation_quick_load))
+                    Text(stringResource(R.string.save_manager_load_action))
                 }
             },
             dismissButton = {
@@ -1917,7 +2094,7 @@ fun EmulationScreen(
             },
             confirmButton = {
                 TextButton(onClick = confirmAutoSaveLoadClick) {
-                    Text(stringResource(R.string.emulation_quick_load))
+                    Text(stringResource(R.string.save_manager_load_action))
                 }
             },
             dismissButton = {
@@ -2388,6 +2565,7 @@ internal fun OnScreenControls(
             "circle" -> { pressed -> onPadInput(PadKey.CIRCLE, 0, pressed) }
             "select" -> { pressed -> onPadInput(PadKey.SELECT, 0, pressed) }
             "start" -> { pressed -> onPadInput(PadKey.START, 0, pressed) }
+            "walk" -> { pressed -> onPadInput(PadKey.WALK, 0, pressed) }
             "pressure" -> { pressed -> onPadInput(PadKey.PRESSURE, 0, pressed) }
             "l3" -> { pressed -> onPadInput(PadKey.L3, 0, pressed) }
             "r3" -> { pressed -> onPadInput(PadKey.R3, 0, pressed) }
@@ -2627,6 +2805,8 @@ internal fun OnScreenControls(
         layout.leftStick?.takeIf { it.visible }?.let { stick ->
             val panelWidth = stickPanelWidth(stick)
             VectorAnalogStick(
+                deadZone = LocalTouchStickFeel.current.deadzone,
+                floating = LocalTouchStickFeel.current.floatingLeft,
                 analogSize = stick.size,
                 analogWidth = panelWidth,
                 analogHeight = stick.size,
@@ -2655,6 +2835,8 @@ internal fun OnScreenControls(
         layout.rightStick?.takeIf { it.visible }?.let { stick ->
             val panelWidth = stickPanelWidth(stick)
             VectorAnalogStick(
+                deadZone = LocalTouchStickFeel.current.deadzone,
+                floating = LocalTouchStickFeel.current.floatingRight,
                 analogSize = stick.size,
                 analogWidth = panelWidth,
                 analogHeight = stick.size,
@@ -3017,8 +3199,10 @@ private fun updateAnalogStick(
     upKey: Int, rightKey: Int, downKey: Int, leftKey: Int,
     onPadInput: (Int, Int, Boolean) -> Unit
 ) {
-    val scaledX = (x * sensitivity.coerceIn(0.5f, 2f)).coerceIn(-1f, 1f)
-    val scaledY = (y * sensitivity.coerceIn(0.5f, 2f)).coerceIn(-1f, 1f)
+    val feel = TouchStickFeel.current
+    val (shapedX, shapedY) = if (feel.isIdentity) x to y else feel.shape(x, y)
+    val scaledX = (shapedX * sensitivity.coerceIn(0.5f, 2f)).coerceIn(-1f, 1f)
+    val scaledY = (shapedY * sensitivity.coerceIn(0.5f, 2f)).coerceIn(-1f, 1f)
     val right = (scaledX.coerceAtLeast(0f) * 255f).roundToInt()
     val left = ((-scaledX).coerceAtLeast(0f) * 255f).roundToInt()
     val down = (scaledY.coerceAtLeast(0f) * 255f).roundToInt()

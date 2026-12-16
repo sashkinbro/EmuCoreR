@@ -48,6 +48,8 @@ class SettingsBackupRepository(
             zip.writeJsonEntry("settings.json", preferences.exportJson())
             zip.writeJsonEntry("per-game-settings.json", perGameSettingsRepository.exportJson())
             zip.writeJsonEntry("cheats.json", cheatRepository.exportJson())
+            zip.writeJsonEntry(INPUT_REMAP_ENTRY, InputRemapRepository(context).exportJson())
+            zip.writeJsonEntry(CORE_OPTIONS_ENTRY, com.sbro.emucorer.core.EcrOptions.exportJson(context))
             zip.writeFlatDirectory(
                 "cheat-files",
                 EmulatorStorage.importedCheatsDir(context),
@@ -85,6 +87,8 @@ class SettingsBackupRepository(
                     "settings.json" -> preferences.importJson(JSONObject(zip.readBytes().decodeToString()))
                     "per-game-settings.json" -> perGameSettingsRepository.importJson(JSONObject(zip.readBytes().decodeToString()))
                     "cheats.json" -> cheatRepository.importJson(JSONObject(zip.readBytes().decodeToString()))
+                    INPUT_REMAP_ENTRY -> InputRemapRepository(context).importJson(JSONObject(zip.readBytes().decodeToString()))
+                    CORE_OPTIONS_ENTRY -> com.sbro.emucorer.core.EcrOptions.importJson(context, JSONObject(zip.readBytes().decodeToString()))
                     CustomFontRepository.BACKUP_ENTRY -> {
                         customFontRepository.restoreFromBackup(zip).getOrThrow()
                         restoredCustomFont = true
@@ -241,3 +245,9 @@ private fun ZipOutputStream.writeFileEntry(name: String, file: File) {
     file.inputStream().use { it.copyTo(this) }
     closeEntry()
 }
+
+/** Button remapping (global and per game) and per-game stick feel; absent in older backups. */
+private const val INPUT_REMAP_ENTRY = "input-remap.json"
+
+/** Global PS1 core options (per-game ones travel in the game profiles); absent in older backups. */
+private const val CORE_OPTIONS_ENTRY = "core-options.json"

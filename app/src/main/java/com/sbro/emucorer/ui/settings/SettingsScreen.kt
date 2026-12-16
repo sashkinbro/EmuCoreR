@@ -1818,41 +1818,44 @@ private fun SettingsContent(
                             helpText = stringResource(R.string.settings_help_touch_haptics),
                             onResetToDefault = { viewModel.setTouchHaptics(defaults.touchHaptics) }
                         )
-                        ChoiceSection(
-                            title = stringResource(R.string.settings_touch_haptics_preset),
-                            options = touchHapticsPresetOptions(),
-                            selectedValue = uiState.touchHapticsPreset,
-                            onSelect = viewModel::setTouchHapticsPreset,
-                            helpText = stringResource(R.string.settings_help_touch_haptics_preset),
-                            onResetToDefault = { viewModel.setTouchHapticsPreset(defaults.touchHapticsPreset) }
-                        )
-                        SettingsInlineNote(text = stringResource(R.string.settings_touch_haptics_preset_desc))
-                        SliderItem(
-                            icon = Icons.Rounded.Vibration,
-                            title = stringResource(R.string.settings_touch_haptics_strength),
-                            subtitle = "${uiState.touchHapticsStrength}%",
-                            valueLabel = { "${it.roundToInt()}%" },
-                            value = uiState.touchHapticsStrength.toFloat(),
-                            range = 10f..100f,
-                            steps = 8,
-                            onValueChange = { viewModel.setTouchHapticsStrength(it.roundToInt()) },
-                            helpText = stringResource(R.string.settings_help_touch_haptics_strength),
-                            onResetToDefault = { viewModel.setTouchHapticsStrength(defaults.touchHapticsStrength) }
-                        )
-                        ActionItem(
-                            icon = Icons.Rounded.Vibration,
-                            title = stringResource(R.string.settings_touch_haptics_test),
-                            subtitle = stringResource(R.string.settings_touch_haptics_test_desc),
-                            actionIcon = Icons.Rounded.PlayArrow,
-                            actionLabel = stringResource(R.string.settings_pad_vibration_test_action),
-                            onClick = {
-                                viewModel.testTouchHaptics(
-                                    strengthPercent = uiState.touchHapticsStrength,
-                                    preset = uiState.touchHapticsPreset
-                                )
-                            },
-                            helpText = stringResource(R.string.settings_help_touch_haptics_test)
-                        )
+                        // Preset, strength and test only matter while touch haptics are on, like the gyro options below.
+                        if (uiState.touchHaptics) {
+                            ChoiceSection(
+                                title = stringResource(R.string.settings_touch_haptics_preset),
+                                options = touchHapticsPresetOptions(),
+                                selectedValue = uiState.touchHapticsPreset,
+                                onSelect = viewModel::setTouchHapticsPreset,
+                                helpText = stringResource(R.string.settings_help_touch_haptics_preset),
+                                onResetToDefault = { viewModel.setTouchHapticsPreset(defaults.touchHapticsPreset) }
+                            )
+                            SettingsInlineNote(text = stringResource(R.string.settings_touch_haptics_preset_desc))
+                            SliderItem(
+                                icon = Icons.Rounded.Vibration,
+                                title = stringResource(R.string.settings_touch_haptics_strength),
+                                subtitle = "${uiState.touchHapticsStrength}%",
+                                valueLabel = { "${it.roundToInt()}%" },
+                                value = uiState.touchHapticsStrength.toFloat(),
+                                range = 10f..100f,
+                                steps = 8,
+                                onValueChange = { viewModel.setTouchHapticsStrength(it.roundToInt()) },
+                                helpText = stringResource(R.string.settings_help_touch_haptics_strength),
+                                onResetToDefault = { viewModel.setTouchHapticsStrength(defaults.touchHapticsStrength) }
+                            )
+                            ActionItem(
+                                icon = Icons.Rounded.Vibration,
+                                title = stringResource(R.string.settings_touch_haptics_test),
+                                subtitle = stringResource(R.string.settings_touch_haptics_test_desc),
+                                actionIcon = Icons.Rounded.PlayArrow,
+                                actionLabel = stringResource(R.string.settings_pad_vibration_test_action),
+                                onClick = {
+                                    viewModel.testTouchHaptics(
+                                        strengthPercent = uiState.touchHapticsStrength,
+                                        preset = uiState.touchHapticsPreset
+                                    )
+                                },
+                                helpText = stringResource(R.string.settings_help_touch_haptics_test)
+                            )
+                        }
                         ChoiceSection(
                             title = stringResource(R.string.settings_gyro_mode),
                             options = gyroModeOptions(),
@@ -2174,6 +2177,7 @@ private fun SettingsContent(
                         )
                     }
 
+                    ControlsRemapSettingsSection()
                     GlobalKeyboardMouseSettingsSection()
 
                     SettingsSection(title = stringResource(R.string.settings_core_input)) {
@@ -3497,6 +3501,7 @@ private fun GameMenuSettingsTab(
             visibleTabs = uiState.gameMenuTabOrder.filterNot(uiState.hiddenGameMenuTabs::contains),
             onSelect = viewModel::setGameMenuLayoutStyle
         )
+        GameMenuEdgeHandleToggle()
     }
 
     SettingsSection(title = stringResource(R.string.settings_game_menu_tabs_section)) {
@@ -3955,7 +3960,7 @@ private fun drawerItemLabel(item: DrawerItemId): String = when (item) {
 }
 
 @Composable
-private fun GameMenuEditorRow(
+internal fun GameMenuEditorRow(
     icon: ImageVector,
     title: String,
     visible: Boolean,
@@ -3964,7 +3969,8 @@ private fun GameMenuEditorRow(
     canMoveDown: Boolean,
     onVisibleChange: (Boolean) -> Unit,
     onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit
+    onMoveDown: () -> Unit,
+    switchEnabled: Boolean = true
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -3982,7 +3988,7 @@ private fun GameMenuEditorRow(
             if (required) {
                 Icon(Icons.Rounded.Lock, stringResource(R.string.settings_game_menu_required), modifier = Modifier.padding(12.dp).size(20.dp))
             } else {
-                Switch(checked = visible, onCheckedChange = onVisibleChange)
+                Switch(checked = visible, onCheckedChange = onVisibleChange, enabled = switchEnabled)
             }
         }
     }
@@ -4853,6 +4859,7 @@ private fun rememberSettingsSearchEntries(hasSecondaryDisplay: Boolean): List<Se
         entry(SettingsTab.Customization, R.string.settings_customization_touch_controls_style),
         entry(SettingsTab.Customization, R.string.settings_customization_drawer_style),
         entry(SettingsTab.Customization, R.string.settings_customization_touch_press_effect),
+        entry(SettingsTab.GameMenu, R.string.game_menu_edge_handle),
         entry(SettingsTab.GameMenu, R.string.settings_game_menu_tabs_section),
         entry(SettingsTab.GameMenu, R.string.settings_game_menu_layout_section),
         entry(SettingsTab.GameMenu, R.string.settings_game_menu_session_sections),
@@ -4899,6 +4906,14 @@ private fun rememberSettingsSearchEntries(hasSecondaryDisplay: Boolean): List<Se
         entry(SettingsTab.Controls, R.string.settings_gamepad_stick_deadzone),
         entry(SettingsTab.Controls, R.string.settings_gamepad_left_stick_sensitivity),
         entry(SettingsTab.Controls, R.string.settings_gamepad_right_stick_sensitivity),
+        entry(SettingsTab.Controls, R.string.controls_remap_title),
+        entry(SettingsTab.Controls, R.string.controls_floating_left_stick),
+        entry(SettingsTab.Controls, R.string.controls_floating_right_stick),
+        entry(SettingsTab.Controls, R.string.controls_touch_stick_deadzone),
+        entry(SettingsTab.Controls, R.string.controls_touch_stick_response),
+        entry(SettingsTab.Controls, R.string.controls_touch_stick_snap8),
+        entry(SettingsTab.Controls, R.string.controls_overlay_auto_dim),
+        entry(SettingsTab.Controls, R.string.controls_hotkeys),
         entry(SettingsTab.Controls, R.string.settings_gamepad_right_stick_up_to_r2),
         entry(SettingsTab.Controls, R.string.settings_gamepad_right_stick_down_to_l2),
         entry(SettingsTab.Controls, R.string.settings_pad_vibration),
@@ -5294,7 +5309,7 @@ private fun ActionItem(
 }
 
 @Composable
-private fun SliderItem(
+internal fun SliderItem(
     icon: ImageVector,
     title: String,
     subtitle: String,

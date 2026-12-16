@@ -354,6 +354,9 @@ fun ControlsLayoutEditorHostScreen(
         },
         onCustomControlsChange = { library ->
             updateState { current -> current.copy(customControls = library) }
+        },
+        onRestoreLayout = { layouts, library ->
+            updateState { current -> current.copy(controlLayouts = layouts, customControls = library.sanitized()) }
         }
     )
 }

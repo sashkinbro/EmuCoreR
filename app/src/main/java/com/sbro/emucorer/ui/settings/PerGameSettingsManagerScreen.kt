@@ -1426,6 +1426,8 @@ private fun GameSettingsTabContent(
                         onResetToDefault = { onDraftChange(draft.copy(gamepadRightStickSensitivity = defaultProfile.gamepadRightStickSensitivity)) }
                     )
                 }
+                PerGameInputRemapItem(gameKey = draft.gameKey)
+                PerGameControlFeelItem(gameKey = draft.gameKey)
 
                 PerGameGamepadMappingSection(
                     bindingsByPad = draft.gamepadBindingsByPad,

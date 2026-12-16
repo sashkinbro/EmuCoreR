@@ -112,6 +112,12 @@ object GamepadManager {
     private const val MISSING_VIBRATOR_LOG_INTERVAL_MS = 1500L
     const val ACTION_QUICK_SAVE = "quick_save"
     const val ACTION_QUICK_LOAD = "quick_load"
+    /** Hotkey-only actions (Select + partner); never bound as plain buttons. */
+    const val ACTION_FAST_FORWARD = "fast_forward"
+    /** Emitted when the partner of a held fast-forward hotkey is released. */
+    const val ACTION_FAST_FORWARD_RELEASE = "fast_forward_release"
+    const val ACTION_PAUSE = "pause"
+    const val ACTION_OPEN_MENU = "open_menu"
     private val FINGERPRINT_UINPUT_DEVICE_TOKENS = setOf(
         "uinput-fpc",
         "uinput-goodix",
@@ -270,6 +276,7 @@ object GamepadManager {
         const val RightStickLeft = 123
         const val Pressure = 124
         const val AnalogToggle = 125
+        const val Walk = com.sbro.emucorer.data.PadKeys.WALK
     }
 
     private val mappableActions = listOf(
@@ -286,6 +293,7 @@ object GamepadManager {
         MappableButtonAction("select", PadKey.Select, listOf(KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_9)),
         MappableButtonAction("start", PadKey.Start, listOf(KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_10)),
         MappableButtonAction("left_input_toggle", PadKey.AnalogToggle, emptyList()),
+        MappableButtonAction("walk", PadKey.Walk, emptyList()),
         MappableButtonAction(ACTION_QUICK_SAVE, null, emptyList()),
         MappableButtonAction(ACTION_QUICK_LOAD, null, emptyList()),
         MappableButtonAction("dpad_up", PadKey.Up, listOf(KeyEvent.KEYCODE_DPAD_UP)),
@@ -617,6 +625,17 @@ object GamepadManager {
         if (!isGameController(event.device)) return false
 
         val padIndex = resolvePadIndexForDevice(event.deviceId) ?: return false
+        val physicalKey = event.deviceId to event.keyCode
+        if (event.action == KeyEvent.ACTION_UP) {
+            // The partner of a fired Select hotkey never reached the game; swallow its release too.
+            val firedAction = synchronized(connectionLock) { hotkeyHeldKeys.remove(physicalKey) }
+            if (firedAction != null) {
+                if (firedAction == ACTION_FAST_FORWARD) {
+                    _gamepadShortcutActions.tryEmit(GamepadShortcutAction(padIndex, ACTION_FAST_FORWARD_RELEASE))
+                }
+                return true
+            }
+        }
         mapKeyCodeToShortcutActionId(padIndex, event.keyCode)?.let { actionId ->
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 playGamepadButtonHaptic()
@@ -630,12 +649,50 @@ object GamepadManager {
         }
         val padKey = remapTriggerPadKeyForRightStick(rawPadKey)
         val pressed = event.action == KeyEvent.ACTION_DOWN
+        if (pressed && tryFireHotkey(padIndex, padKey, physicalKey, event)) return true
         val range = if (pressed && padKey in ANALOG_STICK_DIRECTION_KEYS) 255 else 0
 
+        if (padKey == PadKey.Select) {
+            synchronized(connectionLock) {
+                if (pressed) selectHeldKeys.add(physicalKey) else selectHeldKeys.remove(physicalKey)
+            }
+        }
         if (pressed && event.repeatCount == 0) {
             playGamepadButtonHaptic()
         }
         EmulatorBridge.setPadButton(padIndex, padKey, range, pressed)
+        return true
+    }
+
+    @Volatile
+    private var hotkeysEnabled = false
+    @Volatile
+    private var hotkeyActionsByPartner: Map<Int, String> = emptyMap()
+    /** physical key (device, key code) -> hotkey action it fired, until that key is released. */
+    private val hotkeyHeldKeys = mutableMapOf<Pair<Int, Int>, String>()
+    /** Physical keys currently holding Select, keyed by (device, key code); the pad index is resolved per device. */
+    private val selectHeldKeys = mutableSetOf<Pair<Int, Int>>()
+
+    /** Select + partner hotkeys; [hotkeys] maps action id -> partner pad key. */
+    fun setHotkeys(enabled: Boolean, hotkeys: Map<String, Int>) {
+        hotkeysEnabled = enabled
+        hotkeyActionsByPartner = hotkeys.entries.associate { it.value to it.key }
+    }
+
+    private fun tryFireHotkey(padIndex: Int, padKey: Int, physicalKey: Pair<Int, Int>, event: KeyEvent): Boolean {
+        if (!hotkeysEnabled || padKey == PadKey.Select) return false
+        val action = hotkeyActionsByPartner[padKey] ?: return false
+        val selectHeld = synchronized(connectionLock) {
+            selectHeldKeys.any { (deviceId, _) -> resolvePadIndexForDevice(deviceId) == padIndex }
+        }
+        if (!selectHeld) return false
+        if (event.repeatCount > 0) return true
+        // The game saw Select go down; let it go up now so the combo does not also act as Select.
+        EmulatorBridge.setPadButton(padIndex, PadKey.Select, 0, false)
+        synchronized(connectionLock) { hotkeyHeldKeys[physicalKey] = action }
+        playGamepadButtonHaptic()
+        // Fast-forward lasts while the partner is held; its release emits ACTION_FAST_FORWARD_RELEASE.
+        _gamepadShortcutActions.tryEmit(GamepadShortcutAction(padIndex, action))
         return true
     }
 

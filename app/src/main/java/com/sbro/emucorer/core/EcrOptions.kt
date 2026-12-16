@@ -230,6 +230,43 @@ object EcrOptions {
         return removed || touched
     }
 
+    /** Global core option overrides for backups (local file, Google Drive, Firebase profiles). */
+    @Synchronized
+    fun exportJson(context: Context): org.json.JSONObject {
+        if (prefs == null) initialize(context)
+        return org.json.JSONObject().apply {
+            cache.toSortedMap().forEach { (key, value) -> put(key, value) }
+        }
+    }
+
+    /**
+     * Replaces the global overrides with a backup's (a full restore, not a merge). Keys this build
+     * does not know and oversized values are ignored; legacy `swanstation_` keys are renamed.
+     */
+    @Synchronized
+    fun importJson(context: Context, json: org.json.JSONObject) {
+        if (prefs == null) initialize(context)
+        val incoming = buildMap {
+            json.keys().forEach { rawKey ->
+                val value = json.opt(rawKey) as? String ?: return@forEach
+                val key = normalizeOptionKey(rawKey)
+                if (isKnownOptionKey(key) && value.length <= MAX_IMPORTED_VALUE_LENGTH) put(key, value)
+            }
+        }
+        val stale = cache.keys.filter { it !in incoming }
+        stale.forEach(cache::remove)
+        cache.putAll(incoming)
+        prefs?.edit()?.apply {
+            stale.forEach(::remove)
+            incoming.forEach { (key, value) -> putString(key, value) }
+        }?.commit()
+    }
+
+    private fun isKnownOptionKey(key: String): Boolean =
+        all.any { it.key == key } || EcrCoreOptions.option(key) != null
+
+    private const val MAX_IMPORTED_VALUE_LENGTH = 1024
+
     internal fun migrateEntriesMap(
         legacyEntries: Map<String, *>,
         existingTargetEntries: Map<String, *>
@@ -255,6 +292,7 @@ object EcrOptions {
         return migrated
     }
 
+    @Synchronized
     fun initialize(context: Context) {
         val appContext = context.applicationContext
         val targetPrefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
