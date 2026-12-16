@@ -453,7 +453,7 @@ fun OnboardingScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .verticalScroll(landscapeContentScrollState)
+                                        .fadingVerticalScroll(landscapeContentScrollState)
                                         .statusBarsPadding(),
                                     verticalArrangement = Arrangement.Center,
                                     horizontalAlignment = Alignment.CenterHorizontally
@@ -477,7 +477,7 @@ fun OnboardingScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .verticalScroll(landscapeContentScrollState)
+                                        .fadingVerticalScroll(landscapeContentScrollState)
                                         .statusBarsPadding(),
                                     verticalArrangement = Arrangement.Center,
                                     horizontalAlignment = Alignment.CenterHorizontally
@@ -505,7 +505,7 @@ fun OnboardingScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .verticalScroll(landscapeSetupScrollState),
+                                            .fadingVerticalScroll(landscapeSetupScrollState),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Top
                                     ) {
