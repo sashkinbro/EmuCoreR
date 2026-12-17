@@ -2602,7 +2602,9 @@ private fun SettingsContent(
                             title = stringResource(R.string.settings_patches_attribution_title),
                             body = stringResource(R.string.settings_patches_attribution),
                             linkLabel = stringResource(R.string.settings_patches_source_link),
-                            linkUrl = PatchDatabaseDownloader.OFFICIAL_SOURCE_PAGE_URL
+                            linkUrl = PatchDatabaseDownloader.OFFICIAL_SOURCE_PAGE_URL,
+                            // Inside the option card: line up with the 16dp option rows around it.
+                            horizontalPadding = 16.dp
                         )
                         ToggleItem(
                             icon = Icons.Rounded.Tune,
@@ -4484,13 +4486,14 @@ private fun AboutNote(
     title: String,
     body: String,
     linkLabel: String? = null,
-    linkUrl: String? = null
+    linkUrl: String? = null,
+    horizontalPadding: Dp = ScreenHorizontalPadding
 ) {
     val context = LocalContext.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = ScreenHorizontalPadding, vertical = 4.dp),
+            .padding(horizontal = horizontalPadding, vertical = 4.dp),
         shape = neonShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f))
