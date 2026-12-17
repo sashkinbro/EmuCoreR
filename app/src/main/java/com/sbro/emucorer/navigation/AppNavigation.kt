@@ -404,10 +404,11 @@ fun AppNavigation(
     val launchGamePickerAction: () -> Unit = {
         launchGamePicker.safeLaunch(arrayOf("*/*")) { context.showNoDocumentPickerMessage() }
     }
+    // Setup survives the reset (see AppPreferences.resetAllSettings), so the library is the right place to land.
     val resetAllSettingsAndOpenOnboarding: () -> Unit = {
         scope.launch {
             preferences.resetAllSettings()
-            navController.navigate(OnboardingRoute) {
+            navController.navigate(HomeRoute) {
                 launchSingleTop = true
                 popUpTo(navController.graph.id) { inclusive = true }
             }
