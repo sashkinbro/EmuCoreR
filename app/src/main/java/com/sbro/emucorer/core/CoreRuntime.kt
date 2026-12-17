@@ -861,6 +861,14 @@ internal object CoreRuntime {
         analog
     }
 
+    /** Whether the game drives the pad on [port] in analog mode; null without a session. */
+    fun isPadAnalogActive(port: Int): Boolean? = sessionLock.withLock {
+        if (session == 0L || port !in 0..1) return@withLock null
+        val state = bridge.getPadState(session, port)
+        if (state < 0) return@withLock null
+        (state and PAD_GAME_ANALOG_BIT) != 0
+    }
+
     /** Strong/weak rumble latched by the core, as [strong, weak] in 0..1. */
     fun getPadRumble(port: Int): FloatArray? = sessionLock.withLock {
         if (session == 0L || port !in 0..1) return@withLock null
@@ -1367,6 +1375,7 @@ internal object CoreRuntime {
 
     private const val BIOS_BYTES = 512L * 1024L
     private const val PAD_ANALOG_MODE_BIT = 1 shl 16
+    private const val PAD_GAME_ANALOG_BIT = 1 shl 17
     private const val AUDIO_PACING_MAX_WAIT_NANOS = 500_000_000L
     private const val FRAME_PACING_SPIN_NANOS = 2_000_000L
     // Maximum frame-period trim used to follow the audio clock (0.5%, which is

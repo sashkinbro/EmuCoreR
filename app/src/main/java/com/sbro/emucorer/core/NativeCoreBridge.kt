@@ -106,7 +106,7 @@ class NativeCoreBridge {
     external fun setPadButtons(handle: Long, port: Int, activeLowButtons: Int)
     external fun setPadAnalog(handle: Long, port: Int, lx: Int, ly: Int, rx: Int, ry: Int)
     external fun setPadAnalogMode(handle: Long, port: Int, enabled: Boolean)
-    /** Bit 16 analog mode, bits 8..15 large motor, bits 0..7 small motor. */
+    /** Bit 17 game uses analog mode, bit 16 DualShock attached, bits 8..15 large motor, bits 0..7 small motor. */
     external fun getPadState(handle: Long, port: Int): Int
 
     // ---------------------------------------------------------------------

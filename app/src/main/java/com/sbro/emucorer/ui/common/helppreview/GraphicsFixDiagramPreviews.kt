@@ -1,0 +1,135 @@
+package com.sbro.emucorer.ui.common.helppreview
+
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import com.sbro.emucorer.ui.common.helppreview.GfxKit.AMBER
+import com.sbro.emucorer.ui.common.helppreview.GfxKit.BLUE
+import com.sbro.emucorer.ui.common.helppreview.GfxKit.INK
+import com.sbro.emucorer.ui.common.helppreview.GfxKit.MUTED
+import com.sbro.emucorer.ui.common.helppreview.GfxKit.TEAL
+import kotlin.math.sin
+
+// Diagrams for settings with no picture of their own: GPU drivers, GPU paths, ANGLE, and per-game scope.
+
+private var backdrop: Shader? = null
+private var backdropKey = 0L
+private var dash: DashPathEffect? = null
+private var dashDensity = 0f
+
+/** Dark blue-grey backdrop with a faint dot grid. */
+private fun drawBackdrop(c: Canvas, w: Float, h: Float, d: Float) {
+    val key = (w.toLong() shl 32) or h.toLong()
+    if (backdrop == null || key != backdropKey) {
+        backdropKey = key
+        backdrop = LinearGradient(0f, 0f, 0f, h, 0xFF16212F.toInt(), 0xFF0A1018.toInt(), Shader.TileMode.CLAMP)
+    }
+    GfxKit.fill.shader = backdrop
+    c.drawRect(0f, 0f, w, h, GfxKit.fill)
+    GfxKit.fill.shader = null
+    GfxKit.fill.color = 0x14FFFFFF
+    val step = 14f * d
+    var y = step / 2f
+    while (y < h) {
+        var x = step / 2f
+        while (x < w) {
+            c.drawCircle(x, y, 0.9f * d, GfxKit.fill)
+            x += step
+        }
+        y += step
+    }
+}
+
+/** A link between two points; when [active] it is bright with dots travelling along it. */
+private fun link(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, t: Float, d: Float, active: Boolean, color: Int, cut: Boolean = false) {
+    val st = GfxKit.stroke
+    if (active) {
+        st.color = GfxKit.withAlpha(color, 0.35f)
+        st.strokeWidth = 5f * d
+        c.drawLine(x0, y0, x1, y1, st)
+        st.color = color
+        st.strokeWidth = 2f * d
+        c.drawLine(x0, y0, x1, y1, st)
+        GfxKit.fill.color = INK
+        for (k in 0 until 3) {
+            val f = (t * 0.7f + k / 3f) % 1f
+            c.drawCircle(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, 2.4f * d, GfxKit.fill)
+        }
+    } else {
+        st.color = 0x40FFFFFF
+        st.strokeWidth = 1.5f * d
+        if (dash == null || dashDensity != d) {
+            dashDensity = d
+            dash = DashPathEffect(floatArrayOf(4f * d, 4f * d), 0f)
+        }
+        st.pathEffect = dash
+        c.drawLine(x0, y0, x1, y1, st)
+        st.pathEffect = null
+    }
+    if (cut) GfxIcons.cross(c, (x0 + x1) / 2f, (y0 + y1) / 2f, 5f * d, MUTED)
+}
+
+/** A tiny game screen on a card: dusk sky, sun and ground, optionally with a CRT look. */
+private fun drawMiniScreen(c: Canvas, l: Float, tp: Float, r: Float, b: Float, crt: Boolean, d: Float) {
+    val f = GfxKit.fill
+    val h = b - tp
+    c.save()
+    GfxKit.rect.set(l, tp, r, b)
+    GfxKit.path.reset()
+    GfxKit.path.addRoundRect(GfxKit.rect, 4f * d, 4f * d, android.graphics.Path.Direction.CW)
+    c.clipPath(GfxKit.path)
+    f.color = 0xFF0D1B2A.toInt(); c.drawRect(l, tp, r, tp + h * 0.3f, f)
+    f.color = 0xFF3A4E6B.toInt(); c.drawRect(l, tp + h * 0.3f, r, tp + h * 0.5f, f)
+    f.color = 0xFFF2A65A.toInt(); c.drawRect(l, tp + h * 0.5f, r, tp + h * 0.62f, f)
+    f.color = 0xFFFFE0A0.toInt(); c.drawCircle(l + (r - l) * 0.68f, tp + h * 0.48f, h * 0.12f, f)
+    f.color = 0xFF2E3A2C.toInt(); c.drawRect(l, tp + h * 0.62f, r, b, f)
+    if (crt) {
+        f.color = 0x80000000.toInt()
+        var y = tp + 1f * d
+        while (y < b) { c.drawRect(l, y, r, y + 0.9f * d, f); y += 2.2f * d }
+        GfxKit.stroke.color = 0x99000000.toInt()
+        GfxKit.stroke.strokeWidth = 3f * d
+        c.drawRoundRect(GfxKit.rect, 4f * d, 4f * d, GfxKit.stroke)
+    }
+    c.restore()
+}
+
+/** Shared layout for the scope diagrams: the app-wide node on top and four game cards below. */
+private fun scopeLayout(w: Float, h: Float, i: Int, out: android.graphics.RectF) {
+    val cw = w * 0.2f
+    val ch = h * 0.42f
+    val cx = w * (0.14f + i * 0.24f)
+    val top = h * 0.5f
+    out.set(cx - cw / 2f, top, cx + cw / 2f, top + ch)
+}
+
+/**
+ * Shader scope (per game): before, the app-wide shader applies to every game; after, this game (lit card)
+ * keeps its own CRT shader while the app-wide one and the other games stay as they were.
+ */
+internal val gfxShaderScope = PreviewDrawer { c, w, h, t, after, _, d ->
+    drawBackdrop(c, w, h, d)
+    val gx = w / 2f
+    val gy = h * 0.2f
+    val card = GfxKit.rect2
+    for (i in 0 until 4) {
+        scopeLayout(w, h, i, card)
+        val own = after && i == 1
+        link(c, gx, gy + h * 0.1f, card.centerX(), card.top, t, d, !own, TEAL, cut = own)
+    }
+    for (i in 0 until 4) {
+        scopeLayout(w, h, i, card)
+        val own = after && i == 1
+        GfxKit.fill.color = 0xFF1A2330.toInt()
+        c.drawRoundRect(card, 7f * d, 7f * d, GfxKit.fill)
+        GfxKit.stroke.color = if (own) GfxKit.withAlpha(AMBER, 0.6f + 0.4f * (0.5f + 0.5f * sin(t * 3f))) else 0x40FFFFFF
+        GfxKit.stroke.strokeWidth = if (own) 2.2f * d else 1f * d
+        c.drawRoundRect(card, 7f * d, 7f * d, GfxKit.stroke)
+        val m = card.width() * 0.1f
+        drawMiniScreen(c, card.left + m, card.top + m, card.right - m, card.top + card.height() * 0.55f, own, d)
+        GfxIcons.disc(c, card.centerX(), card.top + card.height() * 0.76f, card.height() * 0.15f, if (own) AMBER else BLUE)
+    }
+    GfxIcons.globe(c, gx, gy, h * 0.1f, TEAL)
+}
+

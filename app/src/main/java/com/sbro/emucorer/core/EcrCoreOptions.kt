@@ -4252,6 +4252,9 @@ object EcrCoreOptions {
         "ecr_GPU_Renderer",
         "ecr_GPU_ResolutionScale",
         "ecr_Display_AspectRatio",
+        // The app's own aspect ratio setting writes these when it picks Custom.
+        "ecr_Display_CustomAspectRatioNumerator",
+        "ecr_Display_CustomAspectRatioDenominator",
         "ecr_Display_CropMode",
         "ecr_BIOS_PatchFastBoot",
         "ecr_BIOS_PathNTSCJ",

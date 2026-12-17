@@ -1920,6 +1920,7 @@ extern void EmuCoreRSetTextureReplacementsPathOverride(const char* path);
 
 // Implemented by the core: reports whether a disc image is mounted.
 extern bool EmuCoreRHasDiscMedia();
+extern int EmuCoreRGetPadAnalogState(int port);
 extern bool EmuCoreRChangeDisc(const char* path);
 
 // Implemented by the core: reads the game serial from a disc image.
@@ -2397,7 +2398,9 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getPadState(JNIEnv*, jobject, jlong
     const int analog = g_frontend.pad_analog_mode[port].load() ? 1 : 0;
     const int large = g_frontend.rumble_strong[port].load();
     const int small = g_frontend.rumble_weak[port].load();
-    return (analog << 16) | (large << 8) | small;
+    // Bit 17: the game has the DualShock in analog mode (not just a DualShock attached).
+    const int game_analog = EmuCoreRGetPadAnalogState(port) == 1 ? 1 : 0;
+    return (game_analog << 17) | (analog << 16) | (large << 8) | small;
 }
 
 // ---------------------------------------------------------------------------

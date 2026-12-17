@@ -29,6 +29,7 @@
 #include "core/gpu_hw_vulkan.h"
 #include "version.h"
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -86,6 +87,19 @@ extern "C" __attribute__((visibility("default"))) void EmuCoreRSetTextureReplace
 extern "C" __attribute__((visibility("default"))) bool EmuCoreRHasDiscMedia()
 {
   return System::IsValid() && g_cdrom.HasMedia();
+}
+
+// The pad mode each port reports to the game, refreshed on every input poll on the emulation
+// thread: 1 analog (DualShock with analog on), 0 digital, -1 no pad or another device.
+static std::atomic<int> s_pad_analog_state[NUM_CONTROLLER_AND_CARD_PORTS] = {};
+
+// EmuCoreR Android frontend hook: lets the second display fit its touch gamepad and touchpad to
+// whether the running game uses the analog sticks or only the digital pad.
+extern "C" __attribute__((visibility("default"))) int EmuCoreRGetPadAnalogState(int port)
+{
+  if (port < 0 || port >= static_cast<int>(NUM_CONTROLLER_AND_CARD_PORTS) || !System::IsValid())
+    return -1;
+  return s_pad_analog_state[port].load(std::memory_order_relaxed);
 }
 
 extern "C" __attribute__((visibility("default"))) bool EmuCoreRChangeDisc(const char* path)
@@ -1765,6 +1779,18 @@ void HostInterface::UpdateControllers()
       default:
         break;
     }
+
+    // Ask the live device rather than the settings, so a pad swapped in mid-game is never cast wrongly.
+    int analog_state = -1;
+    if (const Controller* pad = System::GetController(i))
+    {
+      const ControllerType type = pad->GetType();
+      if (type == ControllerType::AnalogController)
+        analog_state = static_cast<const AnalogController*>(pad)->IsAnalogMode() ? 1 : 0;
+      else if (type == ControllerType::DigitalController)
+        analog_state = 0;
+    }
+    s_pad_analog_state[i].store(analog_state, std::memory_order_relaxed);
   }
 }
 

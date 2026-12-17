@@ -1389,6 +1389,7 @@ private fun SettingsContent(
                             label = stringResource(R.string.settings_language),
                             value = languageLabel(uiState.languageTag),
                             onClick = openLanguageSheet,
+                            helpText = stringResource(R.string.help_app_language),
                             border = BorderStroke(
                                 width = 1.dp,
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -1667,6 +1668,7 @@ private fun SettingsContent(
                         ToggleItem(
                             icon = Icons.Rounded.MusicNote,
                             title = stringResource(R.string.settings_enable_cdda_audio),
+                            helpText = stringResource(R.string.help_app_cdda),
                             subtitle = stringResource(R.string.settings_enable_cdda_audio_desc),
                             checked = uiState.enableCddaAudio,
                             onCheckedChange = viewModel::setEnableCddaAudio,
@@ -1899,6 +1901,7 @@ private fun SettingsContent(
                             ToggleItem(
                                 icon = Icons.Rounded.SwapHoriz,
                                 title = stringResource(R.string.settings_gyro_invert_x),
+                                helpText = stringResource(R.string.help_input_gyro_invert_x),
                                 subtitle = stringResource(R.string.settings_gyro_invert_x_desc),
                                 checked = uiState.gyroInvertX,
                                 onCheckedChange = viewModel::setGyroInvertX,
@@ -1908,6 +1911,7 @@ private fun SettingsContent(
                                 ToggleItem(
                                     icon = Icons.Rounded.SwapVert,
                                     title = stringResource(R.string.settings_gyro_invert_y),
+                                    helpText = stringResource(R.string.help_input_gyro_invert_y),
                                     subtitle = stringResource(R.string.settings_gyro_invert_y_desc),
                                     checked = uiState.gyroInvertY,
                                     onCheckedChange = viewModel::setGyroInvertY,
@@ -2264,6 +2268,7 @@ private fun SettingsContent(
                     SettingsSection(title = stringResource(R.string.settings_core_input)) {
                         ChoiceSection(
                             title = stringResource(R.string.settings_multitap_mode),
+                            helpText = stringResource(R.string.help_app_multitap),
                             options = listOf(
                                 0 to stringResource(R.string.settings_multitap_off),
                                 1 to stringResource(R.string.settings_multitap_port1),
@@ -2469,6 +2474,7 @@ private fun SettingsContent(
                         // core-option override that shadowed per-game values.
                         ChoiceSection(
                             title = stringResource(R.string.settings_upscale),
+                            helpText = stringResource(R.string.help_app_upscale),
                             options = buildUpscaleOptions(
                                 stringResource(R.string.settings_upscale_native),
                                 EmulatorBridge.getMaxUpscaleMultiplier(uiState.renderer)
@@ -2636,6 +2642,7 @@ private fun SettingsContent(
                         ToggleItem(
                             icon = Icons.Rounded.FastForward,
                             title = stringResource(R.string.settings_frame_limit),
+                            helpText = stringResource(R.string.help_app_frame_limit),
                             subtitle = stringResource(R.string.settings_frame_limit_desc),
                             checked = uiState.frameLimitEnabled,
                             onCheckedChange = viewModel::setFrameLimitEnabled,
@@ -2718,6 +2725,7 @@ private fun SettingsContent(
                         ToggleItem(
                             icon = Icons.Rounded.Memory,
                             title = stringResource(R.string.settings_enable_icache_emulation),
+                            helpText = stringResource(R.string.help_app_icache),
                             subtitle = stringResource(R.string.settings_enable_icache_emulation_desc),
                             checked = uiState.enableIcacheEmulation,
                             onCheckedChange = viewModel::setEnableIcacheEmulation,
@@ -3123,6 +3131,7 @@ private fun CustomizationSettingsTab(
                 range = 0f..85f,
                 steps = 16,
                 onValueChange = { viewModel.setHomeBackgroundDim(it.roundToInt()) },
+                helpText = stringResource(R.string.help_app_background_dim),
                 valueLabel = { "${it.roundToInt()}%" },
                 onResetToDefault = {
                     viewModel.setHomeBackgroundDim(AppPreferences.DEFAULT_HOME_BACKGROUND_DIM)
@@ -3224,6 +3233,7 @@ private fun CustomizationSettingsTab(
                 range = 0f..85f,
                 steps = 16,
                 onValueChange = { viewModel.setEmulationSideArtworkDim(it.roundToInt()) },
+                helpText = stringResource(R.string.help_app_side_artwork_dim),
                 valueLabel = { "${it.roundToInt()}%" },
                 onResetToDefault = {
                     viewModel.setEmulationSideArtworkDim(AppPreferences.DEFAULT_EMULATION_SIDE_ARTWORK_DIM)
@@ -3559,6 +3569,7 @@ private fun UiSoundSettingsSection(
         SliderItem(
             icon = Icons.AutoMirrored.Rounded.VolumeUp,
             title = stringResource(R.string.settings_customization_sound_volume),
+            helpText = stringResource(R.string.help_app_ui_sound_volume),
             subtitle = "",
             value = setting.volume.toFloat(),
             range = UiSoundSettings.MIN_VOLUME.toFloat()..UiSoundSettings.MAX_VOLUME.toFloat(),
@@ -4602,6 +4613,7 @@ private fun ThemeSelector(
 
     ChoiceSection(
         title = stringResource(R.string.settings_theme),
+        helpText = stringResource(R.string.help_app_theme),
         options = options,
         selectedValue = when (selected) {
             ThemeMode.SYSTEM -> 0

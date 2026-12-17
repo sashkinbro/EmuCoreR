@@ -591,6 +591,16 @@ object EmulatorBridge {
         return isVmActive || (isNativeLoaded && NativeApp.hasOwnedVm())
     }
 
+    /** Whether the running game uses the pad on [port] in analog mode; null when unknown. */
+    fun isPadAnalogActive(port: Int): Boolean? {
+        if (!isNativeLoaded) return null
+        return try {
+            NativeApp.isPadAnalogActive(port)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun getPadRumble(port: Int): FloatArray? {
         if (!isNativeLoaded) return null
         return try {

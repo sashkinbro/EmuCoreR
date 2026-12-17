@@ -430,6 +430,12 @@ object NativeApp {
     }
 
     @JvmStatic
+    fun isPadAnalogActive(index: Int): Boolean? {
+        if (!hasNativeCore) return null
+        return runCatching { CoreRuntime.isPadAnalogActive(index) }.getOrNull()
+    }
+
+    @JvmStatic
     fun getPadRumble(index: Int): FloatArray? {
         if (!hasNativeCore) return null
         return runCatching { CoreRuntime.getPadRumble(index) }.getOrNull()

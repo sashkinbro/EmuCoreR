@@ -161,6 +161,7 @@ fun AchievementsScreen(
                 ToggleItem(
                     icon = Icons.Rounded.EmojiEvents,
                     title = stringResource(R.string.achievements_enable),
+                    helpText = stringResource(R.string.help_app_ra_enabled),
                     subtitle = stringResource(R.string.achievements_enable_desc),
                     checked = state.enabled,
                     onCheckedChange = viewModel::setEnabled
@@ -168,6 +169,7 @@ fun AchievementsScreen(
                 ToggleItem(
                     icon = Icons.Rounded.SportsEsports,
                     title = stringResource(R.string.achievements_hardcore),
+                    helpText = stringResource(R.string.help_app_ra_hardcore),
                     subtitle = stringResource(R.string.achievements_hardcore_desc),
                     checked = state.hardcore,
                     onCheckedChange = viewModel::setHardcore,
@@ -176,6 +178,7 @@ fun AchievementsScreen(
                 ToggleItem(
                     icon = Icons.Rounded.EmojiEvents,
                     title = stringResource(R.string.achievements_unofficial),
+                    helpText = stringResource(R.string.help_app_ra_unofficial),
                     subtitle = stringResource(R.string.achievements_unofficial_desc),
                     checked = state.unofficial,
                     onCheckedChange = viewModel::setUnofficial,
@@ -184,6 +187,7 @@ fun AchievementsScreen(
                 ToggleItem(
                     icon = Icons.Rounded.EmojiEvents,
                     title = stringResource(R.string.achievements_encore),
+                    helpText = stringResource(R.string.help_app_ra_encore),
                     subtitle = stringResource(R.string.achievements_encore_desc),
                     checked = state.encore,
                     onCheckedChange = viewModel::setEncore,

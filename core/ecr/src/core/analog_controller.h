@@ -64,6 +64,9 @@ public:
 
   float GetVibrationMotorStrength(uint32_t motor) override;
 
+  /// True while the pad is in analog (DualShock) mode, as the game or the analog combo set it.
+  bool IsAnalogMode() const { return m_analog_mode; }
+
   void LoadSettings(const char* section) override;
 
 private:

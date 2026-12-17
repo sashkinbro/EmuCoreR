@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="help_app_theme">앱 전체의 색상을 바꿉니다. \'시스템\'은 휴대폰의 라이트/다크 모드를 따르고, \'라이트\'와 \'다크\'는 항상 그대로이며, \'네온\'은 선명한 노란색과 청록색 포인트가 있는 검은 테마, Crimson Pro는 짙은 빨간색 테마입니다. 테마 관리자에서 만든 테마나 스토어에서 받은 테마도 이 목록에 나타납니다.</string>
+    <string name="help_app_language">EmuCoreR 인터페이스의 언어를 설정합니다. \'시스템 기본값\'은 지원되는 경우 휴대폰 언어를 사용합니다. 게임 자체의 언어는 바뀌지 않습니다.</string>
+    <string name="help_app_background_dim">라이브러리 뒤의 사용자 배경을 어둡게 합니다. 밝은 이미지 위에서 커버와 글자가 잘 안 보이면 올리고, 이미지를 더 보이게 하려면 내리세요.</string>
+    <string name="help_app_side_artwork_dim">게임 화면 주변의 측면 아트를 어둡게 합니다. 값을 높이면 아트가 차분해져 게임에서 시선을 빼앗지 않고, 낮추면 원래 밝기로 보입니다.</string>
+    <string name="help_app_ui_sound_volume">이 소리가 앱의 다른 소리에 비해 얼마나 크게 재생될지 정합니다. 기기의 미디어 볼륨 위에 적용되므로 음악은 작게 두고 클릭 소리는 또렷하게 유지할 수 있습니다.</string>
+    <string name="help_app_ra_enabled">지원되는 게임을 RetroAchievements에 연결해 플레이 중 업적, 리더보드, 리치 프레즌스를 기록합니다. 먼저 RetroAchievements 계정으로 로그인하세요. 끄면 모든 기록이 중단됩니다.</string>
+    <string name="help_app_ra_hardcore">엄격한 규칙으로 플레이합니다. 상태 저장 불러오기, 치트, 게임 감속이 차단되는 대신 업적이 하드코어로 인정되고 결과가 리더보드에 제출됩니다. 게임 실행 중에 켜면 재설정이 필요합니다.</string>
+    <string name="help_app_show_controls">게임 위에 터치 컨트롤을 표시합니다. 컨트롤러로 플레이할 때 깔끔한 화면을 원하면 끄세요. 게임 내 메뉴에서 언제든 다시 표시할 수 있습니다.</string>
+    <string name="help_app_upscale">3D 그래픽을 PlayStation 원래 해상도의 배수로 렌더링해 최신 화면에서도 가장자리와 텍스처가 선명하게 유지됩니다. 네이티브는 원래 모습을 그대로 두며, 한 단계 올릴수록 GPU 성능이 더 필요합니다. Vulkan과 OpenGL에서만 적용되며, 소프트웨어 렌더러는 항상 네이티브 해상도로 그립니다.</string>
+    <string name="help_app_frame_limit">게임을 실제 콘솔 속도로 유지합니다. NTSC 게임은 초당 60프레임, PAL 게임은 50프레임입니다. 끄면 기기가 허용하는 만큼 빠르게 실행되어 느린 구간을 넘기기에 좋지만, 음악과 게임 진행이 급해집니다.</string>
+    <string name="help_app_icache">PlayStation CPU 안의 작은 명령어 캐시를 에뮬레이션해 코드가 실제 콘솔과 같은 시간 동안 실행되게 합니다. 일부 게임은 오류나 멈춤을 피하려면 이 정확한 타이밍이 필요합니다. 속도가 조금 떨어지므로 필요한 게임이 아니면 꺼 두세요.</string>
+    <string name="help_app_cdda">디스크에 담긴 음악 트랙을 CD 오디오로 재생합니다. 많은 게임이 사운드트랙을 이렇게 담고 있습니다. 느린 기기에서 음악이 끊길 때만 끄세요. 그러면 게임은 그 음악 없이 실행됩니다.</string>
+    <string name="help_app_multitap">PlayStation 멀티탭 어댑터를 컨트롤러 포트에 연결합니다. 파티 게임이 더 많은 플레이어를 위해 기대하던 장치입니다. 게임이 요구하지 않으면 꺼 두세요. 연결된 상태에서는 시작되지 않거나 두 번째 컨트롤러를 인식하지 않는 게임도 있습니다.</string>
+    <string name="help_app_ra_unofficial">아직 테스트 중이라 공식 세트에 포함되지 않은 업적도 불러옵니다. 일반 업적처럼 달성되지만 점수는 없고, 나중에 바뀌거나 사라질 수 있습니다.</string>
+    <string name="help_app_ra_encore">이미 달성한 업적이 알림과 함께 다시 달성될 수 있게 하며, 진행도는 0부터 시작합니다. 게임을 처음부터 다시 할 때 유용하고, 계정의 업적은 달성된 상태로 남습니다.</string>
+</resources>

@@ -540,8 +540,10 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun syncNativePerformanceOverlayState(state: EmulationUiState) {
+        // The second display's monitor needs the frame rate too, even with the overlay off; it only reads
+        // FPS and speed, so it never turns on the detailed (costlier) metrics by itself.
         val detailed = state.showFps && state.fpsOverlayMode != FPS_OVERLAY_MODE_SIMPLE
-        NativeApp.setPerformanceMetricsEnabled(visible = state.showFps, detailed = detailed)
+        NativeApp.setPerformanceMetricsEnabled(visible = state.showFps || companionPerformanceRequested, detailed = detailed)
     }
 
     private fun syncGamepadRightStickTriggerMapping(state: EmulationUiState) {
@@ -1082,7 +1084,10 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
     private var companionPerformanceRequested = false
 
     internal fun setCompanionPerformanceRequested(requested: Boolean) {
-        companionPerformanceRequested = requested
+        if (companionPerformanceRequested != requested) {
+            companionPerformanceRequested = requested
+            syncNativePerformanceOverlayState(_uiState.value)
+        }
     }
 
     private fun pollNativePerformanceMetrics() {
@@ -3825,6 +3830,19 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.value = _uiState.value.copy(
                 currentSlotPreviewPath = currentPreview,
                 autoSavePreviewPath = autoSavePreview
+            )
+        }
+    }
+
+    /** Every manual slot with its time and picture, for the second display's save gallery. */
+    internal suspend fun companionSaveSlots(): List<CompanionSaveSlot> = withContext(Dispatchers.IO) {
+        val path = currentGamePath ?: return@withContext emptyList()
+        (1..10).map { slot ->
+            val file = resolveSaveStateFile(path, slot)?.takeIf { it.exists() }
+            CompanionSaveSlot(
+                slot = slot,
+                modified = file?.lastModified() ?: 0L,
+                previewPath = file?.let { runCatching { saveStateRepository.getPreviewImagePath(it) }.getOrNull() }
             )
         }
     }

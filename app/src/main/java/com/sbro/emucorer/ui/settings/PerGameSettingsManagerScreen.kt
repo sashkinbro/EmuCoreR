@@ -978,6 +978,7 @@ private fun GameSettingsTabContent(
                     // app-level value at launch forever.
                     SelectionRow(
                         title = stringResource(R.string.settings_upscale),
+                        helpText = stringResource(R.string.help_app_upscale),
                         options = buildUpscaleOptions(nativeUpscaleLabel, maxUpscaleMultiplier),
                         selectedValue = upscaleMultiplierKey(draft.upscaleMultiplier),
                         onSelected = { key ->
@@ -1166,6 +1167,7 @@ private fun GameSettingsTabContent(
                 EditorSection(title = stringResource(R.string.settings_core_cpu)) {
                     ToggleRow(
                         title = stringResource(R.string.settings_enable_icache_emulation),
+                        helpText = stringResource(R.string.help_app_icache),
                         checked = draft.enableIcacheEmulation,
                         onCheckedChange = { onDraftChange(draft.copy(enableIcacheEmulation = it)) },
                         onResetToDefault = { onDraftChange(draft.copy(enableIcacheEmulation = defaultProfile.enableIcacheEmulation)) }
@@ -1235,6 +1237,7 @@ private fun GameSettingsTabContent(
                 EditorSection(title = stringResource(R.string.settings_core_audio)) {
                     ToggleRow(
                         title = stringResource(R.string.settings_enable_cdda_audio),
+                        helpText = stringResource(R.string.help_app_cdda),
                         checked = draft.enableCddaAudio,
                         onCheckedChange = { onDraftChange(draft.copy(enableCddaAudio = it)) },
                         onResetToDefault = { onDraftChange(draft.copy(enableCddaAudio = defaultProfile.enableCddaAudio)) }
@@ -1402,9 +1405,9 @@ private fun GameSettingsTabContent(
                     if (draft.gyroMode != AppPreferences.GYRO_MODE_OFF) {
                         SliderRow(stringResource(R.string.settings_gyro_sensitivity), draft.gyroSensitivity.toFloat(), "${draft.gyroSensitivity}%", 25f..300f, 10, { onDraftChange(draft.copy(gyroSensitivity = it.roundToInt())) }, helpText = stringResource(R.string.settings_help_gyro_sensitivity), onResetToDefault = { onDraftChange(draft.copy(gyroSensitivity = defaultProfile.gyroSensitivity)) })
                         SliderRow(stringResource(R.string.settings_gyro_smoothing), draft.gyroSmoothing.toFloat(), "${draft.gyroSmoothing}%", 0f..90f, 8, { onDraftChange(draft.copy(gyroSmoothing = it.roundToInt())) }, helpText = stringResource(R.string.settings_help_gyro_smoothing), onResetToDefault = { onDraftChange(draft.copy(gyroSmoothing = defaultProfile.gyroSmoothing)) })
-                        ToggleRow(stringResource(R.string.settings_gyro_invert_x), draft.gyroInvertX, { onDraftChange(draft.copy(gyroInvertX = it)) }, onResetToDefault = { onDraftChange(draft.copy(gyroInvertX = defaultProfile.gyroInvertX)) })
+                        ToggleRow(stringResource(R.string.settings_gyro_invert_x), draft.gyroInvertX, { onDraftChange(draft.copy(gyroInvertX = it)) }, helpText = stringResource(R.string.help_input_gyro_invert_x), onResetToDefault = { onDraftChange(draft.copy(gyroInvertX = defaultProfile.gyroInvertX)) })
                         if (draft.gyroMode == AppPreferences.GYRO_MODE_AIM) {
-                            ToggleRow(stringResource(R.string.settings_gyro_invert_y), draft.gyroInvertY, { onDraftChange(draft.copy(gyroInvertY = it)) }, onResetToDefault = { onDraftChange(draft.copy(gyroInvertY = defaultProfile.gyroInvertY)) })
+                            ToggleRow(stringResource(R.string.settings_gyro_invert_y), draft.gyroInvertY, { onDraftChange(draft.copy(gyroInvertY = it)) }, helpText = stringResource(R.string.help_input_gyro_invert_y), onResetToDefault = { onDraftChange(draft.copy(gyroInvertY = defaultProfile.gyroInvertY)) })
                         }
                     }
                     ToggleRow(
@@ -1540,6 +1543,7 @@ private fun GameSettingsTabContent(
                 EditorSection(title = stringResource(R.string.settings_core_input)) {
                     SelectionRow(
                         title = stringResource(R.string.settings_multitap_mode),
+                        helpText = stringResource(R.string.help_app_multitap),
                         options = listOf(
                             0 to stringResource(R.string.settings_multitap_off),
                             1 to stringResource(R.string.settings_multitap_port1),
@@ -1729,6 +1733,7 @@ private fun PerGameInterfaceSettingsRows(
         PerGameInterfaceGroup.Overlay -> {
             ToggleRow(
                 title = stringResource(R.string.emulation_show_controls),
+                helpText = stringResource(R.string.help_app_show_controls),
                 checked = current.overlayShow,
                 onCheckedChange = { update(current.copy(overlayShow = it)) },
                 onResetToDefault = { update(current.copy(overlayShow = base.overlayShow)) }
@@ -1816,6 +1821,7 @@ private fun PerGameInterfaceSettingsRows(
         PerGameInterfaceGroup.StatusOverlay -> {
             SelectionRow(
                 title = stringResource(R.string.settings_fps_overlay_position),
+                helpText = stringResource(R.string.settings_help_fps_overlay_position),
                 options = listOf(
                     AppPreferences.FPS_OVERLAY_CORNER_TOP_LEFT to stringResource(R.string.settings_fps_overlay_corner_top_left),
                     AppPreferences.FPS_OVERLAY_CORNER_TOP_RIGHT to stringResource(R.string.settings_fps_overlay_corner_top_right),

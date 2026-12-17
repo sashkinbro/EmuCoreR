@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,6 +53,7 @@ import com.sbro.emucorer.core.KeyboardMouseManager
 import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.KeyboardMouseSettings
 import com.sbro.emucorer.ui.common.AppAlertDialog
+import com.sbro.emucorer.ui.common.SettingHelpButton
 import com.sbro.emucorer.ui.common.SettingsStyledDialog
 import com.sbro.emucorer.ui.common.gamepadActionLabel
 import com.sbro.emucorer.ui.common.premiumFilterChipColors
@@ -159,7 +161,8 @@ private fun KeyboardMouseSettingsContent(
             checked = settings.keyboardEnabled,
             onCheckedChange = { enabled ->
                 onSettingsChange(settings.copy(keyboardEnabled = enabled))
-            }
+            },
+            helpText = stringResource(R.string.help_input_keyboard_input)
         )
         if (settings.keyboardEnabled) {
             ChoiceSection(
@@ -171,7 +174,8 @@ private fun KeyboardMouseSettingsContent(
                 selectedValue = settings.keyboardTargetPad,
                 onSelect = { padIndex ->
                     onSettingsChange(settings.copy(keyboardTargetPad = padIndex))
-                }
+                },
+                helpText = stringResource(R.string.help_input_keyboard_player)
             )
             SettingsItem(
                 icon = Icons.Rounded.Keyboard,
@@ -187,7 +191,8 @@ private fun KeyboardMouseSettingsContent(
             checked = settings.mouseEnabled,
             onCheckedChange = { enabled ->
                 onSettingsChange(settings.copy(mouseEnabled = enabled))
-            }
+            },
+            helpText = stringResource(R.string.help_input_mouse_input)
         )
         if (settings.mouseEnabled) {
             ChoiceSection(
@@ -199,7 +204,8 @@ private fun KeyboardMouseSettingsContent(
                 selectedValue = settings.mouseTargetPad,
                 onSelect = { padIndex ->
                     onSettingsChange(settings.copy(mouseTargetPad = padIndex))
-                }
+                },
+                helpText = stringResource(R.string.help_input_mouse_player)
             )
             SettingsItem(
                 icon = Icons.Rounded.Mouse,
@@ -214,7 +220,8 @@ private fun KeyboardMouseSettingsContent(
                 checked = settings.mouseCaptureCursor,
                 onCheckedChange = { enabled ->
                     onSettingsChange(settings.copy(mouseCaptureCursor = enabled))
-                }
+                },
+                helpText = stringResource(R.string.help_input_mouse_capture)
             )
             ToggleItem(
                 icon = Icons.Rounded.Mouse,
@@ -223,7 +230,8 @@ private fun KeyboardMouseSettingsContent(
                 checked = settings.mouseLeftHanded,
                 onCheckedChange = { enabled ->
                     onSettingsChange(settings.copy(mouseLeftHanded = enabled))
-                }
+                },
+                helpText = stringResource(R.string.help_input_mouse_left_handed)
             )
             ChoiceSection(
                 title = stringResource(R.string.settings_mouse_wheel),
@@ -238,7 +246,8 @@ private fun KeyboardMouseSettingsContent(
                 selectedValue = settings.mouseWheelMode,
                 onSelect = { mode ->
                     onSettingsChange(settings.copy(mouseWheelMode = mode))
-                }
+                },
+                helpText = stringResource(R.string.help_input_mouse_wheel)
             )
             if (settings.mouseWheelMode != AppPreferences.MOUSE_WHEEL_OFF) {
                 KeyboardMouseSliderItem(
@@ -249,7 +258,8 @@ private fun KeyboardMouseSettingsContent(
                     valueSuffix = " ms",
                     onValueChange = { value ->
                         onSettingsChange(settings.copy(mouseWheelPulseMs = value))
-                    }
+                    },
+                    helpText = stringResource(R.string.help_input_mouse_wheel_pulse)
                 )
             }
             ChoiceSection(
@@ -273,7 +283,8 @@ private fun KeyboardMouseSettingsContent(
                         AppPreferences.MOUSE_SENSITIVITY_MAX.toFloat(),
                     onValueChange = { value ->
                         onSettingsChange(settings.copy(mouseSensitivity = value))
-                    }
+                    },
+                    helpText = stringResource(R.string.help_input_mouse_sensitivity)
                 )
                 KeyboardMouseSliderItem(
                     title = stringResource(R.string.settings_mouse_vertical_sensitivity),
@@ -282,7 +293,8 @@ private fun KeyboardMouseSettingsContent(
                         AppPreferences.MOUSE_VERTICAL_SENSITIVITY_MAX.toFloat(),
                     onValueChange = { value ->
                         onSettingsChange(settings.copy(mouseVerticalSensitivity = value))
-                    }
+                    },
+                    helpText = stringResource(R.string.help_input_mouse_vertical_sensitivity)
                 )
                 KeyboardMouseSliderItem(
                     title = stringResource(R.string.settings_mouse_smoothing),
@@ -291,7 +303,8 @@ private fun KeyboardMouseSettingsContent(
                         AppPreferences.MOUSE_SMOOTHING_MAX.toFloat(),
                     onValueChange = { value ->
                         onSettingsChange(settings.copy(mouseSmoothing = value))
-                    }
+                    },
+                    helpText = stringResource(R.string.help_input_mouse_smoothing)
                 )
                 KeyboardMouseSliderItem(
                     title = stringResource(R.string.settings_mouse_deadzone),
@@ -300,7 +313,8 @@ private fun KeyboardMouseSettingsContent(
                         AppPreferences.MOUSE_DEADZONE_MAX.toFloat(),
                     onValueChange = { value ->
                         onSettingsChange(settings.copy(mouseAimDeadzone = value))
-                    }
+                    },
+                    helpText = stringResource(R.string.help_input_mouse_deadzone)
                 )
                 ToggleItem(
                     icon = Icons.Rounded.Mouse,
@@ -309,7 +323,8 @@ private fun KeyboardMouseSettingsContent(
                     checked = settings.mouseInvertX,
                     onCheckedChange = { enabled ->
                         onSettingsChange(settings.copy(mouseInvertX = enabled))
-                    }
+                    },
+                    helpText = stringResource(R.string.help_input_mouse_invert_x)
                 )
                 ToggleItem(
                     icon = Icons.Rounded.Mouse,
@@ -318,7 +333,8 @@ private fun KeyboardMouseSettingsContent(
                     checked = settings.mouseInvertY,
                     onCheckedChange = { enabled ->
                         onSettingsChange(settings.copy(mouseInvertY = enabled))
-                    }
+                    },
+                    helpText = stringResource(R.string.help_input_mouse_invert_y)
                 )
             }
         }
@@ -715,6 +731,7 @@ private fun KeyboardMouseSliderItem(
     value: Int,
     range: ClosedFloatingPointRange<Float>,
     valueSuffix: String = "%",
+    helpText: String? = null,
     onValueChange: (Int) -> Unit
 ) {
     var sliderValue by remember(value) { mutableFloatStateOf(value.toFloat()) }
@@ -729,8 +746,11 @@ private fun KeyboardMouseSliderItem(
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f, fill = false)
             )
+            if (helpText != null) SettingHelpButton(title = title, description = helpText)
+            Spacer(Modifier.weight(1f))
             Text(
                 text = "${sliderValue.toInt()}$valueSuffix",
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
