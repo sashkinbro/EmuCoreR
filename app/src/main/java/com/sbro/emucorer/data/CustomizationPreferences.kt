@@ -140,6 +140,7 @@ enum class DrawerItemId(val required: Boolean = false) {
     CHEAT_MANAGER,
     ACHIEVEMENTS,
     PROFILE,
+    PLAY_TIME,
     SAVE_STATES,
     APP_SETTINGS(required = true),
     SUPPORTED_FORMATS,
