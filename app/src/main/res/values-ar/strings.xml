@@ -2773,4 +2773,15 @@
     <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">يحدد أصغر قيمة تُرسل بمجرد خروج العصا من المنطقة الميتة. ارفعه للألعاب التي تتجاهل منطقتها الميتة الإمالات الخفيفة، ليبدأ الحركة فورًا بدلًا من التأخر. 0% يعني إيقاف.</string>
     <string name="settings_help_gamepad_stick_curve" formatted="false">يحدد مدى سرعة ارتفاع خرج العصا مع مقدار الحركة. 100% خطي؛ فوق 100% يمنح تحكمًا أدق قرب المركز للتوجيه أو التصويب الدقيق، وتحت 100% يستجيب أسرع للإمالات الصغيرة.</string>
     <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">يوسّع حركات العصا الصغيرة قبل تطبيق المنطقة الميتة، فتخرج العصا من المنطقة الميتة أبكر ويستجيب التوجيه أو التصويب أسرع. ارفعه إذا كانت اللعبة أو وحدة التحكم لديها منطقة ميتة كبيرة مدمجة؛ 0% يحافظ على الاستجابة القياسية.</string>
+    <string name="store_tab_game_menu">قائمة اللعبة</string>
+    <string name="game_menu_motion">حركة القائمة</string>
+    <string name="game_menu_motion_help">طريقة ظهور قائمة اللعبة واختفائها. توجد حركات أخرى في المتجر ضمن تبويب قائمة اللعبة.</string>
+    <string name="game_menu_motion_slide">انزلاق</string>
+    <string name="game_menu_motion_fade">تلاشٍ</string>
+    <string name="game_menu_motion_zoom">تكبير</string>
+    <string name="game_menu_motion_rise">صعود</string>
+    <string name="game_menu_motion_drop">هبوط</string>
+    <string name="game_menu_motion_spring">نابض</string>
+    <string name="game_menu_motion_instant">فوري</string>
+    <string name="game_menu_store_item">من المتجر</string>
 </resources>

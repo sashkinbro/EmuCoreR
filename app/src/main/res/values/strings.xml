@@ -2798,4 +2798,15 @@
     <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Sets the smallest output sent once the stick leaves the deadzone. Raise it for games whose own deadzone ignores gentle tilts, so movement starts immediately instead of jumping in late. 0% is off.</string>
     <string name="settings_help_gamepad_stick_curve" formatted="false">Shapes how quickly stick output rises with travel. 100% is linear; above 100% gives finer control near center for precise steering or aiming, below 100% reacts faster at small tilts.</string>
     <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Expands small stick movements before the deadzone is applied, so the stick leaves the deadzone sooner and steering or aiming reacts earlier. Raise it when a game or controller has a large built-in deadzone; 0% keeps the standard response.</string>
+    <string name="store_tab_game_menu">Game menu</string>
+    <string name="game_menu_motion">Menu animation</string>
+    <string name="game_menu_motion_help">How the game menu appears and hides. More animations are in the Store, on the Game menu tab.</string>
+    <string name="game_menu_motion_slide">Slide</string>
+    <string name="game_menu_motion_fade">Fade</string>
+    <string name="game_menu_motion_zoom">Zoom</string>
+    <string name="game_menu_motion_rise">Rise</string>
+    <string name="game_menu_motion_drop">Drop</string>
+    <string name="game_menu_motion_spring">Spring</string>
+    <string name="game_menu_motion_instant">Instant</string>
+    <string name="game_menu_store_item">From Store</string>
 </resources>

@@ -2767,4 +2767,15 @@
     <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Define o menor valor enviado assim que o analógico sai da zona morta. Aumente para jogos cuja própria zona morta ignora inclinações leves, para o movimento começar imediatamente em vez de chegar atrasado. 0% está desligado.</string>
     <string name="settings_help_gamepad_stick_curve" formatted="false">Define a rapidez com que a saída do analógico aumenta com o curso. 100% é linear; acima de 100% dá controle mais fino perto do centro para dirigir ou mirar com precisão, abaixo de 100% reage mais rápido a inclinações pequenas.</string>
     <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Amplia pequenos movimentos do analógico antes da aplicação da zona morta, então o analógico sai da zona morta mais cedo e a direção ou a mira reage antes. Aumente se um jogo ou controle tiver uma zona morta grande própria; 0% mantém a resposta padrão.</string>
+    <string name="store_tab_game_menu">Menu do jogo</string>
+    <string name="game_menu_motion">Animação do menu</string>
+    <string name="game_menu_motion_help">Como o menu do jogo aparece e se oculta. Há mais animações na Loja, na aba Menu do jogo.</string>
+    <string name="game_menu_motion_slide">Deslizar</string>
+    <string name="game_menu_motion_fade">Esmaecer</string>
+    <string name="game_menu_motion_zoom">Zoom</string>
+    <string name="game_menu_motion_rise">De baixo</string>
+    <string name="game_menu_motion_drop">De cima</string>
+    <string name="game_menu_motion_spring">Mola</string>
+    <string name="game_menu_motion_instant">Instantâneo</string>
+    <string name="game_menu_store_item">Da Loja</string>
 </resources>

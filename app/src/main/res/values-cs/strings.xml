@@ -2788,4 +2788,15 @@
     <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Nastavuje nejmenší hodnotu odesílanou, jakmile páčka opustí mrtvou zónu. Zvyšte u her, jejichž vlastní mrtvá zóna ignoruje jemné náklony, aby pohyb začal okamžitě místo pozdního nástupu. 0 % je vypnuto.</string>
     <string name="settings_help_gamepad_stick_curve" formatted="false">Určuje, jak rychle výstup páčky roste s výchylkou. 100 % je lineární; nad 100 % dává jemnější kontrolu u středu pro přesné řízení či míření, pod 100 % reaguje rychleji na malé výchylky.</string>
     <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Rozšiřuje malé pohyby páčky před uplatněním mrtvé zóny, takže páčka opustí mrtvou zónu dříve a řízení či míření reaguje rychleji. Zvyšte, pokud má hra nebo ovladač velkou vlastní mrtvou zónu; 0 % zachová standardní odezvu.</string>
+    <string name="store_tab_game_menu">Herní menu</string>
+    <string name="game_menu_motion">Animace menu</string>
+    <string name="game_menu_motion_help">Jak se herní menu objevuje a skrývá. Další animace najdete v Obchodě na kartě Herní menu.</string>
+    <string name="game_menu_motion_slide">Posun</string>
+    <string name="game_menu_motion_fade">Prolnutí</string>
+    <string name="game_menu_motion_zoom">Přiblížení</string>
+    <string name="game_menu_motion_rise">Zdola</string>
+    <string name="game_menu_motion_drop">Shora</string>
+    <string name="game_menu_motion_spring">Pružina</string>
+    <string name="game_menu_motion_instant">Okamžitě</string>
+    <string name="game_menu_store_item">Z Obchodu</string>
 </resources>

@@ -2765,4 +2765,15 @@
     <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">स्टिक के डेडज़ोन से बाहर निकलते ही भेजी जाने वाली सबसे छोटी वैल्यू तय करता है। जिन गेम का अपना डेडज़ोन हल्के झुकाव को नज़रअंदाज़ करता है, उनके लिए इसे बढ़ाएँ ताकि हरकत देर से शुरू होने के बजाय तुरंत शुरू हो। 0% बंद है।</string>
     <string name="settings_help_gamepad_stick_curve" formatted="false">यह तय करता है कि स्टिक के झुकाव के साथ आउटपुट कितनी तेज़ी से बढ़ता है। 100% लीनियर है; 100% से ऊपर केंद्र के पास बारीक नियंत्रण देता है ताकि सटीक स्टीयरिंग या निशाना लगाया जा सके, और 100% से नीचे छोटे झुकाव पर तेज़ प्रतिक्रिया देता है।</string>
     <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">डेडज़ोन लागू होने से पहले स्टिक की छोटी हरकतों को बढ़ाता है, जिससे स्टिक डेडज़ोन से जल्दी बाहर निकलता है और स्टीयरिंग या निशाना जल्दी प्रतिक्रिया देता है। अगर गेम या कंट्रोलर का अपना डेडज़ोन बड़ा हो तो इसे बढ़ाएँ; 0% मानक प्रतिक्रिया रखता है।</string>
+    <string name="store_tab_game_menu">गेम मेनू</string>
+    <string name="game_menu_motion">मेनू एनिमेशन</string>
+    <string name="game_menu_motion_help">गेम मेनू कैसे दिखता और छिपता है। और एनिमेशन स्टोर के गेम मेनू टैब में हैं।</string>
+    <string name="game_menu_motion_slide">स्लाइड</string>
+    <string name="game_menu_motion_fade">फ़ेड</string>
+    <string name="game_menu_motion_zoom">ज़ूम</string>
+    <string name="game_menu_motion_rise">नीचे से</string>
+    <string name="game_menu_motion_drop">ऊपर से</string>
+    <string name="game_menu_motion_spring">स्प्रिंग</string>
+    <string name="game_menu_motion_instant">तुरंत</string>
+    <string name="game_menu_store_item">स्टोर से</string>
 </resources>

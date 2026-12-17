@@ -2786,4 +2786,15 @@
     <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Ustawia najmniejszą wartość wysyłaną, gdy gałka opuści martwą strefę. Zwiększ w grach, których własna martwa strefa ignoruje delikatne wychylenia, aby ruch zaczynał się natychmiast, a nie z opóźnieniem. 0% wyłącza.</string>
     <string name="settings_help_gamepad_stick_curve" formatted="false">Określa, jak szybko wychylenie gałki przekłada się na wynik. 100% to liniowość; powyżej 100% daje precyzyjniejszą kontrolę blisko środka przy dokładnym kierowaniu lub celowaniu, poniżej 100% szybciej reaguje na małe wychylenia.</string>
     <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Rozszerza niewielkie ruchy gałki przed zastosowaniem martwej strefy, dzięki czemu gałka szybciej opuszcza martwą strefę, a kierowanie lub celowanie reaguje wcześniej. Zwiększ, gdy gra lub pad ma dużą własną martwą strefę; 0% to standardowa reakcja.</string>
+    <string name="store_tab_game_menu">Menu gry</string>
+    <string name="game_menu_motion">Animacja menu</string>
+    <string name="game_menu_motion_help">Jak menu gry pojawia się i znika. Więcej animacji znajdziesz w Sklepie, na karcie Menu gry.</string>
+    <string name="game_menu_motion_slide">Wysuń</string>
+    <string name="game_menu_motion_fade">Przenikanie</string>
+    <string name="game_menu_motion_zoom">Powiększenie</string>
+    <string name="game_menu_motion_rise">Z dołu</string>
+    <string name="game_menu_motion_drop">Z góry</string>
+    <string name="game_menu_motion_spring">Sprężyna</string>
+    <string name="game_menu_motion_instant">Natychmiast</string>
+    <string name="game_menu_store_item">Ze Sklepu</string>
 </resources>

@@ -2767,4 +2767,15 @@
     <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Legt den kleinsten Wert fest, der gesendet wird, sobald der Stick die Deadzone verlässt. Erhöhe ihn für Spiele, deren eigene Deadzone sanfte Neigungen ignoriert, damit Bewegung sofort beginnt statt verspätet einzusetzen. 0% ist aus.</string>
     <string name="settings_help_gamepad_stick_curve" formatted="false">Bestimmt, wie schnell der Stick-Ausgang mit dem Weg ansteigt. 100% ist linear; über 100% ermöglicht feinere Kontrolle nahe der Mitte für präzises Lenken oder Zielen, unter 100% reagiert bei kleinen Neigungen schneller.</string>
     <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Erweitert kleine Stick-Bewegungen, bevor die Deadzone greift. Dadurch verlässt der Stick die Deadzone früher und Lenkung oder Zielen reagiert schneller. Erhöhe den Wert, wenn ein Spiel oder Controller eine große eigene Deadzone hat; 0% lässt die Standardreaktion.</string>
+    <string name="store_tab_game_menu">Spielmenü</string>
+    <string name="game_menu_motion">Menü-Animation</string>
+    <string name="game_menu_motion_help">Wie das Spielmenü erscheint und verschwindet. Weitere Animationen gibt es im Store im Tab Spielmenü.</string>
+    <string name="game_menu_motion_slide">Schieben</string>
+    <string name="game_menu_motion_fade">Blenden</string>
+    <string name="game_menu_motion_zoom">Zoom</string>
+    <string name="game_menu_motion_rise">Von unten</string>
+    <string name="game_menu_motion_drop">Von oben</string>
+    <string name="game_menu_motion_spring">Feder</string>
+    <string name="game_menu_motion_instant">Sofort</string>
+    <string name="game_menu_store_item">Aus dem Store</string>
 </resources>

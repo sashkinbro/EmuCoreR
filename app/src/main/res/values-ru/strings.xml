@@ -2769,4 +2769,15 @@
     <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Задает минимальное значение, отправляемое после выхода стика из мертвой зоны. Увеличьте для игр, чья собственная мертвая зона игнорирует легкие наклоны, чтобы движение начиналось сразу, а не с запозданием. 0% — выключено.</string>
     <string name="settings_help_gamepad_stick_curve" formatted="false">Определяет, как быстро выход стика растет с его отклонением. 100% — линейно; выше 100% дает более точное управление возле центра для точного руления или прицеливания, ниже 100% — быстрее реагирует на малых отклонениях.</string>
     <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Расширяет небольшие движения стика до применения мертвой зоны, поэтому стик выходит из нее раньше, а руление или прицеливание реагирует быстрее. Увеличьте, если у игры или контроллера большая собственная мертвая зона; 0% — стандартный отклик.</string>
+    <string name="store_tab_game_menu">Игровое меню</string>
+    <string name="game_menu_motion">Анимация меню</string>
+    <string name="game_menu_motion_help">Как игровое меню появляется и скрывается. Больше анимаций — в Магазине, на вкладке «Игровое меню».</string>
+    <string name="game_menu_motion_slide">Сдвиг</string>
+    <string name="game_menu_motion_fade">Затухание</string>
+    <string name="game_menu_motion_zoom">Масштаб</string>
+    <string name="game_menu_motion_rise">Снизу</string>
+    <string name="game_menu_motion_drop">Сверху</string>
+    <string name="game_menu_motion_spring">Пружина</string>
+    <string name="game_menu_motion_instant">Мгновенно</string>
+    <string name="game_menu_store_item">Из Магазина</string>
 </resources>

@@ -2767,4 +2767,15 @@
     <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Define el valor más pequeño que se envía en cuanto el stick sale de la zona muerta. Súbela en juegos cuya propia zona muerta ignora inclinaciones suaves, para que el movimiento empiece de inmediato en vez de llegar tarde. 0 % está desactivado.</string>
     <string name="settings_help_gamepad_stick_curve" formatted="false">Define con qué rapidez aumenta la salida del stick según el recorrido. 100 % es lineal; por encima de 100 % da un control más fino cerca del centro para dirigir o apuntar con precisión, y por debajo reacciona antes a inclinaciones pequeñas.</string>
     <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Amplía los movimientos pequeños del stick antes de aplicar la zona muerta, así el stick sale antes de ella y la dirección o la puntería reaccionan más pronto. Súbela si un juego o mando tiene una zona muerta grande propia; 0 % mantiene la respuesta estándar.</string>
+    <string name="store_tab_game_menu">Menú del juego</string>
+    <string name="game_menu_motion">Animación del menú</string>
+    <string name="game_menu_motion_help">Cómo aparece y se oculta el menú del juego. Hay más animaciones en la Tienda, en la pestaña Menú del juego.</string>
+    <string name="game_menu_motion_slide">Deslizar</string>
+    <string name="game_menu_motion_fade">Fundido</string>
+    <string name="game_menu_motion_zoom">Zoom</string>
+    <string name="game_menu_motion_rise">Desde abajo</string>
+    <string name="game_menu_motion_drop">Desde arriba</string>
+    <string name="game_menu_motion_spring">Resorte</string>
+    <string name="game_menu_motion_instant">Instantáneo</string>
+    <string name="game_menu_store_item">De la Tienda</string>
 </resources>

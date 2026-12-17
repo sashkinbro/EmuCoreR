@@ -1,11 +1,6 @@
 package com.sbro.emucorer.ui.emulation
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -13,11 +8,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.sbro.emucorer.data.GameMenuMotionSpec
 
 @Composable
 internal fun EmulationMenuVisibility(
     uiState: EmulationUiState,
     showControlsEditor: Boolean,
+    motion: GameMenuMotionSpec = GameMenuMotionSpec(),
     modifier: Modifier = Modifier,
     content: @Composable (EmulationUiState) -> Unit
 ) {
@@ -30,8 +27,8 @@ internal fun EmulationMenuVisibility(
     // Shutdown clears the live game metadata while AnimatedVisibility is still drawing its exit.
     AnimatedVisibility(
         visible = visible,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(tween(300)),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(tween(250)),
+        enter = motion.enterTransition(),
+        exit = motion.exitTransition(),
         modifier = modifier
     ) {
         content(menuState)

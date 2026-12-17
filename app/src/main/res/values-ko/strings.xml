@@ -2764,4 +2764,15 @@
     <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">스틱이 데드존을 벗어나는 순간 보내는 최소 출력을 설정합니다. 게임 자체 데드존이 약한 기울기를 무시할 때 올리면 움직임이 늦게 시작되지 않고 즉시 반응합니다. 0%는 꺼짐입니다.</string>
     <string name="settings_help_gamepad_stick_curve" formatted="false">스틱 이동에 따라 출력이 얼마나 빠르게 상승하는지 조정합니다. 100%는 선형이며, 100%보다 높으면 중앙 부근에서 더 정밀하게 조향하거나 조준할 수 있고, 낮으면 작은 기울기에 더 빠르게 반응합니다.</string>
     <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">데드존을 적용하기 전에 작은 스틱 움직임을 확장하여 스틱이 데드존을 더 빨리 벗어나게 합니다. 게임이나 컨트롤러 자체의 데드존이 클 때 올리세요. 0%는 기본 반응을 유지합니다.</string>
+    <string name="store_tab_game_menu">게임 메뉴</string>
+    <string name="game_menu_motion">메뉴 애니메이션</string>
+    <string name="game_menu_motion_help">게임 메뉴가 나타나고 사라지는 방식입니다. 더 많은 애니메이션은 스토어의 게임 메뉴 탭에 있습니다.</string>
+    <string name="game_menu_motion_slide">슬라이드</string>
+    <string name="game_menu_motion_fade">페이드</string>
+    <string name="game_menu_motion_zoom">확대</string>
+    <string name="game_menu_motion_rise">아래에서</string>
+    <string name="game_menu_motion_drop">위에서</string>
+    <string name="game_menu_motion_spring">스프링</string>
+    <string name="game_menu_motion_instant">즉시</string>
+    <string name="game_menu_store_item">스토어에서</string>
 </resources>

@@ -2780,4 +2780,15 @@
     <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">کمترین مقداری را تعیین می‌کند که پس از خروج استیک از نقطه کور ارسال می‌شود. برای بازی‌هایی که نقطه کور خودشان شیب‌های ملایم را نادیده می‌گیرد آن را افزایش دهید تا حرکت بی‌درنگ شروع شود. ۰٪ خاموش است.</string>
     <string name="settings_help_gamepad_stick_curve" formatted="false">تعیین می‌کند خروجی استیک با حرکت چقدر سریع بالا برود. ۱۰۰٪ خطی است؛ بالای ۱۰۰٪ کنترل دقیق‌تر نزدیک مرکز برای فرمان یا نشانه‌گیری فراهم می‌کند و زیر ۱۰۰٪ به شیب‌های کوچک سریع‌تر واکنش می‌دهد.</string>
     <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">حرکات کوچک استیک را پیش از اعمال نقطه کور گسترش می‌دهد تا استیک زودتر از نقطه کور خارج شود و فرمان یا نشانه‌گیری سریع‌تر واکنش دهد. اگر بازی یا دسته نقطه کور داخلی بزرگی دارد آن را افزایش دهید؛ ۰٪ پاسخ استاندارد را حفظ می‌کند.</string>
+    <string name="store_tab_game_menu">منوی بازی</string>
+    <string name="game_menu_motion">انیمیشن منو</string>
+    <string name="game_menu_motion_help">نحوه نمایش و پنهان شدن منوی بازی. انیمیشن‌های بیشتر در فروشگاه، زبانه منوی بازی هستند.</string>
+    <string name="game_menu_motion_slide">لغزش</string>
+    <string name="game_menu_motion_fade">محو</string>
+    <string name="game_menu_motion_zoom">بزرگ‌نمایی</string>
+    <string name="game_menu_motion_rise">از پایین</string>
+    <string name="game_menu_motion_drop">از بالا</string>
+    <string name="game_menu_motion_spring">فنری</string>
+    <string name="game_menu_motion_instant">فوری</string>
+    <string name="game_menu_store_item">از فروشگاه</string>
 </resources>

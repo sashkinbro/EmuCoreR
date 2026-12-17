@@ -2765,4 +2765,15 @@
     <string name="settings_help_gamepad_stick_anti_deadzone" formatted="false">Çubuk ölü bölgeden çıktığında gönderilen en küçük değeri belirler. Kendi ölü bölgesi hafif eğimleri yok sayan oyunlarda artırın; böylece hareket geç başlamak yerine hemen başlar. %0 kapalıdır.</string>
     <string name="settings_help_gamepad_stick_curve" formatted="false">Çubuk çıkışının hareketle ne kadar hızlı arttığını belirler. %100 doğrusaldır; %100 üzeri hassas direksiyon veya nişan için merkeze yakın daha ince kontrol sağlar, %100 altı küçük eğimlerde daha hızlı tepki verir.</string>
     <string name="settings_help_gamepad_stick_negative_deadzone" formatted="false">Ölü bölge uygulanmadan önce küçük çubuk hareketlerini genişletir; böylece çubuk ölü bölgeden daha erken çıkar ve direksiyon veya nişan alma daha erken tepki verir. Oyunun veya kontrolcünün kendi ölü bölgesi büyükse artırın; %0 standart tepkiyi korur.</string>
+    <string name="store_tab_game_menu">Oyun menüsü</string>
+    <string name="game_menu_motion">Menü animasyonu</string>
+    <string name="game_menu_motion_help">Oyun menüsünün nasıl açılıp kapandığı. Daha fazla animasyon Mağaza\'daki Oyun menüsü sekmesinde.</string>
+    <string name="game_menu_motion_slide">Kaydır</string>
+    <string name="game_menu_motion_fade">Solma</string>
+    <string name="game_menu_motion_zoom">Yakınlaştır</string>
+    <string name="game_menu_motion_rise">Aşağıdan</string>
+    <string name="game_menu_motion_drop">Yukarıdan</string>
+    <string name="game_menu_motion_spring">Yay</string>
+    <string name="game_menu_motion_instant">Anında</string>
+    <string name="game_menu_store_item">Mağaza\'dan</string>
 </resources>
