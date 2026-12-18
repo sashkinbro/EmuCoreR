@@ -378,7 +378,8 @@ fun NeonTricolorDivider(modifier: Modifier = Modifier, horizontalPadding: Dp = 0
 @Composable
 fun NeonCrtOverlay(modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "neon_crt")
-    val drift by transition.animateFloat(
+    // Read in the draw phase below: the scanlines redraw without recomposing the overlay every frame.
+    val drift = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing)),
@@ -390,7 +391,7 @@ fun NeonCrtOverlay(modifier: Modifier = Modifier) {
             .alpha(0.05f)
     ) {
         val gap = 4.dp.toPx()
-        val shift = drift * gap
+        val shift = drift.value * gap
         var y = shift - gap
         while (y < size.height) {
             drawLine(
