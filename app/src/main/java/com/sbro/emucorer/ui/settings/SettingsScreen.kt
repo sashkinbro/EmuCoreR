@@ -4032,7 +4032,7 @@ private fun drawerItemIcon(item: DrawerItemId): ImageVector = when (item) {
     DrawerItemId.SUPPORTED_FORMATS -> Icons.Rounded.Description
     DrawerItemId.TEXTURE_MANAGER -> Icons.Rounded.FolderZip
     DrawerItemId.CHEAT_MANAGER -> Icons.Rounded.SportsEsports
-    DrawerItemId.ACHIEVEMENTS -> Icons.Rounded.EmojiEvents
+    DrawerItemId.ACHIEVEMENTS -> Icons.Rounded.Star
     DrawerItemId.PROFILE -> Icons.Rounded.Person
     DrawerItemId.PLAY_TIME -> Icons.Rounded.Timer
     DrawerItemId.SAVE_STATES -> Icons.Rounded.Save
