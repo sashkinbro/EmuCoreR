@@ -2020,10 +2020,8 @@
     <string name="drive_waiting">Oczekiwanie na sieć, baterię lub inną operację…</string>
     <string name="drive_wifi">Tylko sieć bez limitu danych</string>
     <string name="drive_working">Przetwarzanie…</string>
-    <string name="onboarding_pro_subtitle">Crimson nadaje EmuCoreR ciemniejszy wygląd, podczas gdy Pro pomaga w dalszym rozwoju.</string>
     <string name="onboarding_pro_title">Wesprzyj projekt</string>
     <string name="pro_feature_support">Dodaj złotą ikonę launchera i wspieraj dalszy rozwój.</string>
-    <string name="pro_feature_theme">Zmień całą aplikację na ciemniejszy motyw Crimson.</string>
     <string name="pro_message_active">Pro jest aktywne.</string>
     <string name="pro_message_already_active">Pro jest już aktywne.</string>
     <string name="pro_message_pending_confirmation">Zakup Pro oczekuje na potwierdzenie.</string>

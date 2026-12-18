@@ -2014,10 +2014,8 @@
     <string name="drive_waiting">در انتظار شبکه، باتری یا عملیات دیگر…</string>
     <string name="drive_wifi">فقط شبکهٔ بدون محدودیت داده</string>
     <string name="drive_working">در حال انجام…</string>
-    <string name="onboarding_pro_subtitle">Crimson به EmuCoreR ظاهر تاریک‌تری می‌دهد، در حالی که Pro به پیشبرد توسعه کمک می‌کند.</string>
     <string name="onboarding_pro_title">حمایت از پروژه</string>
     <string name="pro_feature_support">اضافه کردن آیکون طلایی راه‌انداز و حمایت از توسعه مستمر.</string>
-    <string name="pro_feature_theme">تغییر کل برنامه به تم تاریک‌تر Crimson.</string>
     <string name="pro_message_active">Pro فعال است.</string>
     <string name="pro_message_already_active">Pro از قبل فعال است.</string>
     <string name="pro_message_pending_confirmation">خرید Pro در انتظار تأیید است.</string>
