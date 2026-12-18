@@ -2586,6 +2586,7 @@
     <string name="hub_theme_action_remove">Kaldır</string>
     <string name="hub_theme_action_install">Yükle</string>
     <string name="hub_theme_action_update">Güncelle</string>
+    <string name="store_update_all">Tümünü güncelle (%1$d)</string>
     <string name="hub_theme_filter_all">Tümü</string>
     <string name="hub_theme_filter_free">Ücretsiz</string>
     <string name="hub_theme_filter_pro">Pro</string>

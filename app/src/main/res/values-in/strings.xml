@@ -2600,6 +2600,7 @@
     <string name="hub_theme_action_remove">Hapus</string>
     <string name="hub_theme_action_install">Pasang</string>
     <string name="hub_theme_action_update">Perbarui</string>
+    <string name="store_update_all">Perbarui semua (%1$d)</string>
     <string name="hub_theme_filter_all">Semua</string>
     <string name="hub_theme_filter_free">Gratis</string>
     <string name="hub_theme_filter_pro">Pro</string>

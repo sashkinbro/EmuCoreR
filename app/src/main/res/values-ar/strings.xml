@@ -2594,6 +2594,7 @@
     <string name="hub_theme_action_remove">إزالة</string>
     <string name="hub_theme_action_install">تثبيت</string>
     <string name="hub_theme_action_update">تحديث</string>
+    <string name="store_update_all">تحديث الكل (%1$d)</string>
     <string name="hub_theme_filter_all">الكل</string>
     <string name="hub_theme_filter_free">مجانية</string>
     <string name="hub_theme_filter_pro">Pro</string>

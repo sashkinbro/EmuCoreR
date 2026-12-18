@@ -2586,6 +2586,7 @@
     <string name="hub_theme_action_remove">हटाएँ</string>
     <string name="hub_theme_action_install">इंस्टॉल करें</string>
     <string name="hub_theme_action_update">अपडेट करें</string>
+    <string name="store_update_all">सभी अपडेट करें (%1$d)</string>
     <string name="hub_theme_filter_all">सभी</string>
     <string name="hub_theme_filter_free">मुफ़्त</string>
     <string name="hub_theme_filter_pro">Pro</string>

@@ -2601,6 +2601,7 @@
     <string name="hub_theme_action_remove">حذف</string>
     <string name="hub_theme_action_install">نصب</string>
     <string name="hub_theme_action_update">به‌روزرسانی</string>
+    <string name="store_update_all">به‌روزرسانی همه (%1$d)</string>
     <string name="hub_theme_filter_all">همه</string>
     <string name="hub_theme_filter_free">رایگان</string>
     <string name="hub_theme_filter_pro">Pro</string>

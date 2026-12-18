@@ -2607,6 +2607,7 @@
     <string name="hub_theme_action_remove">Usuń</string>
     <string name="hub_theme_action_install">Zainstaluj</string>
     <string name="hub_theme_action_update">Aktualizuj</string>
+    <string name="store_update_all">Zaktualizuj wszystko (%1$d)</string>
     <string name="hub_theme_filter_all">Wszystkie</string>
     <string name="hub_theme_filter_free">Darmowe</string>
     <string name="hub_theme_filter_pro">Pro</string>

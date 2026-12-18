@@ -2590,6 +2590,7 @@
     <string name="hub_theme_action_remove">Удалить</string>
     <string name="hub_theme_action_install">Установить</string>
     <string name="hub_theme_action_update">Обновить</string>
+    <string name="store_update_all">Обновить всё (%1$d)</string>
     <string name="hub_theme_filter_all">Все</string>
     <string name="hub_theme_filter_free">Бесплатные</string>
     <string name="hub_theme_filter_pro">Pro</string>

@@ -2609,6 +2609,7 @@
     <string name="hub_theme_action_remove">Odebrat</string>
     <string name="hub_theme_action_install">Nainstalovat</string>
     <string name="hub_theme_action_update">Aktualizovat</string>
+    <string name="store_update_all">Aktualizovat vše (%1$d)</string>
     <string name="hub_theme_filter_all">Vše</string>
     <string name="hub_theme_filter_free">Zdarma</string>
     <string name="hub_theme_filter_pro">Pro</string>

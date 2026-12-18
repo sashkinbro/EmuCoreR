@@ -2585,6 +2585,7 @@
     <string name="hub_theme_action_remove">削除</string>
     <string name="hub_theme_action_install">インストール</string>
     <string name="hub_theme_action_update">アップデート</string>
+    <string name="store_update_all">すべて更新 (%1$d)</string>
     <string name="hub_theme_filter_all">すべて</string>
     <string name="hub_theme_filter_free">無料</string>
     <string name="hub_theme_filter_pro">Pro</string>

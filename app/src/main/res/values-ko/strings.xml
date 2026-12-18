@@ -2585,6 +2585,7 @@
     <string name="hub_theme_action_remove">삭제</string>
     <string name="hub_theme_action_install">설치</string>
     <string name="hub_theme_action_update">업데이트</string>
+    <string name="store_update_all">모두 업데이트 (%1$d)</string>
     <string name="hub_theme_filter_all">전체</string>
     <string name="hub_theme_filter_free">무료</string>
     <string name="hub_theme_filter_pro">Pro</string>
