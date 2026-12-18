@@ -26,8 +26,8 @@ internal object Ps1Kit {
     const val PS_SHADOW = 0xFF5D626D.toInt()
     const val LED_RED = 0xFFFF4B3E.toInt()
 
-    val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    val fill = TonedPaint(Paint.ANTI_ALIAS_FLAG)
+    val stroke = TonedPaint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
