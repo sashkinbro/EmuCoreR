@@ -5120,7 +5120,7 @@ private fun GamepadBindingRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = com.sbro.emucorer.ui.common.LocalSettingItemInset.current)
             .gamepadFocusableCard(
                 shape = shape,
                 interactionSource = interactionSource,
@@ -5206,7 +5206,7 @@ internal fun ToggleItem(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = com.sbro.emucorer.ui.common.LocalSettingItemInset.current)
             .then(
                 if (tvUiEnabled && helpText != null) {
                     Modifier
@@ -5323,7 +5323,7 @@ private fun ActionItem(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = com.sbro.emucorer.ui.common.LocalSettingItemInset.current)
             .then(
                 if (tvUiEnabled && helpText != null) {
                     Modifier
@@ -5445,7 +5445,7 @@ internal fun SliderItem(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = com.sbro.emucorer.ui.common.LocalSettingItemInset.current)
             .then(
                 if (tvUiEnabled && helpText != null) {
                     Modifier

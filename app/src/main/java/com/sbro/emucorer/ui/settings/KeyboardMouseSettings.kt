@@ -666,7 +666,7 @@ private fun KeyboardMouseBindingRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = com.sbro.emucorer.ui.common.LocalSettingItemInset.current),
         shape = neonChipShape(),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f),
         onClick = onBindClick
@@ -739,7 +739,7 @@ private fun KeyboardMouseSliderItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = com.sbro.emucorer.ui.common.LocalSettingItemInset.current),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
