@@ -227,18 +227,18 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
                         TAG,
                         "Purchase restore returned=" +
                             purchases.joinToString(prefix = "[", postfix = "]") { purchase ->
-                                "${purchase.products}:${purchase.purchaseState}"
+                                "${@Suppress("DEPRECATION") purchase.products}:${purchase.purchaseState}"
                             }
                     )
                 }
                 val activePurchases = purchases.filter(::isActiveProPurchase)
                 val ownedProductIds = activePurchases
-                    .flatMap { it.products }
+                    .flatMap { @Suppress("DEPRECATION") it.products }
                     .filterTo(linkedSetOf(), ProPurchaseTier.productIds::contains)
                 val hasPro = activePurchases.isNotEmpty()
                 // A purchase that was PENDING when it was started completes later; it shows up here.
                 val awaited = synchronized(pendingLock) { pendingTier?.productId }
-                if (awaited != null && activePurchases.any { awaited in it.products }) {
+                if (awaited != null && activePurchases.any { @Suppress("DEPRECATION") (awaited in it.products) }) {
                     logPendingResult("completed")
                 }
                 _state.value = _state.value.copy(
@@ -405,7 +405,7 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
     private fun handlePurchases(purchases: List<Purchase>, showUnlockMessage: Boolean) {
         val activePurchases = purchases.filter(::isActiveProPurchase)
         val ownedProductIds = activePurchases
-            .flatMap { it.products }
+            .flatMap { @Suppress("DEPRECATION") it.products }
             .filterTo(linkedSetOf(), ProPurchaseTier.productIds::contains)
         _state.value = _state.value.copy(ownedProductIds = ownedProductIds)
 
@@ -461,7 +461,8 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
 
     private fun isActiveProPurchase(purchase: Purchase): Boolean {
         return purchase.purchaseState == Purchase.PurchaseState.PURCHASED &&
-            purchase.products.any(ProPurchaseTier.productIds::contains)
+            // Purchase.products is deprecated; productsList returns a different type, so the id list is kept as-is.
+            @Suppress("DEPRECATION") purchase.products.any(ProPurchaseTier.productIds::contains)
     }
 
     companion object {

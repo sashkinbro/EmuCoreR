@@ -140,7 +140,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
                 }
                 if (account != null) {
                     viewModelScope.launch {
-                        runCatching {
+                        val _ = runCatching {
                             repository.ensureCurrentUserProfile()
                             deviceRepository.registerCurrentDevice()
                             val proState = proPurchaseManager.state.value
@@ -160,7 +160,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update { it.copy(isProUnlocked = proState.isProUnlocked) }
                 if (proState.isPurchaseStatusVerified && _uiState.value.account != null) {
                     viewModelScope.launch {
-                        runCatching { repository.updateProMembership(proState.isProUnlocked) }
+                        val _ = runCatching { repository.updateProMembership(proState.isProUnlocked) }
                     }
                 }
             }
@@ -551,14 +551,14 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
 
     private fun observeProfileFeatures(uid: String) {
         devicesJob = viewModelScope.launch {
-            runCatching {
+            val _ = runCatching {
                 deviceRepository.observeDevices().collect { devices ->
                     _uiState.update { it.copy(devices = devices) }
                 }
             }
         }
         friendshipsJob = viewModelScope.launch {
-            runCatching {
+            val _ = runCatching {
                 socialRepository.observeFriendships().collect { friendships ->
                     _uiState.update { it.copy(friendships = friendships) }
                     hydrateSocialProfiles(friendships.map { it.otherUid })
@@ -566,14 +566,14 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         feedJob = viewModelScope.launch {
-            runCatching {
+            val _ = runCatching {
                 socialRepository.observeFeed(uid).collect { feed ->
                     _uiState.update { it.copy(feed = feed) }
                 }
             }
         }
         blocksJob = viewModelScope.launch {
-            runCatching {
+            val _ = runCatching {
                 socialRepository.observeBlockedUids().collect { blocked ->
                     _uiState.update { it.copy(blockedUids = blocked) }
                     hydrateSocialProfiles(blocked)

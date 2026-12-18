@@ -90,7 +90,7 @@ class SettingsBackupRepository(
                     INPUT_REMAP_ENTRY -> InputRemapRepository(context).importJson(JSONObject(zip.readBytes().decodeToString()))
                     CORE_OPTIONS_ENTRY -> com.sbro.emucorer.core.EcrOptions.importJson(context, JSONObject(zip.readBytes().decodeToString()))
                     CustomFontRepository.BACKUP_ENTRY -> {
-                        customFontRepository.restoreFromBackup(zip).getOrThrow()
+                        val _ = customFontRepository.restoreFromBackup(zip).getOrThrow()
                         restoredCustomFont = true
                     }
                     else -> {

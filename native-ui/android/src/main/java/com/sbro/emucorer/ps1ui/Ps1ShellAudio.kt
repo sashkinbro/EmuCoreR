@@ -90,7 +90,7 @@ object Ps1ShellAudio {
             for ((index, gen) in generators) {
                 val wavFile = File(sfxDir, "sfx_$index.wav")
                 if (!wavFile.isFile || wavFile.length() < 128L) {
-                    runCatching { writeWav(wavFile, gen()) }
+                    val _ = runCatching { writeWav(wavFile, gen()) }
                 }
                 if (wavFile.isFile) {
                     soundIds[index] = sp.load(wavFile.absolutePath, 1)
@@ -165,7 +165,7 @@ object Ps1ShellAudio {
         ambientStopRequested = true
         val t = synchronized(lock) { ambientThread }
         if (t != null && t !== Thread.currentThread()) {
-            runCatching { t.join(250) }
+            val _ = runCatching { t.join(250) }
         }
         synchronized(lock) {
             if (ambientThread === t) {
@@ -228,7 +228,7 @@ object Ps1ShellAudio {
             }
         } catch (_: Throwable) {
         } finally {
-            runCatching {
+            val _ = runCatching {
                 track.stop()
                 track.release()
             }

@@ -838,7 +838,7 @@ fun Ps1ShellScreen(
             addAction(ConnectivityManager.CONNECTIVITY_ACTION)
             addAction("android.media.VOLUME_CHANGED_ACTION")
         }
-        runCatching { context.registerReceiver(statusReceiver, filter) }
+        val _ = runCatching { context.registerReceiver(statusReceiver, filter) }
 
         Ps1ShellHost.setGameLaunchListener { gamePath ->
             saveShellNavigationState()
@@ -985,7 +985,7 @@ fun Ps1ShellScreen(
             Ps1ShellAudio.pauseAudio()
             UiSoundManager.setNativeShellActive(false)
             (context as? Activity)?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            runCatching { context.unregisterReceiver(statusReceiver) }
+            val _ = runCatching { context.unregisterReceiver(statusReceiver) }
             lifecycleOwner.lifecycle.removeObserver(observer)
             Ps1ShellHost.setGameLaunchListener(null)
             Ps1ShellHost.setSaveLaunchListener(null)

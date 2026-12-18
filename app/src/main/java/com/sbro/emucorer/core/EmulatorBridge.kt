@@ -463,7 +463,7 @@ object EmulatorBridge {
                     if (!NativeApp.hasDiscMedia()) {
                         NativeApp.logCrashBreadcrumb("disc image failed to mount; aborting launch")
                         Log.w(TAG, "Disc image could not be mounted; aborting $pathType launch")
-                        runCatching { NativeApp.shutdown() }
+                        val _ = runCatching { NativeApp.shutdown() }
                         result = false
                     }
                 }
@@ -784,7 +784,7 @@ object EmulatorBridge {
         } ?: return
         val preview = bitmap
         withContext(Dispatchers.IO) {
-            runCatching {
+            val _ = runCatching {
                 FileOutputStream("$savePath.png").use { output ->
                     preview.compress(Bitmap.CompressFormat.PNG, 100, output)
                 }
@@ -800,8 +800,8 @@ object EmulatorBridge {
             try {
                 val success = NativeApp.loadStateFromSlot(slot)
                 if (success) {
-                    runCatching { rebindSurface() }
-                    runCatching { NativeApp.resume() }
+                    val _ = runCatching { rebindSurface() }
+                    val _ = runCatching { NativeApp.resume() }
                 }
                 success
             } catch (_: Exception) {
@@ -1043,7 +1043,7 @@ object EmulatorBridge {
         NativeApp.setCrashContextString("emu_surface_state", "destroyed")
         NativeApp.logCrashBreadcrumb("surfaceDestroyed")
         // Reparenting the same SurfaceView keeps the user's pause state.
-        if (pauseSession) runCatching { NativeApp.pause() }
+        if (pauseSession) { val _ = runCatching { NativeApp.pause() } }
         // Android invalidates the BufferQueue as soon as this callback returns.
         // Detach GS synchronously so it cannot keep presenting to an abandoned Surface.
         try {

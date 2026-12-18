@@ -397,7 +397,7 @@ class MemoryCardRepository(
     private fun normalizeName(value: String): String = normalizeMemoryCardName(value)
 
     private fun syncNativeMemoryCardDirectory() {
-        runCatching {
+        val _ = runCatching {
             NativeApp.beginSettingsBatch()
             NativeApp.setSetting("Folders", "MemoryCards", "string", memoryCardsDir().absolutePath)
             NativeApp.endSettingsBatch()

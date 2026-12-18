@@ -164,7 +164,7 @@ class RemoteContentCatalogRepository(context: Context) {
                 require(parsed.isNotEmpty()) { "Remote catalog is empty" }
                 // A failed cache write must not fail the load: the entries are
                 // already in memory and the next load simply tries again.
-                runCatching { writeAtomically(cacheFile, raw) }
+                val _ = runCatching { writeAtomically(cacheFile, raw) }
                 parsed
             }
             result.getOrNull()?.let { return it }

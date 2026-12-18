@@ -326,7 +326,7 @@ internal fun CheatOnlineCatalogSection(
                                     compatible = true,
                                     installed = installedPacks.any { it.id == pack.id },
                                     installing = installingPackId == pack.id,
-                                    onSource = { runCatching { uriHandler.openUri(pack.sourceUrl) } },
+                                    onSource = { val _ = runCatching { uriHandler.openUri(pack.sourceUrl) } },
                                     onInstall = {
                                         if (installingPackId == null) {
                                             val targetSerial = identity?.serial
@@ -395,7 +395,7 @@ internal fun CheatOnlineCatalogSection(
                                     compatible = false,
                                     installed = false,
                                     installing = false,
-                                    onSource = { runCatching { uriHandler.openUri(pack.sourceUrl) } },
+                                    onSource = { val _ = runCatching { uriHandler.openUri(pack.sourceUrl) } },
                                     onInstall = {}
                                 )
                             }

@@ -586,7 +586,7 @@ fun PerGameSettingsManagerScreen(
                             try {
                                 profileMutationMutex.withLock {
                                     withContext(Dispatchers.IO) {
-                                        shaderRepository.removePresets(paths).getOrThrow()
+                                        val _ = shaderRepository.removePresets(paths).getOrThrow()
                                         removalCommitted = true
                                         com.sbro.emucorer.data.ShaderPresetSelectionCleanup.clearRemovedSelections(
                                             preferences, repository, paths
@@ -605,9 +605,11 @@ fun PerGameSettingsManagerScreen(
                                     val runtimePreset = withContext(Dispatchers.IO) {
                                         EmulatorBridge.getSetting("EmuCore/GS", "ShaderChainPreset", "string")
                                     }
-                                    if (removed.contains(runtimePreset)) runCatching {
-                                        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "bool", "false")
-                                        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "string", "")
+                                    if (removed.contains(runtimePreset)) {
+                                        val _ = runCatching {
+                                            EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "bool", "false")
+                                            EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "string", "")
+                                        }
                                     }
                                     shaderPresets = runCatching {
                                         withContext(Dispatchers.IO) { shaderRepository.listPresets() }

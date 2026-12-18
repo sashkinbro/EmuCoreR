@@ -73,12 +73,12 @@ object CrashLogger {
     fun stage(name: String, detail: String = "") {
         val line = if (detail.isBlank()) name else "$name — $detail"
         writeEntry("STAGE", line)
-        runCatching { NativeCoreBridge().nativeMarkStage(line) }
+        val _ = runCatching { NativeCoreBridge().nativeMarkStage(line) }
     }
 
     fun markSessionStart(label: String) {
         val directory = logDirectory ?: return
-        runCatching {
+        val _ = runCatching {
             File(directory, SESSION_MARKER_FILE)
                 .writeText("[${dateFmt.format(Date())}] $label\n")
         }
@@ -86,7 +86,7 @@ object CrashLogger {
 
     fun markSessionEnd() {
         val directory = logDirectory ?: return
-        runCatching { File(directory, SESSION_MARKER_FILE).delete() }
+        val _ = runCatching { File(directory, SESSION_MARKER_FILE).delete() }
     }
 
     fun logInfo(tag: String, message: String) {
@@ -139,8 +139,8 @@ object CrashLogger {
             }
             writeEntry("PREVIOUS-RUN", body)
         }
-        runCatching { marker.delete() }
-        runCatching { stages.delete() }
+        val _ = runCatching { marker.delete() }
+        val _ = runCatching { stages.delete() }
     }
 
     private fun writeStartupLine(context: Context) {
@@ -195,7 +195,7 @@ object CrashLogger {
             FileOutputStream(file, /* append = */ true).use { stream ->
                 stream.write(line.toByteArray())
                 stream.flush()
-                if (sync) runCatching { stream.fd.sync() }
+                if (sync) { val _ = runCatching { stream.fd.sync() } }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to write log entry", e)

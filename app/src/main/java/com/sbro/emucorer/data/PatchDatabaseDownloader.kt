@@ -199,7 +199,7 @@ class PatchDatabaseDownloader(private val context: Context) {
     }
 
     private fun writeInstalledFiles(source: String, files: Set<String>) {
-        runCatching {
+        val _ = runCatching {
             stateFile.parentFile?.mkdirs()
             val json = JSONObject()
                 .put("source", source)

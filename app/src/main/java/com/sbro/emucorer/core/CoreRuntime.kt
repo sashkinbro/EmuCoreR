@@ -179,7 +179,7 @@ internal object CoreRuntime {
             if (entry.isDirectory) {
                 dest.mkdirs()
             } else if (!dest.exists()) {
-                runCatching {
+                val _ = runCatching {
                     dest.parentFile?.mkdirs()
                     entry.copyTo(dest, overwrite = false)
                 }
@@ -190,7 +190,7 @@ internal object CoreRuntime {
     fun setSaveDirectory(path: String) {
         if (path.isBlank() || path == saveDirectory) return
         saveDirectory = path
-        runCatching { bridge.nativeSetSaveDirectory(path) }
+        val _ = runCatching { bridge.nativeSetSaveDirectory(path) }
     }
 
     private fun migrateLegacyMemoryCards(legacyDirectory: File, targetDirectory: File) {
@@ -208,7 +208,7 @@ internal object CoreRuntime {
                 card.copyTo(target, overwrite = false)
                 true
             }.getOrDefault(false)
-            if (migrated) runCatching { card.delete() }
+            if (migrated) { val _ = runCatching { card.delete() } }
         }
     }
 
@@ -629,7 +629,7 @@ internal object CoreRuntime {
         }
         val target = File(systemDirectory, source.name)
         if (target.absolutePath != source.absolutePath) {
-            runCatching { source.copyTo(target, overwrite = true) }
+            val _ = runCatching { source.copyTo(target, overwrite = true) }
                 .onFailure {
                     Log.e(TAG, "Unable to stage BIOS into ${systemDirectory}", it)
                     CrashLogger.logError(TAG, "Unable to stage BIOS into $systemDirectory", it)
@@ -660,7 +660,7 @@ internal object CoreRuntime {
             "The frame worker cannot synchronously shut itself down"
         }
         running = false
-        audioOutput?.let { output -> runCatching { output.pause() } }
+        audioOutput?.let { output -> val _ = runCatching { output.pause() } }
         activeWorker?.interrupt()
         var callerInterrupted = false
         try {
@@ -674,7 +674,7 @@ internal object CoreRuntime {
                 }
             }
             worker = null
-            audioOutput?.let { output -> runCatching { output.release() } }
+            audioOutput?.let { output -> val _ = runCatching { output.release() } }
             audioOutput = null
             sessionLock.withLock {
                 if (session != 0L) {
@@ -819,7 +819,7 @@ internal object CoreRuntime {
 
     fun setMemoryCardPath(slot: Int, path: String?) {
         if (slot !in 0..1) return
-        runCatching { bridge.setMemoryCardPath(slot, path) }
+        val _ = runCatching { bridge.setMemoryCardPath(slot, path) }
     }
 
     /** Drains the next card the core flushed to disk, if any. */
@@ -1225,8 +1225,8 @@ internal object CoreRuntime {
                                val link: File? = null, val archive: String? = null) {
         fun close() {
             archive?.let { CoreRuntime.bridge.nativeUnmountArchive(it) }
-            link?.let { runCatching { it.delete() } }
-            descriptor?.let { runCatching { it.close() } }
+            link?.let { val _ = runCatching { it.delete() } }
+            descriptor?.let { val _ = runCatching { it.close() } }
         }
     }
 
@@ -1303,9 +1303,9 @@ internal object CoreRuntime {
     private fun releaseDiscDescriptor() {
         discArchive?.let { bridge.nativeUnmountArchive(it) }
         discArchive = null
-        discLink?.let { link -> runCatching { link.delete() } }
+        discLink?.let { link -> val _ = runCatching { link.delete() } }
         discLink = null
-        discDescriptor?.let { descriptor -> runCatching { descriptor.close() } }
+        discDescriptor?.let { descriptor -> val _ = runCatching { descriptor.close() } }
         discDescriptor = null
     }
 

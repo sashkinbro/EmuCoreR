@@ -342,7 +342,7 @@ internal fun TextureOnlineCatalogSection(
                                         installed = upToDate,
                                         updateAvailable = installedPack != null && !upToDate,
                                         download = task,
-                                        onSource = { runCatching { uriHandler.openUri(pack.sourceUrl) } },
+                                        onSource = { val _ = runCatching { uriHandler.openUri(pack.sourceUrl) } },
                                         onInstall = {
                                             val serial = selectedSerial ?: return@TextureCatalogCard
                                             if (
@@ -374,7 +374,7 @@ internal fun TextureOnlineCatalogSection(
                                         installed = false,
                                         updateAvailable = false,
                                         download = null,
-                                        onSource = { runCatching { uriHandler.openUri(pack.sourceUrl) } },
+                                        onSource = { val _ = runCatching { uriHandler.openUri(pack.sourceUrl) } },
                                         onInstall = {},
                                         onPause = {},
                                         onResume = {},

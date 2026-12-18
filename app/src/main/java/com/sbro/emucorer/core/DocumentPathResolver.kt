@@ -38,7 +38,7 @@ object DocumentPathResolver {
         val descriptors: List<ParcelFileDescriptor>
     ) : AutoCloseable {
         override fun close() {
-            descriptors.forEach { descriptor -> runCatching { descriptor.close() } }
+            descriptors.forEach { descriptor -> val _ = runCatching { descriptor.close() } }
         }
     }
 
@@ -542,7 +542,7 @@ object DocumentPathResolver {
             Log.i(TAG, "Prepared SAF CUE with ${openedDescriptors.size} track file(s): $displayName")
             return launchPath
         } catch (error: Exception) {
-            openedDescriptors.forEach { descriptor -> runCatching { descriptor.close() } }
+            openedDescriptors.forEach { descriptor -> val _ = runCatching { descriptor.close() } }
             Log.e(TAG, "Unable to prepare SAF CUE launch: $cueUri", error)
             return null
         }

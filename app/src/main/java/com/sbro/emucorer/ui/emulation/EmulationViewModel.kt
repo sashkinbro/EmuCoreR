@@ -1138,7 +1138,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         cancelPendingStart = false
         pausedForBackground = false
         if (pendingPlayTimeSyncMs > 0L) {
-            runCatching {
+            val _ = runCatching {
                 kotlinx.coroutines.runBlocking(Dispatchers.IO) {
                     cachePendingPlayTime()
                 }
@@ -1290,7 +1290,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
                 finalLaunchPath = launchPath
                 Log.i(TAG, "Prepared launch path=$launchPath originalPath=$path bootBios=$bootToBios")
                 // Button remaps follow the game: its own profile, or the global one.
-                runCatching {
+                val _ = runCatching {
                     InputRemapRepository(getApplication())
                         .activateGame(if (autotestMode || bootToBios) null else activePerGameKey())
                 }
@@ -1712,7 +1712,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
                 return@launch
             }
 
-            runCatching {
+            val _ = runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -1733,7 +1733,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
 
             // Rejected replacements keep the mounted image and guest state.
             // Resume the game so it can observe a successful tray cycle.
-            runCatching { EmulatorBridge.resume() }
+            val _ = runCatching { EmulatorBridge.resume() }
             pausedForBackground = false
             _uiState.value = _uiState.value.copy(
                 isPaused = false,
@@ -4234,14 +4234,14 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         DiscordIntegration.clearGame()
         androidGamePerformance.update(AndroidGamePhase.Idle)
         NativeApp.setPerformanceMetricsEnabled(visible = false, detailed = false)
-        runCatching {
+        val _ = runCatching {
             kotlinx.coroutines.runBlocking(Dispatchers.IO) {
                 cachePendingPlayTime()
             }
         }
         if (_uiState.value.isRunning) {
             EmulatorBridge.resetKeyStatus()
-            runCatching {
+            val _ = runCatching {
                 kotlinx.coroutines.runBlocking(Dispatchers.IO) {
                     EmulatorBridge.shutdown()
                 }
