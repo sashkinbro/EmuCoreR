@@ -239,31 +239,36 @@ class Ps1CatalogRepository(private val context: Context) {
     }
 
     /**
-     * How many of the given games belong to each catalog genre. Games are matched by serial or exact
-     * title only (never the fuzzy scan), so an unknown game simply counts for nothing.
+     * How many of the given games belong to each catalog genre. A game is found by serial or by its exact
+     * title (never the fuzzy scan); when a title names a few catalog entries (re-releases), their genres
+     * are taken together, once for that game. An unknown game simply counts for nothing.
      */
     fun libraryGenreCounts(games: List<com.sbro.emucorer.data.GameItem>): Map<String, Int> {
         if (games.isEmpty() || !ensureDatabaseReady()) return emptyMap()
         val db = getDatabase() ?: return emptyMap()
-        val ids = HashSet<Long>()
-        games.forEach { game ->
-            val serials = listOfNotNull(game.serial).map { it.normalizeSerialForMatch() }.filter { it.isNotBlank() }
-            val id = findIdByDatabaseSerial(db, serials)
-                ?: findExactTitleId(db, listOf(normalizeIdentityTitle(game.title)).filter { it.isNotBlank() })
-            if (id != null) ids += id
-        }
-        if (ids.isEmpty()) return emptyMap()
+        val genresById = HashMap<Long, List<String>>()
         val counts = HashMap<String, Int>()
-        // Ids are numbers from the catalog itself, so they can go into the IN list directly.
-        ids.chunked(400).forEach { chunk ->
-            db.rawQuery(
-                "SELECT genre_name FROM game_genres WHERE igdb_id IN (${chunk.joinToString(",")})",
-                null
-            ).use { cursor ->
-                while (cursor.moveToNext()) counts.merge(cursor.getString(0), 1, Int::plus)
+        games.forEach { game ->
+            val genres = HashSet<String>()
+            genreCandidateIds(db, game).forEach { id ->
+                genres += genresById.getOrPut(id) {
+                    db.rawQuery("SELECT genre_name FROM game_genres WHERE igdb_id = ?", arrayOf(id.toString())).use { cursor ->
+                        buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+                    }
+                }
             }
+            genres.forEach { counts.merge(it, 1, Int::plus) }
         }
         return counts
+    }
+
+    private fun genreCandidateIds(db: SQLiteDatabase, game: com.sbro.emucorer.data.GameItem): List<Long> {
+        val serials = listOfNotNull(game.serial).map { it.normalizeSerialForMatch() }.filter { it.isNotBlank() }
+        findIdByDatabaseSerial(db, serials)?.let { return listOf(it) }
+        val title = normalizeIdentityTitle(game.title).takeIf { it.isNotBlank() } ?: return emptyList()
+        return db.rawQuery("SELECT DISTINCT igdb_id FROM games WHERE normalized_name = ? LIMIT 4", arrayOf(title)).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+        }
     }
 
     fun getAvailableGenres(limit: Int = 18): List<String> {
