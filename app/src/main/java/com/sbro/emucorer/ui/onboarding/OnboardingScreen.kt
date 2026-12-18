@@ -746,7 +746,7 @@ private fun OnboardingHero(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.widthIn(max = 480.dp)
+        modifier = modifier.widthIn(max = onboardingContentMaxWidth())
     ) {
         OnboardingSceneCard(scene = scene, modifier = Modifier.fillMaxWidth())
         if (showTitle) {
@@ -843,7 +843,7 @@ private fun OnboardingHeroSetup(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.widthIn(max = 480.dp)
+        modifier = modifier.widthIn(max = onboardingContentMaxWidth())
     ) {
         Text(
             text = stringResource(R.string.onboarding_title),
@@ -874,7 +874,7 @@ private fun OnboardingHeroPro(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.widthIn(max = 480.dp)
+        modifier = modifier.widthIn(max = onboardingContentMaxWidth())
     ) {
         OnboardingSceneCard(scene = OnboardingScene.Pro, modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(28.dp))
@@ -921,7 +921,7 @@ private fun OnboardingProContent(
     }
     Surface(
         modifier = modifier
-            .widthIn(max = 520.dp)
+            .widthIn(max = onboardingContentMaxWidth())
             .fillMaxWidth(),
         shape = neonShape(24.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
