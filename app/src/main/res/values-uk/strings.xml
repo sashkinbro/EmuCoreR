@@ -2586,6 +2586,9 @@
     <string name="hub_theme_update_available">Доступне оновлення</string>
     <string name="hub_theme_requires_newer_app">Потрібна новіша версія застосунку</string>
     <string name="hub_theme_action_apply">Застосувати</string>
+    <string name="store_try_on">Приміряти</string>
+    <string name="store_try_on_stop">Завершити примірку</string>
+    <string name="store_try_on_hint">Тема діє, поки ви роздивляєтесь; коли вийдете з цієї сторінки, повернеться ваша.</string>
     <string name="hub_theme_action_remove">Видалити</string>
     <string name="hub_theme_action_install">Установити</string>
     <string name="hub_theme_action_update">Оновити</string>

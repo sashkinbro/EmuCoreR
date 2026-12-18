@@ -2594,6 +2594,9 @@
     <string name="hub_theme_update_available">Pembaruan tersedia</string>
     <string name="hub_theme_requires_newer_app">Memerlukan versi aplikasi yang lebih baru</string>
     <string name="hub_theme_action_apply">Terapkan</string>
+    <string name="store_try_on">Coba</string>
+    <string name="store_try_on_stop">Berhenti mencoba</string>
+    <string name="store_try_on_hint">Tema tetap aktif selama kamu melihat-lihat; keluar dari halaman ini mengembalikan temamu.</string>
     <string name="hub_theme_action_remove">Hapus</string>
     <string name="hub_theme_action_install">Pasang</string>
     <string name="hub_theme_action_update">Perbarui</string>

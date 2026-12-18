@@ -2580,6 +2580,9 @@
     <string name="hub_theme_update_available">अपडेट उपलब्ध है</string>
     <string name="hub_theme_requires_newer_app">ऐप का नया संस्करण आवश्यक है</string>
     <string name="hub_theme_action_apply">लागू करें</string>
+    <string name="store_try_on">आज़माएँ</string>
+    <string name="store_try_on_stop">आज़माना बंद करें</string>
+    <string name="store_try_on_hint">थीम तब तक लगी रहती है जब तक आप देख रहे हैं; यह पेज छोड़ते ही आपकी थीम लौट आती है।</string>
     <string name="hub_theme_action_remove">हटाएँ</string>
     <string name="hub_theme_action_install">इंस्टॉल करें</string>
     <string name="hub_theme_action_update">अपडेट करें</string>

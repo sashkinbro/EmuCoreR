@@ -2601,6 +2601,9 @@
     <string name="hub_theme_update_available">Dostępna aktualizacja</string>
     <string name="hub_theme_requires_newer_app">Wymaga nowszej wersji aplikacji</string>
     <string name="hub_theme_action_apply">Zastosuj</string>
+    <string name="store_try_on">Przymierz</string>
+    <string name="store_try_on_stop">Zakończ przymiarkę</string>
+    <string name="store_try_on_hint">Motyw działa, gdy się rozglądasz; po opuszczeniu tej strony wraca Twój.</string>
     <string name="hub_theme_action_remove">Usuń</string>
     <string name="hub_theme_action_install">Zainstaluj</string>
     <string name="hub_theme_action_update">Aktualizuj</string>

@@ -2580,6 +2580,9 @@
     <string name="hub_theme_update_available">Aggiornamento disponibile</string>
     <string name="hub_theme_requires_newer_app">Richiede una versione più recente dell\'app</string>
     <string name="hub_theme_action_apply">Applica</string>
+    <string name="store_try_on">Prova</string>
+    <string name="store_try_on_stop">Smetti di provare</string>
+    <string name="store_try_on_hint">Il tema resta attivo mentre dai un’occhiata; uscendo da questa pagina torna il tuo.</string>
     <string name="hub_theme_action_remove">Rimuovi</string>
     <string name="hub_theme_action_install">Installa</string>
     <string name="hub_theme_action_update">Aggiorna</string>

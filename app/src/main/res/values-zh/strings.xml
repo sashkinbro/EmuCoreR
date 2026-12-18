@@ -2581,6 +2581,9 @@
     <string name="hub_theme_update_available">有可用更新</string>
     <string name="hub_theme_requires_newer_app">需要更新的应用版本</string>
     <string name="hub_theme_action_apply">应用</string>
+    <string name="store_try_on">试用</string>
+    <string name="store_try_on_stop">停止试用</string>
+    <string name="store_try_on_hint">浏览时主题保持生效；离开此页面后会恢复你的主题。</string>
     <string name="hub_theme_action_remove">移除</string>
     <string name="hub_theme_action_install">安装</string>
     <string name="hub_theme_action_update">更新</string>

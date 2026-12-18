@@ -2595,6 +2595,9 @@
     <string name="hub_theme_update_available">به‌روزرسانی موجود است</string>
     <string name="hub_theme_requires_newer_app">به نسخه جدیدتر برنامه نیاز دارد</string>
     <string name="hub_theme_action_apply">اعمال</string>
+    <string name="store_try_on">امتحان کن</string>
+    <string name="store_try_on_stop">پایان امتحان</string>
+    <string name="store_try_on_hint">پوسته تا وقتی نگاه می‌کنید فعال می‌ماند؛ با ترک این صفحه پوستهٔ خودتان برمی‌گردد.</string>
     <string name="hub_theme_action_remove">حذف</string>
     <string name="hub_theme_action_install">نصب</string>
     <string name="hub_theme_action_update">به‌روزرسانی</string>
