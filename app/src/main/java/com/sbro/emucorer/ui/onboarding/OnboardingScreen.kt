@@ -467,7 +467,7 @@ fun OnboardingScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .fadingVerticalScroll(landscapeContentScrollState)
+                                        .fadingVerticalScroll(landscapeContentScrollState, edgeAlpha = 0f)
                                         .statusBarsPadding(),
                                     verticalArrangement = Arrangement.Center,
                                     horizontalAlignment = Alignment.CenterHorizontally
@@ -481,7 +481,7 @@ fun OnboardingScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .fadingVerticalScroll(landscapeContentScrollState)
+                                        .fadingVerticalScroll(landscapeContentScrollState, edgeAlpha = 0f)
                                         .statusBarsPadding(),
                                     verticalArrangement = Arrangement.Center,
                                     horizontalAlignment = Alignment.CenterHorizontally
@@ -510,7 +510,7 @@ fun OnboardingScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .fadingVerticalScroll(landscapeSetupScrollState),
+                                            .fadingVerticalScroll(landscapeSetupScrollState, edgeAlpha = 0f),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Top
                                     ) {
@@ -621,7 +621,7 @@ fun OnboardingScreen(
                                 .fillMaxSize()
                                 // The Pro page does not scroll: its picture gives way instead, so the buy button is
                                 // always on screen. Everyone else scrolls when it is longer than the screen.
-                                .then(if (page == 3 && !tabletLayout) Modifier else Modifier.fadingVerticalScroll(rememberScrollState()))
+                                .then(if (page == 3 && !tabletLayout) Modifier else Modifier.fadingVerticalScroll(rememberScrollState(), edgeAlpha = 0f))
                                 .statusBarsPadding()
                                 .padding(
                                     start = 24.dp,

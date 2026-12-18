@@ -84,6 +84,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.ui.theme.neon.neonButtonShape
+import com.sbro.emucorer.ui.common.FadingLazyColumn
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -311,7 +312,7 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
-        LazyColumn(
+        FadingLazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontalSystemBarPadding),

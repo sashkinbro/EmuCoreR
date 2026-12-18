@@ -21,6 +21,7 @@ import com.sbro.emucorer.R
 import com.sbro.emucorer.data.GameItem
 import com.sbro.emucorer.ui.common.AppAlertDialog
 import com.sbro.emucorer.ui.theme.neon.neonShape
+import com.sbro.emucorer.ui.common.FadingLazyColumn
 
 internal data class DiscAction(val game: GameItem, val action: (GameItem) -> Unit)
 
@@ -34,7 +35,7 @@ internal fun DiscSelectionDialog(game: GameItem, onDismiss: () -> Unit, onSelect
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         } },
         text = {
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+            FadingLazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(game.discs, key = { it.game.path }) { disc ->
                     FilledTonalButton(onClick = { onSelected(disc.game) },

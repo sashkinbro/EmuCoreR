@@ -303,6 +303,8 @@ import com.sbro.emucorer.ui.theme.neon.neonCornerAccent
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.ui.theme.neon.neonShapeCorners
 import java.util.Locale
+import com.sbro.emucorer.ui.common.FadingLazyColumn
+import com.sbro.emucorer.ui.common.fadingVerticalScroll
 
 private enum class SettingsTab {
     General, Graphics, DualScreen, Patches, Controls, Emulation, Audio, Library, Customization, GameMenu, Updates, Pro, About
@@ -579,7 +581,7 @@ fun SettingsScreen(
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontalSystemBarPadding)
     ) {
-        LazyColumn(
+        FadingLazyColumn(
             state = settingsListState,
             modifier = Modifier
                 .fillMaxSize()
@@ -3277,12 +3279,12 @@ private fun CustomizationSettingsTab(
                 DrawerItemId.LAUNCH_BIOS
             ),
             stringResource(R.string.shell_app_section) to listOf(
-                DrawerItemId.GAME_SETTINGS,
                 DrawerItemId.DATA_TRANSFER,
                 DrawerItemId.RESET_SETTINGS
             ),
             stringResource(R.string.shell_tools_section) to listOf(
                 DrawerItemId.MEMORY_CARDS,
+                DrawerItemId.GAME_SETTINGS,
                 DrawerItemId.CHEAT_MANAGER,
                 DrawerItemId.TEXTURE_MANAGER,
                 DrawerItemId.SAVE_STATES
@@ -5942,7 +5944,7 @@ private fun ShaderPresetCategoryList(
     listState: LazyListState,
     onOpenCategory: (String) -> Unit
 ) {
-    LazyColumn(
+    FadingLazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
@@ -5985,7 +5987,7 @@ private fun ShaderPresetCategoryOptions(
             onClick = onCloseCategory,
             modifier = Modifier.padding(horizontal = 22.dp)
         )
-        LazyColumn(
+        FadingLazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxWidth()
@@ -6755,7 +6757,7 @@ fun LanguageSettingsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontalSystemBarPadding)
-            .verticalScroll(rememberScrollState())
+            .fadingVerticalScroll(rememberScrollState())
     ) {
         ScreenTopBar(
             title = stringResource(R.string.settings_language),

@@ -237,8 +237,6 @@ import com.sbro.emucorer.data.RetroAchievementsEvent
 import com.sbro.emucorer.data.RetroAchievementsRepository
 import com.sbro.emucorer.data.RetroAchievementsState
 import coil3.compose.AsyncImage
-import com.sbro.emucorer.ui.theme.GradientEnd
-import com.sbro.emucorer.ui.theme.GradientStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -1314,8 +1312,8 @@ fun EmulationScreen(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                GradientStart.copy(alpha = 0.9f),
-                                GradientEnd.copy(alpha = 0.9f)
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
                             )
                         )
                     )
@@ -1324,7 +1322,7 @@ fun EmulationScreen(
                 Text(
                     text = message,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White
+                    color = MaterialTheme.colorScheme.onPrimary
                 )
             }
         }
@@ -3565,8 +3563,8 @@ private fun EmulationSidebarMenu(
                             .background(
                                 Brush.horizontalGradient(
                                     listOf(
-                                        GradientStart.copy(alpha = 0.14f),
-                                        GradientEnd.copy(alpha = 0.08f)
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.05f)
                                     )
                                 )
                             )

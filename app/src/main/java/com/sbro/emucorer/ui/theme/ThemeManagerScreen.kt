@@ -80,6 +80,7 @@ import com.sbro.emucorer.ui.theme.neon.neonButtonShape
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import java.util.UUID
 import kotlin.math.roundToInt
+import com.sbro.emucorer.ui.common.FadingLazyColumn
 
 @Composable
 private fun managerCardShape() = neonShape(28.dp)
@@ -249,7 +250,7 @@ fun ThemeManagerScreen(
         }
     }
 
-    LazyColumn(
+    FadingLazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("theme_manager_list")
