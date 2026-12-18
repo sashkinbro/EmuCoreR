@@ -1365,7 +1365,7 @@ fun VectorAnalogStick(
                                 .size(analogSize * 0.48f)
                                 .offset { IntOffset(displayedThumbOffset.x.roundToInt(), displayedThumbOffset.y.roundToInt()) }
                                 .graphicsLayer { scaleX = thumbScale; scaleY = thumbScale }
-                                .shadow(6.dp, thumbShape, clip = false)
+                                .outsideShadow(thumbShape, 6.dp)
                                 .clip(thumbShape)
                                 .background(
                                     Brush.linearGradient(
