@@ -2004,8 +2004,10 @@
     <string name="drive_waiting">Ожидание сети, заряда или другой операции…</string>
     <string name="drive_wifi">Только безлимитная сеть</string>
     <string name="drive_working">Выполняется…</string>
+    <string name="onboarding_pro_subtitle">Crimson придает EmuCoreR более темный вид, а версия Pro помогает продолжать разработку.</string>
     <string name="onboarding_pro_title">Поддержите проект</string>
     <string name="pro_feature_support">Добавьте золотую иконку лаунчера и поддержите непрерывную разработку.</string>
+    <string name="pro_feature_theme">Переключите все приложение на более темную тему Crimson.</string>
     <string name="pro_message_active">Pro активна.</string>
     <string name="pro_message_already_active">Версия Pro уже активна.</string>
     <string name="pro_message_pending_confirmation">Покупка Pro ожидает подтверждения.</string>

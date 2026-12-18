@@ -2013,8 +2013,10 @@
     <string name="drive_waiting">Menunggu jaringan, baterai, atau operasi lain…</string>
     <string name="drive_wifi">Hanya jaringan tanpa batas data</string>
     <string name="drive_working">Memproses…</string>
+    <string name="onboarding_pro_subtitle">Crimson memberikan EmuCoreR tampilan yang lebih gelap, sementara Pro membantu pengembangan terus berjalan.</string>
     <string name="onboarding_pro_title">Dukung proyek</string>
     <string name="pro_feature_support">Tambahkan ikon peluncur emas dan dukung pengembangan berkelanjutan.</string>
+    <string name="pro_feature_theme">Ganti seluruh aplikasi ke tema Crimson yang lebih gelap.</string>
     <string name="pro_message_active">Pro aktif.</string>
     <string name="pro_message_already_active">Pro sudah aktif.</string>
     <string name="pro_message_pending_confirmation">Pembelian Pro menunggu konfirmasi.</string>

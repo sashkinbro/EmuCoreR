@@ -1998,8 +1998,10 @@
     <string name="drive_waiting">ネットワーク、バッテリー、または別の処理を待機中…</string>
     <string name="drive_wifi">従量制でないネットワークのみ</string>
     <string name="drive_working">処理中…</string>
+    <string name="onboarding_pro_subtitle">CrimsonはEmuCoreRに暗い外観を与え、Proは開発の継続を支援します。</string>
     <string name="onboarding_pro_title">プロジェクトをサポート</string>
     <string name="pro_feature_support">ゴールドのランチャーアイコンを追加し、継続的な開発を支援します。</string>
+    <string name="pro_feature_theme">アプリ全体を暗めのCrimsonテーマに切り替えます。</string>
     <string name="pro_message_active">Proは有効です。</string>
     <string name="pro_message_already_active">Proは既に有効です。</string>
     <string name="pro_message_pending_confirmation">Proの購入は確認待ちです。</string>

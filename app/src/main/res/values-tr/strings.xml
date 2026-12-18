@@ -1999,8 +1999,10 @@
     <string name="drive_waiting">Ağ, pil veya başka bir işlem bekleniyor…</string>
     <string name="drive_wifi">Yalnızca tarifesiz ağ</string>
     <string name="drive_working">İşleniyor…</string>
+    <string name="onboarding_pro_subtitle">Crimson, EmuCoreR\'e daha koyu bir görünüm kazandırırken Pro, geliştirmenin devam etmesine yardımcı olur.</string>
     <string name="onboarding_pro_title">Projeyi destekleyin</string>
     <string name="pro_feature_support">Altın başlatıcı simgesini ekleyin ve sürekli geliştirmeyi destekleyin.</string>
+    <string name="pro_feature_theme">Tüm uygulamayı daha koyu olan Crimson temasına geçirin.</string>
     <string name="pro_message_active">Pro aktif.</string>
     <string name="pro_message_already_active">Pro zaten aktif.</string>
     <string name="pro_message_pending_confirmation">Pro satın alımı onay bekliyor.</string>
