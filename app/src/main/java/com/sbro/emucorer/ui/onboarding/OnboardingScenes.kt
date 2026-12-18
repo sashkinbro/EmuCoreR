@@ -29,6 +29,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -94,12 +95,14 @@ internal fun OnboardingSceneCard(
     val cap = if (landscape) configuration.screenWidthDp * 0.45f else configuration.screenWidthDp - 48f
     val maxWidth: Dp = min(cap, configuration.screenHeightDp * share * aspect).dp
     val shape = RoundedCornerShape(24.dp)
+    // Light themes get a light stage (backdrops, routes, sparkles); devices and screens stay dark, like real ones.
+    val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
     Surface(
         // The cap goes first: a fillMaxWidth from the caller would otherwise pin the width and the cap would do nothing.
         modifier = (if (exactWidth != null) Modifier.width(exactWidth) else Modifier.widthIn(max = maxWidth)).then(modifier),
         shape = shape,
-        color = Color.Black,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        color = if (light) MaterialTheme.colorScheme.surface else Color.Black,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (light) 0.25f else 0.35f))
     ) {
         ComposeCanvas(
             Modifier
@@ -109,7 +112,7 @@ internal fun OnboardingSceneCard(
         ) {
             val t = time
             drawIntoCanvas { canvas ->
-                renderer.draw(canvas.nativeCanvas, size.width, size.height, t, density, primary, tertiary)
+                renderer.draw(canvas.nativeCanvas, size.width, size.height, t, density, primary, tertiary, light)
             }
         }
     }
@@ -124,8 +127,11 @@ private class OnboardingSceneRenderer(private val scene: OnboardingScene) {
     private val rect = RectF()
     private var d = 1f
 
-    fun draw(c: Canvas, w: Float, h: Float, t: Float, density: Float, primary: Int, tertiary: Int) {
+    private var light = false
+
+    fun draw(c: Canvas, w: Float, h: Float, t: Float, density: Float, primary: Int, tertiary: Int, light: Boolean = false) {
         d = density
+        this.light = light
         when (scene) {
             OnboardingScene.ConsoleWelcome -> consoleWelcome(c, w, h, t, primary, tertiary)
             OnboardingScene.DiscPower -> discPower(c, w, h, t, primary, tertiary)
@@ -136,12 +142,19 @@ private class OnboardingSceneRenderer(private val scene: OnboardingScene) {
 
     // ---- shared bits ----
 
+    /** Marks drawn straight on the stage: white on the dark stage, deep slate on the light one. */
+    private fun ink(alpha: Float): Int = withAlpha(if (light) 0xFF334155.toInt() else 0xFFFFFFFF.toInt(), alpha)
+
     private fun backdrop(c: Canvas, w: Float, h: Float, accent: Int) {
         fill.color = 0xFF000000.toInt()
-        fill.shader = LinearGradient(0f, 0f, 0f, h, mix(0xFF0B0E16.toInt(), accent, 0.22f), 0xFF06070B.toInt(), Shader.TileMode.CLAMP)
+        fill.shader = if (light) {
+            LinearGradient(0f, 0f, 0f, h, mix(0xFFF8FAFD.toInt(), accent, 0.10f), 0xFFE6ECF4.toInt(), Shader.TileMode.CLAMP)
+        } else {
+            LinearGradient(0f, 0f, 0f, h, mix(0xFF0B0E16.toInt(), accent, 0.22f), 0xFF06070B.toInt(), Shader.TileMode.CLAMP)
+        }
         c.drawRect(0f, 0f, w, h, fill)
         fill.color = 0xFF000000.toInt()
-        fill.shader = RadialGradient(w * 0.5f, h * 0.35f, max(w, h) * 0.6f, withAlpha(accent, 0.28f), 0, Shader.TileMode.CLAMP)
+        fill.shader = RadialGradient(w * 0.5f, h * 0.35f, max(w, h) * 0.6f, withAlpha(accent, if (light) 0.16f else 0.28f), 0, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, fill)
         fill.shader = null
     }
@@ -160,7 +173,8 @@ private class OnboardingSceneRenderer(private val scene: OnboardingScene) {
 
     private fun sparkle(c: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
         star(path2, cx, cy, r, r * 0.28f, 4, 0f)
-        fill.color = color
+        // A white sparkle would vanish on the light stage; it becomes a slate one with the same alpha.
+        fill.color = if (light && (color and 0xFFFFFF) == 0xFFFFFF) ink(((color ushr 24) and 0xFF) / 255f) else color
         c.drawPath(path2, fill)
     }
 
@@ -300,7 +314,8 @@ private class OnboardingSceneRenderer(private val scene: OnboardingScene) {
         fill.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, 0xFFC7CBD3.toInt(), 0xFF9CA2AE.toInt(), Shader.TileMode.CLAMP)
         c.drawRoundRect(rect, 6 * d, 6 * d, fill)
         fill.shader = null
-        stroke.color = withAlpha(0xFFFFFFFF.toInt(), 0.35f)
+        // The pale console needs an edge on the light stage.
+        stroke.color = if (light) withAlpha(0xFF475569.toInt(), 0.6f) else withAlpha(0xFFFFFFFF.toInt(), 0.35f)
         stroke.strokeWidth = 1f * d
         c.drawRoundRect(rect, 6 * d, 6 * d, stroke)
         // Buttons and the power LED on the front.
@@ -350,7 +365,7 @@ private class OnboardingSceneRenderer(private val scene: OnboardingScene) {
         fill.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom, 0xFFDDE0E6.toInt(), 0xFF9AA0AC.toInt(), Shader.TileMode.CLAMP)
         c.drawOval(rect, fill)
         fill.shader = null
-        stroke.color = withAlpha(0xFFFFFFFF.toInt(), 0.5f)
+        stroke.color = if (light) withAlpha(0xFF475569.toInt(), 0.6f) else withAlpha(0xFFFFFFFF.toInt(), 0.5f)
         stroke.strokeWidth = 1f * d
         c.drawOval(rect, stroke)
         if (k > 0.5f) {
@@ -413,7 +428,7 @@ private class OnboardingSceneRenderer(private val scene: OnboardingScene) {
         c.drawCircle(cdx, cdy, headR, stroke)
         // Rail and laser head.
         val headY = cdy + headR
-        stroke.color = withAlpha(0xFFFFFFFF.toInt(), 0.18f)
+        stroke.color = ink(if (light) 0.3f else 0.18f)
         stroke.strokeWidth = 1f * d
         c.drawLine(cdx, cdy + rr * 0.3f, cdx, cdy + rr * 1.12f, stroke)
         rect.set(cdx - rr * 0.2f, headY - rr * 0.09f, cdx + rr * 0.2f, headY + rr * 0.09f)
@@ -445,7 +460,7 @@ private class OnboardingSceneRenderer(private val scene: OnboardingScene) {
             val q = (t * 0.45f + k / 9f) % 1f
             val pt = pointOn(wire, q)
             val a = sin(q * PI.toFloat())
-            fill.color = withAlpha(if (k % 3 == 0) 0xFFFFFFFF.toInt() else accent, a * (1f - out))
+            fill.color = withAlpha(if (k % 3 == 0) ink(1f) else accent, a * (1f - out))
             c.drawRect(pt[0] - 1.4f * d, pt[1] - 1.4f * d, pt[0] + 1.4f * d, pt[1] + 1.4f * d, fill)
         }
         rect.set(sl, st, sr, sb)
@@ -525,7 +540,7 @@ private class OnboardingSceneRenderer(private val scene: OnboardingScene) {
         c.restore()
         // Readout.
         rect.set(w * 0.6f, h * 0.8f, w * 0.95f, h * 0.95f)
-        fill.color = 0xCC0D1512.toInt()
+        fill.color = if (light) 0xFF0D1512.toInt() else 0xCC0D1512.toInt()
         c.drawRoundRect(rect, 7 * d, 7 * d, fill)
         stroke.color = withAlpha(green, 0.35f)
         stroke.strokeWidth = 1f * d
@@ -727,7 +742,7 @@ private class OnboardingSceneRenderer(private val scene: OnboardingScene) {
         // Rays.
         c.save()
         c.rotate(t * 12f, cx, cy)
-        fill.color = withAlpha(gold, 0.08f)
+        fill.color = if (light) withAlpha(0xFFF59E0B.toInt(), 0.14f) else withAlpha(gold, 0.08f)
         val rayLen = max(w, h)
         for (k in 0 until 12) {
             val a = k * (PI.toFloat() / 6)
