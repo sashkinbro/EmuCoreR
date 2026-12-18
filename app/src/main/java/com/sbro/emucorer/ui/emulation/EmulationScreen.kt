@@ -215,7 +215,7 @@ import com.sbro.emucorer.ui.common.gameCoverContentScale
 import com.sbro.emucorer.ui.common.ProvideGamepadMenuAction
 import com.sbro.emucorer.ui.common.ProvideGamepadShoulderActions
 import com.sbro.emucorer.ui.common.ProvideGamepadUiNavigation
-import com.sbro.emucorer.ui.common.SettingHelpButton
+import com.sbro.emucorer.ui.common.TitleWithHelp
 import com.sbro.emucorer.ui.common.SettingsStyledDialog
 import com.sbro.emucorer.ui.common.OverlayDpadDirection
 import com.sbro.emucorer.ui.common.VectorAnalogStick
@@ -5344,15 +5344,13 @@ private fun SettingsToggle(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
+                TitleWithHelp(
                     text = title,
+                    helpText = helpText,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f),
                     color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                helpText?.let {
-                    SettingHelpButton(title = title, description = it)
-                }
             }
             Switch(
                 checked = checked,
@@ -5418,15 +5416,13 @@ private fun LiveSelectionRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
+            TitleWithHelp(
                 text = title,
+                helpText = helpText,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
-            helpText?.let {
-                SettingHelpButton(title = title, description = it)
-            }
         }
         if (allowWrap) {
             FlowRow(
@@ -6111,15 +6107,13 @@ private fun LiveBitmaskChoiceRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
+            TitleWithHelp(
                 text = title,
+                helpText = helpText,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
-            helpText?.let {
-                SettingHelpButton(title = title, description = it)
-            }
         }
         FadingLazyRow(
             modifier = Modifier
@@ -6220,19 +6214,17 @@ private fun LiveSliderRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
+                TitleWithHelp(
                     text = title,
+                    helpText = helpText,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = if (enabled) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
                     },
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f)
                 )
-                helpText?.let {
-                    SettingHelpButton(title = title, description = it)
-                }
             }
             Text(
                 text = valueLabelResId?.let { stringResource(it, displayValue) }

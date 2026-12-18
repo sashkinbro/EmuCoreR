@@ -79,7 +79,7 @@ import com.sbro.emucorer.data.RetroArchShaderPreset
 import com.sbro.emucorer.data.ShaderPackInstallProgress
 import com.sbro.emucorer.data.ShaderPackInstallStage
 import com.sbro.emucorer.data.formatDownloadBytes
-import com.sbro.emucorer.ui.common.SettingHelpButton
+import com.sbro.emucorer.ui.common.TitleWithHelp
 import com.sbro.emucorer.ui.common.tvFocusGroup
 import com.sbro.emucorer.ui.common.tvGamepadFocusableCard
 import com.sbro.emucorer.ui.settings.ShaderPresetDialogGroup
@@ -192,15 +192,13 @@ private fun ShaderSelectionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
+                TitleWithHelp(
                     text = stringResource(R.string.settings_shader_preset),
+                    helpText = scopeHelp,
+                    helpTitle = stringResource(R.string.emulation_shaders_title),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                SettingHelpButton(
-                    title = stringResource(R.string.emulation_shaders_title),
-                    description = scopeHelp
                 )
             }
             Surface(
@@ -265,15 +263,12 @@ private fun ShaderSelectionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
+                TitleWithHelp(
                     text = stringResource(R.string.emulation_shaders_enable),
+                    helpText = helpText,
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
-                )
-                SettingHelpButton(
-                    title = stringResource(R.string.emulation_shaders_enable),
-                    description = helpText
                 )
                 Switch(
                     checked = selection.effectiveEnabled,

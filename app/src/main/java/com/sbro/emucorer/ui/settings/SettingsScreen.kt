@@ -268,7 +268,7 @@ import com.sbro.emucorer.ui.common.ProvideGamepadShoulderActions
 import com.sbro.emucorer.ui.common.RequestFocusOnResume
 import com.sbro.emucorer.ui.common.ScreenTopBar
 import com.sbro.emucorer.ui.common.ScrollableFilterTabRow
-import com.sbro.emucorer.ui.common.SettingHelpButton
+import com.sbro.emucorer.ui.common.TitleWithHelp
 import com.sbro.emucorer.ui.common.StickyTabHeader
 import com.sbro.emucorer.ui.common.rememberStickyTabHeaderPinned
 import com.sbro.emucorer.ui.common.stickyTabTopInset
@@ -4860,20 +4860,15 @@ internal fun SettingsItem(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
+                        TitleWithHelp(
                             text = label,
+                            helpText = helpText,
+                            focusRequester = helpFocusRequester,
+                            returnFocusRequester = itemFocusRequester,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.5f),
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f)
                         )
-                        helpText?.let {
-                            SettingHelpButton(
-                                title = label,
-                                description = it,
-                                focusRequester = helpFocusRequester,
-                                returnFocusRequester = itemFocusRequester
-                            )
-                        }
                     }
                     Text(
                         text = value,
@@ -5278,20 +5273,15 @@ internal fun ToggleItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
+                    TitleWithHelp(
                         text = title,
+                        helpText = helpText,
+                        focusRequester = helpFocusRequester,
+                        returnFocusRequester = itemFocusRequester,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f)
                     )
-                    helpText?.let {
-                        SettingHelpButton(
-                            title = title,
-                            description = it,
-                            focusRequester = helpFocusRequester,
-                            returnFocusRequester = itemFocusRequester
-                        )
-                    }
                 }
                 if (subtitle.isNotBlank()) {
                     Text(
@@ -5385,20 +5375,15 @@ private fun ActionItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
+                    TitleWithHelp(
                         text = title,
+                        helpText = helpText,
+                        focusRequester = helpFocusRequester,
+                        returnFocusRequester = itemFocusRequester,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f)
                     )
-                    helpText?.let {
-                        SettingHelpButton(
-                            title = title,
-                            description = it,
-                            focusRequester = helpFocusRequester,
-                            returnFocusRequester = itemFocusRequester
-                        )
-                    }
                 }
                 Text(
                     text = subtitle,
@@ -5501,20 +5486,15 @@ internal fun SliderItem(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
+                        TitleWithHelp(
                             text = title,
+                            helpText = helpText,
+                            focusRequester = helpFocusRequester,
+                            returnFocusRequester = itemFocusRequester,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f)
                         )
-                    helpText?.let {
-                        SettingHelpButton(
-                            title = title,
-                            description = it,
-                            focusRequester = helpFocusRequester,
-                            returnFocusRequester = itemFocusRequester
-                        )
-                    }
                     }
                     Text(
                         text = valueLabel?.invoke(sliderValue) ?: subtitle,
@@ -6181,13 +6161,13 @@ private fun SideArtworkPicker(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
+            TitleWithHelp(
                 text = title,
+                helpText = helpText,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface
             )
-            SettingHelpButton(title = title, description = helpText)
         }
         FadingLazyRow(
             modifier = Modifier
@@ -6294,20 +6274,15 @@ internal fun ChoiceSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
+            TitleWithHelp(
                 text = title,
+                helpText = helpText,
+                focusRequester = helpFocusRequester,
+                returnFocusRequester = titleFocusRequester,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
-            helpText?.let {
-                SettingHelpButton(
-                    title = title,
-                    description = it,
-                    focusRequester = helpFocusRequester,
-                    returnFocusRequester = titleFocusRequester
-                )
-            }
         }
         FadingLazyRow(
             modifier = Modifier
@@ -6422,20 +6397,15 @@ private fun CoreStringChoiceSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
+            TitleWithHelp(
                 text = title,
+                helpText = helpText,
+                focusRequester = helpFocusRequester,
+                returnFocusRequester = titleFocusRequester,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
-            helpText?.let {
-                SettingHelpButton(
-                    title = title,
-                    description = it,
-                    focusRequester = helpFocusRequester,
-                    returnFocusRequester = titleFocusRequester
-                )
-            }
         }
         FadingLazyRow(
             modifier = Modifier
@@ -6506,20 +6476,15 @@ private fun BitmaskChoiceSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
+            TitleWithHelp(
                 text = title,
+                helpText = helpText,
+                focusRequester = helpFocusRequester,
+                returnFocusRequester = titleFocusRequester,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
-            helpText?.let {
-                SettingHelpButton(
-                    title = title,
-                    description = it,
-                    focusRequester = helpFocusRequester,
-                    returnFocusRequester = titleFocusRequester
-                )
-            }
         }
         FadingLazyRow(
             modifier = Modifier
