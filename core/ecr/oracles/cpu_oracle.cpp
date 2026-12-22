@@ -262,7 +262,38 @@ struct SyntheticTest {
 // single cycle visible. The log is at kFuzzLog, one word per block: timer in the low half, block number in the high half.
 constexpr uint32_t kFuzzLog = 0x80100000u;
 
-void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic) {
+// Interrupt handler for the fuzz programs, copied to 0x80000080. It waits for the GTE at once and logs the clock, and
+// steps over a GTE command at EPC, which has already been run by then. Uses only registers the programs don't. The log
+// is at kFuzzIrqLog, two words per interrupt: the clock, and 0 if there was a GTE command at EPC.
+constexpr uint32_t kFuzzHandlerWords = 32;
+constexpr uint32_t kFuzzIrqLog = 0x80140000u;
+
+void EmitFuzzInterruptHandler(BiosBuilder& b) {
+  b.Mfc2(FP, 24);
+  b.Lhu(RA, 0, S0);
+  b.Mfc0(GP, 14u);
+  b.Sw(RA, 0, S7);
+  b.Lw(RA, 0, GP);
+  b.Nop();
+  b.Srl(RA, RA, 25);
+  b.Addiu(RA, RA, -0x25);
+  BiosBuilder::Label not_gte;
+  b.Bne(RA, ZERO, not_gte);
+  b.Nop();
+  b.Addiu(GP, GP, 4);
+  b.Bind(not_gte);
+  b.Sw(RA, 4, S7);
+  b.Addiu(S7, S7, 8);
+  b.Lui(RA, 0x1F80u);
+  b.Addiu(FP, ZERO, -0x21);
+  b.Sw(FP, 0x1070, RA);  // acknowledge timer 1
+  b.Lw(FP, 0x1070, RA);
+  b.Nop();
+  b.Jr(GP);
+  b.Rfe();
+}
+
+void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic, bool interrupts) {
   uint64_t state = seed * 0x9E3779B97F4A7C15ULL + 0x1234567ULL;
   const auto rnd = [&state](uint32_t n) {
     state ^= state << 13;
@@ -273,6 +304,8 @@ void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic) {
   static const uint32_t kPool[] = {V0, V1, T0, T1, T2, T3, T4, T5, T6, T7, T8, T9};
   static const uint32_t kReadWrite[] = {S1, S2, S3, S4};
   static const uint32_t kReadOnly[] = {A0, A1, A2, A3};
+  static const uint32_t kGte[] = {0x0180001u, 0x1400006u, 0x0C, 0x0780010u, 0x0980011u, 0x0480012u, 0x0E80413u,
+                                  0x0F80416u, 0x108041Bu, 0x0A00428u, 0x158002Du, 0x168002Eu, 0x0280030u, 0x190003Du};
   const auto any = [&] { return kPool[rnd(12)]; };
 
   EmitCommonPrologue(b);
@@ -321,14 +354,41 @@ void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic) {
     b.Li32(kReadWrite[i], kReadWriteAddr[i]);
     b.Li32(kReadOnly[i], kReadOnlyAddr[i]);
   }
+  if (interrupts) {
+    b.Li32(T0, 0xBFC01800u);
+    b.Li32(T1, 0x80000080u);
+    for (uint32_t i = 0; i < kFuzzHandlerWords; i++) {
+      b.Lw(T3, static_cast<int32_t>(i * 4u), T0);
+      b.Nop();
+      b.Sw(T3, static_cast<int32_t>(i * 4u), T1);
+    }
+    b.Li32(S7, kFuzzIrqLog);
+    b.Li32(T0, 0x1F801110u);  // timer 1: system clock, interrupt and restart at the target
+    b.Li32(T1, 151u + (seed * 37u) % 500u);
+    b.Sw(T1, 8, T0);
+    b.Li32(T1, 0x58u);
+    b.Sw(T1, 4, T0);
+    b.Li32(T0, 0x1F801070u);
+    b.Sw(ZERO, 0, T0);
+    b.Li32(T1, 0x20u);
+    b.Sw(T1, 4, T0);
+  }
   b.Li32(S0, 0x1F801120u);  // timer 2, system clock
   b.Sw(ZERO, 4, S0);
   b.Li32(S5, 48u);
   b.Li32(K1, kFuzzLog);
+  if (interrupts) {
+    b.Li32(AT, 0x40000401u);  // CU2, IM2, IEc; BEV off
+    b.Mtc0(AT, 12u);
+  }
   b.Li32(AT, kCodeRam);
   b.Jr(AT);
   b.Nop();
 
+  if (interrupts) {
+    b.Seek(0x1800u);
+    EmitFuzzInterruptHandler(b);
+  }
   b.Seek(kCodeRom - 0xBFC00000u);
   constexpr uint32_t kBlocks = 40;
   for (uint32_t block = 0; block < kBlocks; block++) {
@@ -367,6 +427,11 @@ void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic) {
           default: b.Divu(rs, rt); break;
         }
         if (rnd(2)) b.Mflo(rd); else b.Mfhi(rd);
+      } else if (kind < 60 && rnd(8) == 0) {
+        // A constant address in the BIOS, whose timing changes from one pass to the next.
+        b.Lui(rd, 0xBFC0u);
+        if (rnd(2)) b.Lw(rd, 0x1000 + static_cast<int32_t>(rnd(256) * 4u), rd);
+        else b.Lbu(rd, 0x1000 + static_cast<int32_t>(rnd(1024)), rd);
       } else if (kind < 60) {
         const uint32_t base = rnd(3) ? kReadWrite[rnd(4)] : kReadOnly[rnd(4)];
         const int32_t offset = static_cast<int32_t>(rnd(64) * 4u);
@@ -395,8 +460,6 @@ void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic) {
           default: b.Swr(rt, offset, base); break;
         }
       } else if (kind < 84) {
-        static const uint32_t kGte[] = {0x0180001u, 0x1400006u, 0x0C, 0x0780010u, 0x0980011u, 0x0480012u, 0x0E80413u,
-                                        0x0F80416u, 0x108041Bu, 0x0A00428u, 0x158002Du, 0x168002Eu, 0x0280030u, 0x190003Du};
         b.GteCmd(kGte[rnd(14)]);
       } else if (kind < 89) {
         if (rnd(4)) b.Mfc2(rd, rnd(28)); else b.Cfc2(rd, rnd(32));
@@ -427,6 +490,8 @@ void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic) {
       const uint32_t skipped = 1 + rnd(3);
       for (uint32_t i = 0; i < skipped; i++) b.Xor(any(), any(), any());
       b.Bind(over);
+      // Interrupts are taken where a block starts, so some of them have to start with a GTE command.
+      if (rnd(2)) b.GteCmd(kGte[rnd(14)]);
     }
     b.Lhu(AT, 0, S0);
     b.Lui(K0, block);
@@ -439,11 +504,22 @@ void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic) {
     for (int i = 0; i < 3; i++) b.Addu(set[i], set[i + 1], ZERO);
     b.Addu(set[3], AT, ZERO);
   }
+  b.Andi(AT, S5, 0x30u);  // read delay of the BIOS region, a new one every 16 passes
+  b.Lui(K0, 0x0013u);
+  b.Ori(K0, K0, 0x240Fu);
+  b.Or(AT, AT, K0);
+  b.Lui(K0, 0x1F80u);
+  b.Sw(AT, 0x1010, K0);
   b.Addiu(S5, S5, -1);
   b.Beq(S5, ZERO, 3);
   b.Nop();
   b.J(kCodeRam);
   b.Nop();
+  if (interrupts) {
+    b.Li32(AT, 0x40400000u);
+    b.Mtc0(AT, 12u);
+    b.Nop();
+  }
   for (int i = 0; i < 12; i++) b.Sw(kPool[i], 4 + i * 4, S6);
   EmitDoneMagic(b, magic);
 }
@@ -1452,7 +1528,11 @@ std::vector<SyntheticTest> BuildSuite() {
   for (uint32_t i = 0; i < g_fuzz_count; i++) {
     const uint32_t seed = g_fuzz_seed + i;
     tests.push_back({kFuzzNames[i % 8u], 10, kMagicBase + 0x100u + i, false, true,
-                     [seed, i](BiosBuilder& b) { BuildFuzzProgram(b, seed, kMagicBase + 0x100u + i); }});
+                     [seed, i](BiosBuilder& b) { BuildFuzzProgram(b, seed, kMagicBase + 0x100u + i, false); }});
+    static const char* const kFuzzIrqNames[] = {"fuzz_irq_0", "fuzz_irq_1", "fuzz_irq_2", "fuzz_irq_3",
+                                                "fuzz_irq_4", "fuzz_irq_5", "fuzz_irq_6", "fuzz_irq_7"};
+    tests.push_back({kFuzzIrqNames[i % 8u], 16, kMagicBase + 0x200u + i, false, true,
+                     [seed, i](BiosBuilder& b) { BuildFuzzProgram(b, seed, kMagicBase + 0x200u + i, true); }});
   }
 
   // 16. cache_isolated_access (loads and stores in blocks that cannot know the data cache is isolated)
@@ -1706,6 +1786,23 @@ int main(int argc, char** argv) {
                    golden.results[0], t.magic);
       total_failures++;
       continue;
+    }
+
+    if (std::strncmp(t.name, "fuzz_irq", 8) == 0) {
+      // The test is worth something only if interrupts did arrive on GTE commands.
+      uint32_t taken = 0, on_gte = 0;
+      for (size_t i = kFuzzIrqLog & 0x1FFFFFu; i + 8 <= golden.ram.size() && i < 0x170000u; i += 8) {
+        uint32_t entry[2];
+        std::memcpy(entry, &golden.ram[i], sizeof(entry));
+        if (entry[0] == 0 && entry[1] == 0) break;
+        taken++;
+        if (entry[1] == 0) on_gte++;
+      }
+      std::printf("     %s: %u interrupts, %u on a GTE command\n", t.name, taken, on_gte);
+      if (on_gte == 0) {
+        std::printf("FAIL %-25s no interrupt arrived on a GTE command\n", t.name);
+        total_failures++;
+      }
     }
 
     CpuCapture golden_icache;

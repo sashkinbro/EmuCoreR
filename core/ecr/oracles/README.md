@@ -23,7 +23,7 @@ Compares **CachedInterpreter** and **Recompiler** variants (`Safe` / `LUT` / `MM
 15. `fastmem_mixed_io_stress` — Hot dynamic loop alternating RAM / Scratchpad / BIOS / MMIO pointers.
 16. `ram_page_reads` — Every 4 KiB page of RAM by constant and by register, in every segment and mirror (16K-page builds).
 17. `cache_isolated_access` — Loads and stores in blocks that cannot know the data cache is isolated.
-18. `fuzz_N` — Random programs (ALU, `MULT`/`DIV`, all load/store sizes, GTE, branches) with pointers rotating between RAM, mirrors, scratchpad, BIOS and I/O. The system-clock timer is logged after every block, so a difference of one cycle fails. `--fuzz <seed>:<count>` runs others, `--fuzz-kinds <mask>` narrows a failure down to an instruction group.
+18. `fuzz_N` — Random programs (ALU, `MULT`/`DIV`, all load/store sizes, GTE, branches) with pointers rotating between RAM, mirrors, scratchpad, BIOS and I/O. The system-clock timer is logged after every block, so a difference of one cycle fails; the BIOS read delay changes between passes. `fuzz_irq_N` adds timer interrupts, some of them on a GTE command (the test fails if none is). `--fuzz <seed>:<count>` runs others, `--fuzz-kinds <mask>` narrows a failure down to an instruction group.
 19. Real BIOS (`--bios`) & Real Game (`--game`) lockstep — Full 2 MiB RAM + final framebuffer FNV-1a verification.
 
 Every recompiler mode also runs as `*_RW`, with `FastmemRewrite` on. `--shard <i>/<n>` splits the targets between parallel processes. A failure prints the first frame and the RAM words that differ.
