@@ -59,7 +59,12 @@ bool CodeGenerator::CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* o
     }
 
     BlockEpilogue();
-    EmitEndBlock(true, true);
+#if defined(CPU_AARCH64)
+    if (g_settings.cpu_recompiler_block_linking && last.is_branch_delay_slot)
+      EmitIndirectBlockEnd();
+    else
+#endif
+      EmitEndBlock(true, true);
   }
 
   FinalizeBlock(out_host_code, out_host_code_size);
@@ -1003,11 +1008,15 @@ void CodeGenerator::BlockEpilogue()
   m_emit->nop();
 #endif
 
+  FlushRegistersAtBlockEnd();
+  AddPendingCycles(true);
+}
+
+void CodeGenerator::FlushRegistersAtBlockEnd()
+{
   m_register_cache.FlushAllGuestRegisters(true, true);
   if (m_register_cache.HasLoadDelay())
     m_register_cache.WriteLoadDelayToCPU(true);
-
-  AddPendingCycles(true);
 }
 
 void CodeGenerator::InstructionPrologue(const CodeBlockInstruction& cbi, TickCount cycles,
@@ -2583,14 +2592,21 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
         return false;
 
       // flush all regs since we're at the end of the block now
-      BlockEpilogue();
       m_block_linked = true;
+#if defined(CPU_AARCH64)
+      FlushRegistersAtBlockEnd();
+      Value pending_ticks = m_register_cache.AllocateScratch(RegSize_32);
+      Value downcount = m_register_cache.AllocateScratch(RegSize_32);
+      EmitAddPendingCyclesAndLoadDowncount(pending_ticks.GetHostRegister(), downcount.GetHostRegister());
+#else
+      BlockEpilogue();
 
       // check downcount
       Value pending_ticks = m_register_cache.AllocateScratch(RegSize_32);
       Value downcount = m_register_cache.AllocateScratch(RegSize_32);
       EmitLoadCPUStructField(pending_ticks.GetHostRegister(), RegSize_32, offsetof(State, pending_ticks));
       EmitLoadCPUStructField(downcount.GetHostRegister(), RegSize_32, offsetof(State, downcount));
+#endif
 
       // pending < downcount
       LabelType return_to_dispatcher;

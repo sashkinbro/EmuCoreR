@@ -117,6 +117,11 @@ void Execute();
 using DispatcherFunction = void (*)();
 using SingleBlockDispatcherFunction = void(*)(const CodeBlock::HostCodePointer);
 
+/// Called by the dispatcher when there is no compiled block at the PC. Returns the host code to run, or null after
+/// interpreting the block.
+const void* CompileOrInterpretBlock();
+const void* InterpretInvalidBlock();
+
 FastMapTable* GetFastMapPointer();
 void ExecuteRecompiler();
 #endif

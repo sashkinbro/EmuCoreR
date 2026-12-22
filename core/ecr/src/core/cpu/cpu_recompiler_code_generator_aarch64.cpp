@@ -24,7 +24,8 @@ constexpr uint64_t FUNCTION_CALLER_SAVED_SPACE_RESERVE = 144; // 18 registers ->
 constexpr uint64_t FUNCTION_STACK_SIZE =
   FUNCTION_CALLEE_SAVED_SPACE_RESERVE + FUNCTION_CALLER_SAVED_SPACE_RESERVE + FUNCTION_CALL_SHADOW_SPACE;
 
-// PC we return to after the end of the block
+// Blocks have no stack frame of their own. The dispatcher sets up one for all of them, saves the registers they use,
+// loads RCPUPTR and RMEMBASEPTR and jumps in. A block leaves by jumping to another block or back to this address.
 static void* s_dispatcher_return_address;
 
 static int64_t GetPCDisplacement(const void* current, const void* target)
@@ -165,24 +166,11 @@ Value CodeGenerator::GetValueInHostOrScratchRegister(const Value& value, bool al
 
 void CodeGenerator::EmitBeginBlock(bool allocate_registers /* = true */)
 {
-  m_emit->Sub(a64::sp, a64::sp, FUNCTION_STACK_SIZE);
-
   if (allocate_registers)
   {
-    // Save the link register, since we'll be calling functions.
-    m_register_cache.AllocateHostReg(30);
-
     m_register_cache.AssumeCalleeSavedRegistersAreSaved();
-
-    // Store the CPU struct pointer. TODO: make this better.
     m_register_cache.AllocateHostReg(RCPUPTR);
-
-    // If there's loadstore instructions, preload the fastmem base.
-    if (m_block->contains_loadstore_instructions)
-    {
-      m_register_cache.AllocateHostReg(RMEMBASEPTR);
-      m_emit->Ldr(GetFastmemBasePtrReg(), a64::MemOperand(GetCPUPtrReg(), offsetof(State, fastmem_base)));
-    }
+    m_register_cache.AllocateHostReg(RMEMBASEPTR);
   }
 }
 
@@ -190,19 +178,63 @@ void CodeGenerator::EmitEndBlock(bool free_registers /* = true */, bool emit_ret
 {
   if (free_registers)
   {
-    if (m_block->contains_loadstore_instructions)
-      m_register_cache.FreeHostReg(RMEMBASEPTR);
-
+    m_register_cache.FreeHostReg(RMEMBASEPTR);
     m_register_cache.FreeHostReg(RCPUPTR);
-    m_register_cache.FreeHostReg(30); // lr
-
-    m_register_cache.PopCalleeSavedRegisters(true);
   }
 
-  m_emit->Add(a64::sp, a64::sp, FUNCTION_STACK_SIZE);
-
   if (emit_return)
-    m_emit->Ret();
+    EmitBranch(s_dispatcher_return_address);
+}
+
+void CodeGenerator::EmitIndirectBlockEnd()
+{
+  // Same as the dispatcher's main loop. A copy in every block that ends in an indirect jump lets the branch predictor
+  // learn each of them separately, instead of all of them sharing the one jump in the dispatcher.
+  a64::Label run_events;
+  EmitBlockLookup(&run_events);
+  m_emit->Bind(&run_events);
+  EmitEndBlock(true, true);
+}
+
+void CodeGenerator::EmitBlockLookup(LabelType* run_events)
+{
+  // w8 <- downcount, w9 <- pending_ticks
+  static_assert(offsetof(State, pending_ticks) == offsetof(State, downcount) + sizeof(TickCount));
+  m_emit->ldp(a64::w8, a64::w9, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, downcount)));
+  m_emit->cmp(a64::w9, a64::w8);
+  m_emit->b(run_events, a64::ge);
+
+  // x9 <- s_fast_map[pc >> 16], then go to x9[pc >> 2]
+  m_emit->ldr(a64::w8, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, regs.pc)));
+  EmitLoadGlobalAddress(10, CodeCache::GetFastMapPointer());
+  m_emit->lsr(a64::w9, a64::w8, 16);
+  m_emit->lsr(a64::w8, a64::w8, 2);
+  m_emit->ldr(a64::x9, a64::MemOperand(a64::x10, a64::x9, a64::LSL, 3));
+  m_emit->ldr(a64::x8, a64::MemOperand(a64::x9, a64::x8, a64::LSL, 3));
+  m_emit->br(a64::x8);
+}
+
+void CodeGenerator::EmitAddPendingCyclesAndLoadDowncount(HostReg pending_ticks, HostReg downcount)
+{
+  static_assert(offsetof(State, pending_ticks) == offsetof(State, downcount) + sizeof(TickCount));
+  m_emit->ldp(GetHostReg32(downcount), GetHostReg32(pending_ticks),
+              a64::MemOperand(GetCPUPtrReg(), offsetof(State, downcount)));
+
+  if (m_delayed_cycles_add > 0)
+  {
+    m_emit->Add(GetHostReg32(pending_ticks), GetHostReg32(pending_ticks), static_cast<uint32_t>(m_delayed_cycles_add));
+    m_emit->str(GetHostReg32(pending_ticks), a64::MemOperand(GetCPUPtrReg(), offsetof(State, pending_ticks)));
+  }
+
+  if (m_gte_done_cycle > m_delayed_cycles_add)
+  {
+    m_emit->Add(GetHostReg32(RSCRATCH), GetHostReg32(pending_ticks),
+                static_cast<uint32_t>(m_gte_done_cycle - m_delayed_cycles_add));
+    m_emit->str(GetHostReg32(RSCRATCH), a64::MemOperand(GetCPUPtrReg(), offsetof(State, gte_completion_tick)));
+  }
+
+  m_gte_done_cycle = std::max<TickCount>(m_gte_done_cycle - m_delayed_cycles_add, 0);
+  m_delayed_cycles_add = 0;
 }
 
 void CodeGenerator::EmitExceptionExit()
@@ -214,11 +246,7 @@ void CodeGenerator::EmitExceptionExit()
   // technically RaiseException() and FlushPipeline() have already been called, but that should be okay
   m_register_cache.FlushLoadDelay(false);
 
-  m_register_cache.PopCalleeSavedRegisters(false);
-
-  m_emit->Add(a64::sp, a64::sp, FUNCTION_STACK_SIZE);
-  // m_emit->b(GetPCDisplacement(GetCurrentCodePointer(), s_dispatcher_return_address));
-  m_emit->Ret();
+  EmitBranch(s_dispatcher_return_address);
 }
 
 void CodeGenerator::EmitExceptionExitOnBool(const Value& value)
@@ -1311,20 +1339,20 @@ void CodeGenerator::EmitLoadGuestRAMFastmem(const Value& address, RegSize size, 
     {
       case RegSize_8:
         if (sign_extend)
-          m_emit->ldrsb(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+          m_emit->ldrsb(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         else
-          m_emit->ldrb(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+          m_emit->ldrb(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         break;
 
       case RegSize_16:
         if (sign_extend)
-          m_emit->ldrsh(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+          m_emit->ldrsh(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         else
-          m_emit->ldrh(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+          m_emit->ldrh(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         break;
 
       case RegSize_32:
-        m_emit->ldr(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+        m_emit->ldr(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         break;
 
       default:
@@ -1335,26 +1363,26 @@ void CodeGenerator::EmitLoadGuestRAMFastmem(const Value& address, RegSize size, 
   {
     m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(address_reg), 12);
     m_emit->and_(GetHostReg32(RARG2), GetHostReg32(address_reg), UINT32_C(0xFFF));
-    m_emit->ldr(GetHostReg64(RARG1), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(RARG1), a64::LSL, 3));
+    m_emit->ldr(GetHostReg64(RARG1), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(RARG1), a64::UXTW, 3));
 
     switch (size)
     {
       case RegSize_8:
         if (sign_extend)
-          m_emit->ldrsb(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+          m_emit->ldrsb(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         else
-          m_emit->ldrb(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+          m_emit->ldrb(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         break;
 
       case RegSize_16:
         if (sign_extend)
-          m_emit->ldrsh(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+          m_emit->ldrsh(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         else
-          m_emit->ldrh(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+          m_emit->ldrh(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         break;
 
       case RegSize_32:
-        m_emit->ldr(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+        m_emit->ldr(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         break;
 
       default:
@@ -1394,20 +1422,20 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
     {
       case RegSize_8:
         if (sign_extend)
-          m_emit->ldrsb(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+          m_emit->ldrsb(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         else
-          m_emit->ldrb(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+          m_emit->ldrb(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         break;
 
       case RegSize_16:
         if (sign_extend)
-          m_emit->ldrsh(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+          m_emit->ldrsh(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         else
-          m_emit->ldrh(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+          m_emit->ldrh(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         break;
 
       case RegSize_32:
-        m_emit->ldr(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+        m_emit->ldr(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         break;
 
       default:
@@ -1418,7 +1446,7 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
   {
     m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(address_reg), 12);
     m_emit->and_(GetHostReg32(RARG2), GetHostReg32(address_reg), UINT32_C(0xFFF));
-    m_emit->ldr(GetHostReg64(RARG1), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(RARG1), a64::LSL, 3));
+    m_emit->ldr(GetHostReg64(RARG1), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(RARG1), a64::UXTW, 3));
 
     bpi.host_pc = GetCurrentNearCodePointer();
 
@@ -1426,20 +1454,20 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
     {
       case RegSize_8:
         if (sign_extend)
-          m_emit->ldrsb(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+          m_emit->ldrsb(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         else
-          m_emit->ldrb(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+          m_emit->ldrb(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         break;
 
       case RegSize_16:
         if (sign_extend)
-          m_emit->ldrsh(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+          m_emit->ldrsh(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         else
-          m_emit->ldrh(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+          m_emit->ldrh(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         break;
 
       case RegSize_32:
-        m_emit->ldr(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+        m_emit->ldr(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         break;
 
       default:
@@ -1579,15 +1607,15 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
     switch (size)
     {
       case RegSize_8:
-        m_emit->strb(GetHostReg32(value_in_hr), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+        m_emit->strb(GetHostReg32(value_in_hr), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         break;
 
       case RegSize_16:
-        m_emit->strh(GetHostReg32(value_in_hr), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+        m_emit->strh(GetHostReg32(value_in_hr), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         break;
 
       case RegSize_32:
-        m_emit->str(GetHostReg32(value_in_hr), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
+        m_emit->str(GetHostReg32(value_in_hr), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW));
         break;
 
       default:
@@ -1599,22 +1627,22 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
     m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(address_reg), 12);
     m_emit->and_(GetHostReg32(RARG2), GetHostReg32(address_reg), UINT32_C(0xFFF));
     m_emit->add(GetHostReg64(RARG3), GetFastmemBasePtrReg(), Bus::FASTMEM_LUT_NUM_PAGES * sizeof(uint32_t*));
-    m_emit->ldr(GetHostReg64(RARG1), a64::MemOperand(GetHostReg64(RARG3), GetHostReg32(RARG1), a64::LSL, 3));
+    m_emit->ldr(GetHostReg64(RARG1), a64::MemOperand(GetHostReg64(RARG3), GetHostReg32(RARG1), a64::UXTW, 3));
 
     bpi.host_pc = GetCurrentNearCodePointer();
 
     switch (size)
     {
       case RegSize_8:
-        m_emit->strb(GetHostReg32(value_in_hr.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+        m_emit->strb(GetHostReg32(value_in_hr.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         break;
 
       case RegSize_16:
-        m_emit->strh(GetHostReg32(value_in_hr.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+        m_emit->strh(GetHostReg32(value_in_hr.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         break;
 
       case RegSize_32:
-        m_emit->str(GetHostReg32(value_in_hr.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
+        m_emit->str(GetHostReg32(value_in_hr.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2), a64::UXTW));
         break;
 
       default:
@@ -1743,14 +1771,7 @@ bool CodeGenerator::BackpatchLoadStore(const LoadStoreBackpatchInfo& lbi)
 
 void CodeGenerator::BackpatchReturn(void* pc, uint32_t pc_size)
 {
-  vixl::aarch64::MacroAssembler emit(static_cast<vixl::byte*>(pc), pc_size, a64::PositionDependentCode);
-  emit.ret();
-
-  const int32_t nops = (static_cast<int32_t>(pc_size) - static_cast<int32_t>(emit.GetCursorOffset())) / 4;
-  for (int32_t i = 0; i < nops; i++)
-    emit.nop();
-
-  JitCodeBuffer::FlushInstructionCache(pc, pc_size);
+  BackpatchBranch(pc, pc_size, s_dispatcher_return_address);
 }
 
 void CodeGenerator::BackpatchBranch(void* pc, uint32_t pc_size, void* target)
@@ -1769,21 +1790,36 @@ void CodeGenerator::BackpatchBranch(void* pc, uint32_t pc_size, void* target)
   JitCodeBuffer::FlushInstructionCache(pc, pc_size);
 }
 
+// How to reach a global: from RCPUPTR if it is part of the CPU state, otherwise through RSCRATCH.
+a64::MemOperand CodeGenerator::GetGlobalOperand(const void* ptr, RegSize size)
+{
+  const ptrdiff_t offset = static_cast<const uint8_t*>(ptr) - reinterpret_cast<const uint8_t*>(&g_state);
+  const uint32_t shift = (size == RegSize_8) ? 0 : ((size == RegSize_16) ? 1 : 2);
+  if (offset >= 0 && offset < static_cast<ptrdiff_t>(sizeof(State)) &&
+      a64::Assembler::IsImmLSScaled(static_cast<int64_t>(offset), shift))
+  {
+    return a64::MemOperand(GetCPUPtrReg(), static_cast<int64_t>(offset));
+  }
+
+  EmitLoadGlobalAddress(RSCRATCH, ptr);
+  return a64::MemOperand(GetHostReg64(RSCRATCH));
+}
+
 void CodeGenerator::EmitLoadGlobal(HostReg host_reg, RegSize size, const void* ptr)
 {
-  EmitLoadGlobalAddress(RSCRATCH, ptr);
+  const a64::MemOperand operand = GetGlobalOperand(ptr, size);
   switch (size)
   {
     case RegSize_8:
-      m_emit->Ldrb(GetHostReg8(host_reg), a64::MemOperand(GetHostReg64(RSCRATCH)));
+      m_emit->Ldrb(GetHostReg8(host_reg), operand);
       break;
 
     case RegSize_16:
-      m_emit->Ldrh(GetHostReg16(host_reg), a64::MemOperand(GetHostReg64(RSCRATCH)));
+      m_emit->Ldrh(GetHostReg16(host_reg), operand);
       break;
 
     case RegSize_32:
-      m_emit->Ldr(GetHostReg32(host_reg), a64::MemOperand(GetHostReg64(RSCRATCH)));
+      m_emit->Ldr(GetHostReg32(host_reg), operand);
       break;
 
     default:
@@ -1794,20 +1830,19 @@ void CodeGenerator::EmitLoadGlobal(HostReg host_reg, RegSize size, const void* p
 void CodeGenerator::EmitStoreGlobal(void* ptr, const Value& value)
 {
   Value value_in_hr = GetValueInHostRegister(value);
-
-  EmitLoadGlobalAddress(RSCRATCH, ptr);
+  const a64::MemOperand operand = GetGlobalOperand(ptr, value.size);
   switch (value.size)
   {
     case RegSize_8:
-      m_emit->Strb(GetHostReg8(value_in_hr), a64::MemOperand(GetHostReg64(RSCRATCH)));
+      m_emit->Strb(GetHostReg8(value_in_hr), operand);
       break;
 
     case RegSize_16:
-      m_emit->Strh(GetHostReg16(value_in_hr), a64::MemOperand(GetHostReg64(RSCRATCH)));
+      m_emit->Strh(GetHostReg16(value_in_hr), operand);
       break;
 
     case RegSize_32:
-      m_emit->Str(GetHostReg32(value_in_hr), a64::MemOperand(GetHostReg64(RSCRATCH)));
+      m_emit->Str(GetHostReg32(value_in_hr), operand);
       break;
 
     default:
@@ -2180,10 +2215,11 @@ void CodeGenerator::EmitLoadGlobalAddress(HostReg host_reg, const void* ptr)
     reinterpret_cast<const void*>(reinterpret_cast<uintptr_t>(ptr) & ~static_cast<uintptr_t>(0xFFF));
   const int64_t page_displacement = GetPCDisplacement(current_code_ptr_page, ptr_page) >> 10;
   const uint32_t page_offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(ptr) & 0xFFFu);
-  if (vixl::IsInt21(page_displacement) && a64::Assembler::IsImmLogical(page_offset, 64))
+  if (vixl::IsInt21(page_displacement))
   {
     m_emit->adrp(GetHostReg64(host_reg), page_displacement);
-    m_emit->orr(GetHostReg64(host_reg), GetHostReg64(host_reg), page_offset);
+    if (page_offset != 0)
+      m_emit->add(GetHostReg64(host_reg), GetHostReg64(host_reg), page_offset);
   }
   else
   {
@@ -2191,13 +2227,17 @@ void CodeGenerator::EmitLoadGlobalAddress(HostReg host_reg, const void* ptr)
   }
 }
 
-CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher()
+CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher(CodeBlock::HostCodePointer* out_compile_entry,
+                                                               CodeBlock::HostCodePointer* out_invalid_entry)
 {
   m_emit->sub(a64::sp, a64::sp, FUNCTION_STACK_SIZE);
   m_register_cache.ReserveCalleeSavedRegisters();
   const uint32_t stack_adjust = PrepareStackForCall();
 
   EmitLoadGlobalAddress(RCPUPTR, &g_state);
+
+  // the frame the blocks use
+  m_emit->sub(a64::sp, a64::sp, FUNCTION_STACK_SIZE);
 
   a64::Label frame_done_loop;
   a64::Label exit_dispatcher;
@@ -2237,35 +2277,28 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher()
   m_emit->ldr(a64::w8, a64::MemOperand(a64::x8, offsetof(TimingEvent, m_downcount)));
   m_emit->str(a64::w8, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, downcount)));
 
-  // main dispatch loop
+  // Blocks keep the fastmem base up to date themselves, but what ran above may have changed it.
+  EmitUpdateFastmemBase();
+
+  // main dispatch loop, while pending_ticks < downcount
   a64::Label main_loop;
+  a64::Label downcount_hit;
   m_emit->Bind(&main_loop);
   s_dispatcher_return_address = GetCurrentCodePointer();
+  EmitBlockLookup(&downcount_hit);
 
-  // w8 <- pending_ticks
-  // w9 <- downcount
-  m_emit->ldr(a64::w8, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, pending_ticks)));
-  m_emit->ldr(a64::w9, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, downcount)));
-
-  // while downcount < pending_ticks
-  a64::Label downcount_hit;
-  m_emit->cmp(a64::w8, a64::w9);
-  m_emit->b(&downcount_hit, a64::ge);
-
-  // time to lookup the block
-  // w8 <- pc
-  m_emit->ldr(a64::w8, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, regs.pc)));
-
-  // x9 <- s_fast_map[pc >> 16]
-  EmitLoadGlobalAddress(10, CodeCache::GetFastMapPointer());
-  m_emit->lsr(a64::w9, a64::w8, 16);
-  m_emit->lsr(a64::w8, a64::w8, 2);
-  m_emit->ldr(a64::x9, a64::MemOperand(a64::x10, a64::x9, a64::LSL, 3));
-
-  // blr(x9[pc * 2]) (fast_map[pc >> 2])
-  m_emit->ldr(a64::x8, a64::MemOperand(a64::x9, a64::x8, a64::LSL, 3));
-  m_emit->blr(a64::x8);
-  m_emit->b(&main_loop);
+  // The lookup table points here where there is no compiled block. The function returns the block to run, or null if it
+  // has interpreted the code instead.
+  const auto emit_missing_block = [this, &main_loop](const void* (*function)()) {
+    void* const entry = GetCurrentCodePointer();
+    EmitCall(reinterpret_cast<const void*>(function));
+    EmitUpdateFastmemBase();
+    m_emit->cbz(a64::x0, &main_loop);
+    m_emit->br(a64::x0);
+    return reinterpret_cast<CodeBlock::HostCodePointer>(entry);
+  };
+  *out_compile_entry = emit_missing_block(&CodeCache::CompileOrInterpretBlock);
+  *out_invalid_entry = emit_missing_block(&CodeCache::InterpretInvalidBlock);
 
   // end while
   m_emit->Bind(&downcount_hit);
@@ -2282,6 +2315,7 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher()
 
   // all done
   m_emit->Bind(&exit_dispatcher);
+  m_emit->add(a64::sp, a64::sp, FUNCTION_STACK_SIZE);
   RestoreStackAfterCall(stack_adjust);
   m_register_cache.PopCalleeSavedRegisters(true);
   m_emit->add(a64::sp, a64::sp, FUNCTION_STACK_SIZE);
@@ -2291,27 +2325,6 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher()
   uint32_t code_size;
   FinalizeBlock(&ptr, &code_size);
   return reinterpret_cast<CodeCache::DispatcherFunction>(ptr);
-}
-
-CodeCache::SingleBlockDispatcherFunction CodeGenerator::CompileSingleBlockDispatcher()
-{
-  m_emit->sub(a64::sp, a64::sp, FUNCTION_STACK_SIZE);
-  m_register_cache.ReserveCalleeSavedRegisters();
-  const uint32_t stack_adjust = PrepareStackForCall();
-
-  EmitLoadGlobalAddress(RCPUPTR, &g_state);
-
-  m_emit->blr(GetHostReg64(RARG1));
-
-  RestoreStackAfterCall(stack_adjust);
-  m_register_cache.PopCalleeSavedRegisters(true);
-  m_emit->add(a64::sp, a64::sp, FUNCTION_STACK_SIZE);
-  m_emit->ret();
-
-  CodeBlock::HostCodePointer ptr;
-  uint32_t code_size;
-  FinalizeBlock(&ptr, &code_size);
-  return reinterpret_cast<CodeCache::SingleBlockDispatcherFunction>(ptr);
 }
 
 } // namespace CPU::Recompiler

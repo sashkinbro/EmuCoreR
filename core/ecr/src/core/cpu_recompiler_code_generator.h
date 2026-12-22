@@ -30,14 +30,29 @@ public:
 
   bool CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* out_host_code, uint32_t* out_host_code_size);
 
+#if defined(CPU_AARCH64)
+  // The entries are where the block lookup table points for code that isn't compiled, and for addresses without code.
+  CodeCache::DispatcherFunction CompileDispatcher(CodeBlock::HostCodePointer* out_compile_entry,
+                                                  CodeBlock::HostCodePointer* out_invalid_entry);
+#else
   CodeCache::DispatcherFunction CompileDispatcher();
   CodeCache::SingleBlockDispatcherFunction CompileSingleBlockDispatcher();
+#endif
 
   //////////////////////////////////////////////////////////////////////////
   // Code Generation
   //////////////////////////////////////////////////////////////////////////
   void EmitBeginBlock(bool allocate_registers = true);
   void EmitEndBlock(bool free_registers = true, bool emit_return = true);
+#if defined(CPU_AARCH64)
+  // Ends a block whose next PC is only known at run time by looking the next block up in place.
+  void EmitIndirectBlockEnd();
+  void EmitBlockLookup(LabelType* run_events);
+
+  // AddPendingCycles(true) that leaves the new pending_ticks and downcount in registers.
+  void EmitAddPendingCyclesAndLoadDowncount(HostReg pending_ticks, HostReg downcount);
+  vixl::aarch64::MemOperand GetGlobalOperand(const void* ptr, RegSize size);
+#endif
   void EmitExceptionExit();
   void EmitExceptionExitOnBool(const Value& value);
   void FinalizeBlock(CodeBlock::HostCodePointer* out_host_code, uint32_t* out_host_code_size);
@@ -201,6 +216,7 @@ private:
   // branch target, memory address, etc
   void BlockPrologue();
   void BlockEpilogue();
+  void FlushRegistersAtBlockEnd();
   void InstructionPrologue(const CodeBlockInstruction& cbi, TickCount cycles, bool force_sync = false);
   void InstructionEpilogue(const CodeBlockInstruction& cbi);
   void EmitPGXPMemoryALU(const CodeBlockInstruction& cbi, const Value& lhs, const Value& rhs);

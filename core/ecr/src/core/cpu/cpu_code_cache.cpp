@@ -54,7 +54,13 @@ static std::unique_ptr<CodeBlock::HostCodePointer[]> s_fast_map_shared_tables;
 static std::unordered_map<uint32_t, std::unique_ptr<CodeBlock::HostCodePointer[]>> s_fast_map_tables;
 
 static DispatcherFunction s_asm_dispatcher;
+#if !defined(CPU_AARCH64)
 static SingleBlockDispatcherFunction s_single_block_asm_dispatcher;
+#endif
+
+// What the lookup table holds for code that isn't compiled, and for addresses without code.
+static CodeBlock::HostCodePointer s_compile_entry;
+static CodeBlock::HostCodePointer s_invalid_entry;
 
 static FastMapTable DecodeFastMapPointer(uint32_t slot, FastMapTable ptr)
 {
@@ -81,8 +87,6 @@ static CodeBlock::HostCodePointer* OffsetFastMapPointer(FastMapTable fake_ptr, u
 }
 
 static void CompileDispatcher();
-static void FastCompileBlockFunction();
-static void InvalidCodeFunction();
 
 static FastMapTable GetInvalidFastMapTable()
 {
@@ -92,6 +96,12 @@ static FastMapTable GetInvalidFastMapTable()
 static FastMapTable GetCompileFastMapTable()
 {
   return s_fast_map_shared_tables.get() + FAST_MAP_TABLE_SIZE;
+}
+
+static void FillSharedFastMapTables()
+{
+  std::fill_n(GetInvalidFastMapTable(), FAST_MAP_TABLE_SIZE, s_invalid_entry);
+  std::fill_n(GetCompileFastMapTable(), FAST_MAP_TABLE_SIZE, s_compile_entry);
 }
 
 static void AllocateFastMap()
@@ -113,9 +123,8 @@ static void AllocateFastMap()
   if (!s_fast_map_shared_tables)
   {
     s_fast_map_shared_tables = std::make_unique<CodeBlock::HostCodePointer[]>(FAST_MAP_TABLE_SIZE * 2);
-    std::fill_n(GetInvalidFastMapTable(), FAST_MAP_TABLE_SIZE, InvalidCodeFunction);
-    std::fill_n(GetCompileFastMapTable(), FAST_MAP_TABLE_SIZE, FastCompileBlockFunction);
   }
+  FillSharedFastMapTables();
 
   // Everything outside the ranges is unreachable.
   s_fast_map_tables.clear();
@@ -155,11 +164,11 @@ static void SetFastMap(uint32_t pc, CodeBlock::HostCodePointer function)
 
   if (table == GetCompileFastMapTable())
   {
-    if (function == FastCompileBlockFunction)
+    if (function == s_compile_entry)
       return;
 
     std::unique_ptr<CodeBlock::HostCodePointer[]> new_table(new CodeBlock::HostCodePointer[FAST_MAP_TABLE_SIZE]);
-    std::fill_n(new_table.get(), FAST_MAP_TABLE_SIZE, FastCompileBlockFunction);
+    std::fill_n(new_table.get(), FAST_MAP_TABLE_SIZE, s_compile_entry);
     s_fast_map[slot] = EncodeFastMapPointer(slot, new_table.get());
     s_fast_map_tables[slot] = std::move(new_table);
   }
@@ -227,12 +236,10 @@ void Initialize()
 #endif
     if (!has_buffer && !s_code_buffer.Allocate(RECOMPILER_CODE_CACHE_SIZE, RECOMPILER_FAR_CODE_CACHE_SIZE)) { }
 
-    AllocateFastMap();
-
     if (g_settings.IsUsingFastmem() && !InitializeFastmem()) { }
 
     CompileDispatcher();
-    ResetFastMap();
+    AllocateFastMap();
   }
 #endif
 }
@@ -373,6 +380,12 @@ void CompileDispatcher()
 {
   s_code_buffer.WriteProtect(false);
 
+  const CodeBlock::HostCodePointer old_compile_entry = s_compile_entry;
+  const CodeBlock::HostCodePointer old_invalid_entry = s_invalid_entry;
+#if defined(CPU_AARCH64)
+  Recompiler::CodeGenerator cg(&s_code_buffer);
+  s_asm_dispatcher = cg.CompileDispatcher(&s_compile_entry, &s_invalid_entry);
+#else
   {
     Recompiler::CodeGenerator cg(&s_code_buffer);
     s_asm_dispatcher = cg.CompileDispatcher();
@@ -381,8 +394,15 @@ void CompileDispatcher()
     Recompiler::CodeGenerator cg(&s_code_buffer);
     s_single_block_asm_dispatcher = cg.CompileSingleBlockDispatcher();
   }
+  s_compile_entry = [] { CompileOrInterpretBlock(); };
+  s_invalid_entry = [] { InterpretInvalidBlock(); };
+#endif
 
   s_code_buffer.WriteProtect(true);
+
+  // After a flush the dispatcher is generated again at the same place, so this isn't expected to change.
+  if (s_fast_map_shared_tables && (s_compile_entry != old_compile_entry || s_invalid_entry != old_invalid_entry))
+    FillSharedFastMapTables();
 }
 
 FastMapTable* GetFastMapPointer()
@@ -423,9 +443,8 @@ void Reinitialize()
 
     if (g_settings.IsUsingFastmem() && !InitializeFastmem()) { }
 
-    AllocateFastMap();
     CompileDispatcher();
-    ResetFastMap();
+    AllocateFastMap();
   }
 #endif
 }
@@ -700,15 +719,8 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
 
 #ifdef WITH_RECOMPILER
 
-void FastCompileBlockFunction()
+static void InterpretBlockAtPC()
 {
-  CodeBlock* block = LookupBlock(GetNextBlockKey(), true);
-  if (block)
-  {
-    s_single_block_asm_dispatcher(block->host_code);
-    return;
-  }
-
   if (g_settings.gpu_pgxp_enable)
   {
     if (g_settings.gpu_pgxp_cpu)
@@ -722,20 +734,27 @@ void FastCompileBlockFunction()
   }
 }
 
-void InvalidCodeFunction()
+const void* CompileOrInterpretBlock()
+{
+  if (const CodeBlock* block = LookupBlock(GetNextBlockKey(), true))
+  {
+#if defined(CPU_AARCH64)
+    return reinterpret_cast<const void*>(block->host_code);
+#else
+    s_single_block_asm_dispatcher(block->host_code);
+    return nullptr;
+#endif
+  }
+
+  InterpretBlockAtPC();
+  return nullptr;
+}
+
+const void* InterpretInvalidBlock()
 {
   Log_ErrorPrintf("Trying to execute invalid code at 0x%08X", g_state.regs.pc);
-  if (g_settings.gpu_pgxp_enable)
-  {
-    if (g_settings.gpu_pgxp_cpu)
-      InterpretUncachedBlock<PGXPMode::CPU>();
-    else
-      InterpretUncachedBlock<PGXPMode::Memory>();
-  }
-  else
-  {
-    InterpretUncachedBlock<PGXPMode::Disabled>();
-  }
+  InterpretBlockAtPC();
+  return nullptr;
 }
 
 #endif
@@ -769,7 +788,7 @@ static void InvalidateBlock(CodeBlock* block, bool allow_frame_invalidation)
   UnlinkBlock(block);
 
 #ifdef WITH_RECOMPILER
-  SetFastMap(block->GetPC(), FastCompileBlockFunction);
+  SetFastMap(block->GetPC(), s_compile_entry);
 #endif
 }
 
@@ -803,7 +822,7 @@ void RemoveReferencesToBlock(CodeBlock* block)
   BlockMap::iterator iter = s_blocks.find(block->key.GetPC());
 
 #ifdef WITH_RECOMPILER
-  SetFastMap(block->GetPC(), FastCompileBlockFunction);
+  SetFastMap(block->GetPC(), s_compile_entry);
 #endif
 
   // if it's been invalidated it won't be in the page map
