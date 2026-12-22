@@ -21,7 +21,16 @@ Compares **CachedInterpreter** and **Recompiler** variants (`Safe` / `LUT` / `MM
 13. `spu_ram_and_voices` — SPU manual FIFO RAM transfer + voice key-on + status readback.
 14. `mdec_decode` — MDEC quant/scale tables + 24-bit macroblock decode FIFO hash.
 15. `fastmem_mixed_io_stress` — Hot dynamic loop alternating RAM / Scratchpad / BIOS / MMIO pointers.
-16. Real BIOS (`--bios`) & Real Game (`--game`) lockstep — Full 2 MiB RAM + final framebuffer FNV-1a verification.
+16. `ram_page_reads` — Every 4 KiB page of RAM by constant and by register, in every segment and mirror (16K-page builds).
+17. `cache_isolated_access` — Loads and stores in blocks that cannot know the data cache is isolated.
+18. `fuzz_N` — Random programs (ALU, `MULT`/`DIV`, all load/store sizes, GTE, branches) with pointers rotating between RAM, mirrors, scratchpad, BIOS and I/O. The system-clock timer is logged after every block, so a difference of one cycle fails. `--fuzz <seed>:<count>` runs others, `--fuzz-kinds <mask>` narrows a failure down to an instruction group.
+19. Real BIOS (`--bios`) & Real Game (`--game`) lockstep — Full 2 MiB RAM + final framebuffer FNV-1a verification.
+
+Every recompiler mode also runs as `*_RW`, with `FastmemRewrite` on. `--shard <i>/<n>` splits the targets between parallel processes. A failure prints the first frame and the RAM words that differ.
+
+## Save-State Oracle (`state_oracle.cpp`)
+
+Save → load → save must give the same bytes and replay the same frames; states cut short must be refused; states with random bytes changed must either be refused, leaving the running machine as it was, or run without a crash or a hang. Works on a synthetic BIOS or on `--bios` / `--game`.
 
 ## GPU & PGXP Oracle (`gpu_oracle.cpp`)
 

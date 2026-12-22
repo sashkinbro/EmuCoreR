@@ -199,6 +199,19 @@ inline uint64_t Fnv1a64(const void* data, size_t size) {
   return hash;
 }
 
+// Faster than Fnv1a64, for hashing whole RAM every frame.
+inline uint64_t HashWords(const void* data, size_t size) {
+  const auto* bytes = static_cast<const uint8_t*>(data);
+  uint64_t hash = 0x9E3779B97F4A7C15ULL;
+  for (size_t i = 0; i + 8 <= size; i += 8) {
+    uint64_t word;
+    std::memcpy(&word, bytes + i, 8);
+    hash = (hash ^ word) * 0xBF58476D1CE4E5B9ULL;
+    hash ^= hash >> 29;
+  }
+  return hash;
+}
+
 inline uint32_t Crc32(const uint8_t* data, size_t len) {
   uint32_t crc = 0xFFFFFFFFu;
   for (size_t i = 0; i < len; i++) {

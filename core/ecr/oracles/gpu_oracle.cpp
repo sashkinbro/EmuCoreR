@@ -1384,15 +1384,23 @@ int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IONBF, 0);
   setvbuf(stderr, nullptr, _IONBF, 0);
   if (argc < 2) {
-    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--no-vulkan] [--dump-dir <dir>]\n", argv[0]);
+    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--no-vulkan] [--dump-dir <dir>] [--shard <i>/<n>]\n", argv[0]);
     return 2;
   }
 
   bool run_vulkan = true;
   std::string dump_dir;
+  unsigned shard_index = 0, shard_count = 1;
   for (int i = 2; i < argc; i++) {
     if (std::strcmp(argv[i], "--no-vulkan") == 0) run_vulkan = false;
     else if (std::strcmp(argv[i], "--dump-dir") == 0 && i + 1 < argc) dump_dir = argv[++i];
+    else if (std::strcmp(argv[i], "--shard") == 0 && i + 1 < argc) {
+      if (std::sscanf(argv[++i], "%u/%u", &shard_index, &shard_count) != 2 || shard_count == 0 ||
+          shard_index >= shard_count) {
+        std::fprintf(stderr, "Bad --shard, expected <index>/<count>\n");
+        return 2;
+      }
+    }
   }
 
   EcrApi api;
@@ -1408,7 +1416,9 @@ int main(int argc, char** argv) {
   int total_failures = 0;
 
   std::printf("=== EmuCoreR ECR Expanded GPU & PGXP Accuracy Oracle (Golden: Software 1-Thread) ===\n");
-  for (const auto& s : scenes) {
+  for (size_t scene_index = 0; scene_index < scenes.size(); scene_index++) {
+    if (scene_index % shard_count != shard_index) continue;
+    const auto& s = scenes[scene_index];
     if (s.is_pgxp) {
       // PGXP 3D suite: capture Software (Recompiler, PGXP OFF), GL (PGXP OFF / Mem / CPU / Depth), Vulkan (PGXP CPU + Depth)
       GpuRunOptions sw_opt;

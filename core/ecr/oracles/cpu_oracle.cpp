@@ -11,10 +11,17 @@
 //     - Recompiler_ICache   (Fastmem=MMap,     MemoryExceptions=false, ICache=true)
 //     - Recompiler_PGXP_Mem (Fastmem=MMap,     PGXPEnable=true, PGXPCPU=false)
 //     - Recompiler_PGXP_CPU (Fastmem=MMap,     PGXPEnable=true, PGXPCPU=true)
+//     - Recompiler_*_RW     (same, with FastmemRewrite=true)
 //
 // Also supports:
 //   --bios <path> [--frames N]
 //   --game <path> [--game-frames N]
+//   --fuzz <seed>:<count>    random programs to run, 1:8 by default
+//   --fuzz-kinds <mask>      instruction groups in them: 1 ALU, 2 mult/div, 4 load, 8 store, 0x10 lwl/lwr/swl/swr,
+//                            0x20 GTE command, 0x40 mfc2, 0x80 mtc2, 0x100 lwc2/swc2, 0x200 timer read
+//   --fuzz-only               run only those
+//   --bios-only               skip the synthetic suite, run only --bios / --game
+//   --shard <index>/<count>  run only every count-th target (parallel runs)
 #include "mips_emitter.h"
 
 #include <cstdint>
@@ -45,6 +52,7 @@ struct CpuTargetConfig {
   bool pgxp_enable;
   bool pgxp_cpu;
   bool use_icache_golden;
+  bool fastmem_rewrite = false;
 };
 
 struct EnvConfig {
@@ -57,6 +65,9 @@ struct EnvConfig {
 };
 
 EnvConfig* g_env = nullptr;
+uint32_t g_fuzz_seed = 1;
+uint32_t g_fuzz_count = 8;
+uint32_t g_fuzz_kinds = 0x3FFu;
 
 bool EnvironmentCallback(unsigned command, void* data) {
   switch (command) {
@@ -75,6 +86,7 @@ bool EnvironmentCallback(unsigned command, void* data) {
       else if (key == "ecr_CPU_RecompilerICache") val = g_env->target.icache ? "true" : "false";
       else if (key == "ecr_CPU_RecompilerMemoryExceptions") val = g_env->target.memory_exceptions ? "true" : "false";
       else if (key == "ecr_CPU_FastmemMode") val = g_env->target.fastmem_mode;
+      else if (key == "ecr_CPU_FastmemRewrite") val = g_env->target.fastmem_rewrite ? "true" : "false";
       else if (key == "ecr_GPU_PGXPEnable") val = g_env->target.pgxp_enable ? "true" : "false";
       else if (key == "ecr_GPU_PGXPCPU") val = g_env->target.pgxp_cpu ? "true" : "false";
       else if (key == "ecr_GPU_PGXPCulling") val = "true";
@@ -138,7 +150,29 @@ struct CpuCapture {
   uint64_t kernel_vectors_hash = 0;
   uint64_t frame_hash = 0;
   size_t ram_bytes = 0;
+  std::vector<uint8_t> ram;            // 2 MiB at the end of the run
+  std::vector<uint64_t> frame_hashes;  // RAM hash after each frame, real content only
 };
+
+// Where a lockstep run left the reference: the first frame whose RAM differs, and the words that differ at the end.
+void PrintDivergence(const CpuCapture& ref, const CpuCapture& cand) {
+  size_t frame = 0;
+  while (frame < ref.frame_hashes.size() && ref.frame_hashes[frame] == cand.frame_hashes[frame]) frame++;
+  size_t count = 0;
+  std::string words;
+  for (size_t i = 0; i + 4 <= ref.ram.size() && i + 4 <= cand.ram.size(); i += 4) {
+    if (std::memcmp(&ref.ram[i], &cand.ram[i], 4) == 0) continue;
+    if (count++ < 6) {
+      uint32_t a, b;
+      std::memcpy(&a, &ref.ram[i], 4);
+      std::memcpy(&b, &cand.ram[i], 4);
+      char text[64];
+      std::snprintf(text, sizeof(text), " %06zX:%08X/%08X", i, a, b);
+      words += text;
+    }
+  }
+  std::printf("     first different frame %zu, %zu words differ at the end:%s\n", frame, count, words.c_str());
+}
 
 // Emit an exception handler at 0xBFC00180 (SR.BEV=1 reset default) that records:
 //   [S7] = CAUSE (masked to clear debug-only BT), [S7+4] = EPC, [S7+8] = BADVADDR, [S7+12] = SR,
@@ -221,6 +255,198 @@ struct SyntheticTest {
   bool compare_codecache_only;
   std::function<void(BiosBuilder&)> build;
 };
+
+// Random straight-line code and short branches: ALU, multiply/divide, loads and stores of every size, and GTE, run from
+// RAM in a loop that moves the pointers between RAM, its mirrors, the scratchpad, the BIOS and I/O registers, so every
+// access meets every kind of memory. The system-clock timer is logged after each block, which makes a difference of a
+// single cycle visible. The log is at kFuzzLog, one word per block: timer in the low half, block number in the high half.
+constexpr uint32_t kFuzzLog = 0x80100000u;
+
+void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic) {
+  uint64_t state = seed * 0x9E3779B97F4A7C15ULL + 0x1234567ULL;
+  const auto rnd = [&state](uint32_t n) {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    return static_cast<uint32_t>((state >> 20) % n);
+  };
+  static const uint32_t kPool[] = {V0, V1, T0, T1, T2, T3, T4, T5, T6, T7, T8, T9};
+  static const uint32_t kReadWrite[] = {S1, S2, S3, S4};
+  static const uint32_t kReadOnly[] = {A0, A1, A2, A3};
+  const auto any = [&] { return kPool[rnd(12)]; };
+
+  EmitCommonPrologue(b);
+
+  // Copy the program to RAM; fetching from the BIOS is timed per block there and per instruction in the interpreter.
+  constexpr uint32_t kCodeRom = 0xBFC02000u, kCodeRam = 0x80050000u, kCodeWords = 0x800u;
+  b.Li32(T0, kCodeRom);
+  b.Li32(T1, kCodeRam);
+  b.Li32(T2, kCodeWords);
+  BiosBuilder::Label copy;
+  b.Bind(copy);
+  b.Lw(T3, 0, T0);
+  b.Addiu(T0, T0, 4);
+  b.Sw(T3, 0, T1);
+  b.Addiu(T2, T2, -1);
+  b.Bne(T2, ZERO, copy);
+  b.Addiu(T1, T1, 4);
+  // Data for both sets of pointers.
+  b.Li32(T0, 0x80030000u);
+  b.Li32(T1, 0x1F800000u);
+  b.Li32(T2, 0x2C1B3C6Du + seed);
+  b.Li32(T3, 0x1000u);
+  BiosBuilder::Label data;
+  b.Bind(data);
+  b.Sll(T4, T2, 7);
+  b.Srl(T5, T2, 9);
+  b.Xor(T2, T4, T5);
+  b.Addu(T2, T2, T3);
+  b.Sw(T2, 0, T0);
+  b.Andi(T5, T0, 0x3FCu);
+  b.Addu(T5, T5, T1);
+  b.Sw(T2, 0, T5);
+  b.Addiu(T3, T3, -1);
+  b.Bne(T3, ZERO, data);
+  b.Addiu(T0, T0, 4);
+  for (uint32_t r = 0; r < 32u; r++) {
+    b.Li32(T0, r * 0x01230457u + seed * 0x101u);
+    b.Mtc2(T0, r);
+    b.Li32(T0, (r < 27u) ? (0x0FFF0000u >> (r % 5u)) ^ (r * 0x00110013u) : 0x120u);
+    b.Ctc2(T0, r);
+  }
+  for (uint32_t r : kPool) b.Li32(r, rnd(0xFFFFFFFFu));
+  static const uint32_t kReadWriteAddr[] = {0x80030000u, 0x1F800000u, 0xA0031000u, 0x00232000u};
+  static const uint32_t kReadOnlyAddr[] = {0x80033000u, 0x1F800100u, 0xBFC01000u, 0x1F801C00u};
+  for (int i = 0; i < 4; i++) {
+    b.Li32(kReadWrite[i], kReadWriteAddr[i]);
+    b.Li32(kReadOnly[i], kReadOnlyAddr[i]);
+  }
+  b.Li32(S0, 0x1F801120u);  // timer 2, system clock
+  b.Sw(ZERO, 4, S0);
+  b.Li32(S5, 48u);
+  b.Li32(K1, kFuzzLog);
+  b.Li32(AT, kCodeRam);
+  b.Jr(AT);
+  b.Nop();
+
+  b.Seek(kCodeRom - 0xBFC00000u);
+  constexpr uint32_t kBlocks = 40;
+  for (uint32_t block = 0; block < kBlocks; block++) {
+    const uint32_t length = 2 + rnd(14);
+    for (uint32_t i = 0; i < length; i++) {
+      uint32_t kind = rnd(100);
+      static const uint32_t kKindEnd[] = {34, 40, 60, 71, 75, 84, 89, 92, 97, 100};
+      uint32_t group = 0;
+      while (kind >= kKindEnd[group]) group++;
+      if (!(g_fuzz_kinds & (1u << group))) kind = 0;
+      const uint32_t rd = any(), rs = any(), rt = any();
+      if (kind < 34) {
+        switch (rnd(16)) {
+          case 0: b.Addu(rd, rs, rt); break;
+          case 1: b.Subu(rd, rs, rt); break;
+          case 2: b.And(rd, rs, rt); break;
+          case 3: b.Or(rd, rs, rt); break;
+          case 4: b.Xor(rd, rs, rt); break;
+          case 5: b.Nor(rd, rs, rt); break;
+          case 6: b.Slt(rd, rs, rt); break;
+          case 7: b.Sltu(rd, rs, rt); break;
+          case 8: b.Sll(rd, rt, rnd(32)); break;
+          case 9: b.Srl(rd, rt, rnd(32)); break;
+          case 10: b.Sra(rd, rt, rnd(32)); break;
+          case 11: b.Sllv(rd, rt, rs); break;
+          case 12: b.Srav(rd, rt, rs); break;
+          case 13: b.Addiu(rd, rs, static_cast<int32_t>(rnd(0x10000)) - 0x8000); break;
+          case 14: b.Andi(rd, rs, rnd(0x10000)); break;
+          default: b.Lui(rd, rnd(0x10000)); break;
+        }
+      } else if (kind < 40) {
+        switch (rnd(4)) {
+          case 0: b.Mult(rs, rt); break;
+          case 1: b.Multu(rs, rt); break;
+          case 2: b.Div(rs, rt); break;
+          default: b.Divu(rs, rt); break;
+        }
+        if (rnd(2)) b.Mflo(rd); else b.Mfhi(rd);
+      } else if (kind < 60) {
+        const uint32_t base = rnd(3) ? kReadWrite[rnd(4)] : kReadOnly[rnd(4)];
+        const int32_t offset = static_cast<int32_t>(rnd(64) * 4u);
+        switch (rnd(5)) {
+          case 0: b.Lb(rd, offset + static_cast<int32_t>(rnd(4)), base); break;
+          case 1: b.Lbu(rd, offset + static_cast<int32_t>(rnd(4)), base); break;
+          case 2: b.Lh(rd, offset + static_cast<int32_t>(rnd(2) * 2u), base); break;
+          case 3: b.Lhu(rd, offset + static_cast<int32_t>(rnd(2) * 2u), base); break;
+          default: b.Lw(rd, offset, base); break;
+        }
+      } else if (kind < 71) {
+        const uint32_t base = kReadWrite[rnd(4)];
+        const int32_t offset = static_cast<int32_t>(rnd(64) * 4u);
+        switch (rnd(4)) {
+          case 0: b.Sb(rt, offset + static_cast<int32_t>(rnd(4)), base); break;
+          case 1: b.Sh(rt, offset + static_cast<int32_t>(rnd(2) * 2u), base); break;
+          default: b.Sw(rt, offset, base); break;
+        }
+      } else if (kind < 75) {
+        const uint32_t base = kReadWrite[rnd(4)];
+        const int32_t offset = static_cast<int32_t>(rnd(248));
+        switch (rnd(4)) {
+          case 0: b.Lwl(rd, offset, base); break;
+          case 1: b.Lwr(rd, offset, base); break;
+          case 2: b.Swl(rt, offset, base); break;
+          default: b.Swr(rt, offset, base); break;
+        }
+      } else if (kind < 84) {
+        static const uint32_t kGte[] = {0x0180001u, 0x1400006u, 0x0C, 0x0780010u, 0x0980011u, 0x0480012u, 0x0E80413u,
+                                        0x0F80416u, 0x108041Bu, 0x0A00428u, 0x158002Du, 0x168002Eu, 0x0280030u, 0x190003Du};
+        b.GteCmd(kGte[rnd(14)]);
+      } else if (kind < 89) {
+        if (rnd(4)) b.Mfc2(rd, rnd(28)); else b.Cfc2(rd, rnd(32));
+      } else if (kind < 92) {
+        b.Mtc2(rt, rnd(12));
+      } else if (kind < 97) {
+        const uint32_t base = kReadWrite[rnd(4)];
+        if (rnd(2)) b.Lwc2(rnd(12), static_cast<int32_t>(rnd(64) * 4u), base);
+        else b.Swc2(rnd(28), static_cast<int32_t>(rnd(64) * 4u), base);
+      } else {
+        b.Lhu(rd, 0, S0);
+      }
+    }
+    // End the block with a short forward branch or none, a random instruction in the delay slot.
+    const uint32_t branch = rnd(6);
+    BiosBuilder::Label over;
+    if (branch < 5) {
+      const uint32_t rs = any(), rt = any();
+      switch (branch) {
+        case 0: b.Beq(rs, rt, over); break;
+        case 1: b.Bne(rs, rt, over); break;
+        case 2: b.Bltz(rs, over); break;
+        case 3: b.Bgtz(rs, over); break;
+        default: b.Blez(rs, over); break;
+      }
+      if (rnd(2)) b.Addu(any(), any(), any());
+      else b.Lw(any(), static_cast<int32_t>(rnd(64) * 4u), kReadWrite[rnd(4)]);
+      const uint32_t skipped = 1 + rnd(3);
+      for (uint32_t i = 0; i < skipped; i++) b.Xor(any(), any(), any());
+      b.Bind(over);
+    }
+    b.Lhu(AT, 0, S0);
+    b.Lui(K0, block);
+    b.Or(AT, AT, K0);
+    b.Sw(AT, 0, K1);
+    b.Addiu(K1, K1, 4);
+  }
+  for (const uint32_t* set : {kReadWrite, kReadOnly}) {
+    b.Addu(AT, set[0], ZERO);
+    for (int i = 0; i < 3; i++) b.Addu(set[i], set[i + 1], ZERO);
+    b.Addu(set[3], AT, ZERO);
+  }
+  b.Addiu(S5, S5, -1);
+  b.Beq(S5, ZERO, 3);
+  b.Nop();
+  b.J(kCodeRam);
+  b.Nop();
+  for (int i = 0; i < 12; i++) b.Sw(kPool[i], 4 + i * 4, S6);
+  EmitDoneMagic(b, magic);
+}
 
 std::vector<SyntheticTest> BuildSuite() {
   std::vector<SyntheticTest> tests;
@@ -1157,6 +1383,146 @@ std::vector<SyntheticTest> BuildSuite() {
     EmitDoneMagic(b, kMagicBase + 14u);
   }});
 
+  // 15. ram_page_reads (every 4 KiB page of RAM, by constant and by register, in every segment and mirror)
+  tests.push_back({"ram_page_reads", 6, kMagicBase + 15u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    // Word 0x40 of page N = 0x5A000000 + N * 0x01010101. The page the results are in is left alone.
+    b.Li32(T0, 0x80000040u);
+    b.Li32(T1, 512u);
+    b.Li32(T2, 0x5A000000u);
+    b.Li32(T3, 0x01010101u);
+    b.Li32(T6, 0x80010040u);
+    BiosBuilder::Label fill, skip;
+    b.Bind(fill);
+    b.Beq(T0, T6, skip);
+    b.Nop();
+    b.Sw(T2, 0, T0);
+    b.Bind(skip);
+    b.Addu(T2, T2, T3);
+    b.Addiu(T1, T1, -1);
+    b.Bne(T1, ZERO, fill);
+    b.Addiu(T0, T0, 0x1000);
+
+    // Constant addresses.
+    b.Li32(T4, 0x12345678u);
+    static const uint32_t kBases[] = {0x00000000u, 0x80000000u, 0xA0000000u, 0x00200000u, 0x80600000u, 0xA0400000u};
+    for (uint32_t base : kBases) {
+      const uint32_t step = (base & 0x00FFFFFFu) ? 37u : (base == 0 ? 1u : 5u);
+      for (uint32_t page = 0; page < 512u; page += step) {
+        if (page == 16u) continue;
+        const uint32_t addr = base + page * 0x1000u + ((page & 1u) ? 0x42u : 0x40u);
+        b.Lui(T5, ((addr + 0x8000u) >> 16) & 0xFFFFu);
+        if (page & 1u) b.Lhu(V0, static_cast<int16_t>(addr & 0xFFFFu), T5);
+        else b.Lw(V0, static_cast<int16_t>(addr & 0xFFFFu), T5);
+        b.Sll(T7, T4, 3);
+        b.Addu(T4, T4, T7);
+        b.Xor(T4, T4, V0);
+      }
+    }
+    b.Sw(T4, 4, S6);
+
+    // The same addresses out of a register, all pages including the ends of each mirror.
+    for (uint32_t i = 0; i < 12u; i++) {
+      const uint32_t base = (i / 4u == 0 ? 0u : (i / 4u == 1u ? 0x80000000u : 0xA0000000u)) + (i % 4u) * 0x200000u;
+      b.Li32(T0, base + 0x40u);
+      b.Li32(T1, 512u);
+      b.Li32(T4, 0x9E3779B9u + i);
+      b.Li32(T6, base + 0x10040u);
+      BiosBuilder::Label loop, over;
+      b.Bind(loop);
+      b.Beq(T0, T6, over);
+      b.Nop();
+      b.Lw(V0, 0, T0);
+      b.Lbu(V1, 3, T0);
+      b.Sll(T7, T4, 3);
+      b.Addu(T4, T4, T7);
+      b.Xor(T4, T4, V0);
+      b.Addu(T4, T4, V1);
+      b.Bind(over);
+      b.Addiu(T1, T1, -1);
+      b.Bne(T1, ZERO, loop);
+      b.Addiu(T0, T0, 0x1000);
+      b.Sw(T4, 8 + static_cast<int32_t>(i) * 4, S6);
+    }
+    EmitDoneMagic(b, kMagicBase + 15u);
+  }});
+
+  // Random programs. The names are static because a test keeps a plain pointer.
+  static const char* const kFuzzNames[] = {"fuzz_0", "fuzz_1", "fuzz_2", "fuzz_3", "fuzz_4", "fuzz_5", "fuzz_6", "fuzz_7"};
+  for (uint32_t i = 0; i < g_fuzz_count; i++) {
+    const uint32_t seed = g_fuzz_seed + i;
+    tests.push_back({kFuzzNames[i % 8u], 10, kMagicBase + 0x100u + i, false, true,
+                     [seed, i](BiosBuilder& b) { BuildFuzzProgram(b, seed, kMagicBase + 0x100u + i); }});
+  }
+
+  // 16. cache_isolated_access (loads and stores in blocks that cannot know the data cache is isolated)
+  tests.push_back({"cache_isolated_access", 4, kMagicBase + 16u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    b.Li32(T0, 0x80020000u);
+    b.Li32(T1, 0x11223344u);
+    b.Li32(T2, 64u);
+    BiosBuilder::Label fill;
+    b.Bind(fill);
+    b.Sw(T1, 0, T0);
+    b.Addiu(T1, T1, 0x1357);
+    b.Addiu(T2, T2, -1);
+    b.Bne(T2, ZERO, fill);
+    b.Addiu(T0, T0, 4);
+
+    // Twice normal, twice isolated, then normal again, always through the same code.
+    b.Li32(S0, 0u);            // round
+    b.Li32(S1, 0x13579BDFu);   // checksum
+    BiosBuilder::Label round, normal, body;
+    b.Bind(round);
+    b.Mfc0(T3, 12u);
+    b.Li32(T4, 0xFFFEFFFFu);
+    b.And(T3, T3, T4);
+    b.Addiu(T5, S0, -2);
+    b.Sltiu(T5, T5, 2);        // rounds 2 and 3
+    b.Beq(T5, ZERO, normal);
+    b.Li32(T4, 0x00010000u);
+    b.Or(T3, T3, T4);
+    b.Bind(normal);
+    b.Mtc0(T3, 12u);
+    b.Nop();
+    b.Nop();
+    b.Beq(ZERO, ZERO, body);   // a new block, where SR is not known
+    b.Nop();
+    b.Nop();
+    b.Bind(body);
+    static const uint32_t kAddrs[] = {0x80020000u, 0x00020010u, 0x80020020u, 0xA0020030u, 0x00220040u};
+    for (uint32_t addr : kAddrs) {
+      b.Li32(A0, addr);
+      b.Lui(A1, addr >> 16);
+      b.Lw(V0, static_cast<int32_t>(addr & 0x7FFFu), A1);   // constant address
+      b.Addu(A2, A0, S0);
+      b.Subu(A2, A2, S0);
+      b.Lw(V1, 4, A2);                                      // register address
+      b.Addu(S1, S1, V0);
+      b.Xor(S1, S1, V1);
+      b.Addu(S2, S1, S0);
+      if (addr < 0xA0000000u) b.Sw(S2, 8, A2);              // dropped while isolated
+      b.Lw(V1, 8, A2);
+      b.Sll(T6, S1, 5);
+      b.Addu(S1, S1, T6);
+      b.Xor(S1, S1, V1);
+    }
+    b.Li32(T4, 0xFFFEFFFFu);
+    b.Mfc0(T3, 12u);
+    b.And(T3, T3, T4);
+    b.Mtc0(T3, 12u);
+    b.Nop();
+    b.Nop();
+    b.Sll(T6, S0, 2);
+    b.Addu(T6, S6, T6);
+    b.Sw(S1, 4, T6);
+    b.Addiu(S0, S0, 1);
+    b.Li32(T5, 6u);
+    b.Bne(S0, T5, round);
+    b.Nop();
+    EmitDoneMagic(b, kMagicBase + 16u);
+  }});
+
   return tests;
 }
 
@@ -1187,7 +1553,13 @@ bool RunInstance(EcrApi& api, const std::string& sys_dir, const std::string& bio
     return false;
   }
 
-  for (uint32_t f = 0; f < frames; f++) api.retro_run();
+  for (uint32_t f = 0; f < frames; f++) {
+    api.retro_run();
+    if (!game_path.empty()) {
+      const void* frame_ram = api.retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+      out->frame_hashes.push_back(frame_ram ? HashWords(frame_ram, 2u * 1024u * 1024u) : 0);
+    }
+  }
 
   const void* ram = api.retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
   const size_t ram_sz = api.retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
@@ -1200,6 +1572,7 @@ bool RunInstance(EcrApi& api, const std::string& sys_dir, const std::string& bio
   }
 
   out->ram_bytes = ram_sz;
+  out->ram.assign(static_cast<const uint8_t*>(ram), static_cast<const uint8_t*>(ram) + 2u * 1024u * 1024u);
   out->ram_hash = Fnv1a64(ram, 2u * 1024u * 1024u);
   out->kernel_vectors_hash = Fnv1a64(ram, 0x100u);
   out->frame_hash = cfg.last_frame.empty() ? 0ULL : Fnv1a64(cfg.last_frame.data(), cfg.last_frame.size());
@@ -1234,7 +1607,7 @@ bool CopyBinaryFile(const std::string& src, const std::string& dst) {
 
 int main(int argc, char** argv) {
   if (argc < 2) {
-    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--bios <path>] [--frames <N>] [--game <path>] [--game-frames <N>]\n", argv[0]);
+    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--bios <path>] [--frames <N>] [--game <path>] [--game-frames <N>] [--bios-only] [--shard <i>/<n>]\n", argv[0]);
     return 2;
   }
 
@@ -1243,6 +1616,8 @@ int main(int argc, char** argv) {
   std::string game_path;
   uint32_t real_bios_frames = 120u;
   uint32_t game_frames = 180u;
+  unsigned shard_index = 0, shard_count = 1;
+  bool synthetic = true, fuzz_only = false;
   for (int i = 2; i < argc; i++) {
     if (std::strcmp(argv[i], "--bios") == 0 && i + 1 < argc) {
       real_bios_path = argv[++i];
@@ -1254,6 +1629,20 @@ int main(int argc, char** argv) {
     } else if (std::strcmp(argv[i], "--game-frames") == 0 && i + 1 < argc) {
       game_frames = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
       if (game_frames == 0u) game_frames = 180u;
+    } else if (std::strcmp(argv[i], "--fuzz") == 0 && i + 1 < argc) {
+      if (std::sscanf(argv[++i], "%u:%u", &g_fuzz_seed, &g_fuzz_count) != 2) return 2;
+    } else if (std::strcmp(argv[i], "--fuzz-kinds") == 0 && i + 1 < argc) {
+      g_fuzz_kinds = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 0));
+    } else if (std::strcmp(argv[i], "--fuzz-only") == 0) {
+      fuzz_only = true;
+    } else if (std::strcmp(argv[i], "--bios-only") == 0) {
+      synthetic = false;
+    } else if (std::strcmp(argv[i], "--shard") == 0 && i + 1 < argc) {
+      if (std::sscanf(argv[++i], "%u/%u", &shard_index, &shard_count) != 2 || shard_count == 0 ||
+          shard_index >= shard_count) {
+        std::fprintf(stderr, "Bad --shard, expected <index>/<count>\n");
+        return 2;
+      }
     }
   }
 
@@ -1278,9 +1667,19 @@ int main(int argc, char** argv) {
     {"Recompiler_ICache", "Recompiler",        "MMap",     false, true,  true,  false, false, true},
     {"Recompiler_PGXP_M", "Recompiler",        "MMap",     false, true,  false, true,  false, false},
     {"Recompiler_PGXP_C", "Recompiler",        "MMap",     false, true,  false, true,  true,  false},
+    // Same modes with dynamic loads/stores going through fastmem and backpatching.
+    {"Recompiler_LUT_RW",  "Recompiler",       "LUT",      false, true,  false, false, false, false, true},
+    {"Recompiler_MMap_RW", "Recompiler",       "MMap",     false, true,  false, false, false, false, true},
+    {"Recompiler_IC_RW",   "Recompiler",       "MMap",     false, true,  true,  false, false, true,  true},
+    {"Recompiler_PGXPM_RW", "Recompiler",      "MMap",     false, true,  false, true,  false, false, true},
+    {"Recompiler_PGXPC_RW", "Recompiler",      "MMap",     false, true,  false, true,  true,  false, true},
   };
 
-  const auto suite = BuildSuite();
+  auto suite = synthetic ? BuildSuite() : std::vector<SyntheticTest>{};
+  if (fuzz_only) {
+    suite.erase(std::remove_if(suite.begin(), suite.end(),
+                               [](const SyntheticTest& t) { return std::strncmp(t.name, "fuzz_", 5) != 0; }), suite.end());
+  }
   int total_checks = 0;
   int total_failures = 0;
 
@@ -1314,6 +1713,7 @@ int main(int argc, char** argv) {
 
     for (size_t idx = t.compare_codecache_only ? 1u : 0u; idx < targets.size(); idx++) {
       const auto& mode = targets[idx];
+      if (idx % shard_count != shard_index) continue;
       if (t.requires_mem_exceptions && !mode.memory_exceptions) continue;
       if (t.compare_codecache_only && mode.icache) continue;
       total_checks++;
@@ -1352,6 +1752,7 @@ int main(int argc, char** argv) {
                     first_diff >= 0 ? cand.results[first_diff] : 0u,
                     static_cast<unsigned long long>(ref->ram_hash),
                     static_cast<unsigned long long>(cand.ram_hash));
+        PrintDivergence(*ref, cand);
         total_failures++;
       }
     }
@@ -1381,6 +1782,7 @@ int main(int argc, char** argv) {
 
         for (size_t idx = 1; idx < targets.size(); idx++) {
           const auto& mode = targets[idx];
+          if (idx % shard_count != shard_index) continue;
           if (mode.icache) continue;  // ICache timing differs from non-icache CachedInterpreter
           total_checks++;
           CpuCapture cand;
@@ -1411,6 +1813,7 @@ int main(int argc, char** argv) {
         } else {
           for (size_t idx = 1; idx < targets.size(); idx++) {
             const auto& mode = targets[idx];
+            if (idx % shard_count != shard_index) continue;
             if (mode.icache) continue;
             total_checks++;
             CpuCapture cand;
@@ -1429,7 +1832,10 @@ int main(int argc, char** argv) {
                         static_cast<unsigned long long>(cand.frame_hash),
                         static_cast<unsigned long long>(game_cached.ram_hash),
                         static_cast<unsigned long long>(game_cached.frame_hash));
-            if (!lockstep_ok) total_failures++;
+            if (!lockstep_ok) {
+              PrintDivergence(game_cached, cand);
+              total_failures++;
+            }
           }
         }
       }
