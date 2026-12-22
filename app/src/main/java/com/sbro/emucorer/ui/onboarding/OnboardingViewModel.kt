@@ -145,7 +145,6 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
                 shaderChainPreset = settings.shaderChainPreset,
                 widescreenPatches = settings.enableWidescreenPatches,
                 enableIcacheEmulation = settings.enableIcacheEmulation,
-                cdReadAhead = settings.cdReadAhead,
                 enableCddaAudio = settings.enableCddaAudio,
                 multitapMode = settings.multitapMode
             )

@@ -66,7 +66,6 @@ data class PerGameSettings(
     val enableIcacheEmulation: Boolean = false,
     val enableCddaAudio: Boolean = true,
     val multitapMode: Int = 0,
-    val cdReadAhead: Int = 0,
     /**
      * Per-game memory-card overrides: null = follow the global slot
      * assignment, "" = no card in the slot, otherwise a card file name.

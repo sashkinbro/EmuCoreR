@@ -114,7 +114,6 @@ data class EmulationUiState(
     val autoSaveOnExit: Boolean = false,
     val autoLoadOnStart: Boolean = false,
     val enableIcacheEmulation: Boolean = false,
-    val cdReadAhead: Int = 0,
     val enableCddaAudio: Boolean = true,
     val audioVolume: Int = AudioDefaults.VOLUME_DEFAULT,
     val audioMuted: Boolean = false,

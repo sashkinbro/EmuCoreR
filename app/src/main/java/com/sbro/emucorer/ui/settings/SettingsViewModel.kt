@@ -199,8 +199,7 @@ data class SettingsUiState(
     val targetFps: Int = 0,
     val enableIcacheEmulation: Boolean = false,
     val enableCddaAudio: Boolean = true,
-    val multitapMode: Int = 0,
-    val cdReadAhead: Int = 0
+    val multitapMode: Int = 0
 ) {
     // Derived views over proState. They keep the huge SettingsUiState data class below the
     // dex limit of 255 method parameters for the generated copy$default method.
@@ -393,8 +392,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             targetFps = snapshot.targetFps,
             enableIcacheEmulation = snapshot.enableIcacheEmulation,
             enableCddaAudio = snapshot.enableCddaAudio,
-            multitapMode = snapshot.multitapMode,
-            cdReadAhead = snapshot.cdReadAhead
+            multitapMode = snapshot.multitapMode
         ) }
     }
 
@@ -1257,7 +1255,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 shaderChainPreset = _uiState.value.shaderChainPreset,
                 widescreenPatches = _uiState.value.enableWidescreenPatches,
                 enableIcacheEmulation = _uiState.value.enableIcacheEmulation,
-                cdReadAhead = _uiState.value.cdReadAhead,
                 enableCddaAudio = _uiState.value.enableCddaAudio,
                 multitapMode = _uiState.value.multitapMode
             )

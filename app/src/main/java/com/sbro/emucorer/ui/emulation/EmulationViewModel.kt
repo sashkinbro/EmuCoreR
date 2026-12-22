@@ -491,7 +491,6 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
             shaderChainPreset = config.shaderChainPreset,
             widescreenPatches = config.widescreenPatches,
             enableIcacheEmulation = config.enableIcacheEmulation,
-            cdReadAhead = config.cdReadAhead,
             enableCddaAudio = config.enableCddaAudio,
             multitapMode = config.multitapMode
         )

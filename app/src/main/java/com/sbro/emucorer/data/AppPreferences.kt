@@ -103,7 +103,6 @@ data class SettingsSnapshot(
     val enableIcacheEmulation: Boolean = false,
     val enableCddaAudio: Boolean = true,
     val multitapMode: Int = 0,
-    val cdReadAhead: Int = 0,
     val frameSkip: Int = 0,
     val textureFiltering: Int = 0,
     val enableWidescreenPatches: Boolean = false,
@@ -219,7 +218,7 @@ internal val EMULATOR_CLOUD_KEYS = setOf(
     "textureFiltering",
     "textureReplacementsEnabled", "textureReplacementsPrecache",
     "enableWidescreenPatches",
-    "enableIcacheEmulation", "enableCddaAudio", "cdReadAhead", "multitapMode",
+    "enableIcacheEmulation", "enableCddaAudio", "multitapMode",
     "enableAutoGamepad", "preferExternalGamepadPlayerOne", "hideOverlayOnGamepad", "gamepadBindings",
     "frameLimitEnabled", "targetFps",
     "autoSaveEnabled", "autoSaveIntervalMinutes", "overlayLayoutVersion",
@@ -729,7 +728,6 @@ class AppPreferences(private val context: Context) {
         private val ENABLE_ICACHE_EMULATION = booleanPreferencesKey("enable_icache_emulation")
         private val ENABLE_CDDA_AUDIO = booleanPreferencesKey("enable_cdda_audio")
         private val MULTITAP_MODE = intPreferencesKey("multitap_mode")
-        private val CD_READ_AHEAD = intPreferencesKey("cd_read_ahead")
         private val FRAME_SKIP = intPreferencesKey("frame_skip")
         private val TEXTURE_FILTERING = intPreferencesKey("texture_filtering")
         private val TEXTURE_REPLACEMENTS_ENABLED = booleanPreferencesKey("texture_replacements_enabled")
@@ -1940,7 +1938,6 @@ class AppPreferences(private val context: Context) {
                 enableIcacheEmulation = prefs[ENABLE_ICACHE_EMULATION] ?: false,
                 enableCddaAudio = prefs[ENABLE_CDDA_AUDIO] ?: true,
                 multitapMode = (prefs[MULTITAP_MODE] ?: 0).coerceIn(0, 3),
-                cdReadAhead = (prefs[CD_READ_AHEAD] ?: 0).coerceIn(0, 333000),
                 frameSkip = (prefs[FRAME_SKIP] ?: 0).coerceIn(0, 4),
                 textureFiltering = prefs[TEXTURE_FILTERING] ?: 0,
                 enableWidescreenPatches = prefs[ENABLE_WIDESCREEN_PATCHES] ?: false,
@@ -3864,7 +3861,6 @@ class AppPreferences(private val context: Context) {
             put("enableIcacheEmulation", prefs[ENABLE_ICACHE_EMULATION] ?: false)
             put("enableCddaAudio", prefs[ENABLE_CDDA_AUDIO] ?: true)
             put("multitapMode", (prefs[MULTITAP_MODE] ?: 0).coerceIn(0, 3))
-            put("cdReadAhead", (prefs[CD_READ_AHEAD] ?: 0).coerceIn(0, 333000))
             put("frameSkip", (prefs[FRAME_SKIP] ?: 0).coerceIn(0, 4))
             put("textureFiltering", (prefs[TEXTURE_FILTERING] ?: 0).coerceIn(0, 3))
             put("textureReplacementsEnabled", prefs[TEXTURE_REPLACEMENTS_ENABLED] ?: false)
@@ -4247,7 +4243,6 @@ class AppPreferences(private val context: Context) {
             prefs[ENABLE_ICACHE_EMULATION] = json.optBoolean("enableIcacheEmulation", false)
             prefs[ENABLE_CDDA_AUDIO] = json.optBoolean("enableCddaAudio", true)
             prefs[MULTITAP_MODE] = json.optInt("multitapMode", 0).coerceIn(0, 3)
-            prefs[CD_READ_AHEAD] = json.optInt("cdReadAhead", 0).coerceIn(0, 333000)
             prefs[FRAME_SKIP] = json.optInt("frameSkip", 0).coerceIn(0, 4)
             prefs[TEXTURE_FILTERING] = json.optInt("textureFiltering", 0).coerceIn(0, 3)
             prefs[TEXTURE_REPLACEMENTS_ENABLED] = json.optBoolean("textureReplacementsEnabled", false)

@@ -330,7 +330,6 @@ object EmulatorBridge {
         memoryCardSlot1: String? = null,
         memoryCardSlot2: String? = null,
         enableIcacheEmulation: Boolean = false,
-        cdReadAhead: Int = 0,
         enableCddaAudio: Boolean = true,
         multitapMode: Int = 0
     ) = withContext(serialDispatcher) {

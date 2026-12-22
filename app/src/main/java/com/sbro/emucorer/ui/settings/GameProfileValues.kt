@@ -59,8 +59,7 @@ internal fun SettingsSnapshot.toPerGameSettings(game: GameItem): PerGameSettings
         enableWidescreenPatches = enableWidescreenPatches,
         enableIcacheEmulation = enableIcacheEmulation,
         enableCddaAudio = enableCddaAudio,
-        multitapMode = multitapMode,
-        cdReadAhead = cdReadAhead
+        multitapMode = multitapMode
     )
 }
 
@@ -143,7 +142,6 @@ internal fun PerGameSettings.resolveAgainst(defaultProfile: PerGameSettings): Pe
         enableIcacheEmulation = pick("enableIcacheEmulation", enableIcacheEmulation, defaultProfile.enableIcacheEmulation),
         enableCddaAudio = pick("enableCddaAudio", enableCddaAudio, defaultProfile.enableCddaAudio),
         multitapMode = pick("multitapMode", multitapMode, defaultProfile.multitapMode),
-        cdReadAhead = pick("cdReadAhead", cdReadAhead, defaultProfile.cdReadAhead),
         audioVolume = pick("audioVolume", audioVolume, defaultProfile.audioVolume),
         audioMuted = pick("audioMuted", audioMuted, defaultProfile.audioMuted),
         audioOutputLatencyMs = pick("audioOutputLatencyMs", audioOutputLatencyMs, defaultProfile.audioOutputLatencyMs),

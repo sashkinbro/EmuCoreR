@@ -153,7 +153,6 @@ internal fun JSONObject.toPerGameSettings(): PerGameSettings {
         enableIcacheEmulation = optBoolean("enableIcacheEmulation", false),
         enableCddaAudio = optBoolean("enableCddaAudio", true),
         multitapMode = optInt("multitapMode", 0).coerceIn(0, 3),
-        cdReadAhead = optInt("cdReadAhead", 0).coerceIn(0, 333000),
         memoryCardSlot1 = optionalCardOverride("memoryCardSlot1")
             ?: legacyMemoryCardSlotOverride(
                 rawCoreOptions["ecr_MemoryCards_Card1Type"]
@@ -295,7 +294,6 @@ internal fun PerGameSettings.toJson(): JSONObject {
         if (shouldWrite("enableIcacheEmulation")) put("enableIcacheEmulation", enableIcacheEmulation)
         if (shouldWrite("enableCddaAudio")) put("enableCddaAudio", enableCddaAudio)
         if (shouldWrite("multitapMode")) put("multitapMode", multitapMode)
-        if (shouldWrite("cdReadAhead")) put("cdReadAhead", cdReadAhead)
         val sanitizedCoreOptions = coreOptions.filterKeys { it !in LEGACY_MEMORY_CARD_CORE_OPTION_KEYS }
         if (sanitizedCoreOptions.isNotEmpty()) {
             put("coreOptions", JSONObject().apply {

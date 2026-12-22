@@ -37,7 +37,6 @@ internal data class EmulationLaunchConfig(
     val shaderChainPreset: String,
     val widescreenPatches: Boolean,
     val enableIcacheEmulation: Boolean = false,
-    val cdReadAhead: Int = 0,
     val enableCddaAudio: Boolean = true,
     val multitapMode: Int = 0
 )
@@ -67,7 +66,6 @@ internal fun SettingsSnapshot.toLaunchConfig(memoryCardSlot1: String?, memoryCar
         shaderChainPreset = shaderChainPreset,
         widescreenPatches = enableWidescreenPatches,
         enableIcacheEmulation = enableIcacheEmulation,
-        cdReadAhead = cdReadAhead,
         enableCddaAudio = enableCddaAudio,
         multitapMode = multitapMode
     )
@@ -105,7 +103,6 @@ internal fun EmulationLaunchConfig.applyProfile(profile: PerGameSettings?): Emul
         audioOutputLatencyMs = pick("audioOutputLatencyMs", audioOutputLatencyMs) { audioOutputLatencyMs },
         audioMinimalOutputLatency = pick("audioMinimalOutputLatency", audioMinimalOutputLatency) { audioMinimalOutputLatency },
         enableIcacheEmulation = pick("enableIcacheEmulation", enableIcacheEmulation) { enableIcacheEmulation },
-        cdReadAhead = pick("cdReadAhead", cdReadAhead) { cdReadAhead },
         enableCddaAudio = pick("enableCddaAudio", enableCddaAudio) { enableCddaAudio },
         multitapMode = pick("multitapMode", multitapMode) { multitapMode }
     )
@@ -161,7 +158,6 @@ internal fun EmulationUiState.withGlobalSettings(settings: SettingsSnapshot): Em
     textureFiltering = settings.textureFiltering,
     widescreenPatches = settings.enableWidescreenPatches,
     enableIcacheEmulation = settings.enableIcacheEmulation,
-    cdReadAhead = settings.cdReadAhead,
     enableCddaAudio = settings.enableCddaAudio,
     multitapMode = settings.multitapMode,
     audioVolume = settings.audioVolume,
@@ -224,7 +220,6 @@ internal fun EmulationUiState.withProfile(profile: PerGameSettings?): EmulationU
         textureFiltering = pick("textureFiltering", textureFiltering) { textureFiltering },
         widescreenPatches = pick("enableWidescreenPatches", widescreenPatches) { enableWidescreenPatches },
         enableIcacheEmulation = pick("enableIcacheEmulation", enableIcacheEmulation) { enableIcacheEmulation },
-        cdReadAhead = pick("cdReadAhead", cdReadAhead) { cdReadAhead },
         enableCddaAudio = pick("enableCddaAudio", enableCddaAudio) { enableCddaAudio },
         multitapMode = pick("multitapMode", multitapMode) { multitapMode },
         audioVolume = pick("audioVolume", audioVolume) { audioVolume },
@@ -339,7 +334,6 @@ private fun EmulationUiState.runtimeProfile(
         enableIcacheEmulation = enableIcacheEmulation,
         enableCddaAudio = enableCddaAudio,
         multitapMode = multitapMode,
-        cdReadAhead = cdReadAhead,
         audioVolume = audioVolume,
         audioMuted = audioMuted
     )
@@ -398,7 +392,6 @@ private fun EmulationUiState.keysDifferentFrom(
     if (textureFiltering != settings.textureFiltering) add("textureFiltering")
     if (profile.enableWidescreenPatches != settings.enableWidescreenPatches) add("enableWidescreenPatches")
     if (enableIcacheEmulation != settings.enableIcacheEmulation) add("enableIcacheEmulation")
-    if (cdReadAhead != settings.cdReadAhead) add("cdReadAhead")
     if (enableCddaAudio != settings.enableCddaAudio) add("enableCddaAudio")
     if (multitapMode != settings.multitapMode) add("multitapMode")
     if (audioVolume != settings.audioVolume) add("audioVolume")
@@ -450,7 +443,6 @@ private val SESSION_KEYS = setOf(
     "textureFiltering",
     "enableWidescreenPatches",
     "enableIcacheEmulation",
-    "cdReadAhead",
     "enableCddaAudio",
     "multitapMode",
     "audioVolume",

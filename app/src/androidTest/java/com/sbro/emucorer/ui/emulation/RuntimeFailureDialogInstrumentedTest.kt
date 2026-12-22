@@ -47,7 +47,7 @@ class RuntimeFailureDialogInstrumentedTest {
                     }
                 }
             }
-            compose.onNodeWithTag("runtime-failure-detail")
+            compose.onNodeWithTag("runtime-failure-detail", useUnmergedTree = true)
                 .performScrollTo().assertIsDisplayed().assertTextEquals("probe: graphics device lost")
             val screenshot = instrumentation.uiAutomation.takeScreenshot()
             checkNotNull(screenshot)
