@@ -13,6 +13,8 @@ static TimingEvent* s_current_event = nullptr;
 static uint32_t s_active_event_count = 0;
 static uint32_t s_global_tick_counter = 0;
 
+static void SortEvents();
+
 uint32_t GetGlobalTickCounter()
 {
   return s_global_tick_counter;
@@ -26,6 +28,14 @@ void Initialize()
 void Reset()
 {
   s_global_tick_counter = 0;
+
+  // Events that are always active start a new period. The rest are set up again by the device they belong to.
+  for (TimingEvent* event = s_active_events_head; event; event = event->next)
+  {
+    event->m_downcount = event->m_interval;
+    event->m_time_since_last_run = 0;
+  }
+  SortEvents();
 }
 
 std::unique_ptr<TimingEvent> CreateTimingEvent(std::string name, TickCount period, TickCount interval,

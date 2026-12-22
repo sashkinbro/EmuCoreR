@@ -944,12 +944,15 @@ void Reset()
 
   g_gpu->RestoreGraphicsAPIState();
 
-  CPU::Reset();
+  // The clock goes first, as the devices take times from it. The CPU follows the bus, as it fetches its first
+  // instruction with the BIOS timing.
+  TimingEvents::Reset();
   CPU::CodeCache::Flush();
   if (g_settings.gpu_pgxp_enable)
     PGXP::Initialize();
 
   Bus::Reset();
+  CPU::Reset();
   g_dma.Reset();
   g_interrupt_controller.Reset();
   g_gpu->Reset(true);
@@ -960,7 +963,7 @@ void Reset()
   g_mdec.Reset();
   g_sio.Reset();
   s_frame_number = 1;
-  TimingEvents::Reset();
+  s_internal_frame_number = 0;
 
   g_gpu->ResetGraphicsAPIState();
 }

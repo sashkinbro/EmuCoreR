@@ -1908,7 +1908,9 @@ int main(int argc, char** argv) {
           std::fprintf(stderr, "FAIL [real_game_lockstep] CachedInterpreter game run failed: %s\n", game_path.c_str());
           total_failures++;
         } else {
-          for (size_t idx = 1; idx < targets.size(); idx++) {
+          // Index 0 is the reference mode again: a second run in the same process has to give the same result, or something
+          // is left over from the first one.
+          for (size_t idx = 0; idx < targets.size(); idx++) {
             const auto& mode = targets[idx];
             if (idx % shard_count != shard_index) continue;
             if (mode.icache) continue;

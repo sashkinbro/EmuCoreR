@@ -44,8 +44,11 @@ void Shutdown()
 
 void Reset()
 {
+  // As between two frames; the next frame works out the countdown.
+  g_state.frame_done = true;
   g_state.pending_ticks = 0;
   g_state.downcount = 0;
+  g_state.gte_completion_tick = 0;
 
   g_state.regs = {};
 
@@ -58,6 +61,23 @@ void Reset()
   g_state.cop0_regs.EPC = 0;
   g_state.cop0_regs.sr.bits = 0;
   g_state.cop0_regs.cause.bits = 0;
+  g_state.cop0_regs.dcic.bits = 0;
+
+  g_state.next_instruction.bits = 0;
+  g_state.current_instruction.bits = 0;
+  g_state.current_instruction_pc = 0;
+  g_state.current_instruction_in_branch_delay_slot = false;
+  g_state.current_instruction_was_branch_taken = false;
+  g_state.next_instruction_is_branch_delay_slot = false;
+  g_state.branch_was_taken = false;
+  g_state.exception_raised = false;
+  g_state.interrupt_delay = false;
+  g_state.load_delay_reg = Reg::count;
+  g_state.load_delay_value = 0;
+  g_state.next_load_delay_reg = Reg::count;
+  g_state.next_load_delay_value = 0;
+  g_state.cache_control.bits = 0;
+  g_state.dcache.fill(0);
 
   ClearICache();
   UpdateFastmemBase();
@@ -71,6 +91,7 @@ bool DoState(StateWrapper& sw)
 {
   sw.Do(&g_state.pending_ticks);
   sw.Do(&g_state.downcount);
+  sw.DoEx(&g_state.gte_completion_tick, 60, 0);
   sw.DoArray(g_state.regs.r, countof(g_state.regs.r));
   sw.Do(&g_state.cop0_regs.BPC);
   sw.Do(&g_state.cop0_regs.BDA);
@@ -117,13 +138,13 @@ bool DoState(StateWrapper& sw)
      * never go negative or reach a second of cycles; the run loop would otherwise spin to catch up. */
     if (g_state.load_delay_reg > Reg::count || g_state.next_load_delay_reg > Reg::count ||
         (g_state.regs.pc & 3u) != 0 || (g_state.regs.npc & 3u) != 0 || g_state.pending_ticks < 0 ||
-        g_state.pending_ticks > System::MASTER_CLOCK)
+        g_state.pending_ticks > System::MASTER_CLOCK || g_state.gte_completion_tick < 0 ||
+        g_state.gte_completion_tick > System::MASTER_CLOCK)
     {
       return false;
     }
 
     UpdateFastmemBase();
-    g_state.gte_completion_tick = 0;
   }
 
   return !sw.HasError();

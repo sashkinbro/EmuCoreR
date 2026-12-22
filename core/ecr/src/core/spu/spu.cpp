@@ -67,6 +67,7 @@ void SPU::Reset()
 
   m_SPUCNT.bits = 0;
   m_SPUSTAT.bits = 0;
+  m_transfer_control.bits = 0;
   m_transfer_address = 0;
   m_transfer_address_reg = 0;
   m_irq_address = 0;
@@ -106,6 +107,10 @@ void SPU::Reset()
     v.is_first_block = 0;
     v.current_block_samples.fill(int16_t(0));
     v.adpcm_last_samples.fill(int32_t(0));
+    v.last_volume = 0;
+    v.left_volume = {};
+    v.right_volume = {};
+    v.adsr_envelope = {};
     v.adsr_envelope.Reset(0, false, false);
     v.adsr_phase = ADSRPhase::Off;
     v.adsr_target = 0;

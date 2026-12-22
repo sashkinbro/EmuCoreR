@@ -36,6 +36,8 @@ void Pad::Shutdown()
 void Pad::Reset()
 {
   SoftReset();
+  m_JOY_BAUD = 0;
+  m_transmit_value = 0;
 
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {

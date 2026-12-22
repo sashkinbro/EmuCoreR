@@ -212,11 +212,35 @@ std::string DescribeDiff(const std::vector<uint8_t>& a, const std::vector<uint8_
   return std::to_string(count) + " bytes differ, first in " + where;
 }
 
+// Every section that differs, with the first few offsets.
+std::string DescribeSections(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b,
+                             const std::vector<Section>& sections) {
+  const std::vector<Section> b_sections = FindSections(b, sections.front().start - 10, b.size());
+  if (b_sections.size() != sections.size()) return "sections differ";
+  std::string out;
+  for (size_t n = 0; n < sections.size(); n++) {
+    const Section& s = sections[n];
+    const Section& t = b_sections[n];
+    size_t count = 0;
+    std::string where;
+    for (size_t i = 0; i < std::min(s.end - s.start, t.end - t.start); i++) {
+      if (a[s.start + i] != b[t.start + i] && count++ < 6) where += " +" + std::to_string(i);
+    }
+    if (s.end - s.start != t.end - t.start) {
+      where += " size " + std::to_string(s.end - s.start) + "/" + std::to_string(t.end - t.start);
+      count++;
+    }
+    if (count != 0) out += std::string(out.empty() ? "" : "; ") + s.name + where + " (" + std::to_string(count) + " bytes)";
+  }
+  return out;
+}
+
 int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_t cases, uint32_t seed, Shared* sh) {
   Core core{api, reinterpret_cast<size_t (*)()>(dlsym(api.handle, "retro_serialize_size")),
             reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "retro_serialize")),
             reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "retro_unserialize"))};
-  if (!core.serialize_size || !core.serialize || !core.unserialize) return 3;
+  const auto reset = reinterpret_cast<void (*)()>(dlsym(api.handle, "retro_reset"));
+  if (!core.serialize_size || !core.serialize || !core.unserialize || !reset) return 3;
 
   api.retro_set_environment(EnvironmentCallback);
   api.retro_set_video_refresh(VideoCallback);
@@ -228,6 +252,7 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
   retro_game_info gi{};
   gi.path = game.empty() ? nullptr : game.c_str();
   if (!api.retro_load_game(game.empty() ? nullptr : &gi)) return 3;
+  const std::vector<uint8_t> fresh = core.Save();
   for (uint32_t f = 0; f < boot_frames; f++) api.retro_run();
 
   const std::vector<uint8_t> good = core.Save();
@@ -267,6 +292,32 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
     }
     if (refused >= 0) fail("state_every_frame", "the state of frame " + std::to_string(refused) + " is refused");
     else std::printf("PASS %-22s mode=%-18s 60 frames\n", "state_every_frame", g_target->name);
+
+    // The machine starts the same whatever ran before it, after a reset and with a game loaded in the same process.
+    // A reset is compared with another one, as the disc is already in the drive by then.
+    for (const char* how : {"reset", "reload"}) {
+      std::vector<uint8_t> first = fresh, second;
+      if (std::strcmp(how, "reset") == 0) {
+        reset();
+        first = core.Save();
+        for (int i = 0; i < 45; i++) api.retro_run();
+        reset();
+        second = core.Save();
+        if (!core.Load(good)) return 3;
+        for (int i = 0; i < 7; i++) api.retro_run();
+        reset();
+        const std::vector<uint8_t> third = core.Save();
+        if (DescribeSections(first, second, FindSections(first, data_start, first.size())).empty()) second = third;
+      } else {
+        for (int i = 0; i < 30; i++) api.retro_run();
+        api.retro_unload_game();
+        if (!api.retro_load_game(game.empty() ? nullptr : &gi)) return 3;
+        second = core.Save();
+      }
+      const std::string left = DescribeSections(first, second, FindSections(first, data_start, first.size()));
+      if (!left.empty()) fail("state_clean_start", std::string(how) + ": " + left);
+      else std::printf("PASS %-22s mode=%-18s %s\n", "state_clean_start", g_target->name, how);
+    }
     sh->setup_done = 1;
   }
 

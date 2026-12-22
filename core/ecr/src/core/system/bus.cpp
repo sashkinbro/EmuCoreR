@@ -165,6 +165,7 @@ void Reset()
   m_MEMCTRL.common_delay.bits = 0x00031125;
   m_ram_size_reg = UINT32_C(0x00000B88);
   m_ram_code_bits = {};
+  m_tty_line_buffer.clear();
   RecalculateMemoryTimings();
 }
 

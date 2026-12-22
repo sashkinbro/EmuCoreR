@@ -78,7 +78,9 @@ void GPU::Reset(bool clear_vram)
   m_crtc_state.in_vblank = false;
   m_crtc_state.interlaced_field = 0;
   m_crtc_state.interlaced_display_field = 0;
+  m_crtc_state.active_line_lsb = 0;
   SoftReset();
+  m_render_command.bits = 0;
   UpdateDisplay();
 }
 

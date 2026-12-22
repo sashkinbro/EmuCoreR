@@ -135,6 +135,11 @@ void CDROM::Reset()
   m_last_sector_header_valid = false;
   m_last_subq = {};
   m_last_cdda_report_frame_nibble = 0xFF;
+  m_play_track_number_bcd = 0;
+  m_async_command_parameter = 0;
+  m_fast_forward_rate = 0;
+  m_physical_lba = 0;
+  m_requested_lba = 0;
 
   m_next_cd_audio_volume_matrix[0][0] = 0x80;
   m_next_cd_audio_volume_matrix[0][1] = 0x00;

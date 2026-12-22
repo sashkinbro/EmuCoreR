@@ -33,6 +33,12 @@ void MDEC::Shutdown()
 void MDEC::Reset()
 {
   m_block_copy_out_event->Deactivate();
+  m_iq_uv.fill(0);
+  m_iq_y.fill(0);
+  m_scale_table.fill(0);
+  for (auto& block : m_blocks)
+    block.fill(0);
+  m_block_rgb.fill(0);
   SoftReset();
 }
 
