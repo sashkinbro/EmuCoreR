@@ -940,8 +940,7 @@ void GPU_HW::LoadVertices()
 
         m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
         MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
-        if (IsTexturePageCacheTrackingEnabled())
-          OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
+        OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
         AddDrawTriangleTicks(native_vertex_positions[0][0], native_vertex_positions[0][1],
                              native_vertex_positions[1][0], native_vertex_positions[1][1],
                              native_vertex_positions[2][0], native_vertex_positions[2][1], rc.shading_enable,
@@ -974,8 +973,7 @@ void GPU_HW::LoadVertices()
 
           m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
           MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
-          if (IsTexturePageCacheTrackingEnabled())
-            OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
+          OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
           AddDrawTriangleTicks(native_vertex_positions[2][0], native_vertex_positions[2][1],
                                native_vertex_positions[1][0], native_vertex_positions[1][1],
                                native_vertex_positions[3][0], native_vertex_positions[3][1], rc.shading_enable,
@@ -1094,8 +1092,7 @@ void GPU_HW::LoadVertices()
 
       m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
       MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
-      if (IsTexturePageCacheTrackingEnabled())
-        OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
+      OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
       AddDrawRectangleTicks(clip_right - clip_left, clip_bottom - clip_top, rc.texture_enable, rc.transparency_enable);
 
       if (m_sw_renderer)
@@ -1156,8 +1153,7 @@ void GPU_HW::LoadVertices()
 
             m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
             MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
-            if (IsTexturePageCacheTrackingEnabled())
-              OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
+            OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
             AddDrawLineTicks(clip_right - clip_left, clip_bottom - clip_top, rc.shading_enable);
 
         // TODO: Should we do a PGXP lookup here? Most lines are 2D.
@@ -1224,8 +1220,7 @@ void GPU_HW::LoadVertices()
 
           m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
           MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
-            if (IsTexturePageCacheTrackingEnabled())
-              OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
+            OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
             AddDrawLineTicks(clip_right - clip_left, clip_bottom - clip_top, rc.shading_enable);
 
             // TODO: Should we do a PGXP lookup here? Most lines are 2D.
@@ -1668,8 +1663,7 @@ void GPU_HW::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, u
     OnVRAMShadowWritten(x, y, width, height, !IsInterlacedRenderingEnabled());
   }
 
-  if (IsTexturePageCacheTrackingEnabled())
-    OnVRAMWrittenRectangle(x, x + width, y, y + height, !IsInterlacedRenderingEnabled());
+  OnVRAMWrittenRectangle(x, x + width, y, y + height, !IsInterlacedRenderingEnabled());
 }
 
 void GPU_HW::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask)
@@ -1685,8 +1679,7 @@ void GPU_HW::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
   // against destination bits whose source is the CPU shadow, which is stale
   // wherever the GPU produced pixels, so only unmasked writes are
   // authoritative for the shadow.
-  if (IsTexturePageCacheTrackingEnabled())
-    OnVRAMWrittenRectangle(x, x + width, y, y + height, !check_mask);
+  OnVRAMWrittenRectangle(x, x + width, y, y + height, !check_mask);
 
   if (check_mask)
   {
@@ -1706,8 +1699,7 @@ void GPU_HW::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t d
   // Notify the texture cache of a CPU-initiated transfer. The destination is
   // produced by the GPU from a source that may contain GPU draws, so the CPU
   // shadow cannot reproduce it.
-  if (IsTexturePageCacheTrackingEnabled())
-    OnVRAMWrittenRectangle(dst_x, dst_x + width, dst_y, dst_y + height, false);
+  OnVRAMWrittenRectangle(dst_x, dst_x + width, dst_y, dst_y + height, false);
 
   if (m_GPUSTAT.check_mask_before_draw)
   {

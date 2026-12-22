@@ -269,7 +269,6 @@ private:
   bool CPUDecodeAndUploadPage(uint32_t slot, const GPUTexturePageCache::SourceKey& key);
   bool ShouldUsePageCache(uint32_t texture_mode) const;
   bool IsTexturePageCacheEnabled() const override;
-  bool IsTexturePageCacheTrackingEnabled() const override { return true; }
   void DoTexturePageCacheState(StateWrapper& sw) override { m_texture_page_cache.DoState(sw); }
   void SweepUnusedPageResources();
   void DestroyPageCacheResources();
