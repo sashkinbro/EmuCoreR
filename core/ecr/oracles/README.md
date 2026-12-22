@@ -37,6 +37,7 @@ Beyond the result of each program, the CPU and state oracles check:
 - **PGXP values.** Every PGXP mode has its precise values (registers, GTE, RAM, scratchpad) compared with an interpreter in the same PGXP mode. They are read from an uncompressed save state.
 - **Every game frame.** `--game` compares the RAM after each frame, not only the last one. PGXP modes have a PGXP reference, because culling with precise values changes what a game reads from the GTE.
 - **Waiting loops.** `idle_wait_loops` logs the clock around loops the recompiler skips, and around loops that only look like them.
+- **Code beside data.** `code_beside_data` rewrites functions that share pages with data by the CPU, by DMA and through a mirror of RAM, and runs them again.
 - **Clean start.** `state_clean_start`: a reset, or loading a game again, gives the same state as the first start.
 - **Run-ahead.** `state_runahead`: two frames of run-ahead show what a plain run shows two frames later.
 

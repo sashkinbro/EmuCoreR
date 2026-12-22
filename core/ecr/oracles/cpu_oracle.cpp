@@ -1814,6 +1814,117 @@ std::vector<SyntheticTest> BuildSuite() {
   }
 
   // 16. cache_isolated_access (loads and stores in blocks that cannot know the data cache is isolated)
+  // Functions that share their pages with data, rewritten in every way there is. They run uncached, so that the
+  // interpreter sees the new code at once as well.
+  tests.push_back({"code_beside_data", 6, kMagicBase + 18u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    constexpr uint32_t kSpan = 0x3FFF0u;    // 8 instructions over the end of a page, whatever its size
+    constexpr uint32_t kBefore = 0x3FE00u;  // in the first of the two pages
+    constexpr uint32_t kAfter = 0x40100u;   // in the second one
+    constexpr uint32_t kTable = 0x40120u;   // two instructions that a DMA turns into others, after a word of data
+    constexpr uint32_t kCached = 0x80000000u, kUncached = 0xA0000000u, kMirror = 0x00200000u;
+    const auto addiu = [](uint32_t rs, uint32_t imm) { return BiosBuilder::I(0x09u, rs, V0, imm); };
+    const uint32_t jr_ra = BiosBuilder::R(RA, 0u, 0u, 0u, 0x08u);
+
+    const uint32_t span[8] = {addiu(A0, 1), addiu(V0, 2), addiu(V0, 4), 0u, addiu(V0, 8), addiu(V0, 16), jr_ra, addiu(V0, 32)};
+    for (uint32_t i = 0; i < 8; i++)
+      b.SwImm32(kCached + kSpan + i * 4, span[i]);
+    for (const uint32_t address : {kBefore, kAfter}) {
+      b.SwImm32(kCached + address, addiu(A0, 64));
+      b.SwImm32(kCached + address + 4, jr_ra);
+      b.SwImm32(kCached + address + 8, 0u);
+    }
+    b.SwImm32(kCached + kTable + 12, jr_ra);
+    b.SwImm32(kCached + kTable + 16, 0u);
+    b.SwImm32(0x1F8010F0u, 0x0F654B21u);
+
+    b.Li32(S0, 0u);          // pass
+    b.Li32(S1, kFuzzLog);
+    b.Li32(S2, kCached + kSpan);
+    BiosBuilder::Label loop;
+    b.Bind(loop);
+
+    // Data beside the code: another place and size on every pass.
+    b.Andi(T1, S0, 0x3Cu);
+    b.Addu(T1, T1, S2);
+    b.Sw(S0, 0x90, T1);
+    b.Sb(S0, 0x51, T1);
+    b.Sh(S0, -0x92, T1);
+    // The same code once more.
+    b.SwImm32(kCached + kAfter + 4, jr_ra);
+    // The code the DMA has overwritten.
+    b.Li32(T2, kCached + kTable);
+    b.Li32(T0, addiu(V0, 0));
+    b.Or(T0, T0, S0);
+    b.Sw(T0, 4, T2);
+    b.Sw(T0, 8, T2);
+
+    const auto on_pass = [&b](uint32_t pass, const std::function<void()>& body) {
+      BiosBuilder::Label skip;
+      b.Andi(T1, S0, 7u);
+      b.Addiu(T1, T1, static_cast<uint16_t>(-static_cast<int32_t>(pass)));
+      b.Bne(T1, ZERO, skip);
+      b.Nop();
+      body();
+      b.Bind(skip);
+    };
+    const auto patch = [&b](uint32_t address, uint32_t instruction) {
+      b.Li32(T0, instruction);
+      b.Or(T0, T0, S0);
+      b.Li32(T2, address);
+      b.Sw(T0, 0, T2);
+    };
+    on_pass(0, [&] { patch(kCached + kSpan, addiu(A0, 0)); });
+    on_pass(1, [&] {
+      b.Li32(T2, kUncached + kSpan + 16);
+      b.Sh(S0, 0, T2);
+    });
+    on_pass(2, [&] {
+      b.Li32(T2, kCached + kAfter);
+      b.Sb(S0, 0, T2);
+    });
+    on_pass(3, [&] { patch(kCached + kMirror + kBefore, addiu(A0, 0)); });
+    on_pass(4, [&] { patch(kCached + kSpan + 28, addiu(V0, 0)); }); // the last instruction
+    on_pass(5, [&] { patch(kCached + kSpan + 4, addiu(V0, 0)); });
+
+    const auto call = [&b](uint32_t address) {
+      b.Li32(T9, address);
+      b.Li32(A0, 0x1000u);
+      b.Addu(V0, A0, ZERO);
+      b.Jalr(RA, T9);
+      b.Nop();
+      b.Sw(V0, 0, S1);
+      b.Addiu(S1, S1, 4);
+    };
+    call(kUncached + kSpan);
+    call(kUncached + kBefore);
+    call(kUncached + kAfter);
+    call(kUncached + kMirror + kAfter);
+    call(kUncached + kTable + 4);
+    on_pass(6, [&] {
+      b.SwImm32(0x1F8010E0u, kTable + 8);
+      b.SwImm32(0x1F8010E4u, 3u);
+      b.SwImm32(0x1F8010E8u, 0x11000002u);
+      b.Li32(T2, 0x1F8010E8u);
+      b.Li32(T1, 0x01000000u);
+      BiosBuilder::Label wait;
+      b.Bind(wait);
+      b.Lw(T0, 0, T2);
+      b.Nop();
+      b.And(T0, T0, T1);
+      b.Bne(T0, ZERO, wait);
+      b.Nop();
+      call(kUncached + kTable + 4);
+    });
+
+    b.Addiu(S0, S0, 1);
+    b.Addiu(T1, S0, static_cast<uint16_t>(-100));
+    b.Bne(T1, ZERO, loop);
+    b.Nop();
+    b.Sw(S1, 4, S6);
+    b.Sw(V0, 8, S6);
+    EmitDoneMagic(b, kMagicBase + 18u);
+  }});
   tests.push_back({"idle_wait_loops", 6, kMagicBase + 17u, false, true, [](BiosBuilder& b) { BuildIdleLoopProgram(b, kMagicBase + 17u); }});
 
   tests.push_back({"cache_isolated_access", 4, kMagicBase + 16u, false, false, [](BiosBuilder& b) {
