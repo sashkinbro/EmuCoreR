@@ -93,12 +93,10 @@ CodeGenerator::CodeGenerator(JitCodeBuffer* code_buffer)
                   a64::PositionDependentCode),
     m_emit(&m_near_emitter)
 {
-  // remove the temporaries from vixl's list to prevent it from using them.
-  // eventually we won't use the macro assembler and this won't be a problem...
+  // vixl keeps x17, for constants that don't fit into an instruction. It aborts the app when it needs a register and
+  // has none.
   m_near_emitter.GetScratchRegisterList()->Remove(16);
-  m_near_emitter.GetScratchRegisterList()->Remove(17);
   m_far_emitter.GetScratchRegisterList()->Remove(16);
-  m_far_emitter.GetScratchRegisterList()->Remove(17);
   InitHostRegs();
 }
 
@@ -114,7 +112,7 @@ void CodeGenerator::InitHostRegs()
   // TODO: function calls mess up the parameter registers if we use them.. fix it
   // allocate nonvolatile before volatile
   m_register_cache.SetHostRegAllocationOrder(
-    {19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17});
+    {19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16});
   m_register_cache.SetCallerSavedHostRegs({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17});
   m_register_cache.SetCalleeSavedHostRegs({19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30});
   m_register_cache.SetCPUPtrHostReg(RCPUPTR);

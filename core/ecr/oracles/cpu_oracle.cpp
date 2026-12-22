@@ -704,6 +704,11 @@ void BuildIdleLoopProgram(BiosBuilder& b, uint32_t magic) {
                           b.Beq(V0, V1, top); b.Nop(); });
   wait([&b](Label& top) { b.Lh(V0, 0, S1); b.Andi(T6, S2, 0x7FFFu); b.Subu(V1, V0, T6); b.Slti(AT, V1, 1);
                           b.Bne(AT, ZERO, top); b.Lw(V1, 0, S1); });
+  // Offsets that don't fit into one instruction, from a base that isn't a constant.
+  b.Li32(T6, 0x80000000u + kCounter + 27052u);
+  wait([&b](Label& top) { b.Lw(V0, -27052, T6); b.Nop(); b.Beq(V0, S2, top); b.Nop(); });
+  b.Li32(T6, 0x80000000u + kCounter - 0x7001u);
+  wait([&b](Label& top) { b.Lbu(V0, 0x7001, T6); b.Andi(V1, S2, 0xFFu); b.Beq(V0, V1, top); b.Nop(); });
   // Reads the register whose load the jump to the loop has started.
   wait([&b](Label& top) { b.Addu(V1, T7, ZERO); b.Lw(V0, 0, S1); b.Nop(); b.Beq(V0, S2, top); b.Nop(); });
   // The scratchpad, a counter of the passes, a value from the pass before, and a timer.
