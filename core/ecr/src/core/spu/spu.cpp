@@ -1159,7 +1159,7 @@ bool SPU::VolumeSweep::IsValid() const
   return envelope.IsValid() && IsValidBool(envelope_active);
 }
 
-int16_t SPU::VolumeEnvelope::Tick(int16_t current_level)
+int16_t SPU::VolumeEnvelope::Tick(int16_t current_level, int16_t min_level)
 {
   counter--;
   if (counter > 0)
@@ -1191,7 +1191,7 @@ int16_t SPU::VolumeEnvelope::Tick(int16_t current_level)
   }
 
   return static_cast<int16_t>(
-    std::clamp<int32_t>(static_cast<int32_t>(current_level) + this_step, ENVELOPE_MIN_VOLUME, ENVELOPE_MAX_VOLUME));
+    std::clamp<int32_t>(static_cast<int32_t>(current_level) + this_step, min_level, ENVELOPE_MAX_VOLUME));
 }
 
 void SPU::VolumeSweep::Reset(VolumeRegister reg)
@@ -1207,14 +1207,36 @@ void SPU::VolumeSweep::Reset(VolumeRegister reg)
   envelope_active = true;
 }
 
-void SPU::VolumeSweep::Tick()
+void SPU::VolumeSweep::Tick(VolumeRegister reg)
 {
   if (!envelope_active)
     return;
 
-  current_level = envelope.Tick(current_level);
-  envelope_active =
-    (envelope.decreasing ? (current_level > ENVELOPE_MIN_VOLUME) : (current_level < ENVELOPE_MAX_VOLUME));
+  static constexpr int16_t LOWEST = std::numeric_limits<int16_t>::min();
+  if (envelope.decreasing && envelope.exponential && reg.sweep_phase_negative)
+  {
+    // A part of the level is taken off, so it nears zero from either side.
+    current_level = envelope.Tick(current_level, LOWEST);
+    envelope_active = (current_level != 0);
+    return;
+  }
+
+  // With the negative phase the same happens on the other side of zero. A level that starts on the wrong side goes
+  // through zero when increasing, and is at the end already when decreasing.
+  const int16_t flip = reg.sweep_phase_negative ? -1 : 0;
+  int16_t level = current_level ^ flip;
+  if (envelope.decreasing)
+  {
+    level = (level > 0) ? envelope.Tick(level) : static_cast<int16_t>(0);
+    envelope_active = (level > 0);
+    current_level = envelope_active ? static_cast<int16_t>(level ^ flip) : static_cast<int16_t>(0);
+  }
+  else
+  {
+    level = envelope.Tick(level, LOWEST);
+    envelope_active = (level < ENVELOPE_MAX_VOLUME);
+    current_level = level ^ flip;
+  }
 }
 
 void SPU::Voice::UpdateADSREnvelope()
@@ -1529,8 +1551,8 @@ ALWAYS_INLINE_RELEASE std::tuple<int32_t, int32_t> SPU::SampleVoice(Voice& voice
   // apply per-channel volume
   const int32_t left = ApplyVolume(volume, voice.left_volume.current_level);
   const int32_t right = ApplyVolume(volume, voice.right_volume.current_level);
-  voice.left_volume.Tick();
-  voice.right_volume.Tick();
+  voice.left_volume.Tick(voice.regs.volume_left);
+  voice.right_volume.Tick(voice.regs.volume_right);
   return std::make_tuple(left, right);
 }
 
@@ -1595,7 +1617,7 @@ void SPU::ReverbWrite(uint32_t address, int16_t data)
 }
 
 // Zeroes optimized out; middle removed too(it's 16384)
-static int16_t s_reverb_resample_coefficients[20] = {
+static constexpr int16_t s_reverb_resample_coefficients[20] = {
   -1, 2, -10, 35, -103, 266, -616, 1332, -2960, 10246, 10246, -2960, 1332, -616, 266, -103, 35, -10, 2, -1,
 };
 
@@ -1845,8 +1867,8 @@ void SPU::Execute(TickCount ticks)
       // Apply main volume after clamping. A maximum volume should not overflow here because both are 16-bit values.
       *(output_frame++) = static_cast<int16_t>(ApplyVolume(Clamp16(left_sum), m_main_volume_left.current_level));
       *(output_frame++) = static_cast<int16_t>(ApplyVolume(Clamp16(right_sum), m_main_volume_right.current_level));
-      m_main_volume_left.Tick();
-      m_main_volume_right.Tick();
+      m_main_volume_left.Tick(m_main_volume_left_reg);
+      m_main_volume_right.Tick(m_main_volume_right_reg);
 
       // Write to capture buffers.
       WriteToCaptureBuffers(cd_audio_left, cd_audio_right, static_cast<int16_t>(Clamp16(m_voices[1].last_volume)),

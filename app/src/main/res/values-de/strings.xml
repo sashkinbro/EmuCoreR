@@ -466,6 +466,9 @@
     <string name="memory_card_slot_cleared">%1$s ist jetzt leer.</string>
     <string name="memory_card_needs_restart">Starte das laufende Spiel neu, um die aktualisierte Karte zu nutzen.</string>
     <string name="memory_card_saved">"%1$s" wurde gespeichert.</string>
+    <string name="memory_card_not_saved">Memory Card \"%1$s\" konnte nicht gespeichert werden. Prüfe den freien Speicher, der Emulator versucht es weiter.</string>
+    <string name="memory_card_replaced">Memory Card \"%1$s\" ist beschädigt. Sie wurde als .bak-Datei behalten und eine neue wurde erstellt.</string>
+    <string name="memory_card_unreadable">Memory Card \"%1$s\" ist beschädigt. Darauf wird nichts gespeichert.</string>
     <string name="settings_memory_cards_open">Memory Card Manager öffnen</string>
     <string name="settings_memory_cards_open_desc">Überprüfe Steckplätze, erstelle neue Karten und verwalte Backups.</string>
     <string name="settings_memory_cards_summary">%1$d Karten verfügbar. Steckplatz 1: %2$s. Steckplatz 2: %3$s.</string>

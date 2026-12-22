@@ -490,6 +490,9 @@
     <string name="memory_card_slot_cleared">%1$s ora è vuoto.</string>
     <string name="memory_card_needs_restart">Riavvia il gioco in corso per usare la card aggiornata.</string>
     <string name="memory_card_saved">"%1$s" salvata.</string>
+    <string name="memory_card_not_saved">Impossibile salvare la memory card \"%1$s\". Controlla lo spazio libero, l\'emulatore continua a provare.</string>
+    <string name="memory_card_replaced">La memory card \"%1$s\" è danneggiata. È stata conservata come file .bak e ne è stata creata una nuova.</string>
+    <string name="memory_card_unreadable">La memory card \"%1$s\" è danneggiata. Non vi verrà salvato nulla.</string>
     <string name="settings_memory_cards_open">Apri gestore memory card</string>
     <string name="settings_memory_cards_open_desc">Controlla gli slot, crea nuove schede e gestisci i backup.</string>
     <string name="settings_memory_cards_summary">%1$d schede disponibili. Slot 1: %2$s. Slot 2: %3$s.</string>

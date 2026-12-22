@@ -749,18 +749,26 @@ struct emucorer_target_size
 };
 
 /**
- * EmuCoreR frontend extension: the core flushed a memory-card image to disk
- * after the guest wrote to it. The frontend queues a notification so the
- * player is told a save actually landed, like the memory card manager does.
+ * EmuCoreR frontend extension: something happened to the file of a memory card
+ * that the player should know about: a save landed, or it could not.
  *
- * @param[in] data <tt>const struct emucorer_memory_card_saved*</tt>.
+ * @param[in] data <tt>const struct emucorer_memory_card_event*</tt>.
  * @returns \c true when the frontend accepted the notification.
  */
-#define EMUCORER_ENVIRONMENT_MEMORY_CARD_SAVED (RETRO_ENVIRONMENT_PRIVATE + 2)
+#define EMUCORER_ENVIRONMENT_MEMORY_CARD_EVENT (RETRO_ENVIRONMENT_PRIVATE + 2)
 
-struct emucorer_memory_card_saved
+enum emucorer_memory_card_event_type
+{
+  EMUCORER_MEMORY_CARD_SAVED = 0,
+  EMUCORER_MEMORY_CARD_NOT_SAVED = 1,   /* it is tried again until it works */
+  EMUCORER_MEMORY_CARD_REPLACED = 2,    /* unreadable, kept as .bak, and a new card was made */
+  EMUCORER_MEMORY_CARD_UNREADABLE = 3   /* unreadable, and nothing will be saved to it */
+};
+
+struct emucorer_memory_card_event
 {
   const char* path;
+  enum emucorer_memory_card_event_type type;
 };
 
 /* Environment commands. */

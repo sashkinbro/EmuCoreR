@@ -40,7 +40,8 @@ std::string g_dir;
 std::map<std::string, std::string> g_options;
 std::map<unsigned, uint16_t> g_buttons;
 std::map<unsigned, unsigned> g_controllers;  // the port and its device; the core has digital ones by default
-uint32_t g_card_saves = 0;
+uint32_t g_card_events[4] = {};  // by emucorer_memory_card_event_type
+uint32_t& g_card_saves = g_card_events[EMUCORER_MEMORY_CARD_SAVED];
 retro_disk_control_ext_callback g_disk = {};
 int g_failures = 0;
 
@@ -82,8 +83,8 @@ bool EnvironmentCallback(unsigned command, void* data) {
     case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
       g_disk = *static_cast<const retro_disk_control_ext_callback*>(data);
       return true;
-    case EMUCORER_ENVIRONMENT_MEMORY_CARD_SAVED:
-      g_card_saves++;
+    case EMUCORER_ENVIRONMENT_MEMORY_CARD_EVENT:
+      g_card_events[static_cast<uint32_t>(static_cast<const emucorer_memory_card_event*>(data)->type) % 4u]++;
       return true;
     case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
     case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
@@ -128,7 +129,7 @@ Bytes ReadFile(const std::string& path) {
 // ---- The guest: fills SPU RAM a little, then exchanges bytes with a port whenever it is asked to.
 constexpr uint32_t kMail = 0x10000, kSend = 0x10100, kReceived = 0x10800;
 constexpr uint32_t kException = 0x10020;  // CAUSE and EPC
-constexpr uint32_t kCode = 0x20000;       // what a test wants to run
+constexpr uint32_t kCode = 0x20000, kCodeSize = 0x800, kCodePlaces = 64;  // what a test wants to run
 constexpr uint32_t kSpuPattern = 0x5AC30000u;
 
 void BuildGuest(BiosBuilder& b) {
@@ -302,8 +303,12 @@ void RunCode(const std::function<void(BiosBuilder&)>& emit) {
   b.Nop();
   std::memset(Ram() + kReceived, 0xEE, 64);
   Write32(kException, 0);
-  std::memcpy(Ram() + kCode, b.words.data(), b.CurrentWord() * 4);
-  Write32(kMail, 0xA0000000u + kCode);  // not cached
+  // The core doesn't see these writes and would run what it compiled from the last code, so each one has its own place.
+  static uint32_t next = 0;
+  const uint32_t code = kCode + (next++ % kCodePlaces) * kCodeSize;
+  Check(b.CurrentWord() * 4 <= kCodeSize, "the code is too long");
+  std::memcpy(Ram() + code, b.words.data(), b.CurrentWord() * 4);
+  Write32(kMail, 0xA0000000u + code);  // not cached
   for (uint32_t i = 0; i < 20 && Read32(kMail) != 0; i++) Run(1);
   Check(Read32(kMail) == 0, "the code doesn't end");
 }
@@ -346,6 +351,24 @@ void CardWrite() {
   Run(kSaveFrames);
   Check(FileSector(70) == 0xA1, "the file has %d", FileSector(70));
   Check(g_card_saves == 1, "%u saves", g_card_saves);
+  Stop();
+}
+
+// What a card answers when it is asked about itself, and to a sector that came with a wrong checksum.
+void CardAnswers() {
+  MustStart();
+  Run(5);
+  WriteSector(70, 0xA1);  // the flag of a card nothing was written to yet is gone
+  const Bytes id = Exchange(0, {0x81, 0x53, 0, 0, 0, 0, 0, 0, 0, 0});
+  const Bytes wanted = {0x5A, 0x5D, 0x5C, 0x5D, 0x04, 0x00, 0x00, 0x80};
+  Check(id.size() == 10 && std::equal(wanted.begin(), wanted.end(), id.begin() + 2), "the ID has %zu bytes", id.size());
+  Bytes send = {0x81, 0x57, 0, 0, 0, 71};
+  send.insert(send.end(), 128, 0xB2);
+  send.push_back(71 ^ 0x01);
+  send.insert(send.end(), 3, 0);
+  const Bytes got = Exchange(0, send);
+  Check(got.size() == send.size() && got.back() == 0x4E, "a wrong checksum is answered with %02X", got.empty() ? 0u : got.back());
+  Check(WriteSector(71, 0xC3) && ReadSector(71) == 0xC3, "the sector can't be written again");
   Stop();
 }
 
@@ -416,19 +439,24 @@ void CardUnreadableIsKept() {
   for (const auto& file : std::filesystem::directory_iterator(g_dir))
     if (file.is_regular_file() && ReadFile(file.path()) == damaged) kept = true;
   Check(kept, "the file was replaced");
+  Check(g_card_events[EMUCORER_MEMORY_CARD_REPLACED] == 1, "the player isn't told once that the card is another one");
 }
 
 void CardStorageComesBack() {
   MustStart();
   Run(5);
   WriteSector(70, 0xA1);
+  g_card_saves = 0;
   chmod(g_dir.c_str(), 0555);
   Run(kSaveFrames);
   const bool refused = FileSector(70) != 0xA1;
   chmod(g_dir.c_str(), 0755);
   Check(refused, "this user writes to a read-only folder, so nothing is tested");
+  Check(g_card_events[EMUCORER_MEMORY_CARD_NOT_SAVED] == 1 && g_card_saves == 0, "told %u times that it isn't saved, %u that it is",
+        g_card_events[EMUCORER_MEMORY_CARD_NOT_SAVED], g_card_saves);
   Run(kSaveFrames);
   Check(FileSector(70) == 0xA1, "the file has %d", FileSector(70));
+  Check(g_card_saves == 1, "not told that it is saved now");
   Stop();
 }
 
@@ -854,6 +882,43 @@ void JumpToNothing() {
   Stop();
 }
 
+// The main volume goes to the end of its sweep, with the negative phase on the other side of zero.
+void SpuSweeps() {
+  MustStart();
+  Run(2);
+  struct Sweep { uint16_t start, sweep; int16_t end; const char* name; };
+  static constexpr Sweep sweeps[] = {
+    {0x1000, 0x8020, 0x7FFF, "up"},
+    {0x1000, 0xA020, 0, "down"},
+    {0x0000, 0x9020, -0x8000, "up, negative phase"},
+    {0x1000, 0x9020, -0x8000, "up from the other side, negative phase"},
+    {0x7000, 0xB020, 0, "down, negative phase"},
+    {0x7000, 0x8020, 0x7FFF, "up from below zero"},
+    {0x1000, 0xE020, 0, "down exponentially"},
+    {0x1000, 0xF020, 0, "down exponentially, negative phase"},
+  };
+  for (const Sweep& sweep : sweeps) {
+    RunCode([&sweep](BiosBuilder& b) {
+      b.Li32(T0, 0xBF801C00u);
+      b.Li32(T1, sweep.start);
+      b.Sh(T1, 0x180, T0);
+      b.Li32(T1, sweep.sweep);
+      b.Sh(T1, 0x180, T0);
+      b.Sw(T1, 0, A0);
+    });
+    Run(60);
+    RunCode([](BiosBuilder& b) {
+      b.Li32(T0, 0xBF801C00u);
+      b.Lh(T1, 0x1B8, T0);
+      b.Nop();
+      b.Sw(T1, 0, A0);
+    });
+    const int32_t level = static_cast<int32_t>(Result(0));
+    Check(level == sweep.end, "%s ends at %d", sweep.name, level);
+  }
+  Stop();
+}
+
 void SpuByteWrites() {
   MustStart();
   Run(5);
@@ -997,6 +1062,7 @@ struct Test {
 };
 constexpr Test kTests[] = {
   {"card_write", CardWrite},
+  {"card_answers", CardAnswers},
   {"card_keeps_newer_saves", CardKeepsNewerSaves},
   {"card_pending_write_and_state", CardPendingWriteAndState},
   {"card_survives_other_settings", CardSurvivesOtherSettings},
@@ -1014,6 +1080,7 @@ constexpr Test kTests[] = {
   {"spu_transfer_stopped", SpuTransferStopped},
   {"jump_to_nothing", JumpToNothing},
   {"spu_byte_writes", SpuByteWrites},
+  {"spu_sweeps", SpuSweeps},
   {"timer_past_its_target", TimerPastItsTarget},
   {"dma_registers", DmaRegisters},
 };

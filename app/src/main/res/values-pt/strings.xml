@@ -466,6 +466,9 @@
     <string name="memory_card_slot_cleared">%1$s está vazio agora.</string>
     <string name="memory_card_needs_restart">Reinicie o jogo em execução para usar o cartão atualizado.</string>
     <string name="memory_card_saved">"%1$s" salvo.</string>
+    <string name="memory_card_not_saved">Não foi possível salvar o cartão de memória \"%1$s\". Verifique o espaço livre, o emulador continua tentando.</string>
+    <string name="memory_card_replaced">O cartão de memória \"%1$s\" está danificado. Ele foi mantido como arquivo .bak e um novo foi criado.</string>
+    <string name="memory_card_unreadable">O cartão de memória \"%1$s\" está danificado. Nada será salvo nele.</string>
     <string name="settings_memory_cards_open">Abrir gerenciador de cartões de memória</string>
     <string name="settings_memory_cards_open_desc">Revise os slots, crie novos cartões e gerencie backups.</string>
     <string name="settings_memory_cards_summary">%1$d cartões disponíveis. Slot 1: %2$s. Slot 2: %3$s.</string>

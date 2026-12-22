@@ -113,7 +113,14 @@ public:
 
   /// Called when a memory card image was just flushed to disk after the guest
   /// wrote to it. The default implementation does nothing.
-  virtual void OnMemoryCardSaved(const std::string_view& path);
+  enum class MemoryCardEvent : uint8_t
+  {
+    Saved,
+    NotSaved,
+    Replaced,
+    Unreadable
+  };
+  virtual void OnMemoryCardEvent(const std::string& path, MemoryCardEvent event);
 
   /// Returns a setting value from the configuration.
   std::string GetStringSettingValue(const char* section, const char* key, const char* default_value = "");

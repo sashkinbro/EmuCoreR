@@ -80,8 +80,8 @@ class NativeCoreBridge {
     external fun reset(handle: Long): Int
 
     /**
-     * Returns the path of a memory card the core just flushed, or null when no
-     * write happened since the previous call.
+     * Returns what happened to the file of a memory card, the kind (emucorer_memory_card_event_type) as one digit and
+     * then the path, or null when there was nothing since the previous call.
      */
     external fun pollMemoryCardEvent(): String?
 

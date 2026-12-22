@@ -688,6 +688,9 @@
     <string name="memory_card_slot_cleared">%1$s je nyní prázdné.</string>
     <string name="memory_card_needs_restart">Restartujte spuštěnou hru, aby se použila aktualizovaná karta.</string>
     <string name="memory_card_saved">"%1$s" uložena.</string>
+    <string name="memory_card_not_saved">Paměťovou kartu \"%1$s\" se nepodařilo uložit. Zkontrolujte volné místo, emulátor to zkouší dál.</string>
+    <string name="memory_card_replaced">Paměťová karta \"%1$s\" je poškozená. Zůstala jako soubor .bak a byla vytvořena nová.</string>
+    <string name="memory_card_unreadable">Paměťová karta \"%1$s\" je poškozená. Nic se na ni neuloží.</string>
     <string name="settings_memory_cards_open">Otevřít správce paměťových karet</string>
     <string name="settings_memory_cards_open_desc">Zkontrolujte sloty, vytvořte nové karty a spravujte zálohy.</string>
     <string name="settings_memory_cards_summary">Dostupných karet: %1$d. Slot 1: %2$s. Slot 2: %3$s.</string>

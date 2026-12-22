@@ -41,6 +41,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <memory>
 
 #include <compat/strl.h>
 #include <file/file_path.h>
@@ -1255,8 +1256,9 @@ bool DoSaveState(ByteStream* state, SaveStateCompressionMode compression)
 
     g_gpu->RestoreGraphicsAPIState();
 
-    std::vector<uint8_t> uncompressed_data(MAX_SAVE_STATE_SIZE);
-    MemoryByteStream data_stream(uncompressed_data.data(), static_cast<uint32_t>(uncompressed_data.size()));
+    // Not cleared: this is the largest size there may be, and a state takes a few megabytes of it.
+    const std::unique_ptr<uint8_t[]> uncompressed_data(new uint8_t[MAX_SAVE_STATE_SIZE]);
+    MemoryByteStream data_stream(uncompressed_data.get(), MAX_SAVE_STATE_SIZE);
     StateWrapper sw(&data_stream, StateWrapper::Mode::Write, SAVE_STATE_VERSION);
     const bool result = DoState(sw, nullptr, false, false);
 
@@ -1266,7 +1268,7 @@ bool DoSaveState(ByteStream* state, SaveStateCompressionMode compression)
       return false;
 
     const uint32_t uncompressed_size = static_cast<uint32_t>(data_stream.GetPosition());
-    const uint8_t* write_data = uncompressed_data.data();
+    const uint8_t* write_data = uncompressed_data.get();
     uint32_t write_size = uncompressed_size;
     header.data_compression_type = SAVE_STATE_COMPRESSION_TYPE_NONE;
     header.data_compressed_size = uncompressed_size;
@@ -1275,7 +1277,7 @@ bool DoSaveState(ByteStream* state, SaveStateCompressionMode compression)
     std::vector<uint8_t> compressed_data;
     if (compression != SaveStateCompressionMode::Uncompressed)
     {
-      if (!CompressStateData(uncompressed_data.data(), uncompressed_size, compression, &compressed_data))
+      if (!CompressStateData(uncompressed_data.get(), uncompressed_size, compression, &compressed_data))
         return false;
 
       // Only use the compressed payload if it actually makes the state smaller.

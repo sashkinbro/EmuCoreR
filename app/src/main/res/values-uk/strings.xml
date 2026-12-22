@@ -490,6 +490,9 @@
     <string name="memory_card_slot_cleared">%1$s тепер порожній.</string>
     <string name="memory_card_needs_restart">Перезапустіть запущену гру, щоб використати оновлену карту.</string>
     <string name="memory_card_saved">Карту пам\'яті "%1$s" збережено.</string>
+    <string name="memory_card_not_saved">Карту пам\'яті \"%1$s\" не вдалося зберегти. Перевірте вільне місце, емулятор пробує далі.</string>
+    <string name="memory_card_replaced">Карту пам\'яті \"%1$s\" пошкоджено. Її залишено як файл .bak і створено нову.</string>
+    <string name="memory_card_unreadable">Карту пам\'яті \"%1$s\" пошкоджено. На неї нічого не збережеться.</string>
     <string name="settings_memory_cards_open">Відкрити менеджер карт пам\'яті</string>
     <string name="settings_memory_cards_open_desc">Переглядайте слоти, створюйте нові карти та керуйте резервними копіями.</string>
     <string name="settings_memory_cards_summary">Доступно карт: %1$d. Слот 1: %2$s. Слот 2: %3$s.</string>

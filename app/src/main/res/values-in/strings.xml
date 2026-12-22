@@ -654,6 +654,9 @@
     <string name="memory_card_slot_cleared">%1$s sekarang kosong.</string>
     <string name="memory_card_needs_restart">Mulai ulang game yang berjalan untuk memakai kartu yang diperbarui.</string>
     <string name="memory_card_saved">"%1$s" disimpan.</string>
+    <string name="memory_card_not_saved">Kartu memori \"%1$s\" tidak dapat disimpan. Periksa ruang kosong, emulator terus mencoba.</string>
+    <string name="memory_card_replaced">Kartu memori \"%1$s\" rusak. Kartu disimpan sebagai berkas .bak dan yang baru dibuat.</string>
+    <string name="memory_card_unreadable">Kartu memori \"%1$s\" rusak. Tidak ada yang akan disimpan ke kartu ini.</string>
     <string name="settings_memory_cards_open">Buka pengelola kartu memori</string>
     <string name="settings_memory_cards_open_desc">Tinjau slot, buat kartu baru, dan kelola cadangan.</string>
     <string name="settings_memory_cards_summary">%1$d kartu tersedia. Slot 1: %2$s. Slot 2: %3$s.</string>

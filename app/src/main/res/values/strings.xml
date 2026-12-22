@@ -712,6 +712,9 @@
     <string name="memory_card_slot_cleared">%1$s is now empty.</string>
     <string name="memory_card_needs_restart">Restart the running game to use the updated card.</string>
     <string name="memory_card_saved">"%1$s" saved.</string>
+    <string name="memory_card_not_saved">Memory card \"%1$s\" could not be saved. Check the free space, the emulator keeps trying.</string>
+    <string name="memory_card_replaced">Memory card \"%1$s\" is damaged. It was kept as a .bak file and a new one was made.</string>
+    <string name="memory_card_unreadable">Memory card \"%1$s\" is damaged. Nothing will be saved to it.</string>
     <string name="settings_memory_cards_open">Open memory card manager</string>
     <string name="settings_memory_cards_open_desc">Review slots, create new cards, and manage backups.</string>
     <string name="settings_memory_cards_summary">%1$d cards available. Slot 1: %2$s. Slot 2: %3$s.</string>

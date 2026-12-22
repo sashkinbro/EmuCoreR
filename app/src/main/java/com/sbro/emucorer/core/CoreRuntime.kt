@@ -826,7 +826,7 @@ internal object CoreRuntime {
         val _ = runCatching { bridge.setMemoryCardPath(slot, path) }
     }
 
-    /** Drains the next card the core flushed to disk, if any. */
+    /** The next thing that happened to the file of a memory card, if any. */
     fun pollMemoryCardEvent(): String? =
         runCatching { bridge.pollMemoryCardEvent() }.getOrNull()
 

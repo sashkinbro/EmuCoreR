@@ -217,7 +217,7 @@ struct Settings
   static constexpr DisplayDeinterlacingMode DEFAULT_DISPLAY_DEINTERLACING_MODE =
     DisplayDeinterlacingMode::Progressive;
   static constexpr SaveStateCompressionMode DEFAULT_SAVE_STATE_COMPRESSION_MODE =
-    SaveStateCompressionMode::DeflateDefault;
+    SaveStateCompressionMode::DeflateLow;
 
   static constexpr uint8_t DEFAULT_CDROM_READAHEAD_SECTORS = 16;
 

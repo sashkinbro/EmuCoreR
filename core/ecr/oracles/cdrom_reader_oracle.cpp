@@ -6,7 +6,7 @@
 // Asks for sectors in the ways the drive does: one after the other, with some skipped, again, far away, and a second
 // request before the first is done, on a made-up disc that is slow at random and at times fails. What comes back has to be
 // the sector that was asked for last. Position requests in between may not wait for everything that is read ahead, and a
-// sector that failed once has to be read again. It doesn't need the core.
+// sector that failed once has to be read again. A place past the end is an error every time. It doesn't need the core.
 //
 // Build:  clang++ --target=aarch64-none-linux-android26 -std=c++17 -O2 -Wall -Wextra -static-libstdc++ -ffunction-sections
 //         -Wl,--gc-sections -Icore/ecr/src -Icore/ecr/dep/libecr-common/include core/ecr/oracles/cdrom_reader_oracle.cpp
@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <random>
 
 // What cd_image.cpp wants from the rest of the core, none of which is used here.
@@ -212,6 +213,34 @@ bool PositionWait(uint32_t readahead)
   return ok;
 }
 
+// A place that is not on the disc is an error however often it is asked about, and the next request works again.
+bool PastTheEnd(uint32_t readahead)
+{
+  CDROMAsyncReader reader;
+  if (readahead > 0) reader.StartThread(readahead);
+  reader.SetMedia(std::make_unique<TestDisc>());
+  auto done = std::async(std::launch::async, [&reader]() {
+    bool ok = true;
+    for (uint32_t i = 0; i < 40u; i++)
+    {
+      const uint32_t good = 100u + i * 50u;
+      reader.QueueReadSector(good);
+      if (i % 2u) ok &= reader.WaitForReadToComplete(); // otherwise the thread is in the middle of reading ahead
+      reader.QueueReadSector(DISC_SECTORS + CDImage::LEAD_OUT_SECTOR_COUNT + 10u);
+      for (uint32_t j = 0; j < 3u; j++, Spend(100)) ok &= !reader.WaitForReadToComplete();
+      reader.QueueReadSector(good);
+      ok &= reader.WaitForReadToComplete() && reader.GetLastReadSector() == good &&
+            IsSector(reader.GetSectorBuffer(), reader.GetSectorSubQ(), good);
+    }
+    return ok;
+  });
+  const bool returned = done.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+  const bool ok = returned && done.get();
+  std::printf("%s past the end  ahead=%-2" PRIu32 "%s\n", ok ? "PASS" : "FAIL", readahead, returned ? "" : " waits forever");
+  if (!returned) std::_Exit(1); // the thread cannot be stopped
+  return ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -224,6 +253,7 @@ int main(int argc, char** argv)
     for (uint32_t seed = 1; seed <= seeds; seed++) failures += !Requests(readahead, seed, 20000);
     failures += !FailedSector(readahead);
     failures += !PositionWait(readahead);
+    failures += !PastTheEnd(readahead);
   }
   std::printf("%s: %d failures\n", failures ? "FAIL" : "PASS", failures);
   return failures ? 1 : 0;

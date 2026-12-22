@@ -42,6 +42,9 @@ public:
 
   bool WaitForReadToComplete();
 
+  /// The sector that was asked for is not on the disc. Only of use after waiting for the read.
+  bool HasSeekFailed() const { return m_seek_error.load(); }
+
   /// Bypasses the sector cache and reads directly from the image.
   bool ReadSectorUncached(CDImage::LBA lba, CDImage::SubChannelQ* subq, SectorBuffer* data);
 

@@ -998,24 +998,30 @@ fun EmulationScreen(
 
     // The guest writes to the memory card through the emulated kernel, so the
     // core reports each flush and the player gets the same feedback the memory
-    // card manager gives in the app.
-    val memoryCardSavedTemplate = stringResource(R.string.memory_card_saved)
+    // card manager gives in the app. Trouble with a card is shown always.
+    val memoryCardTemplates = listOf(
+        stringResource(R.string.memory_card_saved),
+        stringResource(R.string.memory_card_not_saved),
+        stringResource(R.string.memory_card_replaced),
+        stringResource(R.string.memory_card_unreadable)
+    )
     val memoryCardNotifications by remember(context) {
         AppPreferences(context).memoryCardNotifications
     }.collectAsState(initial = false)
     LaunchedEffect(uiState.isRunning, memoryCardNotifications) {
-        if (!uiState.isRunning || !memoryCardNotifications) return@LaunchedEffect
+        if (!uiState.isRunning) return@LaunchedEffect
         while (true) {
-            val cardPath = runCatching { NativeApp.pollMemoryCardEvent() }.getOrNull()
-            if (!cardPath.isNullOrBlank()) {
-                val cardName = cardPath.substringAfterLast('/')
+            val event = NativeApp.pollMemoryCardEvent()
+            val type = event?.firstOrNull()?.digitToIntOrNull() ?: 0
+            val template = memoryCardTemplates.getOrNull(type)
+            if (event != null && template != null && (type != 0 || memoryCardNotifications)) {
                 Toast.makeText(
                     context,
-                    String.format(Locale.getDefault(), memoryCardSavedTemplate, cardName),
-                    Toast.LENGTH_SHORT
+                    String.format(Locale.getDefault(), template, event.drop(1).substringAfterLast('/')),
+                    if (type == 0) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
                 ).show()
             }
-            delay(250.milliseconds)
+            delay(500.milliseconds)
         }
     }
 

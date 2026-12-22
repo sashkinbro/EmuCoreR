@@ -1228,14 +1228,15 @@ bool EnvironmentCallback(unsigned cmd, void* data) {
             return true;
         }
 
-        case EMUCORER_ENVIRONMENT_MEMORY_CARD_SAVED: {
-            auto* saved = static_cast<emucorer_memory_card_saved*>(data);
-            if (saved == nullptr || saved->path == nullptr || saved->path[0] == '\0')
+        case EMUCORER_ENVIRONMENT_MEMORY_CARD_EVENT: {
+            auto* event = static_cast<const emucorer_memory_card_event*>(data);
+            if (event == nullptr || event->path == nullptr || event->path[0] == '\0')
                 return false;
             std::lock_guard<std::mutex> lock(g_memory_card_events_mutex);
             if (g_memory_card_events.size() >= kMaxMemoryCardEvents)
                 g_memory_card_events.pop_front();
-            g_memory_card_events.emplace_back(saved->path);
+            // The kind of event is the first character.
+            g_memory_card_events.emplace_back(std::to_string(static_cast<int>(event->type)) + event->path);
             return true;
         }
 

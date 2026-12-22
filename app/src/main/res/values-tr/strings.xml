@@ -532,6 +532,9 @@
     <string name="memory_card_slot_cleared">%1$s artık boş.</string>
     <string name="memory_card_needs_restart">Güncellenen kartı kullanmak için çalışan oyunu yeniden başlatın.</string>
     <string name="memory_card_saved">"%1$s" kaydedildi.</string>
+    <string name="memory_card_not_saved">\"%1$s\" hafıza kartı kaydedilemedi. Boş alanı kontrol edin, emülatör denemeye devam ediyor.</string>
+    <string name="memory_card_replaced">\"%1$s\" hafıza kartı bozuk. .bak dosyası olarak saklandı ve yenisi oluşturuldu.</string>
+    <string name="memory_card_unreadable">\"%1$s\" hafıza kartı bozuk. Üzerine hiçbir şey kaydedilmeyecek.</string>
     <string name="settings_memory_cards_open">Hafıza kartı yöneticisini aç</string>
     <string name="settings_memory_cards_open_desc">Yuvaları inceleyin, yeni kartlar oluşturun ve yedekleri yönetin.</string>
     <string name="settings_memory_cards_summary">%1$d kart mevcut. Yuva 1: %2$s. Yuva 2: %3$s.</string>

@@ -4087,7 +4087,7 @@ object EcrCoreOptions {
                 Choice("DeflateDefault", "Deflate (Default)"),
                 Choice("DeflateHigh", "Deflate (High)"),
             ),
-            defaultValue = "DeflateDefault",
+            defaultValue = "DeflateLow",
         ),
         Option(
             key = "ecr_Logging_LogLevel",

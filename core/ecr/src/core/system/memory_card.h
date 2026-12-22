@@ -80,6 +80,8 @@ private:
     WriteACK1,
     WriteACK2,
     WriteEnd,
+
+    ReadID,
   };
 
   static TickCount GetSaveDelayInTicks();

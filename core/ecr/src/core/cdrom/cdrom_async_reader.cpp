@@ -170,10 +170,7 @@ bool CDROMAsyncReader::WaitForReadToComplete()
   m_notify_read_complete_cv.wait(
     lock, [this]() { return (m_buffer_count.load() > 0 || m_seek_error.load()) && !m_next_position_set.load(); });
   if (m_seek_error.load())
-  {
-    m_seek_error.store(false);
-    return false;
-  }
+    return false; // until the next request, there will be nothing else to wait for
 
   const uint32_t front = m_buffer_front.load();
   return m_buffers[front].result;
@@ -291,6 +288,7 @@ void CDROMAsyncReader::WorkerThreadEntryPoint()
           // add the error result, and don't try to read ahead
           Log_WarningPrintf("Seek to LBA %u failed", seek_location);
           m_seek_error.store(true);
+          m_can_readahead.store(false);
           m_notify_read_complete_cv.notify_all();
           break;
         }

@@ -204,7 +204,7 @@ private:
     bool exponential;
 
     void Reset(uint8_t rate_, bool decreasing_, bool exponential_);
-    int16_t Tick(int16_t current_level);
+    int16_t Tick(int16_t current_level, int16_t min_level = ENVELOPE_MIN_VOLUME);
     bool IsValid() const;
   };
 
@@ -215,7 +215,7 @@ private:
     int16_t current_level;
 
     void Reset(VolumeRegister reg);
-    void Tick();
+    void Tick(VolumeRegister reg);
     bool IsValid() const;
   };
 

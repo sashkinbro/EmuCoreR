@@ -5,6 +5,7 @@
 #include "common/util/string_util.h"
 #include "core/system/host_interface.h"
 #include "core/system/system.h"
+#include <array>
 
 #include <file/file_path.h>
 #include <streams/file_stream.h>
@@ -224,10 +225,34 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
     }
     break;
 
-      FIXED_REPLY_STATE(State::WriteChecksum, m_last_byte, true, State::WriteACK1);
+    case State::WriteChecksum:
+    {
+      m_checksum ^= data_in; // nothing is left when it is right
+      *data_out = m_last_byte;
+      ack = true;
+      m_state = State::WriteACK1;
+    }
+    break;
+
       FIXED_REPLY_STATE(State::WriteACK1, 0x5C, true, State::WriteACK2);
       FIXED_REPLY_STATE(State::WriteACK2, 0x5D, true, State::WriteEnd);
-      FIXED_REPLY_STATE(State::WriteEnd, 0x47, false, State::Idle);
+      // Good, or a bad checksum, after which the game writes the sector again.
+      FIXED_REPLY_STATE(State::WriteEnd, (m_checksum == 0) ? 0x47 : 0x4E, false, State::Idle);
+
+    case State::ReadID:
+    {
+      // Two for the card, two to acknowledge, then the number of sectors and their size.
+      static constexpr std::array<uint8_t, 8> reply = {{0x5A, 0x5D, 0x5C, 0x5D, 0x04, 0x00, 0x00, 0x80}};
+      *data_out = reply[m_sector_offset % reply.size()];
+      m_sector_offset++;
+      ack = m_sector_offset < reply.size();
+      if (!ack)
+      {
+        m_sector_offset = 0;
+        m_state = State::Idle;
+      }
+    }
+    break;
 
       // new command
     case State::Idle:
@@ -263,6 +288,12 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
         break;
 
         case 0x53: // get id
+        {
+          *data_out = m_FLAG.bits;
+          ack = true;
+          m_sector_offset = 0;
+          m_state = State::ReadID;
+        }
         break;
 
         default:
@@ -303,13 +334,13 @@ std::unique_ptr<MemoryCard> MemoryCard::Open(std::string_view filename)
       const std::string backup = mc->m_filename + ".bak";
       if (!path_is_valid(backup.c_str()) && filestream_rename(mc->m_filename.c_str(), backup.c_str()) == 0)
       {
-        g_host_interface->ReportFormattedMessage("The memory card '%s' can't be read. It was kept as a .bak file and a new "
-                                                 "one was made.", mc->m_filename.c_str());
+        Log_ErrorPrintf("The memory card '%s' can't be read, it is a .bak file now", mc->m_filename.c_str());
+        g_host_interface->OnMemoryCardEvent(mc->m_filename, HostInterface::MemoryCardEvent::Replaced);
       }
       else
       {
-        g_host_interface->ReportFormattedMessage("The memory card '%s' can't be read. Nothing will be saved to it.",
-                                                 mc->m_filename.c_str());
+        Log_ErrorPrintf("The memory card '%s' can't be read, nothing will be saved to it", mc->m_filename.c_str());
+        g_host_interface->OnMemoryCardEvent(mc->m_filename, HostInterface::MemoryCardEvent::Unreadable);
         mc->m_filename.clear();
       }
     }
@@ -348,7 +379,10 @@ bool MemoryCard::SaveIfChanged(bool display_osd_message)
   if (!MemoryCardImage::SaveToFile(m_data, m_filename.c_str()))
   {
     if (!m_save_failed)
-      g_host_interface->ReportFormattedMessage("The memory card '%s' could not be saved.", m_filename.c_str());
+    {
+      Log_ErrorPrintf("The memory card '%s' could not be saved", m_filename.c_str());
+      g_host_interface->OnMemoryCardEvent(m_filename, HostInterface::MemoryCardEvent::NotSaved);
+    }
 
     // tried again until it works, the storage could be full for now
     m_save_failed = true;
@@ -360,7 +394,7 @@ bool MemoryCard::SaveIfChanged(bool display_osd_message)
   m_save_failed = false;
 
   if (display_osd_message)
-    g_host_interface->OnMemoryCardSaved(m_filename);
+    g_host_interface->OnMemoryCardEvent(m_filename, HostInterface::MemoryCardEvent::Saved);
 
   return true;
 }

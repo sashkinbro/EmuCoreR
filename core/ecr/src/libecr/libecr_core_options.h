@@ -1948,7 +1948,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
      {"DeflateHigh", "Deflate (High)"},
      {NULL, NULL},
    },
-   "DeflateDefault"},
+   "DeflateLow"},
   {"ecr_Logging_LogLevel",
    "Log Level",
    NULL,

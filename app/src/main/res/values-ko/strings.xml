@@ -532,6 +532,9 @@
     <string name="memory_card_slot_cleared">%1$s이(가) 비어 있습니다.</string>
     <string name="memory_card_needs_restart">업데이트된 카드를 사용하려면 실행 중인 게임을 다시 시작하세요.</string>
     <string name="memory_card_saved">"%1$s"가 저장되었습니다.</string>
+    <string name="memory_card_not_saved">메모리 카드 \"%1$s\"을(를) 저장하지 못했습니다. 여유 공간을 확인하세요. 에뮬레이터가 계속 시도합니다.</string>
+    <string name="memory_card_replaced">메모리 카드 \"%1$s\"이(가) 손상되었습니다. .bak 파일로 보관하고 새 카드를 만들었습니다.</string>
+    <string name="memory_card_unreadable">메모리 카드 \"%1$s\"이(가) 손상되었습니다. 이 카드에는 아무것도 저장되지 않습니다.</string>
     <string name="settings_memory_cards_open">메모리 카드 관리자 열기</string>
     <string name="settings_memory_cards_open_desc">슬롯을 검토하고, 새 카드를 만들고, 백업을 관리합니다.</string>
     <string name="settings_memory_cards_summary">%1$d개의 카드 사용 가능. 슬롯 1: %2$s. 슬롯 2: %3$s.</string>

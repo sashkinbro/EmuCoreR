@@ -2052,8 +2052,13 @@ void CDROM::StopMotor()
 void CDROM::DoSectorRead()
 {
   // TODO: Queue the next read here and swap the buffer.
-  // TODO: Error handling
-  if (!m_reader.WaitForReadToComplete()) { }
+  if (!m_reader.WaitForReadToComplete() && m_reader.HasSeekFailed())
+  {
+    // Past the end of the lead-out, there is no sector to look at.
+    StopReadingWithDataEnd();
+    StopMotor();
+    return;
+  }
 
   m_current_lba = m_reader.GetLastReadSector();
   m_physical_lba = m_current_lba;
@@ -2103,7 +2108,13 @@ void CDROM::DoSectorRead()
     ProcessCDDASector(m_reader.GetSectorBuffer().data(), subq);
 
     if (m_fast_forward_rate != 0)
-      next_sector = m_current_lba + static_cast<uint32_t>(static_cast<int8_t>(m_fast_forward_rate));
+    {
+      const int64_t start = m_reader.GetMedia()->GetTrackStartMSFPosition(1).ToLBA();
+      const int64_t wanted = static_cast<int64_t>(m_current_lba) + m_fast_forward_rate;
+      if (m_fast_forward_rate < 0 && wanted <= start)
+        m_fast_forward_rate = 0; // back at the beginning, it plays on from there
+      next_sector = static_cast<uint32_t>((m_fast_forward_rate == 0) ? start : wanted);
+    }
   }
 
   m_requested_lba = next_sector;
