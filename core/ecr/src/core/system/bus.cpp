@@ -7,6 +7,7 @@
 #include "cpu_code_cache.h"
 #include "cpu_core.h"
 #include "cpu_core_private.h"
+#include "debug_stats.h"
 #include "dma.h"
 #include "gpu.h"
 #include "host_interface.h"
@@ -169,13 +170,55 @@ void Reset()
   RecalculateMemoryTimings();
 }
 
-bool DoState(StateWrapper& sw)
+// Reads the state's memory over the current one, invalidating only the blocks of code pages that change.
+static void LoadMemoryKeepingCode(StateWrapper& sw)
+{
+  alignas(16) uint8_t page[HOST_PAGE_SIZE];
+  for (uint32_t i = 0; i < g_ram_size / HOST_PAGE_SIZE; i++)
+  {
+    uint8_t* const ram = g_ram + i * HOST_PAGE_SIZE;
+    if (!m_ram_code_bits[i])
+    {
+      sw.DoBytes(ram, HOST_PAGE_SIZE);
+      continue;
+    }
+
+    sw.DoBytes(page, HOST_PAGE_SIZE);
+    if (std::memcmp(ram, page, HOST_PAGE_SIZE) == 0)
+    {
+      DEBUG_COUNT(StateCodePagesKept);
+    }
+    else
+    {
+      DEBUG_COUNT(StateCodePagesChanged);
+      CPU::CodeCache::InvalidateBlocksWithPageIndex(i, false);
+      std::memcpy(ram, page, HOST_PAGE_SIZE);
+    }
+  }
+
+  bool bios_changed = false;
+  static_assert(BIOS_SIZE % HOST_PAGE_SIZE == 0);
+  for (uint32_t offset = 0; offset < BIOS_SIZE; offset += HOST_PAGE_SIZE)
+  {
+    sw.DoBytes(page, HOST_PAGE_SIZE);
+    if (std::memcmp(g_bios + offset, page, HOST_PAGE_SIZE) != 0)
+    {
+      std::memcpy(g_bios + offset, page, HOST_PAGE_SIZE);
+      bios_changed = true;
+    }
+  }
+  if (bios_changed)
+    CPU::CodeCache::InvalidateAll();
+}
+
+bool DoState(StateWrapper& sw, bool keep_code_cache)
 {
   uint32_t ram_size = g_ram_size;
   sw.DoEx(&ram_size, 52, static_cast<uint32_t>(RAM_2MB_SIZE));
   if (ram_size != g_ram_size)
   {
     const bool using_8mb_ram = (ram_size == RAM_8MB_SIZE);
+    CPU::CodeCache::InvalidateAll();
     ReleaseMemory();
     if (!AllocateMemory(using_8mb_ram))
       return false;
@@ -189,8 +232,15 @@ bool DoState(StateWrapper& sw)
   sw.Do(&m_bios_access_time);
   sw.Do(&m_cdrom_access_time);
   sw.Do(&m_spu_access_time);
-  sw.DoBytes(g_ram, g_ram_size);
-  sw.DoBytes(g_bios, BIOS_SIZE);
+  if (sw.IsReading() && keep_code_cache)
+  {
+    LoadMemoryKeepingCode(sw);
+  }
+  else
+  {
+    sw.DoBytes(g_ram, g_ram_size);
+    sw.DoBytes(g_bios, BIOS_SIZE);
+  }
   sw.DoArray(m_MEMCTRL.regs, countof(m_MEMCTRL.regs));
   sw.Do(&m_ram_size_reg);
   sw.Do(&m_tty_line_buffer);

@@ -60,7 +60,8 @@ inline constexpr uint32_t RAM_2MB_CODE_PAGE_COUNT = (RAM_2MB_SIZE + (HOST_PAGE_S
 bool Initialize();
 void Shutdown();
 void Reset();
-bool DoState(StateWrapper& sw);
+/// With keep_code_cache, blocks stay valid where the loaded memory equals the current one.
+bool DoState(StateWrapper& sw, bool keep_code_cache);
 
 /// Base for generated code. While the data cache is isolated RAM reads work and every store faults into the slow path.
 uint8_t* GetFastmemBase(bool cache_isolated);

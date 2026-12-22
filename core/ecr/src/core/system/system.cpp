@@ -14,6 +14,7 @@
 #include "controller.h"
 #include "cpu_code_cache.h"
 #include "cpu_core.h"
+#include "debug_stats.h"
 #include "dma.h"
 #include "gpu.h"
 #include "gte.h"
@@ -863,20 +864,16 @@ bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_di
   if (!sw.DoMarker("CPU") || !CPU::DoState(sw))
     return false;
 
-  if (sw.IsReading())
-  {
-    if (is_memory_state || preserve_code_cache)
-      CPU::CodeCache::InvalidateAll();
-    else
-      CPU::CodeCache::Flush();
-  }
+  const bool keep_code_cache = is_memory_state || preserve_code_cache;
+  if (sw.IsReading() && !keep_code_cache)
+    CPU::CodeCache::Flush();
 
   // Older persistent states predate precision snapshots. Current internal
   // runahead snapshots carry compact precision data and restore it below.
   if (sw.IsReading() && g_settings.gpu_pgxp_enable && sw.GetVersion() < 56)
     PGXP::Reset();
 
-  if (!sw.DoMarker("Bus") || !Bus::DoState(sw))
+  if (!sw.DoMarker("Bus") || !Bus::DoState(sw, keep_code_cache))
     return false;
 
   // Bus::DoState has restored the RAM size by now, so the PGXP mirror is sized
@@ -1361,6 +1358,7 @@ void RunFrame()
     DoRunahead();
 
   DoRunFrame();
+  DEBUG_STATS_END_FRAME();
 
   // Deferred so the CDROM command that requested the change has fully
   // completed before the media is swapped.
@@ -2231,6 +2229,8 @@ void DoRunahead()
 {
   if (s_runahead_replay_pending)
   {
+    DEBUG_COUNT(RunaheadReplays);
+
     // we need to replay and catch up - load the state,
     s_runahead_replay_pending = false;
     if (s_runahead_states.empty() || !LoadMemoryState(s_runahead_states.front()))

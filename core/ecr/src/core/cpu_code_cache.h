@@ -132,8 +132,9 @@ void Flush();
 /// Changes whether the recompiler is enabled.
 void Reinitialize();
 
-/// Invalidates all blocks which are in the range of the specified code page.
-void InvalidateBlocksWithPageIndex(uint32_t page_index);
+/// Invalidates all blocks which are in the range of the specified code page. Blocks written to often stop being linked,
+/// unless the write is not the game's own (a loaded state).
+void InvalidateBlocksWithPageIndex(uint32_t page_index, bool allow_frame_invalidation = true);
 
 /// Invalidates all blocks in the cache.
 void InvalidateAll();

@@ -99,6 +99,8 @@ add_library(core
     texture_replacements.h
     system/timers.cpp
     timers.h
+    system/debug_stats.cpp
+    debug_stats.h
     system/timing_event.cpp
     timing_event.h
     types.h

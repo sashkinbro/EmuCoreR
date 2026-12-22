@@ -3,6 +3,7 @@
 #include "common/log.h"
 #include "cpu_core.h"
 #include "cpu_core_private.h"
+#include "debug_stats.h"
 #include "settings.h"
 #include "system.h"
 #include "timing_event.h"
@@ -469,6 +470,8 @@ CodeBlockKey GetNextBlockKey()
 // assumes it has already been unlinked
 static void FallbackExistingBlockToInterpreter(CodeBlock* block)
 {
+  DEBUG_COUNT(BlocksToInterpreter);
+
   // Replace with null so we don't try to compile it again.
   s_blocks.emplace(block->key.bits, nullptr);
   delete block;
@@ -592,6 +595,7 @@ static constexpr size_t MAX_BLOCK_INSTRUCTIONS = 1024;
 
 bool CompileBlock(CodeBlock* block, bool allow_flush)
 {
+  DEBUG_COUNT(BlocksCompiled);
   uint32_t pc = block->GetPC();
   bool is_branch_delay_slot = false;
 
@@ -792,11 +796,12 @@ static void InvalidateBlock(CodeBlock* block, bool allow_frame_invalidation)
 #endif
 }
 
-void InvalidateBlocksWithPageIndex(uint32_t page_index)
+void InvalidateBlocksWithPageIndex(uint32_t page_index, bool allow_frame_invalidation)
 {
+  DEBUG_COUNT(CodePagesInvalidated);
   auto& blocks = m_ram_block_map[page_index];
   for (CodeBlock* block : blocks)
-    InvalidateBlock(block, true);
+    InvalidateBlock(block, allow_frame_invalidation);
 
   // Block will be re-added next execution.
   blocks.clear();
