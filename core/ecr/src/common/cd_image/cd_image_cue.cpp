@@ -319,6 +319,7 @@ bool CDImageCueSheet::ReadSectorFromIndex(void* buffer, const Index& index, LBA 
       return false;
 
     std::memcpy(buffer, tf.map + file_position, index.file_sector_size);
+    ExpandToRawSector(buffer, index, lba_in_index, index.file_sector_size);
     return true;
   }
 
@@ -337,6 +338,7 @@ bool CDImageCueSheet::ReadSectorFromIndex(void* buffer, const Index& index, LBA 
   }
 
   tf.file_position += index.file_sector_size;
+  ExpandToRawSector(buffer, index, lba_in_index, index.file_sector_size);
   return true;
 }
 

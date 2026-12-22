@@ -42,6 +42,9 @@ private:
     uint16_t size;
   };
 
+  static constexpr uint32_t MAX_SFO_ENTRIES = 1024;
+  static constexpr uint32_t MAX_SFO_DATA_SIZE = 65536;
+
   bool LoadPBPHeader();
   bool LoadSFOHeader();
   bool LoadSFOIndexTable();
@@ -76,7 +79,7 @@ private:
   std::array<uint8_t, DECOMPRESSED_BLOCK_SIZE> m_decompressed_block;
   std::vector<uint8_t> m_compressed_block;
 
-  z_stream m_inflate_stream;
+  z_stream m_inflate_stream = {};
 
   CDSubChannelReplacement m_sbi;
 };
@@ -137,6 +140,10 @@ bool CDImagePBP::LoadSFOHeader()
 
 bool CDImagePBP::LoadSFOIndexTable()
 {
+  // a game has about ten
+  if (m_sfo_header.num_table_entries > MAX_SFO_ENTRIES)
+    return false;
+
   m_sfo_index_table.clear();
   m_sfo_index_table.resize(m_sfo_header.num_table_entries);
 
@@ -181,6 +188,9 @@ bool CDImagePBP::LoadSFOTable()
       return false;
     }
 
+    if (m_sfo_index_table[i].data_size > MAX_SFO_DATA_SIZE)
+      return false;
+
     if (m_sfo_index_table[i].data_type == 0x0004) // "special mode" UTF-8 (not null terminated)
     {
       Log_ErrorPrintf("Unhandled special mode UTF-8 type found in SFO table for entry %zu", i);
@@ -188,7 +198,7 @@ bool CDImagePBP::LoadSFOTable()
     }
     else if (m_sfo_index_table[i].data_type == 0x0204) // null-terminated UTF-8 character string
     {
-      std::vector<char> data_cstr(m_sfo_index_table[i].data_size);
+      std::vector<char> data_cstr(m_sfo_index_table[i].data_size + 1);
       if (rfgets(data_cstr.data(), static_cast<int>(data_cstr.size() * sizeof(char)), m_file) == nullptr)
       {
         Log_ErrorPrintf("Failed to read data string for SFO table entry %zu", i);
@@ -398,6 +408,12 @@ bool CDImagePBP::Open(const char* filename, Common::Error* error)
     m_disc_offsets.push_back(m_pbp_header.data_psar_offset);
   }
 
+  if (!InitDecompressionStream())
+  {
+    Log_ErrorPrint("Failed to initialize zlib decompression stream");
+    return false;
+  }
+
   // Default to first disc for now
   return OpenDisc(0, error);
 }
@@ -503,7 +519,7 @@ bool CDImagePBP::OpenDisc(uint32_t index, Common::Error* error)
   const LBA sectors_on_file =
     Position::FromBCD(m_toc[2].userdata_start.m, m_toc[2].userdata_start.s, m_toc[2].userdata_start.f).ToLBA();
 
-  if (first_track != 1 || last_track < first_track)
+  if (first_track != 1 || last_track < first_track || last_track > 99)
   {
     Log_ErrorPrint("Invalid starting track number or track count");
     return false;
@@ -629,13 +645,6 @@ bool CDImagePBP::OpenDisc(uint32_t index, Common::Error* error)
 
   AddLeadOutIndex();
 
-  // Initialize zlib stream
-  if (!InitDecompressionStream())
-  {
-    Log_ErrorPrint("Failed to initialize zlib decompression stream");
-    return false;
-  }
-
   if (m_disc_offsets.size() > 1)
   {
     std::string sbi_path(FileSystem::StripExtension(m_filename));
@@ -725,11 +734,14 @@ bool CDImagePBP::HasNonStandardSubchannel() const
 
 bool CDImagePBP::ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_in_index)
 {
-  const uint32_t offset_in_file = static_cast<uint32_t>(index.file_offset) + (lba_in_index * index.file_sector_size);
-  const uint32_t offset_in_block = offset_in_file % DECOMPRESSED_BLOCK_SIZE;
-  const uint32_t requested_block = offset_in_file / DECOMPRESSED_BLOCK_SIZE;
+  const uint64_t offset_in_file = index.file_offset + (static_cast<uint64_t>(lba_in_index) * index.file_sector_size);
+  const uint32_t offset_in_block = static_cast<uint32_t>(offset_in_file % DECOMPRESSED_BLOCK_SIZE);
+  const uint64_t requested_block_64 = offset_in_file / DECOMPRESSED_BLOCK_SIZE;
+  if (requested_block_64 >= m_blockinfo_table.size() || (offset_in_block + RAW_SECTOR_SIZE) > DECOMPRESSED_BLOCK_SIZE)
+    return false;
 
-  BlockInfo& bi = m_blockinfo_table[requested_block];
+  const uint32_t requested_block = static_cast<uint32_t>(requested_block_64);
+  const BlockInfo& bi = m_blockinfo_table[requested_block];
 
   if (bi.size == 0)
   {
@@ -737,10 +749,15 @@ bool CDImagePBP::ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_i
     return false;
   }
 
-  if (m_current_block != requested_block && !DecompressBlock(bi))
+  if (m_current_block != requested_block)
   {
-    Log_ErrorPrintf("Failed to decompress block %u", requested_block);
-    return false;
+    m_current_block = static_cast<uint32_t>(-1);
+    if (!DecompressBlock(bi))
+    {
+      Log_ErrorPrintf("Failed to decompress block %u", requested_block);
+      return false;
+    }
+    m_current_block = requested_block;
   }
 
   std::memcpy(buffer, &m_decompressed_block[offset_in_block], RAW_SECTOR_SIZE);
@@ -780,11 +797,12 @@ bool CDImagePBP::SwitchSubImage(uint32_t index, Common::Error* error)
     return false;
 
   const uint32_t old_disc = m_current_disc;
-  // return to old disc, this should never fail... in theory.
-  if (!OpenDisc(index, error))
-    OpenDisc(old_disc, nullptr);
+  if (OpenDisc(index, error))
+    return true;
 
-  return true;
+  // return to old disc, this should never fail... in theory.
+  OpenDisc(old_disc, nullptr);
+  return false;
 }
 
 std::string CDImagePBP::GetSubImageMetadata(uint32_t index, const std::string_view& type) const

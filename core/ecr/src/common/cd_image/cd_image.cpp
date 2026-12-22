@@ -178,6 +178,9 @@ uint32_t CDImage::Read(ReadMode read_mode, uint32_t sector_count, void* buffer)
 
 bool CDImage::ReadRawSector(void* buffer, SubChannelQ* subq)
 {
+  if (!m_current_index)
+    return false;
+
   if (m_position_in_index == m_current_index->length)
   {
     if (!Seek(m_position_on_disc))
@@ -188,7 +191,6 @@ bool CDImage::ReadRawSector(void* buffer, SubChannelQ* subq)
   {
     if (m_current_index->file_sector_size > 0)
     {
-      // TODO: This is where we'd reconstruct the header for other mode tracks.
       if (!ReadSectorFromIndex(buffer, *m_current_index, m_position_in_index))
       {
         Log_ErrorPrintf("Read of LBA %u failed", m_position_on_disc);
@@ -221,6 +223,52 @@ bool CDImage::ReadRawSector(void* buffer, SubChannelQ* subq)
   m_position_on_disc++;
   m_position_in_index++;
   return true;
+}
+
+void CDImage::ExpandToRawSector(void* buffer, const Index& index, LBA lba_in_index, uint32_t data_size)
+{
+  // The files of these have a part of the sector only, see GetBytesPerSector().
+  uint32_t data_offset;
+  bool has_subheader;
+  switch (data_size)
+  {
+    case 2048:
+    case 2324:
+      data_offset = 24;
+      has_subheader = false;
+      break;
+
+    case 2332:
+    case 2336:
+      data_offset = 16;
+      has_subheader = true;
+      break;
+
+    default:
+      return;
+  }
+
+  uint8_t* const sector = static_cast<uint8_t*>(buffer);
+  std::memmove(sector + data_offset, sector, data_size);
+  std::memset(sector + data_offset + data_size, 0, RAW_SECTOR_SIZE - data_offset - data_size);
+
+  sector[0] = 0x00;
+  std::memset(sector + 1, 0xFF, 10);
+  sector[11] = 0x00;
+
+  const Position position = Position::FromLBA(index.start_lba_on_disc + lba_in_index);
+  sector[12] = BinaryToBCD(static_cast<uint8_t>(position.minute));
+  sector[13] = BinaryToBCD(static_cast<uint8_t>(position.second));
+  sector[14] = BinaryToBCD(static_cast<uint8_t>(position.frame));
+  sector[15] = 0x02;
+
+  if (!has_subheader)
+  {
+    // the submode is data, and form 2 for the longer one
+    const uint8_t subheader[4] = {0x00, 0x00, static_cast<uint8_t>((data_size == 2324) ? 0x28 : 0x08), 0x00};
+    std::memcpy(sector + 16, subheader, sizeof(subheader));
+    std::memcpy(sector + 20, subheader, sizeof(subheader));
+  }
 }
 
 bool CDImage::ReadSubChannelQ(SubChannelQ* subq, const Index& index, LBA lba_in_index)

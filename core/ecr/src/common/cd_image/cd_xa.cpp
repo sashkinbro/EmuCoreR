@@ -48,7 +48,7 @@ static void DecodeXA_ADPCMChunk(const uint8_t* chunk_ptr, int16_t* samples, int3
 
       // extract nibble from block
       const uint32_t nibble = IS_8BIT ? ((word_data >> (block * 8)) & 0xFF) : ((word_data >> (block * 4)) & 0x0F);
-      const int16_t sample = static_cast<int16_t>(static_cast<uint16_t>(nibble << 12)) >> shift;
+      const int16_t sample = static_cast<int16_t>(static_cast<uint16_t>(nibble << (IS_8BIT ? 8 : 12))) >> shift;
 
       // mix in previous values
       int32_t* prev = IS_STEREO ? &last_samples[(block & 1) * 2] : last_samples;

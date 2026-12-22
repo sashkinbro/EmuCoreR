@@ -2,6 +2,8 @@
 #include "common/io/file_system.h"
 #include "common/util/error.h"
 #include "common/util/log.h"
+#include "common/util/string_util.h"
+#include <cctype>
 #include <sstream>
 Log_SetChannel(CDImageMemory);
 
@@ -57,6 +59,10 @@ bool CDImageM3u::Open(const char* path, Common::Error* error)
     return false;
   }
 
+  // a mark at the start of the text from some editors
+  if (m3u_file->compare(0, 3, "\xEF\xBB\xBF") == 0)
+    m3u_file->erase(0, 3);
+
   std::istringstream ifs(m3u_file.value());
   m_filename = path;
 
@@ -65,7 +71,7 @@ bool CDImageM3u::Open(const char* path, Common::Error* error)
   while (std::getline(ifs, line))
   {
     uint32_t start_offset = 0;
-    while (start_offset < line.size() && std::isspace(line[start_offset]))
+    while (start_offset < line.size() && std::isspace(static_cast<unsigned char>(line[start_offset])))
       start_offset++;
 
     // skip comments
@@ -74,7 +80,7 @@ bool CDImageM3u::Open(const char* path, Common::Error* error)
 
     // strip ending whitespace
     uint32_t end_offset = static_cast<uint32_t>(line.size()) - 1;
-    while (std::isspace(line[end_offset]) && end_offset > start_offset)
+    while (std::isspace(static_cast<unsigned char>(line[end_offset])) && end_offset > start_offset)
       end_offset--;
 
     // anything?
@@ -124,6 +130,15 @@ bool CDImageM3u::SwitchSubImage(uint32_t index, Common::Error* error)
     return true;
 
   const Entry& entry = m_entries[index];
+  const std::string entry_name(FileSystem::GetDisplayNameFromPath(entry.filename));
+  const size_t extension = entry_name.rfind('.');
+  if (extension != std::string::npos && StringUtil::Strcasecmp(&entry_name[extension], ".m3u") == 0)
+  {
+    // it could be this list again, without an end
+    Log_ErrorPrintf("Playlist '%s' in a playlist", entry.filename.c_str());
+    return false;
+  }
+
   std::unique_ptr<CDImage> new_image = CDImage::Open(entry.filename.c_str(), GetOpenFlags(), error);
   if (!new_image)
   {
@@ -141,7 +156,7 @@ bool CDImageM3u::SwitchSubImage(uint32_t index, Common::Error* error)
 
 std::string CDImageM3u::GetSubImageMetadata(uint32_t index, const std::string_view& type) const
 {
-  if (index > m_entries.size())
+  if (index >= m_entries.size())
     return {};
 
   if (type == "title")

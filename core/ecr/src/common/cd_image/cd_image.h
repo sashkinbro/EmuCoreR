@@ -284,6 +284,9 @@ protected:
   /// Generates sub-channel Q from the given index and index-offset.
   void GenerateSubChannelQ(SubChannelQ* subq, const Index& index, uint32_t index_offset);
 
+  /// Makes a whole sector of one that has only the data in the file. The data is at the start of the buffer.
+  static void ExpandToRawSector(void* buffer, const Index& index, LBA lba_in_index, uint32_t data_size);
+
   /// Synthesis of lead-out data.
   void AddLeadOutIndex();
 

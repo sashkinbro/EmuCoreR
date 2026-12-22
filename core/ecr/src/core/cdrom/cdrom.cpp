@@ -709,9 +709,11 @@ TickCount CDROM::GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change)
   if (g_settings.cdrom_seek_speedup == 0)
     return MIN_TICKS;
 
+  // The time left of an event is with the overclock already.
+  uint32_t scaled_ticks = 0;
   uint32_t ticks = static_cast<uint32_t>(MIN_TICKS);
   if (IsSeeking())
-    ticks += m_drive_event->GetTicksUntilNextExecution();
+    scaled_ticks += m_drive_event->GetTicksUntilNextExecution();
   else
     UpdatePhysicalPosition(false);
 
@@ -724,7 +726,7 @@ TickCount CDROM::GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change)
   // Motor spin-up time.
   if (!m_secondary_status.motor_on)
   {
-    ticks +=
+    scaled_ticks +=
       (m_drive_state == DriveState::SpinningUp) ? m_drive_event->GetTicksUntilNextExecution() : GetTicksForSpinUp();
     if (m_drive_state == DriveState::ShellOpening || m_drive_state == DriveState::SpinningUp)
       ClearDriveState();
@@ -765,14 +767,14 @@ TickCount CDROM::GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change)
   if (m_drive_state == DriveState::ChangingSpeedOrTOCRead && !ignore_speed_change)
   {
     // we're still reading the TOC, so add that time in
-    const TickCount remaining_change_ticks = m_drive_event->GetTicksUntilNextExecution();
-    ticks += remaining_change_ticks;
+    scaled_ticks += m_drive_event->GetTicksUntilNextExecution();
   }
 
+  scaled_ticks += System::ScaleTicksToOverclock(static_cast<TickCount>(ticks));
   if (g_settings.cdrom_seek_speedup > 1)
-    ticks = std::min<uint32_t>(ticks / g_settings.cdrom_seek_speedup, MIN_TICKS);
+    scaled_ticks = std::max<uint32_t>(scaled_ticks / g_settings.cdrom_seek_speedup, MIN_TICKS);
 
-  return System::ScaleTicksToOverclock(static_cast<TickCount>(ticks));
+  return static_cast<TickCount>(scaled_ticks);
 }
 
 TickCount CDROM::GetTicksForStop(bool motor_was_on)
@@ -1201,6 +1203,7 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
       SoftReset(ticks_late);
 
       QueueCommandSecondResponse(Command::Reset, RESET_TICKS);
+      EndCommand();
       return;
     }
     break;

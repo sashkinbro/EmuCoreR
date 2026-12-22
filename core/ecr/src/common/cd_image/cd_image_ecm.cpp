@@ -362,6 +362,15 @@ bool CDImageEcm::Open(const char* filename, Common::Error* error)
         return false;
       }
 
+      if (shift >= 32)
+      {
+        Log_ErrorPrintf("Corrupted header after %zu chunks", m_data_map.size());
+        if (error)
+          error->SetFormattedMessage("Corrupted header after %zu chunks", m_data_map.size());
+
+        return false;
+      }
+
       count |= (static_cast<uint32_t>(bits) & 0x7F) << shift;
       shift += 7;
       file_offset++;
@@ -397,6 +406,8 @@ bool CDImageEcm::Open(const char* filename, Common::Error* error)
           Log_ErrorPrintf("Out of file bounds after %zu chunks", m_data_map.size());
           if (error)
             error->SetFormattedMessage("Out of file bounds after %zu chunks", m_data_map.size());
+
+          return false;
         }
       }
     }
@@ -415,6 +426,8 @@ bool CDImageEcm::Open(const char* filename, Common::Error* error)
           Log_ErrorPrintf("Out of file bounds after %zu chunks", m_data_map.size());
           if (error)
             error->SetFormattedMessage("Out of file bounds after %zu chunks", m_data_map.size());
+
+          return false;
         }
       }
     }
@@ -631,7 +644,11 @@ bool CDImageEcm::ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_i
   if (file_start < m_chunk_start || file_end > (m_chunk_start + m_chunk_buffer.size()))
   {
     if (!ReadChunks(file_start, RAW_SECTOR_SIZE))
+    {
+      // it holds a chunk that wasn't read
+      m_chunk_buffer.clear();
       return false;
+    }
   }
 
   const size_t chunk_offset = static_cast<size_t>(file_start - m_chunk_start);

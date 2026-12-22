@@ -45,10 +45,10 @@ bool ISOReader::ReadPVD()
       return false;
 
     const ISOVolumeDescriptorHeader* header = reinterpret_cast<ISOVolumeDescriptorHeader*>(buffer);
-    if (header->type_code != 1)
-      continue;
-    else if (header->type_code == 255)
+    if (header->type_code == 255)
       break;
+    else if (header->type_code != 1)
+      continue;
 
     std::memcpy(&m_pvd, buffer, sizeof(ISOPrimaryVolumeDescriptor));
     return true;
@@ -96,7 +96,8 @@ std::optional<ISOReader::ISODirectoryEntry> ISOReader::LocateFile(const char* pa
   }
 
   // start reading directory entries
-  const uint32_t num_sectors = (directory_record_size + (SECTOR_SIZE - 1)) / SECTOR_SIZE;
+  const uint32_t num_sectors =
+    static_cast<uint32_t>((static_cast<uint64_t>(directory_record_size) + (SECTOR_SIZE - 1)) / SECTOR_SIZE);
   if (!m_image->Seek(m_track_number, directory_record_lba))
   {
     Log_ErrorPrintf("Seek to LBA %u failed", directory_record_lba);
@@ -117,8 +118,8 @@ std::optional<ISOReader::ISODirectoryEntry> ISOReader::LocateFile(const char* pa
       const ISODirectoryEntry* de = reinterpret_cast<const ISODirectoryEntry*>(&sector_buffer[sector_offset]);
       const char* de_filename =
         reinterpret_cast<const char*>(&sector_buffer[sector_offset + sizeof(ISODirectoryEntry)]);
-      if ((sector_offset + de->entry_length) > SECTOR_SIZE || de->filename_length > de->entry_length ||
-          de->entry_length < sizeof(ISODirectoryEntry))
+      if ((sector_offset + de->entry_length) > SECTOR_SIZE ||
+          de->entry_length < (sizeof(ISODirectoryEntry) + de->filename_length))
       {
         break;
       }
@@ -146,7 +147,7 @@ std::optional<ISOReader::ISODirectoryEntry> ISOReader::LocateFile(const char* pa
       {
         // compare filename
         if (!FilenamesEqual(de_filename, path_component_start, path_component_length) ||
-            de_filename[path_component_length] != ';')
+            (de->filename_length > path_component_length && de_filename[path_component_length] != ';'))
         {
           continue;
         }
@@ -194,7 +195,14 @@ bool ISOReader::ReadFile(const char* path, std::vector<uint8_t>* data)
     return true;
   }
 
-  const uint32_t num_sectors = (de->length_le + (SECTOR_SIZE - 1)) / SECTOR_SIZE;
+  const uint32_t num_sectors =
+    static_cast<uint32_t>((static_cast<uint64_t>(de->length_le) + (SECTOR_SIZE - 1)) / SECTOR_SIZE);
+  if (num_sectors > m_image->GetLBACount())
+  {
+    Log_ErrorPrintf("File '%s' is longer than the disc", path);
+    return false;
+  }
+
   data->resize(num_sectors * uint64_t(SECTOR_SIZE));
   if (m_image->Read(CDImage::ReadMode::DataOnly, num_sectors, data->data()) != num_sectors)
     return false;

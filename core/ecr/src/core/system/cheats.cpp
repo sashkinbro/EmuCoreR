@@ -151,7 +151,6 @@ bool CheatList::ParseLibecrCheat(CheatCode* cc, const char* line)
     char* end_ptr;
     CheatCode::Instruction inst;
     inst.first = static_cast<uint32_t>(std::strtoul(current_ptr, &end_ptr, 16));
-    current_ptr = end_ptr;
     if (end_ptr)
     {
       if (!IsLibecrSeparator(*end_ptr))
@@ -160,7 +159,8 @@ bool CheatList::ParseLibecrCheat(CheatCode* cc, const char* line)
         break;
       }
 
-      end_ptr++;
+      // a '-' would make the value negative
+      current_ptr = end_ptr + 1;
       inst.second = static_cast<uint32_t>(std::strtoul(current_ptr, &end_ptr, 16));
       if (end_ptr && *end_ptr == '\0')
         end_ptr = nullptr;
@@ -248,6 +248,20 @@ uint32_t CheatCode::GetNextNonConditionalInstruction(uint32_t index) const
 
 void CheatCode::Apply() const
 {
+  // Some of the codes look at the ones after them, which an incomplete cheat doesn't have.
+  struct InstructionList
+  {
+    const std::vector<Instruction>& list;
+
+    size_t size() const { return list.size(); }
+    const Instruction& operator[](size_t i) const
+    {
+      static const Instruction none = {};
+      return (i < list.size()) ? list[i] : none;
+    }
+  };
+  const InstructionList instructions{this->instructions};
+
   const uint32_t count = static_cast<uint32_t>(instructions.size());
   uint32_t index = 0;
   for (; index < count;)
@@ -1140,6 +1154,7 @@ void CheatCode::Apply() const
               else
               { // parse through to 00000000 FFFF and peek if next line is a F6 type associated with a ELSE
                 activate_codes = false;
+                bool check_next_conditions = false;
                 // skip to the next separator (00000000 FFFF), or end
                 constexpr uint64_t separator_value = UINT64_C(0x000000000000FFFF);
                 constexpr uint64_t else_value = UINT64_C(0x00000000E15E0000);
@@ -1152,30 +1167,33 @@ void CheatCode::Apply() const
                     const uint64_t bits_ahead = instructions[index].bits;
                     if ((bits_ahead & 0xFFFFFF00u) == elseif_value)
                     {
-                      break;
+                      index++;
+                      check_next_conditions = true;
                     }
-                    if ((bits_ahead & 0xFFFF0000u) == else_value)
+                    else if ((bits_ahead & 0xFFFFFFFFu) == else_value)
                     {
-                      // index++;
+                      index++;
                       activate_codes = true;
-                      break;
                     }
-                    index--;
+                    else
+                    {
+                      // the search for the end below stops here
+                      index--;
+                    }
                     break;
                   }
                   if ((bits & 0xFFFFFF00u) == elseif_value)
                   {
-                    // index--;
+                    check_next_conditions = true;
                     break;
                   }
                   if ((bits & 0xFFFFFFFFu) == else_value)
                   {
-                    // index++;
                     activate_codes = true;
                     break;
                   }
                 }
-                if (activate_codes == true)
+                if (!check_next_conditions)
                   break;
               }
             }

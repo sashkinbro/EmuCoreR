@@ -48,12 +48,15 @@ bool CDImageBin::Open(const char* filename, Common::Error* error)
     return false;
   }
 
-  const uint32_t track_sector_size = RAW_SECTOR_SIZE;
-
   // determine the length from the file
   rfseek(m_fp, 0, SEEK_END);
   const uint32_t file_size = static_cast<uint32_t>(rftell(m_fp));
   rfseek(m_fp, 0, SEEK_SET);
+
+  // An .iso can have only the data of each sector.
+  const bool data_only = (file_size % RAW_SECTOR_SIZE) != 0 && (file_size % DATA_SECTOR_SIZE) == 0;
+  const TrackMode mode = data_only ? TrackMode::Mode2Form1 : TrackMode::Mode2Raw;
+  const uint32_t track_sector_size = GetBytesPerSector(mode);
 
   // Sector reads become a memcpy out of the whole-file mapping when
   // the platform granted one; nullptr keeps the seek+read path.
@@ -67,7 +70,6 @@ bool CDImageBin::Open(const char* filename, Common::Error* error)
   m_lba_count = file_size / track_sector_size;
 
   SubChannelQ::Control control = {};
-  TrackMode mode = TrackMode::Mode2Raw;
   control.data = mode != TrackMode::Audio;
 
   // Two seconds default pregap.
@@ -133,6 +135,7 @@ bool CDImageBin::ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_i
       return false;
 
     std::memcpy(buffer, m_map + file_position, index.file_sector_size);
+    ExpandToRawSector(buffer, index, lba_in_index, index.file_sector_size);
     return true;
   }
 
@@ -151,6 +154,7 @@ bool CDImageBin::ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_i
   }
 
   m_file_position += index.file_sector_size;
+  ExpandToRawSector(buffer, index, lba_in_index, index.file_sector_size);
   return true;
 }
 

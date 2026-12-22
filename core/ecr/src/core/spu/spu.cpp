@@ -515,7 +515,7 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
             // I would guess on the console it would gradually write the FIFO out. Hopefully nothing relies on this
             // level of timing granularity if we force it all out here.
             TickCount ticks = std::numeric_limits<TickCount>::max();
-	    if (ticks > 0)
+            while (!m_transfer_fifo.IsEmpty())
               ExecuteFIFOWriteToRAM(ticks);
           }
           else

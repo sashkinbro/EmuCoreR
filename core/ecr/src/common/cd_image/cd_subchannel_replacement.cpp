@@ -31,6 +31,9 @@ static constexpr uint32_t MSFToLBA(uint8_t minute_bcd, uint8_t second_bcd, uint8
 
 bool CDSubChannelReplacement::LoadSBI(const char* path)
 {
+  // an image with several discs loads the file of each
+  m_replacement_subq.clear();
+
   RFILE *fp = FileSystem::OpenRFile(path, "rb");
   if (!fp)
     return false;
