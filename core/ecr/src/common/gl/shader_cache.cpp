@@ -1,7 +1,7 @@
-#include "shader_cache.h"
-#include "../file_system.h"
-#include "../log.h"
-#include "../string_util.h"
+#include "common/gl/shader_cache.h"
+#include "common/io/file_system.h"
+#include "common/util/log.h"
+#include "common/util/string_util.h"
 
 #include <file/file_path.h>
 

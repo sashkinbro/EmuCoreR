@@ -1,5 +1,5 @@
 #pragma once
-#include "common/fifo_queue.h"
+#include "common/util/fifo_queue.h"
 #include "core/types.h"
 
 // 16-bit signed audio for the libretro core.

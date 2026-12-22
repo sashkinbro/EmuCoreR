@@ -1,5 +1,5 @@
-#include "libecr_audio_stream.h"
-#include "core/host_interface.h"
+#include "libecr/libecr_audio_stream.h"
+#include "core/system/host_interface.h"
 #include <algorithm>
 
 void LibecrAudioStream::BeginWrite(SampleType** buffer_ptr, uint32_t* num_frames)

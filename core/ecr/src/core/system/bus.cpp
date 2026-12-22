@@ -1,33 +1,26 @@
-#include "bus.h"
-#include "cdrom.h"
-#include "common/align.h"
-#include "common/log.h"
-#include "common/make_array.h"
-#include "common/state_wrapper.h"
-#include "cpu_code_cache.h"
-#include "cpu_core.h"
-#include "cpu_core_private.h"
-#include "debug_stats.h"
-#include "dma.h"
-#include "gpu.h"
-#include "host_interface.h"
-#include "interrupt_controller.h"
-#include "mdec.h"
-#include "pad.h"
-#include "sio.h"
-#include "spu.h"
-#include "timers.h"
-#include <cstdio>
+#include "core/system/bus.h"
+#include "common/io/state_wrapper.h"
+#include "common/util/align.h"
+#include "common/util/log.h"
+#include "common/util/make_array.h"
+#include "core/cdrom/cdrom.h"
+#include "core/cdrom/mdec.h"
+#include "core/cpu/cpu_code_cache.h"
+#include "core/cpu/cpu_core.h"
+#include "core/cpu/cpu_core_private.h"
+#include "core/gpu/gpu.h"
+#include "core/input/pad.h"
+#include "core/spu/spu.h"
+#include "core/system/debug_stats.h"
+#include "core/system/dma.h"
+#include "core/system/host_interface.h"
+#include "core/system/interrupt_controller.h"
+#include "core/system/sio.h"
+#include "core/system/timers.h"
 #include <cstdlib>
 #include <cstring>
 #include <tuple>
-#include <utility>
 Log_SetChannel(Bus);
-// Disable MSVC unreachable code warnings for code that actually get reached
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable : 4702) // warning C4702: unreachable code
-#endif
 
 namespace Bus {
 
@@ -89,8 +82,6 @@ static std::array<TickCount, 3> m_bios_access_time = {};
 static std::array<TickCount, 3> m_cdrom_access_time = {};
 static std::array<TickCount, 3> m_spu_access_time = {};
 
-static std::vector<uint8_t> m_exp1_rom;
-
 static MEMCTRL m_MEMCTRL = {};
 static uint32_t m_ram_size_reg = 0;
 
@@ -100,11 +91,9 @@ static Common::MemoryArena m_memory_arena;
 
 static CPUFastmemMode m_fastmem_mode = CPUFastmemMode::Disabled;
 
-#ifdef WITH_MMAP_FASTMEM
 // FASTMEM_ARENA_SIZE bytes, reserved for as long as the mode is in use. Whatever is not RAM stays inaccessible, so a
 // stray access faults instead of reaching some other allocation of the process.
 static uint8_t* m_fastmem_base = nullptr;
-#endif
 
 // FASTMEM_LUT_NUM_SLOTS slots for normal use, then the same again for use while the data cache is isolated.
 static uint8_t** m_fastmem_lut = nullptr;
@@ -259,11 +248,6 @@ bool DoState(StateWrapper& sw, bool keep_code_cache)
   return !sw.HasError();
 }
 
-void SetExpansionROM(std::vector<uint8_t> data)
-{
-  m_exp1_rom = std::move(data);
-}
-
 void SetBIOS(const uint8_t *image, size_t image_size)
 {
   if (image_size == BIOS_SIZE)
@@ -376,17 +360,13 @@ static void SetLUTRAMPage(uint32_t page_index, bool writable)
 
 uint8_t* GetFastmemBase(bool cache_isolated)
 {
-#ifdef WITH_MMAP_FASTMEM
   if (m_fastmem_mode == CPUFastmemMode::MMap)
     return m_fastmem_base + (cache_isolated ? FASTMEM_REGION_SIZE : 0);
-#endif
   if (m_fastmem_mode == CPUFastmemMode::LUT)
     return reinterpret_cast<uint8_t*>(m_fastmem_lut + (cache_isolated ? FASTMEM_LUT_NUM_SLOTS : 0));
 
   return nullptr;
 }
-
-#ifdef WITH_MMAP_FASTMEM
 
 static void ReleaseFastmemArena()
 {
@@ -426,8 +406,6 @@ static bool MapFastmemArena()
   return true;
 }
 
-#endif
-
 void UpdateFastmemViews(CPUFastmemMode mode)
 {
   m_fastmem_mode = mode;
@@ -437,21 +415,17 @@ void UpdateFastmemViews(CPUFastmemMode mode)
     std::free(m_fastmem_lut);
     m_fastmem_lut = nullptr;
   }
-#ifdef WITH_MMAP_FASTMEM
   if (mode != CPUFastmemMode::MMap)
     ReleaseFastmemArena();
-#endif
   if (mode == CPUFastmemMode::Disabled)
     return;
 
   bool result;
-#ifdef WITH_MMAP_FASTMEM
   if (mode == CPUFastmemMode::MMap)
   {
     result = MapFastmemArena();
   }
   else
-#endif
   {
     if (!m_fastmem_lut)
       m_fastmem_lut = static_cast<uint8_t**>(std::calloc(FASTMEM_LUT_NUM_SLOTS * 2, sizeof(uint8_t*)));
@@ -483,12 +457,10 @@ bool CanUseFastmemForAddress(VirtualMemoryAddress address)
 
   switch (m_fastmem_mode)
   {
-#ifdef WITH_MMAP_FASTMEM
     // Currently since we don't map the mirrors, don't use fastmem for them.
     // This is because the swapping of page code bits for SMC is too expensive.
     case CPUFastmemMode::MMap:
       return (paddr < RAM_MIRROR_END);
-#endif
 
     case CPUFastmemMode::LUT:
       return (paddr < g_ram_size);
@@ -533,7 +505,6 @@ void SetCodePageFastmemProtection(uint32_t page_index, bool writable)
   if (ram_address >= g_ram_size)
     return;
 
-#ifdef WITH_MMAP_FASTMEM
   if (m_fastmem_mode == CPUFastmemMode::MMap)
   {
     for (uint32_t segment : m_fastmem_segments)
@@ -541,7 +512,6 @@ void SetCodePageFastmemProtection(uint32_t page_index, bool writable)
 
     return;
   }
-#endif
 
   if (m_fastmem_mode == CPUFastmemMode::LUT)
     SetLUTRAMPage(page_index, writable);
@@ -551,13 +521,11 @@ void ClearRAMCodePageFlags()
 {
   m_ram_code_bits.reset();
 
-#ifdef WITH_MMAP_FASTMEM
   if (m_fastmem_mode == CPUFastmemMode::MMap)
   {
     for (uint32_t segment : m_fastmem_segments)
       m_memory_arena.SetPageProtection(m_fastmem_base + segment, g_ram_size, true, true, false);
   }
-#endif
 
   if (m_fastmem_mode == CPUFastmemMode::LUT)
   {
@@ -659,31 +627,7 @@ static TickCount DoEXP1Access(uint32_t offset, uint32_t& value)
   if constexpr (type == MemoryAccessType::Read)
   {
     // EXP1 not present.
-    if (m_exp1_rom.empty())
-      value = UINT32_C(0xFFFFFFFF);
-    // Bit 0 - Action Replay On/Off
-    else if (offset == 0x20018)
-      value = UINT32_C(1);
-    else
-    {
-      const uint32_t transfer_size = uint32_t(1) << static_cast<uint32_t>(size);
-      if ((offset + transfer_size) > m_exp1_rom.size())
-        value = UINT32_C(0);
-      else
-      {
-        if constexpr (size == MemoryAccessSize::Byte)
-          value = static_cast<uint32_t>(m_exp1_rom[offset]);
-        else if constexpr (size == MemoryAccessSize::HalfWord)
-        {
-          uint16_t halfword;
-          std::memcpy(&halfword, &m_exp1_rom[offset], sizeof(halfword));
-          value = static_cast<uint32_t>(halfword);
-        }
-        else
-          std::memcpy(&value, &m_exp1_rom[offset], sizeof(value));
-      }
-    }
-
+    value = UINT32_C(0xFFFFFFFF);
     return m_exp1_access_time[static_cast<uint32_t>(size)];
   }
   return 0;
@@ -1773,7 +1717,3 @@ void UncheckedWriteMemoryWord(uint32_t address, uint32_t value)
 } // namespace Recompiler::Thunks
 
 } // namespace CPU
-
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif

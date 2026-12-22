@@ -1,9 +1,7 @@
 #pragma once
-#include "../types.h"
+#include "common/types.h"
 #include <glad.h>
 #include <memory>
-#include <tuple>
-#include <vector>
 
 namespace GL {
 class StreamBuffer

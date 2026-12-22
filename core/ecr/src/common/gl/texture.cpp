@@ -1,4 +1,4 @@
-#include "texture.h"
+#include "common/gl/texture.h"
 
 namespace GL {
 
@@ -131,11 +131,6 @@ void Texture::Bind()
 void Texture::BindFramebuffer(GLenum target /*= GL_DRAW_FRAMEBUFFER*/)
 {
   glBindFramebuffer(target, m_fbo_id);
-}
-
-void Texture::Unbind()
-{
-  glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 Texture& Texture::operator=(Texture&& moved)

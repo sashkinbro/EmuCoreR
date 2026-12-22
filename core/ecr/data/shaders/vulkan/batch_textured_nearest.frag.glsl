@@ -7,20 +7,19 @@
 // gate in GetBatchFragmentShader on the C++ side picks this template
 // for nearest-only sessions.
 //
-// Three SPIR-V-structural axes for this template:
+// Two SPIR-V-structural axes for this template:
 //
 //   - Input interpolation qualifier (none / centroid / sample). 3.
-//   - Color input perspective (standard / noperspective). 2.
 //   - Dual-source output (1 vs 2 outputs). 2.
 //
-// 3 x 2 x 2 = 12 blobs.
+// 3 x 2 = 6 blobs.
 //
-// UV_LIMITS used to be a fifth axis (without / with v_uv_limits flat
+// UV_LIMITS used to be an axis (without / with v_uv_limits flat
 // input) but has been collapsed to a runtime branch on the
 // u_uv_limits cbuffer scalar - v_uv_limits is now always declared
 // (the batch VS always emits it when textured, see the matching VS
 // collapse) and consumed iff u_uv_limits != 0 at runtime.
-// PGXP_DEPTH used to be a fourth axis (writes gl_FragDepth or omits
+// PGXP_DEPTH used to be an axis (writes gl_FragDepth or omits
 // it) but has also been collapsed to a runtime branch on the
 // u_pgxp_depth cbuffer scalar - gl_FragDepth is always written, with
 // the expression chosen at runtime.
@@ -41,7 +40,7 @@
 //
 // PALETTE is derived inside the shader as PALETTE_4_BIT ||
 // PALETTE_8_BIT; only at most one of the two is true for any draw.
-// The texture_mode encoding is described in src/core/gpu_types.h.
+// The texture_mode encoding is described in src/core/gpu/gpu_types.h.
 //
 // Bindings: pipeline layout m_batch_pipeline_layout. UBO at set=0
 // binding=0 supplies BatchUBOData (texture window + transparency +
@@ -74,12 +73,6 @@ layout(constant_id = 111) const bool CACHED_PAGE_RGB5A1            = false;
 #  define INTERP centroid
 #else
 #  define INTERP
-#endif
-
-#if defined(NOPERSP)
-#  define COLOR_INTERP noperspective INTERP
-#else
-#  define COLOR_INTERP INTERP
 #endif
 
 // ---- Batch UBO -----------------------------------------------------
@@ -117,7 +110,7 @@ layout(set = 0, binding = 1) uniform sampler2D samp0;
 // textured (post-UV_LIMITS-collapse, see batch.vert.glsl). Whether to
 // consume it for clamping is a runtime branch on u_uv_limits below.
 layout(location = 0) in VertexData {
-  COLOR_INTERP vec4 v_col0;
+  INTERP vec4 v_col0;
   INTERP       vec2 v_tex0;
   flat         uvec4 v_texpage;
   flat         vec4 v_uv_limits;

@@ -1,12 +1,11 @@
-#include "settings.h"
-#include "common/make_array.h"
-#include "common/string_util.h"
-#include "host_display.h"
-#include "host_interface.h"
+#include "core/system/settings.h"
+#include "common/util/make_array.h"
+#include "common/util/string_util.h"
+#include "core/system/host_display.h"
+#include "core/system/host_interface.h"
 #include "libecr/libecr_settings_interface.h"
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <limits>
 #include <numeric>
 
@@ -19,34 +18,6 @@ bool Settings::HasAnyPerGameMemoryCards() const
   return std::any_of(memory_card_types.begin(), memory_card_types.end(), [](MemoryCardType t) {
     return (t == MemoryCardType::PerGame || t == MemoryCardType::PerGameTitle);
   });
-}
-
-std::array<TinyString, NUM_CONTROLLER_AND_CARD_PORTS> Settings::GeneratePortLabels() const
-{
-  static constexpr std::array<std::array<bool, NUM_MULTITAPS>, static_cast<size_t>(MultitapMode::Count)>
-    multitap_enabled_on_port = {{{false, false}, {true, false}, {false, true}, {true, true}}};
-
-  std::array<TinyString, NUM_CONTROLLER_AND_CARD_PORTS> labels;
-
-  uint32_t logical_port = 0;
-  for (uint32_t physical_port = 0; physical_port < NUM_MULTITAPS; physical_port++)
-  {
-    if (multitap_enabled_on_port[static_cast<size_t>(multitap_mode)][physical_port])
-    {
-      for (uint32_t i = 0; i < 4; i++)
-      {
-        labels[logical_port] = TinyString::FromFormat("Port %u%c", physical_port + 1u, 'A' + i);
-        logical_port++;
-      }
-    }
-    else
-    {
-      labels[logical_port] = TinyString::FromFormat("Port %u", physical_port + 1u);
-      logical_port++;
-    }
-  }
-
-  return labels;
 }
 
 void Settings::CPUOverclockPercentToFraction(uint32_t percent, uint32_t* numerator, uint32_t* denominator)
@@ -322,10 +293,6 @@ const char* Settings::GetCPUFastmemModeName(CPUFastmemMode mode)
 }
 
 static constexpr auto s_gpu_renderer_names = make_array(
-#ifdef _WIN32
-  "D3D11",
-  "D3D12",
-#endif
   "Vulkan", "OpenGL", "Software");
 
 std::optional<GPURenderer> Settings::ParseRendererName(const char* str)
@@ -405,11 +372,6 @@ std::optional<GPUDitheringMode> Settings::ParseGPUDitheringModeName(const char* 
   }
 
   return std::nullopt;
-}
-
-const char* Settings::GetGPUDitheringModeName(GPUDitheringMode mode)
-{
-  return s_gpu_dithering_mode_names[static_cast<int>(mode)];
 }
 
 static constexpr auto s_shader_precompile_mode_names = make_array("Disabled", "Enabled", "Lazy");
@@ -495,11 +457,6 @@ std::optional<DisplayDeinterlacingMode> Settings::ParseDisplayDeinterlacingMode(
   }
 
   return std::nullopt;
-}
-
-const char* Settings::GetDisplayDeinterlacingModeName(DisplayDeinterlacingMode mode)
-{
-  return s_display_deinterlacing_mode_names[static_cast<size_t>(mode)];
 }
 
 float Settings::GetDisplayAspectRatioValue() const

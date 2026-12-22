@@ -1,49 +1,46 @@
-#include "system.h"
-#include "bios.h"
-#include "bus.h"
-#include "cdrom.h"
-#include "cheats.h"
+#include "core/system/system.h"
+#include "common/cd_image/iso_reader.h"
+#include "common/io/file_system.h"
+#include "common/io/state_wrapper.h"
+#include "common/util/error.h"
+#include "common/util/log.h"
+#include "common/util/make_array.h"
+#include "common/util/string_util.h"
+#include "core/cdrom/cdrom.h"
+#include "core/cdrom/libcrypt_game_codes.h"
+#include "core/cdrom/mdec.h"
+#include "core/cdrom/psf_loader.h"
+#include "core/cpu/cpu_code_cache.h"
+#include "core/cpu/cpu_core.h"
+#include "core/cpu/gte.h"
+#include "core/cpu/pgxp.h"
+#include "core/gpu/gpu.h"
+#include "core/gpu/texture_replacements.h"
+#include "core/input/controller.h"
+#include "core/input/multitap.h"
+#include "core/input/pad.h"
+#include "core/spu/spu.h"
+#include "core/system/bios.h"
+#include "core/system/bus.h"
+#include "core/system/cheats.h"
+#include "core/system/debug_stats.h"
+#include "core/system/dma.h"
+#include "core/system/host_display.h"
+#include "core/system/host_interface.h"
+#include "core/system/host_interface_progress_callback.h"
+#include "core/system/interrupt_controller.h"
+#include "core/system/memory_card.h"
+#include "core/system/save_state_version.h"
+#include "core/system/sio.h"
+#include "core/system/timers.h"
 #include "libecr/libecr_audio_stream.h"
-#include "common/error.h"
-#include "common/file_system.h"
-#include "common/iso_reader.h"
-#include "common/log.h"
-#include "common/make_array.h"
-#include "common/state_wrapper.h"
-#include "common/string_util.h"
-#include "controller.h"
-#include "cpu_code_cache.h"
-#include "cpu_core.h"
-#include "debug_stats.h"
-#include "dma.h"
-#include "gpu.h"
-#include "gte.h"
-#include "host_display.h"
-#include "host_interface.h"
-#include "host_interface_progress_callback.h"
-#include "interrupt_controller.h"
-#include "libcrypt_game_codes.h"
-#include "mdec.h"
-#include "memory_card.h"
 #include "miniz.h"
-#include "multitap.h"
 #include "openbios.bin.h"
-#include "pad.h"
-#include "pgxp.h"
-#include "psf_loader.h"
-#include "save_state_version.h"
-#include "sio.h"
-#include "spu.h"
-#include "texture_replacements.h"
-#include "timers.h"
 #include "xxhash.h"
 #include <cctype>
-#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <deque>
-#include <limits>
-#include <thread>
 
 #include <compat/strl.h>
 #include <file/file_path.h>
@@ -53,8 +50,6 @@ Log_SetChannel(System);
 SystemBootParameters::SystemBootParameters() = default;
 
 SystemBootParameters::SystemBootParameters(SystemBootParameters&& other) = default;
-
-SystemBootParameters::SystemBootParameters(std::string filename_) : filename(std::move(filename_)) {}
 
 SystemBootParameters::~SystemBootParameters() = default;
 
@@ -816,17 +811,6 @@ bool CreateGPU(GPURenderer renderer)
       g_gpu = GPU::CreateHardwareVulkanRenderer();
       break;
 
-#ifdef _WIN32
-    case GPURenderer::HardwareD3D11:
-      g_gpu = GPU::CreateHardwareD3D11Renderer();
-      break;
-#ifdef USE_D3D12
-    case GPURenderer::HardwareD3D12:
-      g_gpu = GPU::CreateHardwareD3D12Renderer();
-      break;
-#endif
-#endif
-
     case GPURenderer::Software:
     default:
       g_gpu = GPU::CreateSoftwareRenderer();
@@ -1323,11 +1307,7 @@ void DoRunFrame()
     switch (g_settings.cpu_execution_mode)
     {
       case CPUExecutionMode::Recompiler:
-#ifdef WITH_RECOMPILER
         CPU::CodeCache::ExecuteRecompiler();
-#else
-        CPU::CodeCache::Execute();
-#endif
         break;
 
       case CPUExecutionMode::CachedInterpreter:
@@ -1725,38 +1705,6 @@ bool InjectEXEFromBuffer(const void* buffer, uint32_t buffer_size, bool patch_bi
 
   return true;
 }
-
-#if 0
-// currently not used until EXP1 is implemented
-
-bool SetExpansionROM(const char* filename)
-{
-  RFILE* fp = FileSystem::OpenRFile(filename, "rb");
-  if (!fp)
-  {
-    Log_ErrorPrintf("Failed to open '%s'", filename);
-    return false;
-  }
-
-  rfseek(fp, 0, SEEK_END);
-  const uint32_t size = static_cast<uint32_t>(rftell(fp));
-  rfseek(fp, 0, SEEK_SET);
-
-  std::vector<uint8_t> data(size);
-  if (rfread(data.data(), size, 1, fp) != 1)
-  {
-    Log_ErrorPrintf("Failed to read ROM data from '%s'", filename);
-    rfclose(fp);
-    return false;
-  }
-
-  rfclose(fp);
-
-  Log_InfoPrintf("Loaded expansion ROM from '%s': %u bytes", filename, size);
-  Bus::SetExpansionROM(std::move(data));
-  return true;
-}
-#endif
 
 Controller* GetController(uint32_t slot)
 {

@@ -1,10 +1,10 @@
-#include "cheats.h"
-#include "bus.h"
-#include "common/log.h"
-#include "controller.h"
-#include "cpu_code_cache.h"
-#include "cpu_core.h"
-#include "system.h"
+#include "core/system/cheats.h"
+#include "common/util/log.h"
+#include "core/cpu/cpu_code_cache.h"
+#include "core/cpu/cpu_core.h"
+#include "core/input/controller.h"
+#include "core/system/bus.h"
+#include "core/system/system.h"
 #include <cstring>
 #include <type_traits>
 Log_SetChannel(Cheats);

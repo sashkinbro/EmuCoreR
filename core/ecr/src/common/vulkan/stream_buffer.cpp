@@ -3,10 +3,10 @@
 // Licensed under GPLv2+
 // Refer to the LICENSE file included.
 
-#include "stream_buffer.h"
-#include "../align.h"
-#include "context.h"
-#include "util.h"
+#include "common/vulkan/stream_buffer.h"
+#include "common/util/align.h"
+#include "common/vulkan/context.h"
+#include "common/vulkan/util.h"
 
 namespace Vulkan {
 

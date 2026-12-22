@@ -1,7 +1,7 @@
-#include "program.h"
-#include "../byte_stream.h"
-#include "../log.h"
-#include "../string_util.h"
+#include "common/gl/program.h"
+#include "common/io/byte_stream.h"
+#include "common/util/log.h"
+#include "common/util/string_util.h"
 #include <array>
 Log_SetChannel(GL);
 

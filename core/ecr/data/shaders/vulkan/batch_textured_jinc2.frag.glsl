@@ -4,7 +4,7 @@
 // structural cube as the Bilinear family (UV_LIMITS implicit, BINALPHA
 // per-call spec const, PGXP_DEPTH routed via u_pgxp_depth).
 //
-// 3 (interp) x 2 (persp) x 2 (dual) = 12 blobs. Spec constants are
+// 3 (interp) x 2 (dual) = 6 blobs. Spec constants are
 // identical to the Bilinear template; the FilteredSampleFromVRAM body
 // is the only difference, lifted from gpu_hw_shadergen.cpp lines
 // ~229-374 for JINC2 / JINC2BinAlpha.
@@ -30,12 +30,6 @@ layout(constant_id = 110) const bool BINALPHA                      = false;
 #  define INTERP
 #endif
 
-#if defined(NOPERSP)
-#  define COLOR_INTERP noperspective INTERP
-#else
-#  define COLOR_INTERP INTERP
-#endif
-
 layout(std140, set = 0, binding = 0) uniform BatchUBOData {
   uvec2 u_texture_window_and;
   uvec2 u_texture_window_or;
@@ -54,7 +48,7 @@ layout(std140, set = 0, binding = 0) uniform BatchUBOData {
 layout(set = 0, binding = 1) uniform sampler2D samp0;
 
 layout(location = 0) in VertexData {
-  COLOR_INTERP vec4  v_col0;
+  INTERP vec4  v_col0;
   INTERP       vec2  v_tex0;
   flat         uvec4 v_texpage;
   flat         vec4  v_uv_limits;

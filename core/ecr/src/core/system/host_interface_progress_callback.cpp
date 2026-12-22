@@ -1,5 +1,5 @@
-#include "host_interface_progress_callback.h"
-#include "common/log.h"
+#include "core/system/host_interface_progress_callback.h"
+#include "common/util/log.h"
 Log_SetChannel(HostInterfaceProgressCallback);
 
 HostInterfaceProgressCallback::HostInterfaceProgressCallback() : BaseProgressCallback() {}

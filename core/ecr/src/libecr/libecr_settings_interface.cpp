@@ -1,6 +1,6 @@
-#include "libecr_settings_interface.h"
-#include "common/string_util.h"
-#include "core/host_interface.h"
+#include "libecr/libecr_settings_interface.h"
+#include "common/util/string_util.h"
+#include "core/system/host_interface.h"
 #include <type_traits>
 
 template<typename T, typename DefaultValueType>

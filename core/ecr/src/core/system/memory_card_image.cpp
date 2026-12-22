@@ -1,14 +1,12 @@
-#include "memory_card_image.h"
-#include "common/byte_stream.h"
-#include "common/file_system.h"
-#include "common/state_wrapper.h"
-#include "common/string_util.h"
-#include "host_interface.h"
-#include "system.h"
+#include "core/system/memory_card_image.h"
+#include "common/io/byte_stream.h"
+#include "common/io/file_system.h"
+#include "common/io/state_wrapper.h"
+#include "common/util/string_util.h"
+#include "core/system/host_interface.h"
+#include "core/system/system.h"
 #include <algorithm>
-#include <cstdio>
 #include <cstring>
-#include <optional>
 
 #include <file/file_path.h>
 

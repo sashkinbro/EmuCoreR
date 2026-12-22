@@ -4,10 +4,9 @@
 // Refer to the LICENSE file included.
 
 #pragma once
-#include "../types.h"
+#include "common/types.h"
 #include "vulkan_loader.h"
 #include <algorithm>
-#include <memory>
 
 namespace Vulkan {
 class Texture

@@ -8,7 +8,7 @@
 #include <retro_inline.h>
 
 #ifndef HAVE_NO_LANGEXTRA
-#include "libecr_core_options_intl.h"
+#include "libecr/libecr_core_options_intl.h"
 #endif
 
 /*
@@ -299,12 +299,6 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    "enhancement",
    {
      {"Auto", "Hardware (Auto)"},
-#ifdef WIN32
-     {"D3D11", "Hardware (D3D11)"},
-#ifdef USE_D3D12
-     {"D3D12", "Hardware (D3D12)"},
-#endif
-#endif
      {"OpenGL", "Hardware (OpenGL)"},
      {"Vulkan", "Hardware (Vulkan)"},
      {"Software", "Software"},
@@ -2024,16 +2018,10 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    {
      {"Disabled", "Disabled (Slower)"},
      {"LUT", "LUT (Faster)"},
-#if defined(CPU_X64) || defined(CPU_AARCH64)
      {"MMap", "MMap (Hardware, Faster, 64-Bit Only)"},
-#endif
      {NULL, NULL},
    },
-#if defined(CPU_X64) || defined(CPU_AARCH64)
     "MMap"
-#else
-    "LUT"
-#endif
   },
   {"ecr_CPU_FastmemRewrite",
    "CPU Recompiler Fast Memory Access Rewrite",
@@ -2052,7 +2040,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    "Enable VRAM Write Texture Replacement",
    NULL,
    "Replace 'VRAM write textures' with DuckStation-formatted texture packs from the 'ecr/textures' folder inside "
-   "the frontend's system directory. This only works with the Vulkan and D3D11 (where available) renderers.",
+   "the frontend's system directory. This only works with the hardware renderers.",
    NULL,
    "advanced",
    {

@@ -1,9 +1,8 @@
-#include "negcon_rumble.h"
-#include "common/state_wrapper.h"
-#include "common/string_util.h"
-#include "host_interface.h"
-#include "settings.h"
-#include "system.h"
+#include "core/input/negcon_rumble.h"
+#include "common/io/state_wrapper.h"
+#include "core/system/host_interface.h"
+#include "core/system/settings.h"
+#include "core/system/system.h"
 #include <cmath>
 
 NeGconRumble::NeGconRumble(uint32_t index) : m_index(index)

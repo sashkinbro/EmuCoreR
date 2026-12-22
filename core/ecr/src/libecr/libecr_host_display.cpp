@@ -1,10 +1,8 @@
-#include "libecr_host_display.h"
-#include "common/align.h"
-#include "core/host_interface.h"
-#include <array>
+#include "libecr/libecr_host_display.h"
+#include "common/util/align.h"
+#include "core/system/host_interface.h"
 #include <cstring>
 #include <libretro.h>
-#include <tuple>
 static retro_pixel_format GetRetroPixelFormat(HostDisplayPixelFormat format)
 {
   switch (format)

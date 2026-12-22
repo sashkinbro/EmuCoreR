@@ -1,9 +1,9 @@
-#include "sio.h"
-#include "common/state_wrapper.h"
-#include "controller.h"
-#include "host_interface.h"
-#include "interrupt_controller.h"
-#include "memory_card.h"
+#include "core/system/sio.h"
+#include "common/io/state_wrapper.h"
+#include "core/input/controller.h"
+#include "core/system/host_interface.h"
+#include "core/system/interrupt_controller.h"
+#include "core/system/memory_card.h"
 
 SIO g_sio;
 

@@ -1,17 +1,17 @@
-#include "gpu.h"
-#include "bus.h"
-#include "common/heap_array.h"
-#include "common/state_wrapper.h"
-#include "common/string_util.h"
-#include "dma.h"
-#include "host_display.h"
-#include "host_interface.h"
-#include "interrupt_controller.h"
-#include "pgxp.h"
-#include "settings.h"
-#include "system.h"
-#include "texture_replacements.h"
-#include "timers.h"
+#include "core/gpu/gpu.h"
+#include "common/io/state_wrapper.h"
+#include "common/util/heap_array.h"
+#include "common/util/string_util.h"
+#include "core/cpu/pgxp.h"
+#include "core/gpu/texture_replacements.h"
+#include "core/system/bus.h"
+#include "core/system/dma.h"
+#include "core/system/host_display.h"
+#include "core/system/host_interface.h"
+#include "core/system/interrupt_controller.h"
+#include "core/system/settings.h"
+#include "core/system/system.h"
+#include "core/system/timers.h"
 #include <cmath>
 #include <cstring>
 std::unique_ptr<GPU> g_gpu;
@@ -1434,7 +1434,6 @@ void GPU::BumpVRAMPageRevisions(uint32_t left, uint32_t right, uint32_t top, uin
 
 void GPU::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color)
 {
-  IncrementVRAMGeneration();
   BumpVRAMPageRevisions(x, x + width, y, y + height);
 
   const uint16_t color16 = VRAMRGBA8888ToRGBA5551(color);
@@ -1484,7 +1483,6 @@ void GPU::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint
 
 void GPU::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask)
 {
-  IncrementVRAMGeneration();
   BumpVRAMPageRevisions(x, x + width, y, y + height);
 
   // Let the replacement manager remember this upload so texupload-*
@@ -1528,7 +1526,6 @@ void GPU::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, co
 
 void GPU::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height)
 {
-  IncrementVRAMGeneration();
   BumpVRAMPageRevisions(dst_x, dst_x + width, dst_y, dst_y + height);
 
   // Break up oversized copies. This behavior has not been verified on console.

@@ -1,8 +1,8 @@
-#include "debug_stats.h"
+#include "core/system/debug_stats.h"
 
 #ifndef NDEBUG
 
-#include "common/log.h"
+#include "common/util/log.h"
 #include <array>
 #include <string>
 Log_SetChannel(DebugStats);

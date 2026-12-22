@@ -1,11 +1,11 @@
-#include "pad.h"
-#include "common/state_wrapper.h"
-#include "controller.h"
-#include "host_interface.h"
-#include "interrupt_controller.h"
-#include "memory_card.h"
-#include "multitap.h"
-#include "system.h"
+#include "core/input/pad.h"
+#include "common/io/state_wrapper.h"
+#include "core/input/controller.h"
+#include "core/input/multitap.h"
+#include "core/system/host_interface.h"
+#include "core/system/interrupt_controller.h"
+#include "core/system/memory_card.h"
+#include "core/system/system.h"
 
 Pad g_pad;
 

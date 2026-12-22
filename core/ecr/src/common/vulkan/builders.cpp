@@ -1,6 +1,5 @@
-#include "builders.h"
-#include "util.h"
-#include <cstring>
+#include "common/vulkan/builders.h"
+#include "common/vulkan/util.h"
 #include <limits>
 
 namespace Vulkan {
@@ -581,14 +580,6 @@ void BufferViewBuilder::Set(VkBuffer buffer, VkFormat format, uint32_t offset, u
   m_ci.range = size;
 }
 
-void SpecConstants::Clear()
-{
-  m_entries = {};
-  m_data = {};
-  m_count = 0;
-  m_info = {};
-}
-
 void SpecConstants::Add(uint32_t constant_id, uint32_t bits)
 {
   if (m_count >= MAX_ENTRIES)
@@ -617,20 +608,6 @@ void SpecConstants::AddBool(uint32_t constant_id, bool value)
 void SpecConstants::AddUInt(uint32_t constant_id, uint32_t value)
 {
   Add(constant_id, value);
-}
-
-void SpecConstants::AddInt(uint32_t constant_id, int32_t value)
-{
-  uint32_t bits;
-  std::memcpy(&bits, &value, sizeof(bits));
-  Add(constant_id, bits);
-}
-
-void SpecConstants::AddFloat(uint32_t constant_id, float value)
-{
-  uint32_t bits;
-  std::memcpy(&bits, &value, sizeof(bits));
-  Add(constant_id, bits);
 }
 
 const VkSpecializationInfo* SpecConstants::GetInfo()

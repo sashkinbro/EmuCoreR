@@ -1,15 +1,15 @@
-#include "cpu_core.h"
-#include "bus.h"
-#include "common/align.h"
-#include "common/state_wrapper.h"
-#include "cpu_core_private.h"
-#include "cpu_recompiler_thunks.h"
-#include "gte.h"
-#include "host_interface.h"
-#include "pgxp.h"
-#include "settings.h"
-#include "system.h"
-#include "timing_event.h"
+#include "core/cpu/cpu_core.h"
+#include "common/io/state_wrapper.h"
+#include "common/util/align.h"
+#include "core/cpu/cpu_core_private.h"
+#include "core/cpu/gte.h"
+#include "core/cpu/pgxp.h"
+#include "core/cpu/recompiler/cpu_recompiler_thunks.h"
+#include "core/system/bus.h"
+#include "core/system/host_interface.h"
+#include "core/system/settings.h"
+#include "core/system/system.h"
+#include "core/system/timing_event.h"
 
 namespace CPU {
 
@@ -1490,7 +1490,6 @@ static void ExecuteImpl()
       {
         Cop0ExecutionBreakpointCheck();
 
-	// continue is measurably faster than break on msvc for some reason
         if (BreakpointCheck())
           continue;
       }

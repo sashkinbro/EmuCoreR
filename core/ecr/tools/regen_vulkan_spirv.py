@@ -58,16 +58,9 @@ def _batch_vs_variants():
         ("centroid", ["INTERP_CENTROID"]),
         ("sample",   ["INTERP_SAMPLE"]),
     ]
-    # Color perspective: standard / noperspective.
-    persp_axes = [
-        ("persp",   []),
-        ("noperp",  ["NOPERSP"]),
-    ]
     for a_name, a_defs in attr_axes:
         for i_name, i_defs in interp_axes:
-            for p_name, p_defs in persp_axes:
-                suffix = f"{a_name}_{i_name}_{p_name}"
-                out.append((suffix, a_defs + i_defs + p_defs))
+            out.append((f"{a_name}_{i_name}_persp", a_defs + i_defs))
     return out
 
 
@@ -80,11 +73,6 @@ def _batch_fs_untextured_variants():
         ("centroid", ["INTERP_CENTROID"]),
         ("sample",   ["INTERP_SAMPLE"]),
     ]
-    # Color perspective: standard / noperspective. MUST match batch VS.
-    persp_axes = [
-        ("persp",   []),
-        ("noperp",  ["NOPERSP"]),
-    ]
     # Dual-source colour output: 1 attachment vs 2 (location 0
     # index 0/1). Pipeline blend state references SRC1_* or it does
     # not - per-call decision driven by transparency_mode AND
@@ -93,15 +81,13 @@ def _batch_fs_untextured_variants():
         ("nodual",  []),
         ("dual",    ["DUAL_SOURCE"]),
     ]
-    # PGXP_DEPTH used to be a fourth axis (gating gl_FragDepth
+    # PGXP_DEPTH used to be an axis (gating gl_FragDepth
     # declaration) - collapsed to a runtime branch on the u_pgxp_depth
     # cbuffer scalar so the FS body unconditionally writes
     # gl_FragDepth with a ternary on u_pgxp_depth.
     for i_name, i_defs in interp_axes:
-        for p_name, p_defs in persp_axes:
-            for d_name, d_defs in dual_axes:
-                suffix = f"{i_name}_{p_name}_{d_name}"
-                out.append((suffix, i_defs + p_defs + d_defs))
+        for d_name, d_defs in dual_axes:
+            out.append((f"{i_name}_persp_{d_name}", i_defs + d_defs))
     return out
 
 
@@ -112,12 +98,11 @@ def _batch_fs_textured_nearest_variants():
         ("centroid", ["INTERP_CENTROID"]),
         ("sample",   ["INTERP_SAMPLE"]),
     ]
-    persp_axes = [("persp", []), ("noperp", ["NOPERSP"])]
     dual_axes  = [("nodual", []), ("dual", ["DUAL_SOURCE"])]
     # CACHED_PAGES selects the hardware page-cache sampling path: binding 1
     # holds a decoded 256x256 page texture instead of the VRAM atlas.
     cache_axes = [("", []), ("cached_", ["CACHED_PAGES"])]
-    # UV_LIMITS used to be a fifth axis here, PGXP_DEPTH a fourth.
+    # UV_LIMITS and PGXP_DEPTH used to be axes here.
     # Both have been collapsed to runtime branches on the
     # u_uv_limits / u_pgxp_depth cbuffer scalars - v_uv_limits is
     # always declared (the batch VS always emits it when textured)
@@ -125,10 +110,8 @@ def _batch_fs_textured_nearest_variants():
     # into parity shape with the Bilinear / JINC2 / xBR families.
     for c_name, c_defs in cache_axes:
         for i_name, i_defs in interp_axes:
-            for p_name, p_defs in persp_axes:
-                for d_name, d_defs in dual_axes:
-                    suffix = f"{c_name}{i_name}_{p_name}_{d_name}"
-                    out.append((suffix, c_defs + i_defs + p_defs + d_defs))
+            for d_name, d_defs in dual_axes:
+                out.append((f"{c_name}{i_name}_persp_{d_name}", c_defs + i_defs + d_defs))
     return out
 
 
@@ -136,9 +119,9 @@ def _batch_fs_textured_filter_variants():
     """Shared structural cube for non-Nearest filter templates.
 
     UV_LIMITS is implicit (ShouldUseUVLimits() forces it true for any
-    non-Nearest filter); PGXP_DEPTH used to be a fourth axis but has
+    non-Nearest filter); PGXP_DEPTH used to be an axis but has
     been collapsed to a runtime branch on u_pgxp_depth. Cube
-    collapses to 3 x 2 x 2 = 12 blobs.
+    collapses to 3 x 2 = 6 blobs.
     """
     out = []
     interp_axes = [
@@ -146,13 +129,10 @@ def _batch_fs_textured_filter_variants():
         ("centroid", ["INTERP_CENTROID"]),
         ("sample",   ["INTERP_SAMPLE"]),
     ]
-    persp_axes = [("persp", []), ("noperp", ["NOPERSP"])]
     dual_axes  = [("nodual", []), ("dual", ["DUAL_SOURCE"])]
     for i_name, i_defs in interp_axes:
-        for p_name, p_defs in persp_axes:
-            for d_name, d_defs in dual_axes:
-                suffix = f"{i_name}_{p_name}_{d_name}"
-                out.append((suffix, i_defs + p_defs + d_defs))
+        for d_name, d_defs in dual_axes:
+            out.append((f"{i_name}_persp_{d_name}", i_defs + d_defs))
     return out
 
 

@@ -1,8 +1,8 @@
-#include "timing_event.h"
-#include "common/state_wrapper.h"
-#include "cpu_core.h"
-#include "cpu_core_private.h"
-#include "system.h"
+#include "core/system/timing_event.h"
+#include "common/io/state_wrapper.h"
+#include "core/cpu/cpu_core.h"
+#include "core/cpu/cpu_core_private.h"
+#include "core/system/system.h"
 #include <limits>
 
 namespace TimingEvents {
@@ -439,17 +439,6 @@ void TimingEvent::SetPeriodAndSchedule(TickCount ticks)
   SetPeriod(ticks);
   SetInterval(ticks);
   Schedule(ticks);
-}
-
-void TimingEvent::Reset()
-{
-  if (!m_active)
-    return;
-
-  m_downcount = m_interval;
-  m_time_since_last_run = 0;
-  if (TimingEvents::s_current_event != this)
-    TimingEvents::SortEvent(this);
 }
 
 void TimingEvent::InvokeEarly(bool force /* = false */)

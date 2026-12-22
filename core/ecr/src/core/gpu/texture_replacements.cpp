@@ -1,21 +1,15 @@
-#include "texture_replacements.h"
-#include "common/file_system.h"
-#include "common/log.h"
-#include "common/platform.h"
-#include "common/state_wrapper.h"
-#include "common/string_util.h"
-#include "common/timer.h"
-#include "core/host_interface.h"
-#include "gpu.h"
-#include "host_interface.h"
-#include "settings.h"
+#include "core/gpu/texture_replacements.h"
+#include "common/io/file_system.h"
+#include "common/io/state_wrapper.h"
+#include "common/util/log.h"
+#include "common/util/string_util.h"
+#include "common/util/timer.h"
+#include "core/gpu/gpu.h"
+#include "core/system/host_interface.h"
+#include "core/system/settings.h"
 #include "xxhash.h"
-#if defined(CPU_X86) || defined(CPU_X64)
-#include "xxh_x86dispatch.h"
-#endif
 #include <algorithm>
 #include <cmath>
-#include <cinttypes>
 #include <cstring>
 #include <file/file_path.h>
 #include <iterator>
@@ -70,11 +64,6 @@ static std::string GetTextureReplacementsPathOverride()
 {
   std::lock_guard<std::mutex> lock(s_texture_path_override_mutex);
   return s_texture_path_override;
-}
-
-std::string TextureReplacementHash::ToString() const
-{
-  return StringUtil::StdStringFromFormat("%" PRIx64 "%" PRIx64, high, low);
 }
 
 bool TextureReplacementHash::ParseString(const std::string_view& sv)
@@ -459,11 +448,6 @@ bool TextureReplacements::ParseReplacementFilename(const std::string& filename,
 {
   const char* extension = std::strrchr(filename.c_str(), '.');
   const char* title = std::strrchr(filename.c_str(), '/');
-#ifdef _WIN32
-  const char* title2 = std::strrchr(filename.c_str(), '\\');
-  if (title2 && (!title || title2 > title))
-    title = title2;
-#endif
 
   if (!title || !extension)
     return false;

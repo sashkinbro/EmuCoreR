@@ -1,45 +1,40 @@
-#include "core/host_interface.h"
-#include "common/byte_stream.h"
-#include "common/cd_image.h"
-#include "common/error.h"
-#include "common/file_system.h"
-#include "common/log.h"
-#include "common/make_array.h"
-#include "common/platform.h"
-#include "common/string_util.h"
-#include "core/analog_controller.h"
-#include "core/analog_joystick.h"
-#include "core/bus.h"
-#include "core/cdrom.h"
-#include "core/cheats.h"
-#include "core/digital_controller.h"
-#include "core/gpu.h"
-#include "core/gpu_backend.h"
-#include "core/namco_guncon.h"
-#include "core/negcon.h"
-#include "core/negcon_rumble.h"
-#include "core/pad.h"
-#include "core/playstation_mouse.h"
-#include "core/system.h"
-#include "core/texture_replacements.h"
-#include "libecr_audio_stream.h"
-#include "libecr_game_settings.h"
-#include "libecr_host_display.h"
-#include "core/gpu_hw_opengl.h"
-#include "libecr_settings_interface.h"
-#include "core/gpu_hw_vulkan.h"
-#include "version.h"
+#include "common/cd_image/cd_image.h"
+#include "common/io/byte_stream.h"
+#include "common/io/file_system.h"
+#include "common/util/error.h"
+#include "common/util/log.h"
+#include "common/util/make_array.h"
+#include "common/util/string_util.h"
+#include "core/cdrom/cdrom.h"
+#include "core/gpu/gpu.h"
+#include "core/gpu/gpu_backend.h"
+#include "core/gpu/hw/gpu_hw_opengl.h"
+#include "core/gpu/hw/gpu_hw_vulkan.h"
+#include "core/gpu/texture_replacements.h"
+#include "core/input/analog_controller.h"
+#include "core/input/analog_joystick.h"
+#include "core/input/digital_controller.h"
+#include "core/input/namco_guncon.h"
+#include "core/input/negcon.h"
+#include "core/input/negcon_rumble.h"
+#include "core/input/pad.h"
+#include "core/input/playstation_mouse.h"
+#include "core/system/bus.h"
+#include "core/system/cheats.h"
+#include "core/system/host_interface.h"
+#include "core/system/system.h"
+#include "libecr/libecr_audio_stream.h"
+#include "libecr/libecr_game_settings.h"
+#include "libecr/libecr_host_display.h"
+#include "libecr/libecr_settings_interface.h"
 #include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <memory>
-#include <tuple>
 #include <utility>
 
-#if defined(__ANDROID__)
 #include <unistd.h>
-#endif
 
 #include <compat/strl.h>
 #include <file/file_path.h>
@@ -141,7 +136,6 @@ extern "C" __attribute__((visibility("default"))) const char* EmuCoreRGetDiscGam
 extern "C" __attribute__((visibility("default"))) const char* EmuCoreRGetDiscGameCodeFromFd(
   int fd)
 {
-#if defined(__ANDROID__)
   char proc_path[64];
   std::snprintf(proc_path, sizeof(proc_path), "/proc/self/fd/%d", fd);
 
@@ -152,10 +146,6 @@ extern "C" __attribute__((visibility("default"))) const char* EmuCoreRGetDiscGam
 
   target[length] = '\0';
   return EmuCoreRGetDiscGameCode(target);
-#else
-  (void)fd;
-  return nullptr;
-#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -319,13 +309,6 @@ extern "C" __attribute__((visibility("default"))) void EmuCoreRDiscReaderClose(v
   delete static_cast<EmuCoreRDiscReaderHandle*>(handle);
 }
 
-#ifdef WIN32
-#include "core/gpu_hw_d3d11.h"
-#ifdef USE_D3D12
-#include "core/gpu_hw_d3d12.h"
-#endif
-#endif
-
 RETRO_API unsigned retro_api_version(void)
 {
   return RETRO_API_VERSION;
@@ -345,18 +328,13 @@ RETRO_API void retro_get_system_info(struct retro_system_info* info)
 {
   std::memset(info, 0, sizeof(*info));
 
-#if defined(_DEBUGFAST)
-  info->library_name = "ECR DebugFast";
-#elif defined(_DEBUG)
+#if defined(_DEBUG)
   info->library_name = "ECR Debug";
 #else
   info->library_name = "ECR";
 #endif
 
-#ifndef GIT_VERSION
-#define GIT_VERSION "undefined"
-#endif
-  info->library_version = "1.0.1 " GIT_VERSION;
+  info->library_version = "1.0.1 ";
   info->valid_extensions = "exe|psexe|cue|bin|img|iso|chd|pbp|ecm|mds|psf|m3u";
   info->need_fullpath = true;
   info->block_extract = false;
@@ -546,7 +524,7 @@ HostInterface::~HostInterface()
   g_host_interface = nullptr;
 }
 
-#include "libecr_core_options.h"
+#include "libecr/libecr_core_options.h"
 
 void HostInterface::retro_set_environment()
 {
@@ -2277,15 +2255,6 @@ static std::optional<GPURenderer> RetroHwContextToRenderer(retro_hw_context_type
     case RETRO_HW_CONTEXT_VULKAN:
       return GPURenderer::HardwareVulkan;
 
-#ifdef WIN32
-    case RETRO_HW_CONTEXT_D3D11:
-      return GPURenderer::HardwareD3D11;
-#ifdef USE_D3D12
-    case RETRO_HW_CONTEXT_D3D12:
-      return GPURenderer::HardwareD3D12;
-#endif
-#endif
-
     default:
       return std::nullopt;
   }
@@ -2301,15 +2270,6 @@ static std::optional<GPURenderer> RenderAPIToRenderer(HostDisplay::RenderAPI api
 
     case HostDisplay::RenderAPI::Vulkan:
       return GPURenderer::HardwareVulkan;
-
-#ifdef WIN32
-    case HostDisplay::RenderAPI::D3D11:
-      return GPURenderer::HardwareD3D11;
-#ifdef USE_D3D12
-    case HostDisplay::RenderAPI::D3D12:
-      return GPURenderer::HardwareD3D12;
-#endif
-#endif
 
     default:
       return std::nullopt;
@@ -2354,17 +2314,6 @@ bool HostInterface::RequestHardwareRendererContext()
 
   switch (renderer)
   {
-#ifdef WIN32
-    case GPURenderer::HardwareD3D11:
-      m_hw_render_callback_valid = LibecrD3D11HostDisplay::RequestHardwareRendererContext(&m_hw_render_callback);
-      break;
-#ifdef USE_D3D12
-    case GPURenderer::HardwareD3D12:
-      m_hw_render_callback_valid = LibecrD3D12HostDisplay::RequestHardwareRendererContext(&m_hw_render_callback);
-      break;
-#endif
-#endif
-
     case GPURenderer::HardwareVulkan:
       m_hw_render_callback_valid = LibecrVulkanHostDisplay::RequestHardwareRendererContext(&m_hw_render_callback);
       break;
@@ -2439,17 +2388,6 @@ void HostInterface::SwitchToHardwareRenderer()
       case GPURenderer::HardwareVulkan:
         display = std::make_unique<LibecrVulkanHostDisplay>();
         break;
-
-#ifdef WIN32
-      case GPURenderer::HardwareD3D11:
-        display = std::make_unique<LibecrD3D11HostDisplay>();
-        break;
-#ifdef USE_D3D12
-      case GPURenderer::HardwareD3D12:
-        display = std::make_unique<LibecrD3D12HostDisplay>();
-        break;
-#endif
-#endif
 
       default:
         Log_ErrorPrintf("Unhandled renderer '%s'", Settings::GetRendererName(renderer.value()));
@@ -2612,11 +2550,7 @@ unsigned HostInterface::DiskControlGetNumImages()
 
 bool HostInterface::DiskControlReplaceImageIndex(unsigned index, const retro_game_info* info)
 {
-#ifdef _MSC_VER
-#define CASE_COMPARE _stricmp
-#else
 #define CASE_COMPARE strcasecmp
-#endif
 
   if (System::IsShutdown() ||
       System::HasMedia() ||

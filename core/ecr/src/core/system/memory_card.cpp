@@ -1,12 +1,10 @@
-#include "memory_card.h"
-#include "common/byte_stream.h"
-#include "common/file_system.h"
-#include "common/log.h"
-#include "common/state_wrapper.h"
-#include "common/string_util.h"
-#include "host_interface.h"
-#include "system.h"
-#include <cstdio>
+#include "core/system/memory_card.h"
+#include "common/io/file_system.h"
+#include "common/io/state_wrapper.h"
+#include "common/util/log.h"
+#include "common/util/string_util.h"
+#include "core/system/host_interface.h"
+#include "core/system/system.h"
 Log_SetChannel(MemoryCard);
 
 MemoryCard::MemoryCard()

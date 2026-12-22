@@ -1,15 +1,13 @@
 #pragma once
-#include "../file_system.h"
-#include "../hash_combine.h"
-#include "../types.h"
-#include "program.h"
-#include <cstdio>
+#include "common/gl/program.h"
+#include "common/io/file_system.h"
+#include "common/types.h"
+#include "common/util/hash_combine.h"
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <vector>
 
 namespace GL {
 
@@ -27,8 +25,7 @@ public:
   // this instance. Used by the lazy-compile path in GPU_HW_OpenGL
   // to avoid re-reading the same on-disk index on UpdateSettings
   // round-trips through CompilePrograms, which would both leak
-  // file handles and double-count m_index entries. Mirrors the
-  // equivalent accessor on D3D11::ShaderCache and D3D12::ShaderCache.
+  // file handles and double-count m_index entries.
   bool IsOpen() const { return m_index_file != nullptr; }
 
   std::optional<Program> GetProgram(const std::string_view vertex_shader, const std::string_view geometry_shader,

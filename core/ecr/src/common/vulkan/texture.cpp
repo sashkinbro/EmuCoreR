@@ -3,9 +3,9 @@
 // Licensed under GPLv2+
 // Refer to the LICENSE file included.
 
-#include "texture.h"
-#include "context.h"
-#include "util.h"
+#include "common/vulkan/texture.h"
+#include "common/vulkan/context.h"
+#include "common/vulkan/util.h"
 #include <algorithm>
 
 namespace Vulkan {

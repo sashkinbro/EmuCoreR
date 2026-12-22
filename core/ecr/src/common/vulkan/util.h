@@ -5,18 +5,14 @@
 
 #pragma once
 
-#include "../string.h"
-#include "../types.h"
+#include "common/types.h"
+#include "common/util/string.h"
 #include "vulkan_loader.h"
-#include <algorithm>
-#include <array>
-#include <cstdarg>
 namespace Vulkan {
 namespace Util {
 
 bool IsDepthFormat(VkFormat format);
 uint32_t GetTexelSize(VkFormat format);
-uint32_t GetBlockSize(VkFormat format);
 
 // Safe destroy helpers
 void SafeDestroyFramebuffer(VkFramebuffer& fb);

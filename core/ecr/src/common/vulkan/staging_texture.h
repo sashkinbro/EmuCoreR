@@ -4,8 +4,8 @@
 // Refer to the LICENSE file included.
 
 #pragma once
-#include "staging_buffer.h"
-#include "texture.h"
+#include "common/vulkan/staging_buffer.h"
+#include "common/vulkan/texture.h"
 
 namespace Vulkan {
 

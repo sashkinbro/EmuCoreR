@@ -3,9 +3,9 @@
 // Licensed under GPLv2+
 // Refer to the LICENSE file included.
 
-#include "staging_buffer.h"
-#include "context.h"
-#include "util.h"
+#include "common/vulkan/staging_buffer.h"
+#include "common/vulkan/context.h"
+#include "common/vulkan/util.h"
 
 namespace Vulkan {
 StagingBuffer::StagingBuffer() = default;

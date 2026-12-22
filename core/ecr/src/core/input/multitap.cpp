@@ -1,9 +1,9 @@
-#include "multitap.h"
-#include "common/state_wrapper.h"
+#include "core/input/multitap.h"
+#include "common/io/state_wrapper.h"
 #include "common/types.h"
-#include "controller.h"
-#include "memory_card.h"
-#include "pad.h"
+#include "core/input/controller.h"
+#include "core/input/pad.h"
+#include "core/system/memory_card.h"
 
 Multitap::Multitap()
 {

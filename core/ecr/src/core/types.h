@@ -54,10 +54,6 @@ enum class PGXPMode : uint8_t
 
 enum class GPURenderer : uint8_t
 {
-#ifdef _WIN32
-  HardwareD3D11,
-  HardwareD3D12,
-#endif
   HardwareVulkan,
   HardwareOpenGL,
   Software,
@@ -96,7 +92,7 @@ enum class GPUDitheringMode : uint8_t
 };
 
 // Controls when batch fragment shaders / PSOs are built. There are
-// 144 batch fragment shader permutations on D3D11 / OpenGL and up to
+// 144 batch fragment shader permutations on OpenGL and up to
 // 2160 PSO permutations on Vulkan, but most games only ever dispatch a
 // small subset of them at runtime. The historical behaviour was to
 // compile the entire matrix at GPU init - which is what 'Enabled' does
@@ -111,7 +107,7 @@ enum class GPUDitheringMode : uint8_t
 //     latency; useful on low-end hardware and for users who don't use
 //     the heavier filters (JINC2/xBR/Bilinear).
 //   - Enabled: the historical behaviour. CompileShaders walks the full
-//     matrix synchronously at GPU init. RetroArch is blocked the whole
+//     matrix synchronously at GPU init. The frontend is blocked the whole
 //     time. After that there are no per-draw hitches at all. Useful
 //     for benchmarking and for users who want a single up-front cost.
 //   - Lazy: compile on a background thread while gameplay starts
@@ -220,11 +216,7 @@ enum class SaveStateCompressionMode : uint8_t
 // baked into fastmem and the code cache at compile time, so EmuCoreR compiles the core
 // twice and loads the variant that matches the runtime page size.
 #ifndef ECR_HOST_PAGE_SIZE
-#ifdef SWANSTATION_HOST_PAGE_SIZE
-#define ECR_HOST_PAGE_SIZE SWANSTATION_HOST_PAGE_SIZE
-#else
 #define ECR_HOST_PAGE_SIZE 4096
 #endif
-#endif
 
-inline constexpr size_t HOST_PAGE_SIZE = ECR_HOST_PAGE_SIZE, HOST_PAGE_OFFSET_MASK = HOST_PAGE_SIZE - 1;
+inline constexpr size_t HOST_PAGE_SIZE = ECR_HOST_PAGE_SIZE;

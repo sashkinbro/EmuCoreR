@@ -1,5 +1,5 @@
 #pragma once
-#include "../types.h"
+#include "common/types.h"
 #include <glad.h>
 
 namespace GL {
@@ -28,8 +28,6 @@ public:
 
   void Bind();
   void BindFramebuffer(GLenum target = GL_DRAW_FRAMEBUFFER);
-
-  static void Unbind();
 
   Texture& operator=(const Texture& copy) = delete;
   Texture& operator=(Texture&& moved);

@@ -3,11 +3,10 @@
 // Licensed under GPLv2+
 // Refer to the LICENSE file included.
 
-#include "context.h"
-#include "../log.h"
-#include "../string_util.h"
-#include "../window_info.h"
-#include "util.h"
+#include "common/vulkan/context.h"
+#include "common/util/log.h"
+#include "common/util/window_info.h"
+#include "common/vulkan/util.h"
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -325,7 +324,6 @@ bool Context::CreateCommandBuffers()
 {
   VkResult res;
 
-  uint32_t frame_index = 0;
   for (FrameResources& resources : m_frame_resources)
   {
     resources.needs_fence_wait = false;
@@ -376,7 +374,6 @@ bool Context::CreateCommandBuffers()
       LOG_VULKAN_ERROR(res, "vkCreateDescriptorPool failed: ");
       return false;
     }
-    ++frame_index;
   }
 
   ActivateCommandBuffer(0);

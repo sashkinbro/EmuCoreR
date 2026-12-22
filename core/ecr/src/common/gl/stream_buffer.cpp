@@ -1,7 +1,7 @@
-#include "stream_buffer.h"
-#include "../align.h"
+#include "common/gl/stream_buffer.h"
+#include "common/util/align.h"
 #include <array>
-#include <cstdio>
+#include <vector>
 
 namespace GL {
 

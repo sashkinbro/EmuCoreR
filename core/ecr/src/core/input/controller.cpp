@@ -1,12 +1,12 @@
-#include "controller.h"
-#include "analog_controller.h"
-#include "analog_joystick.h"
-#include "common/state_wrapper.h"
-#include "digital_controller.h"
-#include "namco_guncon.h"
-#include "negcon.h"
-#include "negcon_rumble.h"
-#include "playstation_mouse.h"
+#include "core/input/controller.h"
+#include "common/io/state_wrapper.h"
+#include "core/input/analog_controller.h"
+#include "core/input/analog_joystick.h"
+#include "core/input/digital_controller.h"
+#include "core/input/namco_guncon.h"
+#include "core/input/negcon.h"
+#include "core/input/negcon_rumble.h"
+#include "core/input/playstation_mouse.h"
 
 Controller::Controller() = default;
 

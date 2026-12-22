@@ -1,7 +1,7 @@
-#include "negcon.h"
-#include "common/state_wrapper.h"
-#include "host_interface.h"
-#include "system.h"
+#include "core/input/negcon.h"
+#include "common/io/state_wrapper.h"
+#include "core/system/host_interface.h"
+#include "core/system/system.h"
 #include <array>
 #include <cmath>
 

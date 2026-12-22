@@ -1,4 +1,4 @@
-#include "libcrypt_game_codes.h"
+#include "core/cdrom/libcrypt_game_codes.h"
 
 namespace LibcryptGameList {
 

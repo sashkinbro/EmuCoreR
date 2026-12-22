@@ -1,11 +1,11 @@
-#include "mdec.h"
-#include "common/log.h"
-#include "common/state_wrapper.h"
-#include "cpu_core.h"
-#include "dma.h"
-#include "gpu_types.h"
-#include "interrupt_controller.h"
-#include "system.h"
+#include "core/cdrom/mdec.h"
+#include "common/io/state_wrapper.h"
+#include "common/util/log.h"
+#include "core/cpu/cpu_core.h"
+#include "core/gpu/gpu_types.h"
+#include "core/system/dma.h"
+#include "core/system/interrupt_controller.h"
+#include "core/system/system.h"
 
 #include <cstring>
 Log_SetChannel(MDEC);
@@ -21,7 +21,6 @@ void MDEC::Initialize()
   m_block_copy_out_event = TimingEvents::CreateTimingEvent(
     "MDEC Block Copy Out", 1, 1,
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<MDEC*>(param)->CopyOutBlock(); }, this, false);
-  m_total_blocks_decoded = 0;
   Reset();
 }
 
@@ -388,7 +387,6 @@ bool MDEC::DecodeMonoMacroblock()
 
   ScheduleBlockCopyOut(TICKS_PER_BLOCK * 6);
 
-  m_total_blocks_decoded++;
   return true;
 }
 
@@ -438,8 +436,6 @@ bool MDEC::DecodeColoredMacroblock()
     YUVToRGB_New(0, 8, m_blocks[0], m_blocks[1], m_blocks[4]);
     YUVToRGB_New(8, 8, m_blocks[0], m_blocks[1], m_blocks[5]);
   }
-
-  m_total_blocks_decoded += 4;
 
   ScheduleBlockCopyOut(TICKS_PER_BLOCK * 6);
   return true;

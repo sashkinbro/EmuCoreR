@@ -1,27 +1,24 @@
-#include "host_interface.h"
-#include "bios.h"
-#include "cdrom.h"
+#include "core/system/host_interface.h"
+#include "common/io/byte_stream.h"
+#include "common/io/file_system.h"
+#include "common/util/image.h"
+#include "common/util/log.h"
+#include "common/util/string_util.h"
+#include "core/cdrom/cdrom.h"
+#include "core/cpu/cpu_code_cache.h"
+#include "core/cpu/cpu_core.h"
+#include "core/cpu/gte.h"
+#include "core/cpu/pgxp.h"
+#include "core/gpu/gpu.h"
+#include "core/gpu/texture_replacements.h"
+#include "core/input/controller.h"
+#include "core/spu/spu.h"
+#include "core/system/bios.h"
+#include "core/system/dma.h"
+#include "core/system/host_display.h"
+#include "core/system/system.h"
 #include "libecr/libecr_audio_stream.h"
-#include "common/byte_stream.h"
-#include "common/file_system.h"
-#include "common/image.h"
-#include "common/log.h"
-#include "common/string_util.h"
-#include "controller.h"
-#include "cpu_code_cache.h"
-#include "cpu_core.h"
-#include "dma.h"
-#include "gpu.h"
-#include "gte.h"
-#include "host_display.h"
-#include "pgxp.h"
-#include "save_state_version.h"
-#include "spu.h"
-#include "system.h"
-#include "texture_replacements.h"
-#include <cmath>
 #include <cstring>
-#include <cwchar>
 #include <stdlib.h>
 Log_SetChannel(HostInterface);
 
@@ -202,22 +199,6 @@ void HostInterface::FixIncompatibleSettings(bool display_osd_messages)
       g_settings.gpu_pgxp_enable = false;
     }
   }
-
-#ifndef WITH_MMAP_FASTMEM
-  if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
-  {
-    Log_WarningPrintf("mmap fastmem is not available on this platform, using LUT instead.");
-    g_settings.cpu_fastmem_mode = CPUFastmemMode::LUT;
-  }
-#endif
-
-#if defined(__ANDROID__) && defined(__arm__) && !defined(__aarch64__) && !defined(_M_ARM64)
-  if (g_settings.runahead_frames > 0)
-  {
-    Log_WarningPrintf("Runahead is not supported on 32-bit ARM for Android.");
-    g_settings.runahead_frames = 0;
-  }
-#endif
 }
 
 void HostInterface::CheckForSettingsChanges(const Settings& old_settings)

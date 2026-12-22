@@ -12,13 +12,7 @@
 
 #include "vulkan_loader.h"
 
-#ifndef _WIN32
 #include <dlfcn.h>
-#endif
-
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
 
 #define VULKAN_MODULE_ENTRY_POINT(name, required) PFN_##name ds_##name;
 #define VULKAN_INSTANCE_ENTRY_POINT(name, required) PFN_##name ds_##name;
@@ -41,69 +35,6 @@ void ResetVulkanLibraryFunctionPointers()
 #undef VULKAN_MODULE_ENTRY_POINT
 }
 
-#if defined(_WIN32)
-
-static HMODULE vulkan_module;
-static std::atomic_int vulkan_module_ref_count = {0};
-
-bool LoadVulkanLibrary()
-{
-  // Not thread safe if a second thread calls the loader whilst the first is still in-progress.
-  if (vulkan_module)
-  {
-    vulkan_module_ref_count++;
-    return true;
-  }
-
-#if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP | WINAPI_PARTITION_SYSTEM | WINAPI_PARTITION_GAMES)
-  vulkan_module = LoadLibraryA("vulkan-1.dll");
-#else
-  vulkan_module = NULL;
-#endif
-  if (!vulkan_module)
-  {
-    std::fprintf(stderr, "Failed to load vulkan-1.dll\n");
-    return false;
-  }
-
-  bool required_functions_missing = false;
-  auto LoadFunction = [&](FARPROC* func_ptr, const char* name, bool is_required) {
-    *func_ptr = GetProcAddress(vulkan_module, name);
-    if (!(*func_ptr) && is_required)
-    {
-      std::fprintf(stderr, "Vulkan: Failed to load required module function %s\n", name);
-      required_functions_missing = true;
-    }
-  };
-
-#define VULKAN_MODULE_ENTRY_POINT(name, required) LoadFunction(reinterpret_cast<FARPROC*>(&name), #name, required);
-#include "vulkan_entry_points.inl"
-#undef VULKAN_MODULE_ENTRY_POINT
-
-  if (required_functions_missing)
-  {
-    ResetVulkanLibraryFunctionPointers();
-    FreeLibrary(vulkan_module);
-    vulkan_module = nullptr;
-    return false;
-  }
-
-  vulkan_module_ref_count++;
-  return true;
-}
-
-void UnloadVulkanLibrary()
-{
-  if ((--vulkan_module_ref_count) > 0)
-    return;
-
-  ResetVulkanLibraryFunctionPointers();
-  FreeLibrary(vulkan_module);
-  vulkan_module = nullptr;
-}
-
-#else
-
 static void* vulkan_module;
 static std::atomic_int vulkan_module_ref_count = {0};
 
@@ -116,33 +47,6 @@ bool LoadVulkanLibrary()
     return true;
   }
 
-#if defined(__APPLE__)
-  // Check if a path to a specific Vulkan library has been specified.
-  char* libvulkan_env = getenv("LIBVULKAN_PATH");
-  if (libvulkan_env)
-    vulkan_module = dlopen(libvulkan_env, RTLD_NOW);
-  if (!vulkan_module)
-  {
-    unsigned path_size = 0;
-    _NSGetExecutablePath(nullptr, &path_size);
-    std::string path;
-    path.resize(path_size);
-    if (_NSGetExecutablePath(path.data(), &path_size) == 0)
-    {
-      path[path_size] = 0;
-
-      size_t pos = path.rfind('/');
-      if (pos != std::string::npos)
-      {
-        path.erase(pos);
-        path += "/../Frameworks/libvulkan.dylib";
-        vulkan_module = dlopen(path.c_str(), RTLD_NOW);
-      }
-    }
-  }
-  if (!vulkan_module)
-    vulkan_module = dlopen("libvulkan.dylib", RTLD_NOW);
-#else
   // Names of libraries to search. Desktop should use libvulkan.so.1 or libvulkan.so.
   static const char* search_lib_names[] = {"libvulkan.so.1", "libvulkan.so"};
   for (size_t i = 0; i < sizeof(search_lib_names) / sizeof(search_lib_names[0]); i++)
@@ -151,7 +55,6 @@ bool LoadVulkanLibrary()
     if (vulkan_module)
       break;
   }
-#endif
 
   if (!vulkan_module)
   {
@@ -194,8 +97,6 @@ void UnloadVulkanLibrary()
   dlclose(vulkan_module);
   vulkan_module = nullptr;
 }
-
-#endif
 
 bool LoadVulkanInstanceFunctions(VkInstance instance)
 {

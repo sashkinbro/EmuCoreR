@@ -18,16 +18,15 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
-#include "pgxp.h"
-#include "bus.h"
-#include "cpu_core.h"
-#include "gte_types.h"
-#include "settings.h"
-#include "common/state_wrapper.h"
+#include "core/cpu/pgxp.h"
+#include "common/io/state_wrapper.h"
+#include "core/cpu/cpu_core.h"
+#include "core/cpu/gte_types.h"
+#include "core/system/bus.h"
+#include "core/system/settings.h"
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <climits>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -847,19 +846,6 @@ static void PGXP_MTC2_int(PGXP_value value, uint32_t reg)
 // Data transfer tracking
 ////////////////////////////////////
 
-void CPU_MFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal)
-{
-  // CPU[Rt] = GTE_D[Rd]
-  if (rd(instr) == 28 || rd(instr) == 29 || rd(instr) == 31)
-  {
-    CPU_reg[rt(instr)] = IntegerValue(rtVal);
-    return;
-  }
-  Validate(&GTE_data_reg[rd(instr)], rdVal);
-  CPU_reg[rt(instr)] = GTE_data_reg[rd(instr)];
-  CPU_reg[rt(instr)].value = rtVal;
-}
-
 void CPU_MTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
 {
   // GTE_D[Rd] = CPU[Rt]
@@ -867,19 +853,6 @@ void CPU_MTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
   PGXP_value value = CPU_reg[rt(instr)];
   value.value = rtVal;
   PGXP_MTC2_int(value, rd(instr));
-}
-
-void CPU_CFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal)
-{
-  // CPU[Rt] = GTE_C[Rd]
-  if (rd(instr) == 31)
-  {
-    CPU_reg[rt(instr)] = IntegerValue(rtVal);
-    return;
-  }
-  Validate(&GTE_ctrl_reg[rd(instr)], rdVal);
-  CPU_reg[rt(instr)] = GTE_ctrl_reg[rd(instr)];
-  CPU_reg[rt(instr)].value = rtVal;
 }
 
 void CPU_CTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
@@ -1207,30 +1180,6 @@ static void MergeStore(uint32_t instr, uint32_t memVal, uint32_t addr)
     AdoptZ(*mem, src);
 
   mem->value = memVal;
-}
-
-void CPU_LW(uint32_t instr, uint32_t rtVal, uint32_t addr)
-{
-  // Rt = Mem[Rs + Im]
-  const uint32_t opcode = op(instr);
-  if (opcode == 0x22u || opcode == 0x26u)
-  {
-    MergeLoad(instr, rtVal, addr);
-    return;
-  }
-
-  ValidateAndCopyMem(&CPU_reg[rt(instr)], addr, rtVal);
-}
-
-void CPU_LBx(uint32_t instr, uint32_t rtVal, uint32_t addr)
-{
-  CPU_reg[rt(instr)] = PGXP_value_invalid;
-}
-
-void CPU_LHx(uint32_t instr, uint32_t rtVal, uint32_t addr)
-{
-  // Rt = Mem[Rs + Im] (sign/zero extended)
-  ValidateAndCopyMem16(&CPU_reg[rt(instr)], addr, rtVal);
 }
 
 static ALWAYS_INLINE_RELEASE void StageLoadDelaySlot(DelayedLoad& dst, uint32_t instr, uint32_t value, uint32_t addr,
@@ -2295,14 +2244,6 @@ void CPU_MTLO(uint32_t instr, uint32_t rsVal)
   Validate(&CPU_reg[rs(instr)], rsVal);
 
   CPU_Lo = CPU_reg[rs(instr)];
-}
-
-void CPU_MFC0(uint32_t instr, uint32_t rdVal)
-{
-  // CPU[Rt] = CP0[Rd]
-  Validate(&CP0_reg[rd(instr)], rdVal);
-  CPU_reg[rt(instr)] = CP0_reg[rd(instr)];
-  CPU_reg[rt(instr)].value = rdVal;
 }
 
 void CPU_MTC0(uint32_t instr, uint32_t rdVal, uint32_t rtVal)

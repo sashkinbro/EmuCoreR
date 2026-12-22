@@ -1,5 +1,5 @@
 #pragma once
-#include "../types.h"
+#include "common/types.h"
 #include "vulkan_loader.h"
 #include <array>
 
@@ -244,12 +244,8 @@ public:
 
   SpecConstants() = default;
 
-  void Clear();
-
   void AddBool(uint32_t constant_id, bool value);
   void AddUInt(uint32_t constant_id, uint32_t value);
-  void AddInt(uint32_t constant_id, int32_t value);
-  void AddFloat(uint32_t constant_id, float value);
 
   // Returns nullptr if no entries have been added. Otherwise returns a
   // pointer to an internal VkSpecializationInfo whose lifetime is tied to

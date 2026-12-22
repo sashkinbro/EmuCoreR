@@ -1,8 +1,6 @@
 set(SRCS
   include/stb_image.h
-  include/stb_image_resize.h
   src/stb_image.c
-  src/stb_image_resize.c
 )
 
 add_library(stb ${SRCS})

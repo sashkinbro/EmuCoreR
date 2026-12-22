@@ -1,4 +1,4 @@
-#include "resources.h"
+#include "core/system/resources.h"
 
 namespace Resources {
 

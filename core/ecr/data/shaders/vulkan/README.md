@@ -8,23 +8,21 @@ has a matching pre-compiled SPIR-V blob checked in to
 ## Why this exists
 
 Historically the Vulkan backend generated GLSL at runtime via
-`src/core/shadergen.cpp` and `src/core/gpu_hw_shadergen.cpp`, then handed the
-text to glslang inside `src/common/vulkan/shader_compiler.cpp` to produce
-SPIR-V. Both `dep/glslang/` (4.4 MB of vendored source, 99 translation units)
-and the disk-backed runtime shader cache exist solely to support that path.
+`src/core/gpu/hw/shadergen.cpp` and `src/core/gpu/hw/gpu_hw_shadergen.cpp`, then
+handed the text to a vendored glslang to produce SPIR-V.
 
-Pre-baking the SPIR-V removes:
+Pre-baking the SPIR-V removed:
 
 * the glslang dependency from the libretro core build,
 * the per-launch shader compilation stall, and
 * a class of "stale cache after glslang version bump" runtime failures.
 
-The OpenGL / OpenGL ES / D3D11 / D3D12 backends still use the runtime
+The OpenGL / OpenGL ES backend still uses the runtime
 `ShaderGen` path; only the Vulkan backend reads from the embedded SPIR-V.
 
 ## Build-time constraint
 
-The core build (`Makefile.libretro` and `src/common/CMakeLists.txt`) must
+The core build (`src/common/CMakeLists.txt`) must
 never invoke an external shader compiler. The `.inc` files under
 `src/common/vulkan/embedded_spirv/` are checked into the repository and
 compiled like any other C++ source. The `tools/regen_vulkan_spirv.py` helper

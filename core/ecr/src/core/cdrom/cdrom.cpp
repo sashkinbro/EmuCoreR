@@ -1,17 +1,13 @@
-#include "cdrom.h"
-#include "common/cd_image.h"
-#include "common/platform.h"
-#include "common/state_wrapper.h"
-#include "dma.h"
-#include "interrupt_controller.h"
-#include "settings.h"
-#include "spu.h"
-#include "system.h"
+#include "core/cdrom/cdrom.h"
+#include "common/cd_image/cd_image.h"
+#include "common/io/state_wrapper.h"
+#include "core/spu/spu.h"
+#include "core/system/dma.h"
+#include "core/system/interrupt_controller.h"
+#include "core/system/settings.h"
+#include "core/system/system.h"
 #include <cmath>
 #include <cstring>
-#if defined(CPU_X64)
-#include <emmintrin.h>
-#endif
 
 struct CommandInfo
 {
@@ -856,13 +852,6 @@ void CDROM::EndCommand()
   UpdateStatusRegister();
 }
 
-void CDROM::AbortCommand()
-{
-  m_command = Command::None;
-  m_command_event->Deactivate();
-  UpdateStatusRegister();
-}
-
 void CDROM::ExecuteCommand(TickCount ticks_late)
 {
   const CommandInfo& ci = s_command_info[static_cast<uint8_t>(m_command)];
@@ -1497,7 +1486,7 @@ void CDROM::ExecuteCommandSecondResponse(TickCount ticks_late)
       // The other commands either don't have a second-response phase or
       // shouldn't reach here (they're cleared via ClearCommandSecondResponse
       // before this fires). Listed implicitly to silence the -Wswitch
-      // "27 enumeration values not handled" warning Apple Clang produces.
+      // "27 enumeration values not handled" warning.
       break;
   }
 
@@ -1903,9 +1892,6 @@ bool CDROM::CompleteSeek()
 
 void CDROM::DoSeekComplete(TickCount ticks_late)
 {
-#if 0
-  const bool logical = (m_drive_state == DriveState::SeekingLogical);
-#endif
   const bool seek_okay = CompleteSeek();
   if (seek_okay)
   {
@@ -2327,22 +2313,6 @@ static int16_t GetPeakVolume(const uint8_t* raw_sector, uint8_t channel)
 {
   static constexpr uint32_t NUM_SAMPLES = CDImage::RAW_SECTOR_SIZE / sizeof(int16_t);
 
-#if defined(CPU_X64)
-  const uint8_t* current_ptr = raw_sector;
-  __m128i v_peak = _mm_set1_epi16(0);
-  for (uint32_t i = 0; i < NUM_SAMPLES; i += 8)
-  {
-    __m128i val = _mm_loadu_si128(reinterpret_cast<const __m128i*>(current_ptr));
-    v_peak = _mm_max_epi16(val, v_peak);
-    current_ptr += 16;
-  }
-  int16_t v_peaks[8];
-  _mm_store_si128(reinterpret_cast<__m128i*>(v_peaks), v_peak);
-  if (channel == 0)
-    return std::max(v_peaks[0], std::max(v_peaks[2], std::max(v_peaks[4], v_peaks[6])));
-  else
-    return std::max(v_peaks[1], std::max(v_peaks[3], std::max(v_peaks[5], v_peaks[7])));
-#else
   const uint8_t* current_ptr = raw_sector + (channel * sizeof(int16_t));
   int16_t peak = 0;
 
@@ -2355,7 +2325,6 @@ static int16_t GetPeakVolume(const uint8_t* raw_sector, uint8_t channel)
   }
 
   return peak;
-#endif
 }
 
 void CDROM::ProcessCDDASector(const uint8_t* raw_sector, const CDImage::SubChannelQ& subq)

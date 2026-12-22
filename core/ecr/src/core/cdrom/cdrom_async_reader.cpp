@@ -1,5 +1,5 @@
-#include "cdrom_async_reader.h"
-#include "common/log.h"
+#include "core/cdrom/cdrom_async_reader.h"
+#include "common/util/log.h"
 Log_SetChannel(CDROMAsyncReader);
 
 CDROMAsyncReader::CDROMAsyncReader() = default;
@@ -218,22 +218,6 @@ void CDROMAsyncReader::ReadSectorNonThreaded(CDImage::LBA lba)
 
   buffer.result = m_media->ReadRawSector(buffer.data.data(), &buffer.subq);
   m_buffer_count.fetch_add(1);
-}
-
-void CDROMAsyncReader::CancelReadahead()
-{
-  std::unique_lock lock(m_mutex);
-
-  m_next_position_set.store(false);
-  m_can_readahead.store(false);
-
-  // wait until the read thread is idle
-  m_notify_read_complete_cv.wait(lock, [this]() { return !m_is_reading.load(); });
-
-  // prevent it from doing any more when it re-acquires the lock
-  m_next_position_set.store(false);
-  m_can_readahead.store(false);
-  EmptyBuffers();
 }
 
 void CDROMAsyncReader::WorkerThreadEntryPoint()

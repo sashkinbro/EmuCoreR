@@ -11,7 +11,6 @@
 //   - Input interpolation qualifier on v_col0. None / centroid /
 //     sample, matching the batch VS pair this FS is bound with. (3
 //     variants.)
-//   - Color input perspective. Standard / noperspective. (2 variants.)
 //   - Dual-source color output. With dual-source-blend hardware the
 //     transparency=TransparentAndOpaque or =OnlyTransparent render
 //     modes also write a second colour value at location 0 index 1
@@ -19,9 +18,9 @@
 //     output declaration count is structural - the pipeline blend
 //     state references location-0-index-1 or it does not. (2 variants.)
 //
-// Total untextured structural blobs: 3 x 2 x 2 = 12.
+// Total untextured structural blobs: 3 x 2 = 6.
 //
-// PGXP_DEPTH used to be a fourth axis (writes gl_FragDepth or omits
+// PGXP_DEPTH used to be an axis (writes gl_FragDepth or omits
 // it) but has been collapsed to a runtime branch on the u_pgxp_depth
 // cbuffer scalar - gl_FragDepth is always written now, with the
 // expression chosen at runtime. Brings the untextured cube into
@@ -72,12 +71,6 @@ layout(constant_id = 106) const bool TRUE_COLOR                    = false;
 #  define INTERP
 #endif
 
-#if defined(NOPERSP)
-#  define COLOR_INTERP noperspective INTERP
-#else
-#  define COLOR_INTERP INTERP
-#endif
-
 // ---- Batch UBO -----------------------------------------------------
 // Layout matches WriteBatchUniformBuffer in the shadergen. Field order
 // is significant: the C++ side packs in this exact order. u_pgxp_depth
@@ -99,7 +92,7 @@ layout(std140, set = 0, binding = 0) uniform BatchUBOData {
 
 // ---- Inputs from the batch VS --------------------------------------
 layout(location = 0) in VertexData {
-  COLOR_INTERP vec4 v_col0;
+  INTERP vec4 v_col0;
 };
 
 // ---- Outputs (DUAL_SOURCE axis) ------------------------------------

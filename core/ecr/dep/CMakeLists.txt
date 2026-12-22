@@ -6,10 +6,7 @@ add_subdirectory(xxhash)
 add_subdirectory(vulkan-loader)
 add_subdirectory(libecr-common)
 add_subdirectory(openbios)
-
-if(${CPU_ARCH} STREQUAL "aarch32" OR ${CPU_ARCH} STREQUAL "aarch64")
-  add_subdirectory(vixl)
-endif()
+add_subdirectory(vixl)
 
 # Configure libchdr to use libecr-common file IO (LIBRETRO VFS).
 target_compile_definitions(chdr-static PUBLIC USE_LIBRETRO_VFS)

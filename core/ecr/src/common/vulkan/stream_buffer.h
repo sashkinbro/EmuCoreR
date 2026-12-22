@@ -5,10 +5,9 @@
 
 #pragma once
 
-#include "../types.h"
+#include "common/types.h"
 #include "vulkan_loader.h"
 #include <deque>
-#include <memory>
 
 namespace Vulkan {
 

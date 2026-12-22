@@ -11,7 +11,7 @@
 //                      derived from the sampled alpha and u_depth_value.
 //
 // The shadergen has a hard-coded msaa=false (see the TODO at the top of
-// GenerateVRAMCopyFragmentShader in src/core/gpu_hw_shadergen.cpp: the
+// GenerateVRAMCopyFragmentShader in src/core/gpu/hw/gpu_hw_shadergen.cpp: the
 // source texture can't be bound as both a colour attachment and a sampler
 // at the same time, so VRAM copy never goes through the multisample
 // sampling path). No MSAA blob needed.

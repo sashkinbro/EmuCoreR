@@ -3,9 +3,9 @@
 // Licensed under GPLv2+
 // Refer to the LICENSE file included.
 
-#include "staging_texture.h"
-#include "context.h"
-#include "util.h"
+#include "common/vulkan/staging_texture.h"
+#include "common/vulkan/context.h"
+#include "common/vulkan/util.h"
 
 #include <cstring>
 namespace Vulkan {

@@ -1,24 +1,17 @@
-#include "spu.h"
-#include "cdrom.h"
+#include "core/spu/spu.h"
+#include "common/io/state_wrapper.h"
+#include "common/util/log.h"
+#include "core/cdrom/cdrom.h"
+#include "core/cpu/cpu_core.h"
+#include "core/system/dma.h"
+#include "core/system/host_interface.h"
+#include "core/system/interrupt_controller.h"
+#include "core/system/system.h"
 #include "libecr/libecr_audio_stream.h"
-#include "common/log.h"
-#include "common/platform.h"
-#include "common/state_wrapper.h"
-#include "cpu_core.h"
-#include "dma.h"
-#include "host_interface.h"
-#include "interrupt_controller.h"
-#include "system.h"
 #include <cstring>
 #include <iterator>
 #include <limits>
-#if defined(CPU_AARCH64)
-#ifdef _MSC_VER
-#include <arm64_neon.h>
-#else
 #include <arm_neon.h>
-#endif
-#endif
 #define SPU_TriggerRAMIRQ() \
   m_SPUSTAT.irq9_flag = true; \
   g_interrupt_controller.InterruptRequest(InterruptController::IRQ::SPU)
@@ -1426,17 +1419,9 @@ int32_t SPU::Voice::Interpolate() const
   // phase coefficients. All intermediates fit in 32 bits and the sum of the
   // four products is bounded by the coefficient sum, so evaluating it as a
   // vector multiply-accumulate with a horizontal reduction is bit-exact.
-#if defined(CPU_AARCH64)
   const int16x4_t samples = vld1_s16(&current_block_samples[s - 3]);
   const int16x4_t weights = vld1_s16(s_interpolation_coefficients[i].data());
   return vaddvq_s32(vmull_s16(samples, weights)) >> 15;
-#else
-  int32_t out     = int32_t(s_interpolation_coefficients[i][0]) * int32_t(current_block_samples[s - 3]);
-  out        += int32_t(s_interpolation_coefficients[i][1]) * int32_t(current_block_samples[s - 2]);
-  out        += int32_t(s_interpolation_coefficients[i][2]) * int32_t(current_block_samples[s - 1]);
-  out        += int32_t(s_interpolation_coefficients[i][3]) * int32_t(current_block_samples[s - 0]);
-  return out >> 15;
-#endif
 }
 
 void SPU::ReadADPCMBlock(uint16_t address, ADPCMBlock* block)

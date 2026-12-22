@@ -1,36 +1,27 @@
 add_library(common
-  align.h
-  bitfield.h
-  bitutils.h
-  byte_stream.cpp
-  byte_stream.h
-  cd_image.cpp
-  cd_image.h
-  cd_image_bin.cpp
-  cd_image_cue.cpp
-  cd_image_chd.cpp
-  cd_image_ecm.cpp
-  cd_image_m3u.cpp
-  cd_image_memory.cpp
-  cd_image_mds.cpp
-  cd_image_pbp.cpp
-  cd_image_ppf.cpp
-  cd_subchannel_replacement.cpp
-  cd_subchannel_replacement.h
-  cd_xa.cpp
-  cd_xa.h
-  cue_parser.cpp
-  cue_parser.h
-  dimensional_array.h
-  error.cpp
-  error.h
-  event.cpp
-  event.h
-  fifo_queue.h
-  file_system.cpp
-  file_system.h
-  image.cpp
-  image.h
+  types.h
+
+  cd_image/cd_image.cpp
+  cd_image/cd_image.h
+  cd_image/cd_image_bin.cpp
+  cd_image/cd_image_chd.cpp
+  cd_image/cd_image_cue.cpp
+  cd_image/cd_image_ecm.cpp
+  cd_image/cd_image_m3u.cpp
+  cd_image/cd_image_mds.cpp
+  cd_image/cd_image_memory.cpp
+  cd_image/cd_image_pbp.cpp
+  cd_image/cd_image_ppf.cpp
+  cd_image/cd_subchannel_replacement.cpp
+  cd_image/cd_subchannel_replacement.h
+  cd_image/cd_xa.cpp
+  cd_image/cd_xa.h
+  cd_image/cue_parser.cpp
+  cd_image/cue_parser.h
+  cd_image/iso_reader.cpp
+  cd_image/iso_reader.h
+  cd_image/pbp_types.h
+
   gl/program.cpp
   gl/program.h
   gl/shader_cache.cpp
@@ -39,36 +30,52 @@ add_library(common
   gl/stream_buffer.h
   gl/texture.cpp
   gl/texture.h
-  hash_combine.h
-  heap_array.h
-  iso_reader.cpp
-  iso_reader.h
-  jit_code_buffer.cpp
-  jit_code_buffer.h
-  log.cpp
-  log.h
-  make_array.h
-  md5_digest.cpp
-  md5_digest.h
-  memory_arena.cpp
-  memory_arena.h
-  page_fault_handler.cpp
-  page_fault_handler.h
-  platform.h
-  pbp_types.h
-  progress_callback.cpp
-  progress_callback.h
-  rectangle.h
-  state_wrapper.cpp
-  state_wrapper.h
-  string.cpp
-  string.h
-  string_util.cpp
-  string_util.h
-  thread_priority.h
-  timer.cpp
-  timer.h
-  types.h
+
+  io/byte_stream.cpp
+  io/byte_stream.h
+  io/file_system.cpp
+  io/file_system.h
+  io/state_wrapper.cpp
+  io/state_wrapper.h
+
+  memory/jit_code_buffer.cpp
+  memory/jit_code_buffer.h
+  memory/memory_arena.cpp
+  memory/memory_arena.h
+  memory/page_fault_handler.cpp
+  memory/page_fault_handler.h
+
+  thread/event.cpp
+  thread/event.h
+  thread/thread_priority.h
+
+  util/align.h
+  util/bitfield.h
+  util/bitutils.h
+  util/dimensional_array.h
+  util/error.cpp
+  util/error.h
+  util/fifo_queue.h
+  util/hash_combine.h
+  util/heap_array.h
+  util/image.cpp
+  util/image.h
+  util/log.cpp
+  util/log.h
+  util/make_array.h
+  util/md5_digest.cpp
+  util/md5_digest.h
+  util/progress_callback.cpp
+  util/progress_callback.h
+  util/rectangle.h
+  util/string.cpp
+  util/string.h
+  util/string_util.cpp
+  util/string_util.h
+  util/timer.cpp
+  util/timer.h
+  util/window_info.h
+
   vulkan/builders.cpp
   vulkan/builders.h
   vulkan/context.cpp
@@ -87,61 +94,8 @@ add_library(common
   vulkan/texture.h
   vulkan/util.cpp
   vulkan/util.h
-  window_info.h
 )
 
-target_include_directories(common PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_include_directories(common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_include_directories(common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../../dep/libecr-common/include")
-target_link_libraries(common PRIVATE glad stb Threads::Threads chdr-static vulkan-loader miniz xxhash)
-target_compile_definitions(common PRIVATE -D__LIBECR__)
-
-if(WIN32)
-  target_sources(common PRIVATE
-    d3d11/shader_compiler.cpp
-    d3d11/shader_compiler.h
-    d3d11/staging_texture.cpp
-    d3d11/staging_texture.h
-    d3d11/stream_buffer.cpp
-    d3d11/stream_buffer.h
-    d3d11/texture.cpp
-    d3d11/texture.h
-    d3d_common/embedded_shaders.cpp
-    d3d_common/embedded_shaders.h
-    display.hlsl.h
-    windows_headers.h
-  )
-  if(USE_D3D12)
-    target_sources(common PRIVATE
-      d3d12/context.cpp
-      d3d12/context.h
-      d3d12/descriptor_heap_manager.cpp
-      d3d12/descriptor_heap_manager.h
-      d3d12/shader_cache.cpp
-      d3d12/shader_cache.h
-      d3d12/staging_texture.cpp
-      d3d12/staging_texture.h
-      d3d12/stream_buffer.cpp
-      d3d12/stream_buffer.h
-      d3d12/texture.cpp
-      d3d12/texture.h
-      d3d12/util.cpp
-      d3d12/util.h
-    )
-  endif()
-
-endif()
-
-if(ANDROID)
-  target_link_libraries(common PRIVATE log)
-endif()
-
-if(APPLE)
-  # Needed for Vulkan Swap Chain.
-  target_link_libraries(common PRIVATE "objc")
-endif()
-
-if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
-  # We need -lrt for shm_unlink
-  target_link_libraries(common PRIVATE rt)
-endif()
+target_link_libraries(common PRIVATE glad stb Threads::Threads chdr-static vulkan-loader miniz xxhash log)

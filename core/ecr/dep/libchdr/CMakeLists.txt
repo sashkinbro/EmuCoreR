@@ -2,10 +2,6 @@ cmake_minimum_required(VERSION 3.10)
 
 project(chdr VERSION 0.2 LANGUAGES C)
 
-if(CMAKE_PROJECT_NAME STREQUAL "chdr")
-  option(BUILD_SHARED_LIBS "Build libchdr also as a shared library" ON)
-endif()
-option(INSTALL_STATIC_LIBS "Install static libraries" OFF)
 option(WITH_SYSTEM_ZLIB "Use system provided zlib library" OFF)
 option(WITH_SYSTEM_ZSTD "Use system provided zstd library" OFF)
 option(CHDR_WANT_RAW_DATA_SECTOR "Output ECC data and sync header" ON)
@@ -20,16 +16,6 @@ if(BUILD_LTO)
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
   endif()
 endif()
-
-option(BUILD_FUZZER "Build instrumented binary for fuzzing with libfuzzer, requires clang")
-if(BUILD_FUZZER)
-  # Override CFLAGS early for instrumentation. Disable shared libs for instrumentation.
-  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=address,fuzzer-no-link")
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address,fuzzer-no-link")
-  set(BUILD_SHARED_LIBS OFF)
-endif()
-
-include(GNUInstallDirs)
 
 #--------------------------------------------------
 # dependencies
@@ -116,57 +102,3 @@ add_library(chdr-static STATIC ${CHDR_SOURCES})
 target_include_directories(chdr-static INTERFACE include)
 target_link_libraries(chdr-static PRIVATE ${CHDR_LIBS} ${PLATFORM_LIBS})
 target_compile_definitions(chdr-static PRIVATE ${CHDR_DEFINES})
-
-if(MSVC)
-  target_compile_definitions(chdr-static PRIVATE _CRT_SECURE_NO_WARNINGS)
-endif()
-
-if (INSTALL_STATIC_LIBS)
-  install(TARGETS chdr-static ${CHDR_LIBS}
-    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-  )
-endif()
-
-if (BUILD_SHARED_LIBS)
-  add_library(chdr SHARED ${CHDR_SOURCES})
-  target_include_directories(chdr INTERFACE include)
-  target_link_libraries(chdr PRIVATE ${CHDR_LIBS} ${PLATFORM_LIBS})
-  target_compile_definitions(chdr PRIVATE ${CHDR_DEFINES})
-
-  if(MSVC)
-    target_compile_definitions(chdr PUBLIC "CHD_DLL")
-    target_compile_definitions(chdr PRIVATE "CHD_DLL_EXPORTS")
-    target_compile_definitions(chdr PRIVATE _CRT_SECURE_NO_WARNINGS)
-  elseif(APPLE)
-    target_link_libraries(chdr PRIVATE -Wl,-dead_strip -Wl,-exported_symbol,_chd_*)
-  else()
-    include(CheckLinkerFlag)
-    check_linker_flag(C "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/link.T" LINKER_VERSION_SCRIPT_SUPPORTED)
-    if(LINKER_VERSION_SCRIPT_SUPPORTED)
-      target_link_options(chdr PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/link.T")
-    endif()
-    if(NOT CMAKE_SYSTEM_NAME STREQUAL OpenBSD)
-      target_link_libraries(chdr PRIVATE -Wl,--no-undefined)
-    endif()
-  endif()
-
-  set_target_properties(chdr PROPERTIES C_VISIBILITY_PRESET hidden)
-  set_target_properties(chdr PROPERTIES VISIBILITY_INLINES_HIDDEN 1)
-  set_target_properties(chdr PROPERTIES PUBLIC_HEADER "include/libchdr/bitstream.h;include/libchdr/cdrom.h;include/libchdr/chd.h;include/libchdr/chdconfig.h;include/libchdr/coretypes.h;include/libchdr/flac.h;include/libchdr/huffman.h;include/libchdr/macros.h")
-  set_target_properties(chdr PROPERTIES VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}" SOVERSION ${PROJECT_VERSION_MAJOR})
-
-  if (CMAKE_BUILD_TYPE MATCHES Release)
-    #add_custom_command(TARGET chdr POST_BUILD COMMAND ${CMAKE_STRIP} libchdr.so)
-  endif (CMAKE_BUILD_TYPE MATCHES Release)
-
-  install(TARGETS chdr
-    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-    PUBLIC_HEADER DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/libchdr"
-  )
-
-  configure_file(pkg-config.pc.in ${CMAKE_BINARY_DIR}/libchdr.pc @ONLY)
-  install(FILES ${CMAKE_BINARY_DIR}/libchdr.pc DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
-endif()
-
-add_subdirectory(tests)

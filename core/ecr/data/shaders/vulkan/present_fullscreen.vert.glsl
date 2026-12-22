@@ -1,7 +1,8 @@
 // Pre-baked Vulkan source for the presentation-stage fullscreen-quad VS.
 //
 // Previously lived as an inline R"()" string literal in
-// LibretroVulkanHostDisplay::CreateResources() in src/core/gpu_hw_vulkan.cpp.
+// LibecrVulkanHostDisplay::CreateResources() in
+// src/core/gpu/hw/gpu_hw_vulkan.cpp.
 // It is distinct from the GPU_HW screen-quad VS - this one has a u_src_rect
 // push constant that selects a sub-rectangle of the source texture, used to
 // present the emulator's rendered frame (and the software cursor) into the
@@ -9,7 +10,7 @@
 //
 // The push-constant struct ('PushConstants', defined C++-side as a vec4)
 // must remain byte-compatible with the binding emitted by the pipeline
-// layout in LibretroVulkanHostDisplay.
+// layout in LibecrVulkanHostDisplay.
 
 #version 450 core
 

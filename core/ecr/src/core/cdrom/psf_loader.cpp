@@ -1,9 +1,8 @@
-#include "psf_loader.h"
-#include "bios.h"
-#include "common/file_system.h"
-#include "system.h"
+#include "core/cdrom/psf_loader.h"
+#include "common/io/file_system.h"
+#include "core/system/bios.h"
+#include "core/system/system.h"
 #include "miniz.h"
-#include <cctype>
 #include <cstring>
 
 namespace PSFLoader {
@@ -24,15 +23,6 @@ std::optional<int> File::GetTagInt(const char* tag_name) const
     return std::nullopt;
 
   return std::atoi(it->second.c_str());
-}
-
-std::string File::GetTagString(const char* tag_name, const char* default_value) const
-{
-  std::optional<std::string> value(GetTagString(tag_name));
-  if (value.has_value())
-    return value.value();
-
-  return default_value;
 }
 
 int File::GetTagInt(const char* tag_name, int default_value) const

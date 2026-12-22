@@ -2,7 +2,7 @@
 // GPU_HW_ShaderGen::GenerateBatchVertexShader.
 //
 // Batch VS is the first of the two batch shaders, and its state space
-// has THREE structurally distinct axes that SPIR-V decorations cannot
+// has TWO structurally distinct axes that SPIR-V decorations cannot
 // be specialised across:
 //
 //   - Vertex attribute layout. 2 input attributes (untextured) or 5
@@ -19,20 +19,15 @@
 //     mutually exclusive states (no qualifier, centroid, sample),
 //     selected per session by UsingMSAA() and UsingPerSampleShading().
 //
-//   - Color output perspective. The 'noperspective' qualifier on
-//     v_col0 compiles to OpMemberDecorate NoPerspective, again not
-//     spec-constant-controllable. Two states, selected per session by
-//     m_disable_color_perspective.
-//
 // Total structural variant count: 2 (attribute layouts) x 3
-// (interpolation) x 2 (perspective) = 12. Body-level knobs that do
+// (interpolation) = 6. Body-level knobs that do
 // not affect decorations (RESOLUTION_SCALE) are handled as
 // specialisation constants on every blob. Depth is supplied per vertex.
 //
 // This file is the SINGLE GLSL source. The regen tool compiles it
-// twelve times with different -D combinations to produce the
+// six times with different -D combinations to produce the
 // matching .inc blobs; the manifest of variants lives in
-// tools/regen_vulkan_spirv.py. The C++ side picks one of the 12 at
+// tools/regen_vulkan_spirv.py. The C++ side picks one of the 6 at
 // pipeline-create time via the helper in embedded_shaders.cpp.
 //
 // Spec constants (every blob):
@@ -58,12 +53,6 @@ layout(constant_id = 0) const uint RESOLUTION_SCALE = 1u;
 #  define INTERP
 #endif
 
-#if defined(NOPERSP)
-#  define COLOR_INTERP noperspective INTERP
-#else
-#  define COLOR_INTERP INTERP
-#endif
-
 layout(std140, set = 0, binding = 0) uniform BatchUBOData {
   layout(offset = 68) uint u_pgxp_interpolation;
 };
@@ -86,9 +75,9 @@ layout(location = 3) in uint a_texpage;
 layout(location = 4) in vec4 a_uv_limits;
 #endif
 
-// ---- Vertex outputs (interpolation + perspective axis) -------------
+// ---- Vertex outputs (interpolation axis) -------------
 layout(location = 0) out VertexData {
-  COLOR_INTERP vec4 v_col0;
+  INTERP vec4 v_col0;
 #if defined(TEXTURED)
   INTERP vec2 v_tex0;
   flat uvec4 v_texpage;
@@ -109,7 +98,7 @@ void main()
   float pos_x = ((a_pos.x + vertex_offset) /  512.0) - 1.0;
   float pos_y = ((a_pos.y + vertex_offset) / -256.0) + 1.0;
 
-  // Vulkan flips Y vs GL/D3D; shadergen does this unconditionally
+  // Vulkan flips Y vs GL; shadergen does this unconditionally
   // under #if API_VULKAN. We are Vulkan-only here so it is also
   // unconditional.
   pos_y = -pos_y;

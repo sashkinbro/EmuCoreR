@@ -6,17 +6,16 @@
 // alpha-quantisation step at the end of FilteredSampleFromVRAM; the
 // SPIR-V structure is otherwise identical.
 //
-// Three SPIR-V-structural axes (UV limits is implicit for all non-
+// Two SPIR-V-structural axes (UV limits is implicit for all non-
 // Nearest filters - ShouldUseUVLimits() in gpu_hw.cpp forces
 // m_using_uv_limits true when the filter is non-Nearest, so we never
-// need a non-UV variant on this template; PGXP_DEPTH was a fourth
+// need a non-UV variant on this template; PGXP_DEPTH was an
 // axis but has been collapsed to a runtime branch on u_pgxp_depth):
 //
 //   - Input interpolation qualifier (none / centroid / sample). 3.
-//   - Color input perspective (standard / noperspective). 2.
 //   - Dual-source output (1 vs 2 outputs). 2.
 //
-// 3 x 2 x 2 = 12 blobs.
+// 3 x 2 = 6 blobs.
 //
 // New per-call specialisation constant relative to textured Nearest:
 //
@@ -51,12 +50,6 @@ layout(constant_id = 110) const bool BINALPHA                      = false;
 #  define INTERP
 #endif
 
-#if defined(NOPERSP)
-#  define COLOR_INTERP noperspective INTERP
-#else
-#  define COLOR_INTERP INTERP
-#endif
-
 // ---- Batch UBO -----------------------------------------------------
 // See batch_textured_nearest.frag.glsl for the offset-based layout
 // explanation; same shape, minus u_uv_limits (filter templates always
@@ -84,7 +77,7 @@ layout(set = 0, binding = 1) uniform sampler2D samp0;
 // UV limits always present on filter shaders (ShouldUseUVLimits forces
 // it true for non-Nearest filters).
 layout(location = 0) in VertexData {
-  COLOR_INTERP vec4  v_col0;
+  INTERP vec4  v_col0;
   INTERP       vec2  v_tex0;
   flat         uvec4 v_texpage;
   flat         vec4  v_uv_limits;

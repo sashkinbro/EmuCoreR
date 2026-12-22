@@ -1,9 +1,8 @@
-#include "analog_controller.h"
-#include "common/state_wrapper.h"
-#include "common/string_util.h"
-#include "host_interface.h"
-#include "settings.h"
-#include "system.h"
+#include "core/input/analog_controller.h"
+#include "common/io/state_wrapper.h"
+#include "core/system/host_interface.h"
+#include "core/system/settings.h"
+#include "core/system/system.h"
 #include <cmath>
 
 AnalogController::AnalogController(uint32_t index) : m_index(index)

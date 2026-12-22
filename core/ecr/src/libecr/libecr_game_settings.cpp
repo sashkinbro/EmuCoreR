@@ -1,12 +1,7 @@
-#include "libecr_game_settings.h"
-#include "common/string.h"
-#include "common/string_util.h"
-#include "core/host_interface.h"
-#include "core/settings.h"
-
-#ifdef _WIN32
-#include "common/windows_headers.h"
-#endif
+#include "libecr/libecr_game_settings.h"
+#include "common/util/string_util.h"
+#include "core/system/host_interface.h"
+#include "core/system/settings.h"
 
 namespace GameSettings {
 

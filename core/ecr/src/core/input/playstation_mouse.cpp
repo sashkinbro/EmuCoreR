@@ -1,9 +1,9 @@
-#include "playstation_mouse.h"
-#include "common/state_wrapper.h"
-#include "gpu.h"
-#include "host_display.h"
-#include "host_interface.h"
-#include "system.h"
+#include "core/input/playstation_mouse.h"
+#include "common/io/state_wrapper.h"
+#include "core/gpu/gpu.h"
+#include "core/system/host_display.h"
+#include "core/system/host_interface.h"
+#include "core/system/system.h"
 #include <array>
 #include <limits>
 

@@ -1,6 +1,7 @@
 #pragma once
-#include "core/host_display.h"
+#include "core/system/host_display.h"
 #include <libretro.h>
+#include <vector>
 
 class LibecrHostDisplay final : public HostDisplay
 {

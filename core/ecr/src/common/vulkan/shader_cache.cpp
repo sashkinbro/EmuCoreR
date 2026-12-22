@@ -1,10 +1,10 @@
-#include "shader_cache.h"
-#include "../byte_stream.h"
-#include "../file_system.h"
-#include "../log.h"
-#include "builders.h"
-#include "context.h"
-#include "util.h"
+#include "common/vulkan/shader_cache.h"
+#include "common/io/byte_stream.h"
+#include "common/io/file_system.h"
+#include "common/util/log.h"
+#include "common/vulkan/builders.h"
+#include "common/vulkan/context.h"
+#include "common/vulkan/util.h"
 #include "xxhash.h"
 
 #include <cstring>

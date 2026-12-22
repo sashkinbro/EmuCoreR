@@ -1,7 +1,8 @@
 // Pre-baked Vulkan source for the presentation-stage display FS.
 //
 // Previously lived as an inline R"()" string literal in
-// LibretroVulkanHostDisplay::CreateResources() in src/core/gpu_hw_vulkan.cpp.
+// LibecrVulkanHostDisplay::CreateResources() in
+// src/core/gpu/hw/gpu_hw_vulkan.cpp.
 // Samples the emulator's rendered frame (a sampler2D bound at descriptor
 // set 0, binding 0) and writes it opaque to the libretro framebuffer.
 

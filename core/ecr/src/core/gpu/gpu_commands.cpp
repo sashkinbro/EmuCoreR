@@ -1,9 +1,7 @@
-#include "common/string_util.h"
-#include "cpu_core.h"
-#include "gpu.h"
-#include "interrupt_controller.h"
-#include "system.h"
-#include "texture_replacements.h"
+#include "core/cpu/cpu_core.h"
+#include "core/gpu/gpu.h"
+#include "core/gpu/texture_replacements.h"
+#include "core/system/interrupt_controller.h"
 
 #define CHECK_COMMAND_SIZE(num_words)                                                                                  \
   if (m_fifo.GetSize() < num_words)                                                                                    \

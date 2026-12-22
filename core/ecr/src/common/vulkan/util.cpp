@@ -3,12 +3,10 @@
 // Licensed under GPLv2+
 // Refer to the LICENSE file included.
 
-#include "util.h"
-#include "../log.h"
-#include "../string_util.h"
-#include "context.h"
-
-#include <cmath>
+#include "common/vulkan/util.h"
+#include "common/util/log.h"
+#include "common/util/string_util.h"
+#include "common/vulkan/context.h"
 
 namespace Vulkan {
 namespace Util {
@@ -62,21 +60,6 @@ uint32_t GetTexelSize(VkFormat format)
       break;
   }
   return 1;
-}
-
-uint32_t GetBlockSize(VkFormat format)
-{
-  switch (format)
-  {
-    case VK_FORMAT_BC1_RGBA_UNORM_BLOCK:
-    case VK_FORMAT_BC2_UNORM_BLOCK:
-    case VK_FORMAT_BC3_UNORM_BLOCK:
-    case VK_FORMAT_BC7_UNORM_BLOCK:
-      return 4;
-
-    default:
-      return 1;
-  }
 }
 
 void SetViewport(VkCommandBuffer command_buffer, int x, int y, int width, int height, float min_depth /*= 0.0f*/,

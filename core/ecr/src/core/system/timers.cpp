@@ -1,8 +1,8 @@
-#include "timers.h"
-#include "common/state_wrapper.h"
-#include "gpu.h"
-#include "interrupt_controller.h"
-#include "system.h"
+#include "core/system/timers.h"
+#include "common/io/state_wrapper.h"
+#include "core/gpu/gpu.h"
+#include "core/system/interrupt_controller.h"
+#include "core/system/system.h"
 #include <limits>
 
 // The 16-bit counters wrap at this value.

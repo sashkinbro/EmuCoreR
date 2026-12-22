@@ -1,6 +1,6 @@
-#include "interrupt_controller.h"
-#include "common/state_wrapper.h"
-#include "cpu_core.h"
+#include "core/system/interrupt_controller.h"
+#include "common/io/state_wrapper.h"
+#include "core/cpu/cpu_core.h"
 
 InterruptController g_interrupt_controller;
 

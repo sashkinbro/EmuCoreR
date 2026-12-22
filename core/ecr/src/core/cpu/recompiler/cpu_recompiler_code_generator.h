@@ -1,0 +1,314 @@
+#pragma once
+#include <array>
+#include <utility>
+#include <vector>
+
+#include "common/memory/jit_code_buffer.h"
+
+#include "core/cpu/cpu_code_cache.h"
+#include "core/cpu/cpu_types.h"
+#include "core/cpu/recompiler/cpu_recompiler_register_cache.h"
+#include "core/cpu/recompiler/cpu_recompiler_thunks.h"
+#include "core/cpu/recompiler/cpu_recompiler_types.h"
+
+namespace CPU::Recompiler {
+
+class CodeGenerator
+{
+public:
+  using SpeculativeValue = std::optional<uint32_t>;
+
+  CodeGenerator(JitCodeBuffer* code_buffer);
+  ~CodeGenerator();
+
+  static bool BackpatchLoadStore(const LoadStoreBackpatchInfo& lbi);
+  static void BackpatchBranch(void* pc, uint32_t pc_size, void* target);
+  static void BackpatchReturn(void* pc, uint32_t pc_size);
+
+  bool CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* out_host_code, uint32_t* out_host_code_size);
+
+  // The entries are where the block lookup table points for code that isn't compiled, and for addresses without code.
+  CodeCache::DispatcherFunction CompileDispatcher(CodeBlock::HostCodePointer* out_compile_entry,
+                                                  CodeBlock::HostCodePointer* out_invalid_entry);
+
+  //////////////////////////////////////////////////////////////////////////
+  // Code Generation
+  //////////////////////////////////////////////////////////////////////////
+  void EmitBeginBlock(bool allocate_registers = true);
+  void EmitEndBlock(bool free_registers = true, bool emit_return = true);
+  // Ends a block whose next PC is only known at run time by looking the next block up in place.
+  void EmitIndirectBlockEnd();
+  void EmitBlockLookup(LabelType* run_events);
+
+  // AddPendingCycles(true) that leaves the new pending_ticks and downcount in registers.
+  void EmitAddPendingCyclesAndLoadDowncount(HostReg pending_ticks, HostReg downcount);
+  void EmitCountdownSkip(HostReg pending_ticks, HostReg downcount);
+  /// Leaves the block through exit_label with the passes until the next event already counted, if it only waits.
+  void EmitIdleLoopSkip(HostReg pending_ticks, HostReg downcount, LabelType* exit_label);
+  vixl::aarch64::MemOperand GetGlobalOperand(const void* ptr, RegSize size);
+  void EmitLoadGlobalPage(HostReg host_reg, const void* ptr);
+  void EmitExceptionExit();
+  void EmitExceptionExitOnBool(const Value& value);
+  void FinalizeBlock(CodeBlock::HostCodePointer* out_host_code, uint32_t* out_host_code_size);
+
+  void EmitSignExtend(HostReg to_reg, RegSize to_size, HostReg from_reg, RegSize from_size);
+  void EmitZeroExtend(HostReg to_reg, RegSize to_size, HostReg from_reg, RegSize from_size);
+  void EmitCopyValue(HostReg to_reg, const Value& value);
+  void EmitAdd(HostReg to_reg, HostReg from_reg, const Value& value, bool set_flags);
+  void EmitSub(HostReg to_reg, HostReg from_reg, const Value& value, bool set_flags);
+  void EmitCmp(HostReg to_reg, const Value& value);
+  void EmitMul(HostReg to_reg_hi, HostReg to_reg_lo, const Value& lhs, const Value& rhs, bool signed_multiply);
+  void EmitDiv(HostReg to_reg_quotient, HostReg to_reg_remainder, HostReg num, HostReg denom, RegSize size,
+               bool signed_divide);
+  void EmitShl(HostReg to_reg, HostReg from_reg, RegSize size, const Value& amount_value,
+               bool assume_amount_masked = true);
+  void EmitShr(HostReg to_reg, HostReg from_reg, RegSize size, const Value& amount_value,
+               bool assume_amount_masked = true);
+  void EmitSar(HostReg to_reg, HostReg from_reg, RegSize size, const Value& amount_value,
+               bool assume_amount_masked = true);
+  void EmitAnd(HostReg to_reg, HostReg from_reg, const Value& value);
+  void EmitOr(HostReg to_reg, HostReg from_reg, const Value& value);
+  void EmitXor(HostReg to_reg, HostReg from_reg, const Value& value);
+  void EmitTest(HostReg to_reg, const Value& value);
+  void EmitNot(HostReg to_reg, RegSize size);
+  void EmitCountLeadingSignBits(HostReg to_reg, HostReg from_reg);
+  void EmitSetConditionResult(HostReg to_reg, RegSize to_size, Condition condition);
+
+  void EmitLoadGuestRegister(HostReg host_reg, Reg guest_reg);
+  void EmitStoreGuestRegister(Reg guest_reg, const Value& value);
+  void EmitStoreInterpreterLoadDelay(Reg reg, const Value& value);
+  void EmitFlushInterpreterLoadDelay();
+  void EmitMoveNextInterpreterLoadDelay();
+  void EmitCancelInterpreterLoadDelayForReg(Reg reg);
+  void EmitPGXPLoadDelayCancellation(Reg reg);
+  void EmitICacheCheckAndUpdate();
+  void EmitStallUntilGTEComplete();
+  void EmitLoadCPUStructField(HostReg host_reg, RegSize size, uint32_t offset);
+  void EmitStoreCPUStructField(uint32_t offset, const Value& value);
+  void EmitAddCPUStructField(uint32_t offset, const Value& value);
+  void EmitLoadGlobal(HostReg host_reg, RegSize size, const void* ptr);
+  void EmitStoreGlobal(void* ptr, const Value& value);
+  void EmitLoadGlobalAddress(HostReg host_reg, const void* ptr);
+
+  // Automatically generates an exception handler.
+  Value EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const Value& address, const SpeculativeValue& address_spec,
+                            RegSize size, bool sign_extend = false);
+  void EmitLoadGuestRAMFastmem(const Value& address, RegSize size, Value& result, bool sign_extend = false);
+  void EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result,
+                                  bool sign_extend = false);
+  void EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result,
+                                  bool in_far_code, bool sign_extend = false);
+  void EmitStoreGuestMemory(const CodeBlockInstruction& cbi, const Value& address, const SpeculativeValue& address_spec,
+                            RegSize size, const Value& value);
+  void EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
+                                   const Value& value);
+  void EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
+                                   const Value& value, bool in_far_code);
+  void EmitUpdateFastmemBase();
+
+  // Unconditional branch to pointer. May allocate a scratch register.
+  void EmitBranch(const void* address, bool allow_scratch = true);
+  void EmitBranch(LabelType* label);
+
+  // Branching, generates two paths.
+  void EmitConditionalBranch(Condition condition, bool invert, HostReg value, RegSize size, LabelType* label);
+  void EmitConditionalBranch(Condition condition, bool invert, HostReg lhs, const Value& rhs, LabelType* label);
+  void EmitConditionalBranch(Condition condition, bool invert, LabelType* label);
+  void EmitBranchIfBitClear(HostReg reg, RegSize size, uint8_t bit, LabelType* label);
+  void EmitBindLabel(LabelType* label);
+
+  uint32_t PrepareStackForCall();
+  void RestoreStackAfterCall(uint32_t adjust_size);
+
+  void EmitCall(const void* ptr);
+  void EmitFunctionCallPtr(Value* return_value, const void* ptr);
+  void EmitFunctionCallPtr(Value* return_value, const void* ptr, const Value& arg1);
+  void EmitFunctionCallPtr(Value* return_value, const void* ptr, const Value& arg1, const Value& arg2);
+  void EmitFunctionCallPtr(Value* return_value, const void* ptr, const Value& arg1, const Value& arg2,
+                           const Value& arg3);
+  void EmitFunctionCallPtr(Value* return_value, const void* ptr, const Value& arg1, const Value& arg2,
+                           const Value& arg3, const Value& arg4);
+
+  template<typename FunctionType>
+  void EmitFunctionCall(Value* return_value, const FunctionType ptr)
+  {
+    EmitFunctionCallPtr(return_value, reinterpret_cast<const void**>(ptr));
+  }
+
+  template<typename FunctionType>
+  void EmitFunctionCall(Value* return_value, const FunctionType ptr, const Value& arg1)
+  {
+    EmitFunctionCallPtr(return_value, reinterpret_cast<const void**>(ptr), arg1);
+  }
+
+  template<typename FunctionType>
+  void EmitFunctionCall(Value* return_value, const FunctionType ptr, const Value& arg1, const Value& arg2)
+  {
+    EmitFunctionCallPtr(return_value, reinterpret_cast<const void**>(ptr), arg1, arg2);
+  }
+
+  template<typename FunctionType>
+  void EmitFunctionCall(Value* return_value, const FunctionType ptr, const Value& arg1, const Value& arg2,
+                        const Value& arg3)
+  {
+    EmitFunctionCallPtr(return_value, reinterpret_cast<const void**>(ptr), arg1, arg2, arg3);
+  }
+
+  template<typename FunctionType>
+  void EmitFunctionCall(Value* return_value, const FunctionType ptr, const Value& arg1, const Value& arg2,
+                        const Value& arg3, const Value& arg4)
+  {
+    EmitFunctionCallPtr(return_value, reinterpret_cast<const void**>(ptr), arg1, arg2, arg3, arg4);
+  }
+
+  // Host register saving.
+  void EmitPushHostReg(HostReg reg, uint32_t position);
+  void EmitPushHostRegPair(HostReg reg, HostReg reg2, uint32_t position);
+  void EmitPopHostReg(HostReg reg, uint32_t position);
+  void EmitPopHostRegPair(HostReg reg, HostReg reg2, uint32_t position);
+
+  // Value ops
+  Value AddValues(const Value& lhs, const Value& rhs, bool set_flags);
+  Value SubValues(const Value& lhs, const Value& rhs, bool set_flags);
+  std::pair<Value, Value> MulValues(const Value& lhs, const Value& rhs, bool signed_multiply);
+  Value ShlValues(const Value& lhs, const Value& rhs, bool assume_amount_masked = true);
+  Value ShrValues(const Value& lhs, const Value& rhs, bool assume_amount_masked = true);
+  Value SarValues(const Value& lhs, const Value& rhs, bool assume_amount_masked = true);
+  Value OrValues(const Value& lhs, const Value& rhs);
+  void OrValueInPlace(Value& lhs, const Value& rhs);
+  Value AndValues(const Value& lhs, const Value& rhs);
+  void AndValueInPlace(Value& lhs, const Value& rhs);
+  Value XorValues(const Value& lhs, const Value& rhs);
+  Value NotValue(const Value& val);
+
+  // Raising exception if condition is true.
+  void GenerateExceptionExit(const CodeBlockInstruction& cbi, Exception excode,
+                             Condition condition = Condition::Always);
+
+private:
+  // Host register setup
+  void InitHostRegs();
+
+  Value ConvertValueSize(const Value& value, RegSize size, bool sign_extend);
+  void ConvertValueSizeInPlace(Value* value, RegSize size, bool sign_extend);
+
+  Value GetValueInHostRegister(const Value& value, bool allow_zero_register = true);
+
+  void SwitchToFarCode();
+  void SwitchToNearCode();
+  void* GetCurrentCodePointer() const;
+  void* GetCurrentNearCodePointer() const;
+  void* GetCurrentFarCodePointer() const;
+
+  //////////////////////////////////////////////////////////////////////////
+  // Code Generation Helpers
+  //////////////////////////////////////////////////////////////////////////
+  // branch target, memory address, etc
+  void BlockPrologue();
+  void BlockEpilogue();
+  void FlushRegistersAtBlockEnd();
+  void InstructionPrologue(const CodeBlockInstruction& cbi, TickCount cycles, bool force_sync = false);
+  void InstructionEpilogue(const CodeBlockInstruction& cbi);
+  void EmitPGXPMemoryALU(const CodeBlockInstruction& cbi, const Value& lhs, const Value& rhs);
+  void EmitPGXPRegisterInvalidation(Reg reg);
+  void EmitPGXPUpdateLoadDelay(const CodeBlockInstruction& cbi);
+  void EmitPGXPCommitLoadDelay(Reg reg);
+  void TruncateBlockAtCurrentInstruction();
+  void AddPendingCycles(bool commit);
+  void AddGTETicks(TickCount ticks);
+  void StallUntilGTEComplete();
+  void PrepareForUnknownTicks();
+
+  Value CalculatePC(uint32_t offset = 0);
+  Value GetCurrentInstructionPC(uint32_t offset = 0);
+  void WriteNewPC(const Value& value, bool commit);
+
+  Value DoGTERegisterRead(uint32_t index);
+  void DoGTERegisterWrite(uint32_t index, const Value& value);
+
+  //////////////////////////////////////////////////////////////////////////
+  // Instruction Code Generators
+  //////////////////////////////////////////////////////////////////////////
+  bool CompileInstruction(const CodeBlockInstruction& cbi);
+  bool Compile_Fallback(const CodeBlockInstruction& cbi);
+  bool Compile_Bitwise(const CodeBlockInstruction& cbi);
+  bool Compile_Shift(const CodeBlockInstruction& cbi);
+  bool Compile_Load(const CodeBlockInstruction& cbi);
+  bool Compile_Store(const CodeBlockInstruction& cbi);
+  bool Compile_LoadLeftRight(const CodeBlockInstruction& cbi);
+  bool Compile_StoreLeftRight(const CodeBlockInstruction& cbi);
+  bool Compile_MoveHiLo(const CodeBlockInstruction& cbi);
+  bool Compile_Add(const CodeBlockInstruction& cbi);
+  bool Compile_Subtract(const CodeBlockInstruction& cbi);
+  bool Compile_Multiply(const CodeBlockInstruction& cbi);
+  bool Compile_Divide(const CodeBlockInstruction& cbi);
+  bool Compile_SignedDivide(const CodeBlockInstruction& cbi);
+  bool Compile_SetLess(const CodeBlockInstruction& cbi);
+  bool Compile_Branch(const CodeBlockInstruction& cbi);
+  bool Compile_lui(const CodeBlockInstruction& cbi);
+  bool Compile_cop0(const CodeBlockInstruction& cbi);
+  bool Compile_cop2(const CodeBlockInstruction& cbi);
+
+  JitCodeBuffer* m_code_buffer;
+  CodeBlock* m_block = nullptr;
+  const CodeBlockInstruction* m_block_start = nullptr;
+  const CodeBlockInstruction* m_block_end = nullptr;
+  const CodeBlockInstruction* m_current_instruction = nullptr;
+  RegisterCache m_register_cache;
+  CodeEmitter m_near_emitter;
+  CodeEmitter m_far_emitter;
+  CodeEmitter* m_emit;
+
+  TickCount m_delayed_cycles_add = 0;
+  TickCount m_gte_done_cycle = 0;
+
+  uint32_t m_pc = 0;
+  bool m_pc_valid = false;
+  bool m_block_linked = false;
+
+  // Set for a block that jumps to itself and does the same on every pass until an event changes what it reads.
+  struct IdleLoop
+  {
+    TickCount ticks = 0; // of one pass, 0 if the block is not such a loop
+    std::vector<std::pair<Reg, uint32_t>> addresses; // base and offset of loads that have to be in RAM
+    bool first_reads_register = false; // the first pass can then see the value from before a load delay
+    Value entry_load_delay_reg;
+  };
+  void AnalyzeIdleLoop();
+  IdleLoop m_idle_loop;
+
+  // whether various flags need to be reset.
+  bool m_current_instruction_in_branch_delay_slot_dirty = false;
+  bool m_branch_was_taken_dirty = false;
+  bool m_current_instruction_was_branch_taken_dirty = false;
+  bool m_load_delay_dirty = false;
+  bool m_next_load_delay_dirty = false;
+  bool m_pgxp_load_delay_updated = false;
+  bool m_gte_busy_cycles_dirty = false;
+
+  bool m_cop2_enabled_checked = false;
+
+  void EmitCOP2EnabledCheck(const CodeBlockInstruction& cbi);
+
+  //////////////////////////////////////////////////////////////////////////
+  // Speculative Constants
+  //////////////////////////////////////////////////////////////////////////
+  struct SpeculativeConstants
+  {
+    std::array<SpeculativeValue, static_cast<uint8_t>(Reg::count)> regs;
+    std::unordered_map<PhysicalMemoryAddress, SpeculativeValue> memory;
+    SpeculativeValue cop0_sr;
+  };
+
+  void InitSpeculativeRegs();
+  void InvalidateSpeculativeValues();
+  SpeculativeValue SpeculativeReadReg(Reg reg);
+  void SpeculativeWriteReg(Reg reg, SpeculativeValue value);
+  SpeculativeValue SpeculativeReadMemory(uint32_t address);
+  void SpeculativeWriteMemory(VirtualMemoryAddress address, SpeculativeValue value);
+  bool SpeculativeIsCacheIsolated();
+
+  SpeculativeConstants m_speculative_constants;
+};
+
+} // namespace CPU::Recompiler

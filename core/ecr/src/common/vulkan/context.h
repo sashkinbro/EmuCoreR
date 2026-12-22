@@ -5,13 +5,12 @@
 
 #pragma once
 
-#include "../types.h"
+#include "common/types.h"
 #include "vulkan_loader.h"
 #include <array>
 #include <functional>
 #include <map>
 #include <memory>
-#include <string>
 #include <vector>
 
 namespace Vulkan {
@@ -50,10 +49,6 @@ public:
   ALWAYS_INLINE uint32_t GetGraphicsQueueFamilyIndex() const { return m_graphics_queue_family_index; }
   ALWAYS_INLINE VkQueue GetPresentQueue() const { return m_present_queue; }
   ALWAYS_INLINE uint32_t GetPresentQueueFamilyIndex() const { return m_present_queue_family_index; }
-  ALWAYS_INLINE const VkPhysicalDeviceMemoryProperties& GetDeviceMemoryProperties() const
-  {
-    return m_device_memory_properties;
-  }
   ALWAYS_INLINE const VkPhysicalDeviceProperties& GetDeviceProperties() const { return m_device_properties; }
   ALWAYS_INLINE const VkPhysicalDeviceFeatures& GetDeviceFeatures() const { return m_device_features; }
   ALWAYS_INLINE const VkPhysicalDeviceLimits& GetDeviceLimits() const { return m_device_properties.limits; }

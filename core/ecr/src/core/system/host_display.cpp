@@ -1,15 +1,8 @@
-#include "host_display.h"
-#include "common/align.h"
-#include "common/string_util.h"
-#include "common/timer.h"
-#include "host_interface.h"
+#include "core/system/host_display.h"
+#include "common/util/string_util.h"
+#include "core/system/host_interface.h"
 #include "stb_image.h"
-#include "stb_image_resize.h"
-#include <cerrno>
-#include <cmath>
 #include <cstring>
-#include <thread>
-#include <vector>
 
 HostDisplayTexture::~HostDisplayTexture() = default;
 

@@ -1,9 +1,8 @@
-#include "analog_joystick.h"
-#include "common/log.h"
-#include "common/state_wrapper.h"
-#include "common/string_util.h"
-#include "host_interface.h"
-#include "system.h"
+#include "core/input/analog_joystick.h"
+#include "common/io/state_wrapper.h"
+#include "common/util/log.h"
+#include "core/system/host_interface.h"
+#include "core/system/system.h"
 #include <cmath>
 Log_SetChannel(AnalogJoystick);
 

@@ -1,7 +1,6 @@
-#include "digital_controller.h"
-#include "common/state_wrapper.h"
-#include "host_interface.h"
-#include "system.h"
+#include "core/input/digital_controller.h"
+#include "common/io/state_wrapper.h"
+#include "core/system/system.h"
 
 DigitalController::DigitalController() = default;
 

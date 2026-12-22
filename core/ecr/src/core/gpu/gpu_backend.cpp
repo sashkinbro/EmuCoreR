@@ -1,13 +1,10 @@
-#include "gpu_backend.h"
-#include "common/align.h"
-#include "common/state_wrapper.h"
-#include "common/timer.h"
-#include "settings.h"
+#include "core/gpu/gpu_backend.h"
+#include "common/util/align.h"
+#include "common/util/timer.h"
+#include "core/system/settings.h"
 
-#if defined(__ANDROID__)
 #include <pthread.h>
 #include <unistd.h>
-#endif
 
 GPUBackend::GPUBackend() = default;
 
@@ -207,15 +204,12 @@ void GPUBackend::Sync(bool allow_sleep)
 
 void GPUBackend::RunGPULoop()
 {
-#if defined(__ANDROID__)
   pthread_setname_np(pthread_self(), "EmuCoreR-GPU");
   int thread_id = gettid();
   s_gpu_thread_id.store(thread_id, std::memory_order_relaxed);
-#endif
 
   // 1ms spin window before the GPU thread sleeps, expressed in the timer's
-  // native integer units (handles the Windows QPC tick scale via the same
-  // conversion). Comparing Values directly avoids a per-iteration trip
+  // native integer units. Comparing Values directly avoids a per-iteration trip
   // through floating-point nanoseconds.
   const Common::Timer::Value spin_time = Common::Timer::ConvertSecondsToValue(0.001);
   Common::Timer::Value last_command_time = 0;
@@ -229,9 +223,7 @@ void GPUBackend::RunGPULoop()
     {
       if ((spin_iters++ & 63u) != 0u)
       {
-#if defined(__aarch64__)
         asm volatile("yield" ::: "memory");
-#endif
         continue;
       }
 
@@ -286,10 +278,8 @@ void GPUBackend::RunGPULoop()
     m_command_fifo_read_ptr.store(read_ptr, std::memory_order_release);
   }
 
-#if defined(__ANDROID__)
   // Unless the thread of a newer backend runs already.
   s_gpu_thread_id.compare_exchange_strong(thread_id, 0, std::memory_order_relaxed);
-#endif
 }
 
 void GPUBackend::HandleCommand(const GPUBackendCommand* cmd)

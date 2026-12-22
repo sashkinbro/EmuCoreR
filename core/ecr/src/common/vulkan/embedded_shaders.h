@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "../types.h"
+#include "common/types.h"
 #include "vulkan_loader.h"
 #include <cstddef>
 #include <cstdint>
@@ -17,15 +17,10 @@
 // glslangValidator - the .inc files are consumed as plain C++ arrays. See
 // data/shaders/vulkan/README.md for the editing workflow.
 //
-// This path replaces the runtime glslang -> SPIR-V step done in
-// Vulkan::ShaderCompiler::CompileShader for the shaders that have been
-// pre-baked. Until every shader has been pre-baked, the runtime path and
-// glslang still cover the remainder.
 namespace Vulkan::EmbeddedShaders {
 
 // Screen-quad vertex shader (fullscreen-triangle helper used by VRAM ops,
-// display, downsample, etc.). Equivalent to
-// ShaderGen::GenerateScreenQuadVertexShader() in Vulkan mode.
+// display, downsample, etc.).
 //
 // The array is sized in the .cpp; consumers see only the bare extern.
 extern const uint32_t k_screen_quad_vs[];
@@ -35,8 +30,7 @@ extern const size_t k_vram_replacement_fs_size_bytes;
 
 // UV-quad vertex shader. Variant of the screen-quad that maps the swept
 // triangle into a configurable [u_uv_min..u_uv_max] UV rect via push
-// constants. Equivalent to ShaderGen::GenerateUVQuadVertexShader() in
-// Vulkan mode.
+// constants.
 extern const uint32_t k_uv_quad_vs[];
 extern const size_t k_uv_quad_vs_size_bytes;
 
@@ -164,7 +158,7 @@ extern const size_t k_vram_update_depth_msaa_fs_size_bytes;
 
 // Batch VS - the first of the two batch shaders, and the only non-batch
 // pre-baked shader that needs more than two blobs for its structural
-// variance. The state space has three SPIR-V-structural axes that
+// variance. The state space has two SPIR-V-structural axes that
 // specialisation constants cannot collapse:
 //
 //   1. Vertex attribute layout. 2 inputs (untextured), 4 (textured
@@ -174,10 +168,8 @@ extern const size_t k_vram_update_depth_msaa_fs_size_bytes;
 //      compiled to OpMemberDecorate Centroid / Sample on the
 //      VertexData out block. The matching batch FS picks the
 //      corresponding qualifier on its inputs.
-//   3. Color output perspective. Standard / noperspective, compiled
-//      to OpMemberDecorate NoPerspective on v_col0.
 //
-// 2 x 3 x 2 = 12 blobs. UV_LIMITS used to be a third attribute-layout
+// 2 x 3 = 6 blobs. UV_LIMITS used to be a third attribute-layout
 // axis (textured-with vs textured-without v_uv_limits) but it has
 // been collapsed - the VS always emits a_uv_limits + v_uv_limits when
 // textured, with the FS-side u_uv_limits cbuffer scalar deciding
@@ -187,37 +179,35 @@ extern const size_t k_vram_update_depth_msaa_fs_size_bytes;
 //
 // The blobs are addressed via the EmbeddedShaderBlob array
 // k_batch_vs_blobs and the helper GetBatchVertexShaderBlob below
-// rather than via 24 individual extern declarations.
+// rather than via individual extern declarations.
 struct EmbeddedShaderBlob
 {
   const uint32_t* spv;
   size_t          size_bytes;
 };
 
-extern const EmbeddedShaderBlob k_batch_vs_blobs[12];
+extern const EmbeddedShaderBlob k_batch_vs_blobs[6];
 
 // Pick the right batch VS blob from the per-call and per-session state
 // the C++ side already has at pipeline-creation time. The 'textured'
 // argument is the m_batch_vertex_shaders[] index; the rest are direct
 // reads of GPU_HW members (derived UsingMSAA() /
-// UsingPerSampleShading(), m_disable_color_perspective). uv_limits is
+// UsingPerSampleShading()). uv_limits is
 // no longer an axis - the VS always emits a_uv_limits / v_uv_limits
 // when textured, the FS gates consumption via u_uv_limits.
 const EmbeddedShaderBlob& GetBatchVertexShaderBlob(bool textured,
                                                    bool msaa,
-                                                   bool per_sample_shading,
-                                                   bool noperspective_color);
+                                                   bool per_sample_shading);
 
 // Batch FS, untextured slice (texture_mode == GPUTextureMode::Disabled).
-// Three SPIR-V-structural axes:
+// Two SPIR-V-structural axes:
 //
 //   - Input interpolation qualifier (must match the batch VS this FS
 //     is bound with): none / centroid / sample. 3 variants.
-//   - Color input perspective: standard / noperspective. 2 variants.
 //   - Dual-source colour output: 1 location-0 output, or 2 outputs at
 //     (location 0 index 0) and (location 0 index 1). 2 variants.
 //
-// 3 x 2 x 2 = 12 blobs. PGXP_DEPTH used to be a fourth axis (gating
+// 3 x 2 = 6 blobs. PGXP_DEPTH used to be an axis (gating
 // gl_FragDepth declaration) - collapsed to a runtime branch on
 // u_pgxp_depth in the FS body. All per-call knobs (TRANSPARENCY tri-
 // state, DITHERING, INTERLACING) and the remaining per-session knobs
@@ -226,26 +216,24 @@ const EmbeddedShaderBlob& GetBatchVertexShaderBlob(bool textured,
 //
 // Textured FS slices (one per texture filter) will land in subsequent
 // patches with their own k_batch_textured_*_fs_blobs arrays.
-extern const EmbeddedShaderBlob k_batch_untextured_fs_blobs[12];
+extern const EmbeddedShaderBlob k_batch_untextured_fs_blobs[6];
 
 // Pick the right untextured batch FS blob. dual_source is derived per-
 // call from m_supports_dual_source_blend AND render_mode (specifically
 // TransparentAndOpaque or OnlyTransparent); the rest are per-session.
 const EmbeddedShaderBlob& GetBatchUntexturedFragmentShaderBlob(bool msaa,
                                                                bool per_sample_shading,
-                                                               bool noperspective_color,
                                                                bool dual_source);
 
-// Batch FS, textured-with-Nearest-filter slice. Three SPIR-V-structural
+// Batch FS, textured-with-Nearest-filter slice. Two SPIR-V-structural
 // axes (m_texture_filter == GPUTextureFilter::Nearest sessions only;
 // the four other filters land in subsequent patches with their own
 // blob arrays):
 //
 //   - Input interpolation qualifier (none / centroid / sample). 3.
-//   - Color input perspective (standard / noperspective). 2.
 //   - Dual-source output (1 vs 2 outputs). 2.
 //
-// 3 x 2 x 2 = 12 blobs. New per-call specialisation constants
+// 3 x 2 = 6 blobs. New per-call specialisation constants
 // relative to the untextured slice:
 //
 //   id = 107 PALETTE_4_BIT  (bool, actual_texture_mode == 0)
@@ -253,69 +241,63 @@ const EmbeddedShaderBlob& GetBatchUntexturedFragmentShaderBlob(bool msaa,
 //   id = 109 RAW_TEXTURE    (bool, RawTextureBit set in texture_mode)
 //
 // PALETTE is derived inside the shader as PALETTE_4_BIT ||
-// PALETTE_8_BIT. UV_LIMITS used to be a fifth axis (48 blobs prior) -
+// PALETTE_8_BIT. UV_LIMITS used to be an axis -
 // collapsed to the u_uv_limits cbuffer scalar. PGXP_DEPTH used to be
-// a fourth axis - collapsed to the u_pgxp_depth cbuffer scalar.
+// an axis - collapsed to the u_pgxp_depth cbuffer scalar.
 // Brings the Nearest cube into full parity with the Bilinear / JINC2
 // / xBR families.
-extern const EmbeddedShaderBlob k_batch_textured_nearest_fs_blobs[12];
+extern const EmbeddedShaderBlob k_batch_textured_nearest_fs_blobs[6];
 
 // Pick the right textured-Nearest blob. Neither uv_limits nor
 // pgxp_depth is an axis any more (both lifted to cbuffer scalars);
 // the rest mirror the untextured helper.
 const EmbeddedShaderBlob& GetBatchTexturedNearestFragmentShaderBlob(bool msaa,
                                                                     bool per_sample_shading,
-                                                                    bool noperspective_color,
                                                                     bool dual_source);
 
 // Hardware texture page cache variant of the textured-Nearest slice. Same
-// structural cube as the VRAM path (3 x 2 x 2 = 12 blobs); CACHED_PAGES makes
+// structural cube as the VRAM path (3 x 2 = 6 blobs); CACHED_PAGES makes
 // the fragment shader sample the decoded 256x256 page texture bound at
 // set 0 binding 1 instead of the VRAM atlas.
-extern const EmbeddedShaderBlob k_batch_textured_nearest_cached_fs_blobs[12];
+extern const EmbeddedShaderBlob k_batch_textured_nearest_cached_fs_blobs[6];
 
 const EmbeddedShaderBlob& GetBatchTexturedNearestCachedFragmentShaderBlob(bool msaa,
                                                                           bool per_sample_shading,
-                                                                          bool noperspective_color,
                                                                           bool dual_source);
 
 // Batch FS, textured-with-Bilinear / BilinearBinAlpha-filter slice.
-// Three structural axes (UV_LIMITS is implicit - all non-Nearest filter
+// Two structural axes (UV_LIMITS is implicit - all non-Nearest filter
 // sessions have m_using_uv_limits forced true by ShouldUseUVLimits, so
-// there is no non-UV variant; PGXP_DEPTH was a fourth axis but has
+// there is no non-UV variant; PGXP_DEPTH was an axis but has
 // been collapsed to a runtime branch on u_pgxp_depth):
 //
 //   - Input interpolation qualifier (none / centroid / sample). 3.
-//   - Color input perspective (standard / noperspective). 2.
 //   - Dual-source output. 2.
 //
-// 3 x 2 x 2 = 12 blobs. The Bilinear vs BilinearBinAlpha distinction
+// 3 x 2 = 6 blobs. The Bilinear vs BilinearBinAlpha distinction
 // is folded into a per-call BINALPHA specialisation constant (id=110).
-extern const EmbeddedShaderBlob k_batch_textured_bilinear_fs_blobs[12];
+extern const EmbeddedShaderBlob k_batch_textured_bilinear_fs_blobs[6];
 
 const EmbeddedShaderBlob& GetBatchTexturedBilinearFragmentShaderBlob(bool msaa,
                                                                      bool per_sample_shading,
-                                                                     bool noperspective_color,
                                                                      bool dual_source);
 
 // Batch FS, textured-with-JINC2 / JINC2BinAlpha-filter slice. Same
-// structural cube as the Bilinear family (3 axes, 12 blobs). JINC2 vs
+// structural cube as the Bilinear family (2 axes, 6 blobs). JINC2 vs
 // JINC2BinAlpha collapsed via the BINALPHA spec const.
-extern const EmbeddedShaderBlob k_batch_textured_jinc2_fs_blobs[12];
+extern const EmbeddedShaderBlob k_batch_textured_jinc2_fs_blobs[6];
 
 const EmbeddedShaderBlob& GetBatchTexturedJINC2FragmentShaderBlob(bool msaa,
                                                                   bool per_sample_shading,
-                                                                  bool noperspective_color,
                                                                   bool dual_source);
 
 // Batch FS, textured-with-xBR / xBRBinAlpha-filter slice. Same
-// structural cube as the Bilinear / JINC2 families (3 axes, 12 blobs).
+// structural cube as the Bilinear / JINC2 families (2 axes, 6 blobs).
 // xBR vs xBRBinAlpha collapsed via the BINALPHA spec const.
-extern const EmbeddedShaderBlob k_batch_textured_xbr_fs_blobs[12];
+extern const EmbeddedShaderBlob k_batch_textured_xbr_fs_blobs[6];
 
 const EmbeddedShaderBlob& GetBatchTexturedXBRFragmentShaderBlob(bool msaa,
                                                                 bool per_sample_shading,
-                                                                bool noperspective_color,
                                                                 bool dual_source);
 
 // Create a VkShaderModule directly from a pre-compiled SPIR-V blob.
