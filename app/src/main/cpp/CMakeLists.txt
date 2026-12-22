@@ -100,6 +100,8 @@ add_library(emucorer_jni SHARED
     shader_chain.cpp
     vulkan_frontend.cpp
     android_adpf.cpp
+    audio_output.cpp
+    window_frame_rate.cpp
 )
 
 target_include_directories(emucorer_jni PRIVATE

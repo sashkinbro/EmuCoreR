@@ -2,75 +2,85 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.sbro.emucorer.core
 
-/**
- * Owns the native AAudio stream. Sample data never crosses JNI: the output
- * callback pulls from the native ring and the frame loop only keeps the
- * queued level under [pacingHighWaterFrames].
- */
-internal class NativeAudioOutput {
-    private val bridge = NativeCoreBridge()
-    private var handle = createHandle()
-    private var playing = false
+import android.util.Log
 
-    private fun createHandle(): Long = bridge.createAudioOutput().also {
-        check(it != 0L) { "Could not open native AAudio output" }
+/**
+ * Owns the native AAudio stream. Sample data never crosses JNI: the output callback pulls from the native queue and
+ * the frame loop only keeps its level under [highWaterFrames].
+ *
+ * A stream is lost when its device goes away, such as headphones that are unplugged. [bufferedFrames] notices that and
+ * opens another one, and the game goes on without sound until it succeeds.
+ */
+internal class NativeAudioOutput : PacedAudio {
+    private val bridge = NativeCoreBridge()
+    // Another stream may have another rate.
+    @Volatile override var highWaterFrames = 0
+        private set
+    @Volatile override var sampleRate = 0
+        private set
+    /** 0 while there is no stream. */
+    private var handle = 0L
+    private var playing = false
+    private var released = false
+    private var nextAttemptNanos = System.nanoTime()
+
+    init {
+        check(open()) { "Could not open native AAudio output" }
     }
 
-    /** AAudio reports disconnect asynchronously; recovery belongs to this
-     * owner thread and rebuilds the stream around the existing ring.
-     */
-    private fun recreate(start: Boolean) {
-        val old = handle
+    private fun open(): Boolean {
+        handle = bridge.createAudioOutput()
+        if (handle == 0L) return false
+        highWaterFrames = bridge.audioOutputPacingHighWaterFrames(handle)
+        sampleRate = bridge.audioOutputStats(handle)?.get(2)?.toInt() ?: 0
+        return true
+    }
+
+    private fun close() {
+        if (handle != 0L) bridge.destroyAudioOutput(handle)
         handle = 0L
-        if (old != 0L) bridge.destroyAudioOutput(old)
-        val replacement = createHandle()
-        handle = replacement
-        if (start && bridge.startAudioOutput(replacement) != 0) {
-            handle = 0L
-            bridge.destroyAudioOutput(replacement)
-            error("AAudio recovery start failed")
+    }
+
+    private fun reopen() {
+        close()
+        nextAttemptNanos = System.nanoTime() + RETRY_NANOS
+        if (!open() || (playing && bridge.startAudioOutput(handle) != 0)) {
+            close()
+            Log.w(TAG, "AAudio output is not available, trying again later")
         }
-        playing = start
     }
 
     @Synchronized fun play() {
-        check(handle != 0L) { "AAudio output is closed" }
-        if (bridge.startAudioOutput(handle) != 0) recreate(start = true)
         playing = true
+        if (handle == 0L || bridge.startAudioOutput(handle) != 0) reopen()
     }
 
     @Synchronized fun pause() {
-        check(handle != 0L) { "AAudio output is closed" }
-        if (bridge.pauseAudioOutput(handle) != 0) recreate(start = false)
         playing = false
+        if (handle != 0L && bridge.pauseAudioOutput(handle) != 0) reopen()
     }
 
     @Synchronized fun flush() {
-        check(handle != 0L) { "AAudio output is closed" }
-        if (bridge.flushAudioOutput(handle) != 0) recreate(start = false)
+        if (handle != 0L && bridge.flushAudioOutput(handle) != 0) reopen()
     }
 
     @Synchronized fun release() {
-        if (handle != 0L) {
-            bridge.destroyAudioOutput(handle)
-            handle = 0L
-        }
+        released = true
         playing = false
+        close()
     }
 
     @Synchronized fun stats(): LongArray? =
         if (handle == 0L) null else bridge.audioOutputStats(handle)
 
-    @Synchronized fun bufferedFrames(): Int {
-        if (handle == 0L) return -1
-        val frames = bridge.audioOutputBufferedFrames(handle)
-        if (frames < 0) {
-            recreate(playing)
-            return 0
-        }
+    @Synchronized override fun bufferedFrames(): Int {
+        val frames = if (handle == 0L) -1 else bridge.audioOutputBufferedFrames(handle)
+        if (frames < 0 && !released && System.nanoTime() - nextAttemptNanos >= 0L) reopen()
         return frames
     }
 
-    @Synchronized fun pacingHighWaterFrames(): Int =
-        if (handle == 0L) 0 else bridge.audioOutputPacingHighWaterFrames(handle)
+    private companion object {
+        const val TAG = "NativeAudioOutput"
+        const val RETRY_NANOS = 1_000_000_000L
+    }
 }

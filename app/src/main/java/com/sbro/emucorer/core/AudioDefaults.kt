@@ -6,11 +6,9 @@ object AudioDefaults {
     const val VOLUME_MIN = 0
     const val VOLUME_MAX = 100
 
-    // Capacity ceiling for the shared-mode AAudio buffer. Emulation frames are
-    // not isochronous (shader compilation, GC, DVFS), so the shared-mode
-    // baseline keeps a margin for frame-time spikes without the multi-frame
-    // delay a larger buffer would add. The native layer still sizes the stream
-    // from the device burst. The separate time-stretch buffer is unchanged.
+    // How much sound waits to be played, see audio_output.cpp. Frames do not
+    // take equally long (shader compilation, GC, DVFS), and three of them fit
+    // into the default. The buffer of the device comes on top.
     const val OUTPUT_LATENCY_MS_DEFAULT = 50
     const val OUTPUT_LATENCY_MS_MIN = 1
     const val OUTPUT_LATENCY_MS_MAX = 500

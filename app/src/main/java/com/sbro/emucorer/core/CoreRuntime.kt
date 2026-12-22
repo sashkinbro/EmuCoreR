@@ -20,9 +20,11 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicIntegerArray
+import java.util.concurrent.locks.LockSupport
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
 import kotlin.concurrent.withLock
+import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -64,8 +66,9 @@ internal object CoreRuntime {
     @Volatile private var surfaceHeight = 0
     @Volatile private var renderedFirstFrame = false
     @Volatile private var sessionStartedAtNanos = 0L
-    @Volatile private var frameWidth = DEFAULT_FRAME_WIDTH
-    @Volatile private var frameHeight = DEFAULT_FRAME_HEIGHT
+    // Read by the frame worker for every frame, see updateSetting().
+    @Volatile private var frameLimitEnabled = true
+    @Volatile private var manualFrameRate = 0
     @Volatile private var requestedRenderer = RendererDefaults.defaultForHardware()
     @Volatile private var activeCoreRenderer = RendererDefaults.toCoreRenderer(requestedRenderer)
     @Volatile private var currentGamePath: String? = null
@@ -104,6 +107,7 @@ internal object CoreRuntime {
         }
         val task = FrameTask(block, CountDownLatch(1))
         frameTasks.add(task)
+        LockSupport.unpark(activeWorker)
         var callerInterrupted = false
         try {
             try {
@@ -914,7 +918,7 @@ internal object CoreRuntime {
             .getOrNull()
             ?.takeIf { it.size >= 4 && it[2] > it[0] && it[3] > it[1] }
         if (presented != null) return presented
-        val rect = fitRect(surfaceWidth, surfaceHeight, frameWidth, frameHeight)
+        val rect = fitRect(surfaceWidth, surfaceHeight, DEFAULT_FRAME_WIDTH, DEFAULT_FRAME_HEIGHT)
         return floatArrayOf(rect.left.toFloat(), rect.top.toFloat(), rect.right.toFloat(), rect.bottom.toFloat())
     }
 
@@ -928,6 +932,8 @@ internal object CoreRuntime {
             return true
         }
         settings["$section:$key"] = value
+        if (section == "EmuCore/GS" && key == "FrameLimitEnable") frameLimitEnabled = value.toBooleanStrictOrNull() ?: true
+        if (section == "EmuCore/GS" && key == "TargetFps") manualFrameRate = value.toIntOrNull() ?: 0
         forwardCoreSetting(section, key, value)
         return true
     }
@@ -993,7 +999,8 @@ internal object CoreRuntime {
                                           audioStats: LongArray?, cpuLoadPercent: Double) {
         if (frames <= 0 || !performanceMetricsEnabled) return
         val softwareRenderer = activeCoreRenderer == RendererDefaults.CORE_SOFTWARE
-        val targetFps = 59.94
+        val targetFps = targetFrameRate(bridge.getFrameRate(session)).takeIf { it > 1.0 } ?: 59.94
+        val frameSize = bridge.getFrameSize(session)
         val speed = fps / targetFps * 100.0
         val renderer = RendererDefaults.coreRendererName(activeCoreRenderer)
         val frameMs = frameNanos / frames / 1_000_000.0
@@ -1008,7 +1015,7 @@ internal object CoreRuntime {
                 append('\n').append("CPU:Host | ").append(String.format(Locale.US, "%.1f%%", cpuLoadPercent))
                 append('\n').append("GPU:Host")
                 if (gpuLoad != null) append(String.format(Locale.US, " | %.1f%%", gpuLoad))
-                append('\n').append("Res:").append(frameWidth).append('x').append(frameHeight)
+                append('\n').append("Res:").append(frameSize ushr 16).append('x').append(frameSize and 0xFFFF)
                 append('\n').append(String.format(Locale.US, "Frame:%.1f ms", frameMs))
                 if (audioStats != null && audioStats.size >= 8) {
                     append('\n').append(String.format(Locale.US, "Audio:%d Hz | queue %d", audioStats[2], audioStats[4]))
@@ -1018,43 +1025,24 @@ internal object CoreRuntime {
         performanceMetricsSnapshot = String.format(Locale.US, "%.3f\n%.3f\n%s", fps, speed, overlay)
     }
 
-    private fun paceToAudioClock(output: NativeAudioOutput) {
-        val highWater = runCatching { output.pacingHighWaterFrames() }.getOrDefault(0)
-        if (highWater <= 0) return
-        val deadline = System.nanoTime() + AUDIO_PACING_MAX_WAIT_NANOS
-        while (running && !paused && output.bufferedFrames() > highWater) {
-            drainFrameTasks()
-            if (System.nanoTime() >= deadline) return
-            Thread.sleep(1)
-        }
-    }
+    /** The user's target rate, or else the one of the console. */
+    private fun targetFrameRate(consoleRate: Double): Double =
+        if (manualFrameRate in 20..120) manualFrameRate.toDouble() else consoleRate
 
-    /**
-     * Audio-clock driven frame pacing. Returns [basePeriodNanos] trimmed by up
-     * to [AUDIO_PACING_MAX_TRIM] so the queued sample level moves towards
-     * [AUDIO_PACING_TARGET_FRACTION] of the output's pacing high water mark.
-     * A queue above the target stretches the period (emulation slows down), a
-     * queue below it shortens the period (emulation speeds up). The trim is far
-     * too small to be heard, but it removes the slow buffer drain that would
-     * otherwise end in periodic underruns.
-     *
-     * When the queue falls below a quarter of the high water mark, the frame
-     * period is halved so the buffer refills at up to twice the target rate.
-     * The refill is deliberately bounded: dropping the deadline entirely made
-     * the reported FPS spike above the configured target after every underrun.
-     */
-    private fun audioAdjustedFramePeriod(output: NativeAudioOutput, basePeriodNanos: Long): Long {
-        val highWater = runCatching { output.pacingHighWaterFrames() }.getOrDefault(0)
-        if (highWater <= 0) return basePeriodNanos
-        val queued = runCatching { output.bufferedFrames() }.getOrDefault(-1)
-        if (queued < 0) return basePeriodNanos
-        if (queued < highWater / 4) {
-            return (basePeriodNanos / AUDIO_PACING_REFILL_DIVISOR).coerceAtLeast(1L)
+    /** Sleeps until [deadlineNanos], and runs the frame tasks that arrive meanwhile. */
+    private fun waitUntil(deadlineNanos: Long) {
+        while (running && !paused) {
+            drainFrameTasks()
+            val remainingNanos = deadlineNanos - System.nanoTime()
+            if (remainingNanos <= 0L) return
+            if (Thread.interrupted()) throw InterruptedException()
+            // Waking up takes a moment, so the last stretch is spent awake.
+            if (remainingNanos > FRAME_PACING_SPIN_NANOS) {
+                LockSupport.parkNanos(this, remainingNanos - FRAME_PACING_SPIN_NANOS)
+            } else {
+                Thread.yield()
+            }
         }
-        val target = (highWater * AUDIO_PACING_TARGET_FRACTION).toInt()
-        val error = (queued - target).toDouble() / highWater.toDouble()
-        val trim = (error * AUDIO_PACING_MAX_TRIM).coerceIn(-AUDIO_PACING_MAX_TRIM, AUDIO_PACING_MAX_TRIM)
-        return (basePeriodNanos * (1.0 + trim)).toLong()
     }
 
     private fun runLoop(output: NativeAudioOutput) {
@@ -1062,13 +1050,19 @@ internal object CoreRuntime {
         var metricsFrames = 0
         var metricsFrameTotalNanos = 0L
         var metricsStartCpuMs = 0L
-        var frameDeadlineNanos = 0L
+        val pacer = FramePacer(output)
         var hintTargetNanos = -1L
+        var windowFrameRate = 0.0
         fun updatePerformanceHint(targetNanos: Long) {
             if (targetNanos == hintTargetNanos) return
             hintTargetNanos = targetNanos
             runCatching { bridge.setPerformanceHintTarget(targetNanos) }
                 .onFailure { Log.w(TAG, "Performance hint target update failed", it) }
+        }
+        fun updateWindowFrameRate(frameRate: Double) {
+            if (frameRate == windowFrameRate) return
+            windowFrameRate = frameRate
+            bridge.setWindowFrameRate(frameRate.toFloat())
         }
         try {
             while (running) {
@@ -1078,50 +1072,29 @@ internal object CoreRuntime {
                 drainFrameTasks()
                 if (paused) {
                     updatePerformanceHint(0L)
+                    updateWindowFrameRate(0.0)
+                    pacer.reset()
                     Thread.sleep(8)
                     continue
                 }
                 // Frame limiting also keeps audio in sync; when the user turns
                 // it off the emulator runs as fast as the host allows.
-                val frameLimitEnabled = settings["EmuCore/GS:FrameLimitEnable"]?.toBooleanStrictOrNull() ?: true
                 if (frameLimitEnabled) {
-                    paceToAudioClock(output)
-                    // A manual target rate overrides the console's reported one.
-                    val manualTargetFps = settings["EmuCore/GS:TargetFps"]?.toIntOrNull() ?: 0
-                    val frameRate = if (manualTargetFps in 20..120) {
-                        manualTargetFps.toDouble()
-                    } else {
-                        runCatching { bridge.getFrameRate(session) }.getOrDefault(0.0)
-                    }
+                    val consoleRate = bridge.getFrameRate(session)
+                    val frameRate = targetFrameRate(consoleRate)
                     updatePerformanceHint(performanceHintTargetNanos(frameLimitEnabled = true, frameRate = frameRate))
+                    updateWindowFrameRate(frameRate)
                     if (frameRate > 1.0) {
-                        val basePeriodNanos = (1_000_000_000.0 / frameRate).toLong()
-                        if (frameDeadlineNanos == 0L) frameDeadlineNanos = System.nanoTime()
-                        // Trim the frame period by a fraction of a percent to
-                        // keep the sample queue near its target. Emulation then
-                        // follows the audio clock, so slow drift and short
-                        // scheduling hiccups can no longer drain the buffer.
-                        val framePeriodNanos = audioAdjustedFramePeriod(output, basePeriodNanos)
-                        // Sleeping only has millisecond granularity, so a
-                        // sleep-only wait can overshoot the frame deadline by
-                        // up to a whole millisecond. Sleep while a comfortable
-                        // margin remains, then busy-wait the last stretch so
-                        // the frame lands on its intended boundary.
-                        while (running && !paused) {
-                            val remainingNanos = frameDeadlineNanos - System.nanoTime()
-                            if (remainingNanos <= 0L) break
-                            drainFrameTasks()
-                            if (remainingNanos > FRAME_PACING_SPIN_NANOS) Thread.sleep(1)
-                        }
-                        val afterNanos = System.nanoTime()
-                        frameDeadlineNanos += framePeriodNanos
-                        if (frameDeadlineNanos < afterNanos - framePeriodNanos * 4) {
-                            frameDeadlineNanos = afterNanos + framePeriodNanos
-                        }
+                        waitUntil(pacer.scheduleFrame(
+                            System.nanoTime(),
+                            periodNanos = (1_000_000_000.0 / frameRate).toLong(),
+                            followAudio = abs(frameRate - consoleRate) < consoleRate * 0.01
+                        ))
                     }
                 } else {
-                    frameDeadlineNanos = 0L
+                    pacer.reset()
                     updatePerformanceHint(0L)
+                    updateWindowFrameRate(0.0)
                 }
                 val measureFrame = performanceMetricsEnabled
                 val t0 = if (measureFrame) System.nanoTime() else 0L
@@ -1150,12 +1123,6 @@ internal object CoreRuntime {
                         }
                         val coreStartNanos = if (BuildConfig.DEBUG && !renderedFirstFrame) System.nanoTime() else 0L
                         bridge.runFrame(session)
-                        bridge.getDisplayRect(session)
-                            ?.takeIf { it.size == 4 && it[2] > 0 && it[3] > 0 }
-                            ?.let {
-                                frameWidth = it[2]
-                                frameHeight = it[3]
-                            }
                         if (!renderedFirstFrame) {
                             renderedFirstFrame = true
                             val startedAt = sessionStartedAtNanos
@@ -1205,6 +1172,7 @@ internal object CoreRuntime {
             reportFailure("Emulation frame loop stopped: ${error.javaClass.simpleName}: ${error.message.orEmpty()}")
         } finally {
             updatePerformanceHint(0L)
+            updateWindowFrameRate(0.0)
             drainFrameTasks()
             running = false
         }
@@ -1376,16 +1344,7 @@ internal object CoreRuntime {
     private const val BIOS_BYTES = 512L * 1024L
     private const val PAD_ANALOG_MODE_BIT = 1 shl 16
     private const val PAD_GAME_ANALOG_BIT = 1 shl 17
-    private const val AUDIO_PACING_MAX_WAIT_NANOS = 500_000_000L
-    private const val FRAME_PACING_SPIN_NANOS = 2_000_000L
-    // Maximum frame-period trim used to follow the audio clock (0.5%, which is
-    // an order of magnitude below the audible pitch threshold).
-    private const val AUDIO_PACING_MAX_TRIM = 0.005
-    // Frame period divisor used while the audio queue refills after an
-    // underrun. 2 keeps the catch-up at most twice the target frame rate.
-    private const val AUDIO_PACING_REFILL_DIVISOR = 2L
-    // Portion of the output high water mark the sample queue is steered to.
-    private const val AUDIO_PACING_TARGET_FRACTION = 0.75
+    private const val FRAME_PACING_SPIN_NANOS = 300_000L
 
     // App aspect-ratio preference values (mirrors the display settings UI).
     private const val ASPECT_RATIO_STRETCH = 0

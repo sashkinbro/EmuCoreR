@@ -47,6 +47,10 @@ A new check has to fail on a core that is broken on purpose before it counts.
 
 Compares **SoftwareThreaded**, **HardwareOpenGL** (EGL ES 3.0), and **HardwareVulkan** (headless Vulkan 1.0 + staging readback) against **Software Single-Thread** across 14 scenes, plus PGXP 3D perspective/depth tests and `--dump-dir` PNG export.
 
+## Audio Oracle (`audio_oracle.cpp`)
+
+Checks the sample queue and the resampler of the app (`app/src/main/cpp/audio_queue.h`): the order of the samples with both sides running at once, the delay without a frame limit, clicks at every gap and skip, and the pitch, level and noise of a sine at each output rate. Needs no core and no game.
+
 ## Headless Performance Benchmark (`perf_bench.cpp`)
 
 Benchmarks synthetic CPU ALU/Mem, GTE 3D PGXP, real PS1 BIOS boot, and real PS1 games across Interpreter/Cached/JIT and Software/OpenGL/Vulkan (`1x` and `2x`).

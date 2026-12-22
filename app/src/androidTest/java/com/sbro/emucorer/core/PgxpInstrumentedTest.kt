@@ -79,7 +79,7 @@ class PgxpInstrumentedTest {
                                     pixel = centerPixel(reader) ?: pixel
                                 }
                                 val label = "$cpu/${RendererDefaults.coreRendererName(renderer)}/depth=$depth/textured=$textured/runahead=$runahead/cpuTracking=$cpuTracking/projection=$preserveProjection"
-                                Log.i("PGXPProbe", "$label display=${bridge.getDisplayRect(session)?.toList()} diagnostics=${bridge.getDiagnostics()}")
+                                Log.i("PGXPProbe", "$label display=${bridge.getFrameSize(session).let { "${it ushr 16}x${it and 0xFFFF}" }} diagnostics=${bridge.getDiagnostics()}")
                                 assertNotNull("no rendered image: $label", pixel)
                                 val rgb = pixel!!
                                 // Near red is submitted first, then an overlapping far green.

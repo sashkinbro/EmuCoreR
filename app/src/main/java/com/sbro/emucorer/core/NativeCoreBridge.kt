@@ -99,6 +99,8 @@ class NativeCoreBridge {
      */
     external fun ensureHardwareContext(): Boolean
     external fun setSurface(handle: Long, surface: Surface?, renderer: Int): Int
+    /** Rate frames are shown at, for the system to pick a refresh rate; 0 for none. Kept for later surfaces. */
+    external fun setWindowFrameRate(frameRate: Float)
 
     // ---------------------------------------------------------------------
     // Input.
@@ -121,7 +123,8 @@ class NativeCoreBridge {
     // ---------------------------------------------------------------------
     external fun getSystemInfo(): String
     external fun getDiagnostics(): String
-    external fun getDisplayRect(handle: Long): IntArray?
+    /** Rendered size of the last frame as `width shl 16 or height`. */
+    external fun getFrameSize(handle: Long): Int
     /**
      * Presenter destination rect in window pixels as
      * `{left, top, right, bottom}` (null until a window is attached).

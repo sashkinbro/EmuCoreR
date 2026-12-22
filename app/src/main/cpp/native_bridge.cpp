@@ -7,7 +7,7 @@
 // through the libretro API. This file owns:
 //   * environment negotiation (options, directories, logging, AV info),
 //   * software framebuffer presentation into an ANativeWindow,
-//   * PCM capture from retro_audio_sample_batch + AAudio output,
+//   * PCM capture from retro_audio_sample_batch, see audio_output.h,
 //   * controller state forwarding into retro_input_state,
 //   * save-state (retro_serialize) file IO.
 //
@@ -20,7 +20,6 @@
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
-#include <aaudio/AAudio.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
@@ -44,10 +43,12 @@
 #include <vector>
 #include "libretro.h"
 #include "android_adpf.h"
+#include "audio_output.h"
 #include "shader_chain.h"
 #include "vulkan_frontend.h"
 #include "archive_disc.h"
 #include "native_crash_handler.h"
+#include "window_frame_rate.h"
 
 #if defined(EMUCORER_HAVE_LIBRASHADER)
 #include <librashader.h>
@@ -90,11 +91,6 @@ constexpr int kOpenGl = 2;
 }  // namespace core_renderer
 
 namespace {
-
-constexpr size_t kAudioRingCapacityFrames = 48000;  // ~1s at 48 kHz stereo.
-// Number of frames used to ramp audio in/out around a discontinuity. Long
-// enough to remove the click, short enough to stay imperceptible.
-constexpr int32_t kAudioDeclickFrames = 48;
 
 // PlayStation memory card image geometry (128 KiB = 1024 frames of 128 bytes).
 constexpr size_t kMemoryCardSize = 128 * 1024;
@@ -196,6 +192,8 @@ struct FrontendState {
     // Bumped on every attach/detach so the frame thread can rebuild its EGL
     // surface on the correct thread.
     uint32_t window_generation = 0;
+    // Rate the game is shown at, 0 while it is paused or runs without a limit.
+    float window_frame_rate = 0.0f;
 
     // Core options (overrides only). GET_VARIABLE falls back to the core default
     // when a key is absent, which is what we want for untouched settings.
@@ -219,22 +217,6 @@ struct FrontendState {
 
     // Software frame format requested through SET_PIXEL_FORMAT.
     int pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
-
-    // Audio ring buffer (interleaved stereo int16 frames).
-    std::mutex audio_mutex;
-    std::vector<int16_t> audio_ring;
-    size_t audio_read_frame = 0;
-    size_t audio_write_frame = 0;
-
-    // Declick counter shared between the producer (ring drops) and the output
-    // callback (underruns). While it is non-zero the callback ramps real
-    // samples back in so a discontinuity never turns into an audible click.
-    std::atomic<int32_t> audio_declick_frames{0};
-
-    // AAudio output configuration, applied when the next stream is opened.
-    std::atomic<int> audio_output_latency_ms{30};
-    std::atomic<bool> audio_low_latency{false};
-    std::atomic<float> audio_gain{1.0f};
 
     // Frontend frame skip: 0 = present every rendered frame.
     std::atomic<int> frame_skip{0};
@@ -1523,7 +1505,7 @@ void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t
     if (data == RETRO_HW_FRAME_BUFFER_VALID) {
         {
             // Hardware frames report the capped display size here; the overlay
-            // should show the internal resolution, which getDisplayRect reads
+            // should show the internal resolution, which getFrameSize reads
             // from retro_get_system_av_info. Clear any size left over from a
             // software-renderer session so the stale native value does not
             // shadow the AV info (the picture was upscaled but the HUD showed
@@ -1573,29 +1555,10 @@ void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t
 }
 
 // ---------------------------------------------------------------------------
-// Audio callback: append into the ring buffer consumed by the output stream.
+// Audio callbacks.
 // ---------------------------------------------------------------------------
-void AudioRingEnsureCapacity(size_t additional_frames) {
-    const size_t used = (g_frontend.audio_write_frame + kAudioRingCapacityFrames -
-                         g_frontend.audio_read_frame) % kAudioRingCapacityFrames;
-    if (used + additional_frames <= kAudioRingCapacityFrames) return;
-    // Drop the oldest frames to make room rather than stalling the core. Mark
-    // the discontinuity so the output ramps instead of clicking.
-    const size_t drop = std::min(used + additional_frames - kAudioRingCapacityFrames, used);
-    g_frontend.audio_read_frame = (g_frontend.audio_read_frame + drop) % kAudioRingCapacityFrames;
-    g_frontend.audio_declick_frames.store(kAudioDeclickFrames, std::memory_order_relaxed);
-}
-
 size_t RetroAudioSampleBatch(const int16_t* data, size_t frames) {
-    if (data == nullptr || frames == 0) return frames;
-    std::lock_guard<std::mutex> lock(g_frontend.audio_mutex);
-    AudioRingEnsureCapacity(frames);
-    for (size_t i = 0; i < frames; ++i) {
-        const size_t slot = (g_frontend.audio_write_frame + i) % kAudioRingCapacityFrames;
-        g_frontend.audio_ring[slot * 2 + 0] = data[i * 2 + 0];
-        g_frontend.audio_ring[slot * 2 + 1] = data[i * 2 + 1];
-    }
-    g_frontend.audio_write_frame = (g_frontend.audio_write_frame + frames) % kAudioRingCapacityFrames;
+    if (data != nullptr && frames != 0) emucorer::audio::Submit(data, frames);
     return frames;
 }
 
@@ -1661,82 +1624,6 @@ int16_t RetroInputState(unsigned port, unsigned device, unsigned index, unsigned
         default:
             return 0;
     }
-}
-
-// ---------------------------------------------------------------------------
-// AAudio output.
-// ---------------------------------------------------------------------------
-struct AudioOutput {
-    AAudioStream* stream = nullptr;
-    std::atomic<bool> started{false};
-    std::atomic<int32_t> sample_rate{44100};
-    std::atomic<int64_t> last_error{0};
-    std::atomic<uint64_t> queued_frames{0};
-    std::atomic<uint64_t> accepted_frames{0};
-    std::atomic<uint64_t> callback_frames{0};
-    std::atomic<uint64_t> silence_frames{0};
-    std::atomic<int32_t> state{0};
-    std::atomic<int32_t> device_buffer_frames{0};
-    std::atomic<int32_t> pacing_high_water_frames{0};
-    std::mutex mutex;
-};
-
-aaudio_data_callback_result_t AudioDataCallback(AAudioStream*, void* user_data, void* audio_data,
-                                                int32_t num_frames) {
-    auto* output = static_cast<AudioOutput*>(user_data);
-    auto* out = static_cast<int16_t*>(audio_data);
-    if (output == nullptr || out == nullptr || num_frames <= 0) return AAUDIO_CALLBACK_RESULT_CONTINUE;
-
-    std::lock_guard<std::mutex> lock(g_frontend.audio_mutex);
-    const size_t available = (g_frontend.audio_write_frame + kAudioRingCapacityFrames -
-                              g_frontend.audio_read_frame) % kAudioRingCapacityFrames;
-    const size_t to_read = std::min(static_cast<size_t>(num_frames), available);
-    const float gain = g_frontend.audio_gain.load(std::memory_order_relaxed);
-    int32_t declick = g_frontend.audio_declick_frames.exchange(0, std::memory_order_relaxed);
-
-    for (size_t i = 0; i < to_read; ++i) {
-        const size_t slot = (g_frontend.audio_read_frame + i) % kAudioRingCapacityFrames;
-        float frame_gain = gain;
-        if (declick > 0) {
-            // Ramp back in after a discontinuity so the first real sample
-            // after silence cannot click.
-            frame_gain *= 1.0f - static_cast<float>(declick) / static_cast<float>(kAudioDeclickFrames);
-            --declick;
-        }
-        out[i * 2 + 0] = static_cast<int16_t>(g_frontend.audio_ring[slot * 2 + 0] * frame_gain);
-        out[i * 2 + 1] = static_cast<int16_t>(g_frontend.audio_ring[slot * 2 + 1] * frame_gain);
-    }
-    g_frontend.audio_read_frame = (g_frontend.audio_read_frame + to_read) % kAudioRingCapacityFrames;
-
-    if (to_read < static_cast<size_t>(num_frames)) {
-        // Ramp the real tail down before padding with silence; a hard cut
-        // from a non-zero sample is audible as a click.
-        const size_t fade = std::min<size_t>(to_read, static_cast<size_t>(kAudioDeclickFrames));
-        for (size_t i = 0; i < fade; ++i) {
-            const size_t index = to_read - fade + i;
-            const float ramp = static_cast<float>(fade - i) / static_cast<float>(fade);
-            out[index * 2 + 0] = static_cast<int16_t>(out[index * 2 + 0] * ramp);
-            out[index * 2 + 1] = static_cast<int16_t>(out[index * 2 + 1] * ramp);
-        }
-
-        std::memset(out + to_read * 2, 0,
-                    (static_cast<size_t>(num_frames) - to_read) * 2 * sizeof(int16_t));
-        output->silence_frames.fetch_add(static_cast<uint64_t>(num_frames) - to_read);
-        g_frontend.audio_declick_frames.store(kAudioDeclickFrames, std::memory_order_relaxed);
-    } else {
-        g_frontend.audio_declick_frames.store(declick, std::memory_order_relaxed);
-    }
-    output->callback_frames.fetch_add(static_cast<uint64_t>(num_frames));
-    output->queued_frames.store(static_cast<uint64_t>(available - to_read));
-    return AAUDIO_CALLBACK_RESULT_CONTINUE;
-}
-
-void AudioErrorCallback(AAudioStream*, void* user_data, aaudio_result_t error) {
-    auto* output = static_cast<AudioOutput*>(user_data);
-    if (output == nullptr) return;
-    output->last_error.store(error);
-    output->started.store(false);
-    output->state.store(0);
 }
 
 std::string RendererOptionForInteger(int renderer) {
@@ -1981,9 +1868,6 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_nativeInit(JNIEnv* env, jobject, js
     g_frontend.system_dir = to_string(systemDir);
     g_frontend.save_dir = to_string(saveDir);
     g_frontend.core_assets_dir = to_string(coreAssetsDir);
-    if (g_frontend.audio_ring.empty()) {
-        g_frontend.audio_ring.assign(kAudioRingCapacityFrames * 2, 0);
-    }
     LOGI("nativeInit system=%s save=%s assets=%s", g_frontend.system_dir.c_str(),
          g_frontend.save_dir.c_str(), g_frontend.core_assets_dir.c_str());
     crash::Mark("core paths configured");
@@ -2325,6 +2209,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_setSurface(JNIEnv* env, jobject, jl
         }
         if (surface != nullptr) {
             g_frontend.window = ANativeWindow_fromSurface(env, surface);
+            emucorer::SetWindowFrameRate(g_frontend.window, g_frontend.window_frame_rate);
         }
         g_frontend.window_generation++;
         g_frontend.requested_renderer = renderer;
@@ -2347,6 +2232,13 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_setSurface(JNIEnv* env, jobject, jl
     }
     if (probe_window != nullptr) ANativeWindow_release(probe_window);
     return result;
+}
+
+JNIEXPORT void JNICALL
+Java_com_sbro_emucorer_core_NativeCoreBridge_setWindowFrameRate(JNIEnv*, jobject, jfloat frameRate) {
+    std::lock_guard<std::mutex> lock(g_frontend.mutex);
+    g_frontend.window_frame_rate = frameRate;
+    emucorer::SetWindowFrameRate(g_frontend.window, frameRate);
 }
 
 JNIEXPORT jboolean JNICALL
@@ -2632,19 +2524,16 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_apiVersion(JNIEnv*, jobject) {
     return static_cast<jint>(RETRO_API_VERSION);
 }
 
-JNIEXPORT jintArray JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_getDisplayRect(JNIEnv* env, jobject, jlong handle) {
-    if (handle == 0) return nullptr;
+// Size of the last frame as width << 16 | height: the internal resolution of the hardware renderers.
+JNIEXPORT jint JNICALL
+Java_com_sbro_emucorer_core_NativeCoreBridge_getFrameSize(JNIEnv*, jobject, jlong handle) {
+    if (handle == 0) return 0;
     retro_system_av_info info{};
     retro_get_system_av_info(&info);
     std::lock_guard<std::mutex> lock(g_frontend.mutex);
     const unsigned width = g_frontend.frame_width != 0 ? g_frontend.frame_width : info.geometry.base_width;
     const unsigned height = g_frontend.frame_height != 0 ? g_frontend.frame_height : info.geometry.base_height;
-    jintArray result = env->NewIntArray(4);
-    if (result == nullptr) return nullptr;
-    const jint values[4] = {0, 0, static_cast<jint>(width), static_cast<jint>(height)};
-    env->SetIntArrayRegion(result, 0, 4, values);
-    return result;
+    return static_cast<jint>((width << 16) | (height & 0xFFFFu));
 }
 
 // Destination rectangle the current presenter letterboxes the emulated frame
@@ -2724,25 +2613,8 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getAvInfo(JNIEnv* env, jobject, jlo
 }
 
 // ---------------------------------------------------------------------------
-// JNI: AAudio output (NativeAudioPcmSink contract).
+// JNI: presentation options.
 // ---------------------------------------------------------------------------
-JNIEXPORT void JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_setAudioOutputLatencyMs(JNIEnv*, jobject,
-                                                                     jint milliseconds) {
-    int clamped = milliseconds;
-    if (clamped < 1) clamped = 1;
-    if (clamped > 500) clamped = 500;
-    g_frontend.audio_output_latency_ms.store(clamped);
-    LOGI("Audio output latency = %d ms", clamped);
-}
-
-JNIEXPORT void JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_setAudioLowLatency(JNIEnv*, jobject, jboolean enabled) {
-    const bool value = enabled == JNI_TRUE;
-    g_frontend.audio_low_latency.store(value);
-    LOGI("Audio low latency = %d", value ? 1 : 0);
-}
-
 JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_setFrameSkip(JNIEnv*, jobject, jint frames) {
     int clamped = frames;
@@ -2768,169 +2640,6 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_setDisplayCrop(JNIEnv*, jobject, ji
     g_frontend.crop_right.store(r, std::memory_order_relaxed);
     g_frontend.crop_bottom.store(b, std::memory_order_relaxed);
     vulkan::SetDisplayCrop(l, t, r, b);
-}
-
-JNIEXPORT jlong JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_createAudioOutput(JNIEnv*, jobject) {
-    auto* output = new AudioOutput();
-    AAudioStreamBuilder* builder = nullptr;
-    if (AAudio_createStreamBuilder(&builder) != AAUDIO_OK) {
-        delete output;
-        return 0;
-    }
-    AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_OUTPUT);
-    AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16);
-    AAudioStreamBuilder_setChannelCount(builder, 2);
-    AAudioStreamBuilder_setSampleRate(builder, 44100);
-    const int latency_ms = g_frontend.audio_output_latency_ms.load();
-    const int32_t capacity_frames =
-        static_cast<int32_t>((static_cast<int64_t>(latency_ms) * 44100) / 1000);
-    if (capacity_frames > 0) {
-        AAudioStreamBuilder_setBufferCapacityInFrames(builder, capacity_frames);
-    }
-    const bool want_low_latency = g_frontend.audio_low_latency.load();
-    AAudioStreamBuilder_setPerformanceMode(
-        builder, want_low_latency ? AAUDIO_PERFORMANCE_MODE_LOW_LATENCY
-                                  : AAUDIO_PERFORMANCE_MODE_NONE);
-    AAudioStreamBuilder_setDataCallback(builder, AudioDataCallback, output);
-    AAudioStreamBuilder_setErrorCallback(builder, AudioErrorCallback, output);
-    aaudio_result_t opened = AAudioStreamBuilder_openStream(builder, &output->stream);
-    if (opened != AAUDIO_OK && want_low_latency) {
-        // Some devices refuse the low latency request outright. Retry in the
-        // shared path instead of leaving the user without audio output.
-        LOGI("AAudio low latency open failed (%d); retrying in shared mode", opened);
-        output->stream = nullptr;
-        AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_NONE);
-        opened = AAudioStreamBuilder_openStream(builder, &output->stream);
-    }
-    AAudioStreamBuilder_delete(builder);
-    if (opened != AAUDIO_OK || output->stream == nullptr) {
-        LOGE("AAudio open failed: %d", opened);
-        delete output;
-        return 0;
-    }
-    output->sample_rate.store(AAudioStream_getSampleRate(output->stream));
-    // Size the device buffer from the burst, but never let it collapse to the
-    // platform minimum: emulation frames are not isochronous, and a couple of
-    // bursts is not enough to absorb shader work or a garbage collection
-    // pause. The floor keeps crackling away even in low latency mode.
-    const int32_t burst_frames = AAudioStream_getFramesPerBurst(output->stream);
-    int32_t device_buffer = std::clamp(burst_frames * 2, 512, 1024);
-    const int32_t stream_capacity = AAudioStream_getBufferCapacityInFrames(output->stream);
-    if (stream_capacity > 0) device_buffer = std::min(device_buffer, stream_capacity);
-    else if (capacity_frames > 0) device_buffer = std::min(device_buffer, capacity_frames);
-    const aaudio_result_t resized = AAudioStream_setBufferSizeInFrames(output->stream, device_buffer);
-    if (resized > 0) device_buffer = resized;
-    output->device_buffer_frames.store(device_buffer);
-    // The frame loop paces against this level. Keeping it several device
-    // buffers deep leaves room for a frame-time spike such as first-use shader
-    // compilation to be absorbed by the queue instead of cutting the audio.
-    output->pacing_high_water_frames.store(
-        std::min(device_buffer * 4, std::min(6144, static_cast<int32_t>(kAudioRingCapacityFrames) - 2048)));
-    LOGI("AAudio output mode = %d, rate = %d Hz, device buffer = %d frames, pacing high water = %d frames",
-         static_cast<int>(AAudioStream_getPerformanceMode(output->stream)), output->sample_rate.load(), device_buffer,
-         output->pacing_high_water_frames.load());
-    return reinterpret_cast<jlong>(output);
-}
-
-JNIEXPORT void JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_destroyAudioOutput(JNIEnv*, jobject, jlong handle) {
-    auto* output = reinterpret_cast<AudioOutput*>(handle);
-    if (output == nullptr) return;
-    std::lock_guard<std::mutex> lock(output->mutex);
-    if (output->stream != nullptr) {
-        AAudioStream_requestStop(output->stream);
-        AAudioStream_close(output->stream);
-        output->stream = nullptr;
-    }
-    delete output;
-}
-
-JNIEXPORT jint JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_startAudioOutput(JNIEnv*, jobject, jlong handle) {
-    auto* output = reinterpret_cast<AudioOutput*>(handle);
-    if (output == nullptr || output->stream == nullptr) return -1;
-    const aaudio_result_t result = AAudioStream_requestStart(output->stream);
-    output->started.store(result == AAUDIO_OK);
-    output->state.store(result == AAUDIO_OK ? 1 : 0);
-    return result == AAUDIO_OK ? 0 : -2;
-}
-
-JNIEXPORT jint JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_pauseAudioOutput(JNIEnv*, jobject, jlong handle) {
-    auto* output = reinterpret_cast<AudioOutput*>(handle);
-    if (output == nullptr || output->stream == nullptr) return -1;
-    const aaudio_result_t result = AAudioStream_requestPause(output->stream);
-    output->started.store(false);
-    output->state.store(result == AAUDIO_OK ? 2 : 0);
-    return result == AAUDIO_OK ? 0 : -2;
-}
-
-JNIEXPORT jint JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_flushAudioOutput(JNIEnv*, jobject, jlong handle) {
-    auto* output = reinterpret_cast<AudioOutput*>(handle);
-    if (output == nullptr || output->stream == nullptr) return -1;
-    const aaudio_result_t result = AAudioStream_requestFlush(output->stream);
-    {
-        std::lock_guard<std::mutex> lock(g_frontend.audio_mutex);
-        g_frontend.audio_read_frame = 0;
-        g_frontend.audio_write_frame = 0;
-    }
-    output->queued_frames.store(0);
-    return (result == AAUDIO_OK || result == AAUDIO_ERROR_INVALID_STATE) ? 0 : -2;
-}
-
-JNIEXPORT void JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_resetAudioQueue(JNIEnv*, jobject) {
-    // The ring outlives individual sessions, so a new game would otherwise
-    // start by playing whatever the previous game left behind.
-    std::lock_guard<std::mutex> lock(g_frontend.audio_mutex);
-    g_frontend.audio_read_frame = 0;
-    g_frontend.audio_write_frame = 0;
-}
-
-JNIEXPORT void JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_setAudioGain(JNIEnv*, jobject, jfloat gain) {
-    float clamped = gain;
-    if (!(clamped >= 0.0f)) clamped = 0.0f;
-    if (clamped > 1.0f) clamped = 1.0f;
-    g_frontend.audio_gain.store(clamped, std::memory_order_relaxed);
-}
-
-JNIEXPORT jint JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_audioOutputBufferedFrames(JNIEnv*, jobject, jlong handle) {
-    auto* output = reinterpret_cast<AudioOutput*>(handle);
-    if (output == nullptr || output->stream == nullptr) return -1;
-    if (output->last_error.load() != 0) return -1;
-    std::lock_guard<std::mutex> lock(g_frontend.audio_mutex);
-    return static_cast<jint>((g_frontend.audio_write_frame + kAudioRingCapacityFrames -
-                              g_frontend.audio_read_frame) % kAudioRingCapacityFrames);
-}
-
-JNIEXPORT jint JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_audioOutputPacingHighWaterFrames(JNIEnv*, jobject,
-                                                                              jlong handle) {
-    auto* output = reinterpret_cast<AudioOutput*>(handle);
-    return output != nullptr ? output->pacing_high_water_frames.load() : 0;
-}
-
-JNIEXPORT jlongArray JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_audioOutputStats(JNIEnv* env, jobject, jlong handle) {
-    auto* output = reinterpret_cast<AudioOutput*>(handle);
-    if (output == nullptr) return nullptr;
-    const jlong values[8] = {
-        static_cast<jlong>(output->state.load()),
-        output->last_error.load(),
-        static_cast<jlong>(output->sample_rate.load()),
-        0,
-        static_cast<jlong>(output->queued_frames.load()),
-        static_cast<jlong>(output->accepted_frames.load()),
-        static_cast<jlong>(output->callback_frames.load()),
-        static_cast<jlong>(output->silence_frames.load()),
-    };
-    jlongArray result = env->NewLongArray(8);
-    if (result != nullptr) env->SetLongArrayRegion(result, 0, 8, values);
-    return result;
 }
 
 }  // extern "C"
