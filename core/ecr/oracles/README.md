@@ -51,6 +51,10 @@ Compares **SoftwareThreaded**, **HardwareOpenGL** (EGL ES 3.0), and **HardwareVu
 
 Checks the sample queue and the resampler of the app (`app/src/main/cpp/audio_queue.h`): the order of the samples with both sides running at once, the delay without a frame limit, clicks at every gap and skip, and the pitch, level and noise of a sine at each output rate. Needs no core and no game.
 
+## Software Frame Oracle (`software_frame_oracle.cpp`)
+
+Checks how the app scales a frame of the software renderer into the window (`app/src/main/cpp/software_frame.h`) against a simple reference that looks up every pixel: 15, 16 and 32-bit frames of different sizes, windows with a stride, a shifted picture, black borders and screen effects, all with one scaler, so that nothing left from the frame before can be used. It also prints the time of a frame at the size of a phone's screen. The program needs neither the core nor a BIOS.
+
 ## Headless Performance Benchmark (`perf_bench.cpp`)
 
 Benchmarks synthetic CPU ALU/Mem, GTE 3D PGXP, real PS1 BIOS boot, and real PS1 games across Interpreter/Cached/JIT and Software/OpenGL/Vulkan (`1x` and `2x`).

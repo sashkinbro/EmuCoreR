@@ -47,6 +47,7 @@
 #include "vulkan_frontend.h"
 #include "archive_disc.h"
 #include "native_crash_handler.h"
+#include "software_frame.h"
 #include "window_frame_rate.h"
 
 #if defined(EMUCORER_HAVE_LIBRASHADER)
@@ -192,7 +193,7 @@ struct FrontendState {
     // surface on the correct thread.
     uint32_t window_generation = 0;
     // Rate the game is shown at, 0 while it is paused or runs without a limit.
-    float window_frame_rate = 0.0f;
+    std::atomic<float> window_frame_rate{0.0f};
 
     // Core options (overrides only). GET_VARIABLE falls back to the core default
     // when a key is absent, which is what we want for untouched settings.
@@ -1371,113 +1372,36 @@ void PresentSoftwareFrame(const void* data, unsigned width, unsigned height, siz
     const int32_t win_height = WindowHeight(window);
     if (win_width <= 0 || win_height <= 0) return;
 
-    if (ANativeWindow_setBuffersGeometry(window, win_width, win_height, WINDOW_FORMAT_RGBA_8888) != 0) {
-        return;
-    }
-
-    ANativeWindow_Buffer buffer{};
-    if (ANativeWindow_lock(window, &buffer, nullptr) != 0) return;
-
-    auto* dst = static_cast<uint32_t*>(buffer.bits);
-    const int dst_stride = buffer.stride;
-    const int dst_width = buffer.width;
-    const int dst_height = buffer.height;
-
     // Aspect-preserving fit with letterboxing/pillarboxing. The core reports
     // the intended display aspect ratio separately from the raw pixel size.
     retro_system_av_info av_info{};
     retro_get_system_av_info(&av_info);
     double display_aspect = av_info.geometry.aspect_ratio;
-    if (crop_active && width > 0 && height > 0) {
+    if (crop_active) {
         // The reported aspect covers the full frame, so rescale it for the
         // trimmed region instead of stretching the remaining pixels.
         display_aspect *= (static_cast<double>(width) / static_cast<double>(full_width)) /
                           (static_cast<double>(height) / static_cast<double>(full_height));
     }
-    if (AspectRatioStretchRequested()) {
-        display_aspect = static_cast<double>(dst_width) / static_cast<double>(dst_height);
+
+    if (ANativeWindow_setBuffersGeometry(window, win_width, win_height, WINDOW_FORMAT_RGBA_8888) != 0) {
+        return;
     }
-    const PresentRect fit = FitDisplayRect(dst_width, dst_height, display_aspect);
-    const int fit_w = fit.width;
-    const int fit_h = fit.height;
-    const int offset_x = fit.x;
-    const int offset_y = fit.y;
+    ANativeWindow_Buffer buffer{};
+    if (ANativeWindow_lock(window, &buffer, nullptr) != 0) return;
+    const PresentRect fit = AspectRatioStretchRequested()
+        ? PresentRect{0, 0, buffer.width, buffer.height}
+        : FitDisplayRect(buffer.width, buffer.height, display_aspect);
 
-    // Clear to black.
-    for (int y = 0; y < dst_height; ++y) {
-        uint32_t* row = dst + static_cast<size_t>(y) * dst_stride;
-        for (int x = 0; x < dst_width; ++x) row[x] = 0xFF000000u;
-    }
-
-    const int effect = g_shader_effect.load(std::memory_order_relaxed);
-    auto scale_channel = [](float value) -> uint32_t {
-        if (value <= 0.0f) return 0;
-        if (value >= 255.0f) return 255;
-        return static_cast<uint32_t>(value + 0.5f);
-    };
-
-    for (int y = 0; y < fit_h; ++y) {
-        const unsigned src_y = static_cast<unsigned>((static_cast<int64_t>(y) * height) / fit_h);
-        uint32_t* dst_row = dst + static_cast<size_t>(offset_y + y) * dst_stride + offset_x;
-        const uint8_t* src_row = src_bytes + static_cast<size_t>(src_y) * pitch;
-        const int out_y = offset_y + y;
-        for (int x = 0; x < fit_w; ++x) {
-            const unsigned src_x = static_cast<unsigned>((static_cast<int64_t>(x) * width) / fit_w);
-            // WINDOW_FORMAT_RGBA_8888 stores bytes R,G,B,A, i.e. on a
-            // little-endian host the packed word is A<<24 | B<<16 | G<<8 | R.
-            uint32_t rgba = 0xFF000000u;
-            if (pixel_format == RETRO_PIXEL_FORMAT_RGB565) {
-                const auto px = reinterpret_cast<const uint16_t*>(src_row)[src_x];
-                const uint32_t r = ((px >> 11) & 0x1F) << 3;
-                const uint32_t g = ((px >> 5) & 0x3F) << 2;
-                const uint32_t b = (px & 0x1F) << 3;
-                rgba |= (b << 16) | (g << 8) | r;
-            } else if (pixel_format == RETRO_PIXEL_FORMAT_XRGB8888) {
-                const uint32_t px = reinterpret_cast<const uint32_t*>(src_row)[src_x];
-                const uint32_t r = (px >> 16) & 0xFF;
-                const uint32_t g = (px >> 8) & 0xFF;
-                const uint32_t b = px & 0xFF;
-                rgba |= (b << 16) | (g << 8) | r;
-            } else {  // 0RGB1555
-                const auto px = reinterpret_cast<const uint16_t*>(src_row)[src_x];
-                const uint32_t r = ((px >> 10) & 0x1F) << 3;
-                const uint32_t g = ((px >> 5) & 0x1F) << 3;
-                const uint32_t b = (px & 0x1F) << 3;
-                rgba |= (b << 16) | (g << 8) | r;
-            }
-
-            if (effect == 1 || effect == 2) {
-                const int out_x = offset_x + x;
-                float r = static_cast<float>(rgba & 0xFFu);
-                float g = static_cast<float>((rgba >> 8) & 0xFFu);
-                float b = static_cast<float>((rgba >> 16) & 0xFFu);
-                if (effect == 1) {
-                    const float scan = (out_y & 1) == 0 ? 1.0f : 0.80f;
-                    r *= scan;
-                    g *= scan;
-                    b *= scan;
-                    const int phase = out_x % 3;
-                    if (phase == 0) {
-                        r *= 1.15f; g *= 0.88f; b *= 0.88f;
-                    } else if (phase == 1) {
-                        r *= 0.88f; g *= 1.15f; b *= 0.88f;
-                    } else {
-                        r *= 0.88f; g *= 0.88f; b *= 1.15f;
-                    }
-                } else {
-                    const float grid = (out_y % 3) == 0 ? 1.0f : 0.62f;
-                    const int phase = out_x % 3;
-                    r *= grid * (phase == 0 ? 1.15f : 0.45f);
-                    g *= grid * (phase == 1 ? 1.15f : 0.45f);
-                    b *= grid * (phase == 2 ? 1.15f : 0.45f);
-                }
-                rgba = 0xFF000000u | (scale_channel(b) << 16) | (scale_channel(g) << 8) | scale_channel(r);
-            }
-
-            dst_row[x] = rgba;
-        }
-    }
-
+    using emucorer::software_frame::PixelFormat;
+    static emucorer::software_frame::Scaler scaler;  // only this thread presents
+    scaler.Draw({src_bytes, pitch, width, height,
+                 pixel_format == RETRO_PIXEL_FORMAT_XRGB8888 ? PixelFormat::kXrgb8888
+                 : pixel_format == RETRO_PIXEL_FORMAT_RGB565 ? PixelFormat::kRgb565
+                                                             : PixelFormat::kXrgb1555},
+                {static_cast<uint32_t*>(buffer.bits), buffer.stride, buffer.width, buffer.height,
+                 fit.x, fit.y, fit.width, fit.height},
+                g_shader_effect.load(std::memory_order_relaxed));
     ANativeWindow_unlockAndPost(window);
 }
 
@@ -1496,11 +1420,17 @@ void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t
         skip_counter = frame_skip;
     }
 
-    if (data == nullptr) {
-        if (g_gl.ready && g_gl.display != EGL_NO_DISPLAY && g_gl.surface != EGL_NO_SURFACE)
-            eglSwapBuffers(g_gl.display, g_gl.surface);
-        return;
+    // Showing a frame waits for the screen when others are still queued for it, which would limit the speed to the
+    // refresh rate. Without a frame limit only as many are shown as any screen takes.
+    if (g_frontend.window_frame_rate.load(std::memory_order_relaxed) == 0.0f) {
+        static std::chrono::steady_clock::time_point last_shown;  // only this thread presents
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last_shown < std::chrono::milliseconds(17)) return;
+        last_shown = now;
     }
+
+    // The same frame as before. It is on the screen already, and a swap would show an older one.
+    if (data == nullptr) return;
     if (data == RETRO_HW_FRAME_BUFFER_VALID) {
         {
             // Hardware frames report the capped display size here; the overlay
