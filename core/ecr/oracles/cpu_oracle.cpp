@@ -54,6 +54,7 @@ struct CpuTargetConfig {
   bool pgxp_cpu;
   bool use_icache_golden;
   bool fastmem_rewrite = false;
+  bool spu_irq_every_frame = false;
 };
 
 struct EnvConfig {
@@ -88,6 +89,7 @@ bool EnvironmentCallback(unsigned command, void* data) {
       else if (key == "ecr_CPU_RecompilerMemoryExceptions") val = g_env->target.memory_exceptions ? "true" : "false";
       else if (key == "ecr_CPU_FastmemMode") val = g_env->target.fastmem_mode;
       else if (key == "ecr_CPU_FastmemRewrite") val = g_env->target.fastmem_rewrite ? "true" : "false";
+      else if (key == "ecr_SPU_IRQEveryFrame") val = g_env->target.spu_irq_every_frame ? "true" : "false";
       else if (key == "ecr_GPU_PGXPEnable") val = g_env->target.pgxp_enable ? "true" : "false";
       else if (key == "ecr_GPU_PGXPKeepWithSoftware") val = "true";  // PGXP is off in the software renderer otherwise
       else if (key == "ecr_GPU_PGXPCPU") val = g_env->target.pgxp_cpu ? "true" : "false";
@@ -600,6 +602,234 @@ void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic, bool interr
   }
   for (int i = 0; i < 12; i++) b.Sw(kPool[i], 4 + i * 4, S6);
   EmitDoneMagic(b, magic);
+}
+
+// Eight voices play random blocks in loops, while the RAM interrupt moves around between them and the capture buffers.
+// At random times the program changes what a prediction of the interrupt depends on. The reference looks for the
+// interrupt after every frame of the SPU, and the log has the time of each.
+void BuildSpuIrqProgram(BiosBuilder& b, uint32_t magic, uint32_t seed) {
+  constexpr uint32_t kHandlerRom = 0xBFC01800u, kHandlerWords = 56u;
+  // In units of 8 bytes, over two of the pages that the prediction keeps track of.
+  constexpr uint32_t kFirstBlock = 0x2C0u, kBlocksSize = 0x80u;
+  constexpr int32_t kKeyOn = 0x188, kKeyOff = 0x18C, kPitchModulation = 0x190, kReverbOn = 0x198, kEndx = 0x19C,
+                    kReverbBase = 0x1A2, kIrqAddress = 0x1A4, kTransferAddress = 0x1A6, kFifo = 0x1A8, kControl = 0x1AA, kStatus = 0x1AE,
+                    kReverbRegisters = 0x1C0;
+  // Each makes the prediction look again so often that nothing wrong with the rest of it would show.
+  const bool pitch_modulation = seed == 0 || seed == 3, reverb = seed == 0 || seed == 2;
+  const bool voices_in_capture = seed == 0;
+  EmitCommonPrologue(b);
+  b.Li32(T0, kHandlerRom);
+  b.Li32(T1, 0x80000080u);
+  b.Li32(T2, kHandlerWords);
+  BiosBuilder::Label copy;
+  b.Bind(copy);
+  b.Lw(T3, 0, T0);
+  b.Addiu(T0, T0, 4);
+  b.Sw(T3, 0, T1);
+  b.Addiu(T2, T2, -1);
+  b.Bne(T2, ZERO, copy);
+  b.Addiu(T1, T1, 4);
+
+  b.Li32(S7, kFuzzIrqLog);
+  b.Li32(S5, kFuzzLog);
+  b.Li32(S0, 0x1F801C00u);
+  b.Li32(S1, 0x1F801120u);  // timer 2, system clock
+  b.Sw(ZERO, 4, S1);
+  b.Li32(S3, seed * 0x9E3779B1u + 1u);
+  b.Li32(K1, seed * 0x85EBCA6Bu + 1u);  // random numbers of the handler
+  b.Li32(S2, 0xC040u);                  // on, not muted, with the interrupt
+  b.Li32(S4, 1103515245u);
+
+  const auto random = [&b](uint32_t to, uint32_t mask) {
+    b.Multu(S3, S4);
+    b.Mflo(S3);
+    b.Addiu(S3, S3, 12345);
+    b.Srl(to, S3, 12);
+    b.Andi(to, to, mask);
+  };
+  const auto write_blocks = [&](uint32_t halfwords, bool end = false) {  // to T5
+    b.Sh(S2, kControl, S0);
+    b.Sh(T5, kTransferAddress, S0);
+    if (end) {
+      b.Li32(T0, 0x0300u);
+      b.Sh(T0, kFifo, S0);
+      halfwords = 0;
+    }
+    for (uint32_t i = 0; i < halfwords; i++) {
+      random(T0, 0xFFFFu);
+      if ((i % 4u) == 0) {  // can be the flags, where loops should be few
+        b.Srl(T1, S3, 3);
+        b.And(T0, T0, T1);
+        b.Srl(T1, S3, 7);
+        b.And(T0, T0, T1);
+      }
+      b.Sh(T0, kFifo, S0);
+    }
+    b.Ori(T0, S2, 0x10u);
+    b.Sh(T0, kControl, S0);
+    BiosBuilder::Label busy;
+    b.Bind(busy);
+    b.Lhu(T0, kStatus, S0);
+    b.Nop();
+    b.Andi(T0, T0, 0x400u);
+    b.Bne(T0, ZERO, busy);
+    b.Nop();  // the transfer stays on, as this register would start the prediction again
+  };
+
+  b.Sh(ZERO, kControl, S0);
+  b.Li32(T5, kFirstBlock);
+  BiosBuilder::Label fill;
+  b.Bind(fill);
+  write_blocks(16);
+  b.Addiu(T5, T5, 4);
+  b.Slti(T0, T5, static_cast<int32_t>(kFirstBlock + kBlocksSize));
+  b.Bne(T0, ZERO, fill);
+  b.Nop();
+  // Sends back the voices that get out of there.
+  const auto write_end = [&] { b.Li32(T5, kFirstBlock + kBlocksSize + 4u); write_blocks(1, true); };
+  write_end();
+
+  b.Sh(ZERO, kControl, S0);  // one has come already
+  b.Li32(T0, 0x1F801070u);
+  b.Sw(ZERO, 0, T0);
+  b.Sh(S2, kControl, S0);
+  b.Li32(T1, 0x200u);
+  b.Sw(T1, 4, T0);
+  b.Li32(T0, 0x40000401u);  // CU2, IM2, IEc; BEV off
+  b.Mtc0(T0, 12u);
+
+  if (reverb) {  // all voices in it, with its reads and writes close to each other
+    b.Li32(T0, 0xFFu);
+    b.Sh(T0, kReverbOn, S0);
+    for (int32_t i = 0; i < 32; i++) {
+      random(T0, (i >= 10 && i < 30) ? 0xFu : 0x7FFFu);
+      b.Sh(T0, kReverbRegisters + i * 2, S0);
+    }
+  }
+
+  b.Li32(S6, 5000u);
+  BiosBuilder::Label round;
+  b.Bind(round);
+  random(T7, 7u);  // a voice
+  b.Sll(T6, T7, 4);
+  b.Addu(T6, T6, S0);
+  random(T4, 0xFFFFu);
+  random(T8, 15u);  // what to do
+  const auto action = [&b](uint32_t number, const std::function<void()>& body) {
+    BiosBuilder::Label skip;
+    b.Addiu(T9, T8, -static_cast<int32_t>(number));
+    b.Bne(T9, ZERO, skip);
+    b.Nop();
+    body();
+    b.Bind(skip);
+  };
+  for (const uint32_t number : {0u, 1u}) action(number, [&] { b.Andi(T4, T4, 0x1FFFu); b.Ori(T4, T4, 0x2000u); b.Sh(T4, 0x04, T6); });
+  action(2u, [&] { b.Sh(T4, 0x04, T6); });
+  action(3u, [&] { b.Sh(ZERO, 0x04, T6); });
+  for (const uint32_t number : {4u, 5u}) action(number, [&] {
+    b.Andi(T4, T4, kBlocksSize - 1u);
+    b.Addiu(T4, T4, static_cast<int32_t>(kFirstBlock));
+    b.Sh(T4, 0x0E, T6);
+  });
+  for (const uint32_t number : {6u, 7u, 8u}) action(number, [&] {
+    if (number == 8u && voices_in_capture) {  // may start in the capture buffers
+      b.Andi(T4, T4, 0x2FFu);
+    } else {
+      b.Andi(T4, T4, kBlocksSize - 1u);
+      b.Addiu(T4, T4, static_cast<int32_t>(kFirstBlock));
+    }
+    b.Sh(T4, 0x06, T6);
+    b.Addiu(T0, ZERO, 1);
+    b.Sllv(T0, T0, T7);
+    b.Sh(T0, kKeyOn, S0);
+  });
+  if (pitch_modulation) action(9u, [&] { b.Andi(T4, T4, 0xAAu); b.Sh(T4, kPitchModulation, S0); });
+  action(12u, write_end);
+  for (const uint32_t number : {10u, 11u}) action(number, [&] {
+    b.Andi(T5, T4, kBlocksSize - 1u);
+    b.Addiu(T5, T5, static_cast<int32_t>(kFirstBlock));
+    write_blocks(12);
+  });
+  action(13u, [&] { b.Addiu(T0, ZERO, 1); b.Sllv(T0, T0, T7); b.Sh(T0, kKeyOff, S0); });
+  const auto move_reverb = [&] {  // the work area of the reverb over the last blocks
+    b.Li32(T0, kFirstBlock + 0x60u);
+    b.Sh(T0, kReverbBase, S0);
+    b.Andi(T4, T4, 0x80u);
+    b.Li32(S2, 0xC040u);
+    b.Or(S2, S2, T4);
+    b.Sh(S2, kControl, S0);
+  };
+  if (reverb) action(14u, move_reverb);
+  if (reverb && !pitch_modulation) action(9u, move_reverb);
+  action(15u, [&] {
+    b.Andi(T4, T4, kBlocksSize - 1u);
+    b.Addiu(T4, T4, static_cast<int32_t>(kFirstBlock));
+    b.Sh(T4, kIrqAddress, S0);
+  });
+  b.Lhu(T0, 0, S1);
+  b.Lhu(T1, 0x0E, T6);
+  b.Lhu(T2, kEndx, S0);
+  b.Lhu(T3, kStatus, S0);
+  b.Sh(T0, 0, S5);
+  b.Sh(T1, 2, S5);
+  b.Sh(T2, 4, S5);
+  b.Sh(T3, 6, S5);
+  b.Addiu(S5, S5, 8);
+  random(T0, 0x0FFFu);
+  // What changes the blocks gets the time to matter before the next write to a register.
+  for (const uint32_t number : {8u, 10u, 11u, 14u}) action(number, [&] { b.Addiu(T0, T0, 0x2000); });
+  BiosBuilder::Label delay;
+  b.Bind(delay);
+  b.Addiu(T0, T0, -1);
+  b.Bgtz(T0, delay);
+  b.Nop();
+  b.Addiu(S6, S6, -1);
+  b.Bne(S6, ZERO, round);
+  b.Nop();
+
+  b.Li32(T0, 0x40400000u);
+  b.Mtc0(T0, 12u);
+  b.Nop();
+  b.Sh(ZERO, kControl, S0);
+  b.Li32(S6, 0x80010000u);
+  b.Sw(S5, 4, S6);
+  b.Sw(S7, 8, S6);
+  EmitDoneMagic(b, magic);
+
+  b.Seek(kHandlerRom - 0xBFC00000u);
+  b.Lhu(GP, 0, S1);
+  b.Lhu(FP, kStatus, S0);
+  b.Lhu(RA, kIrqAddress, S0);
+  b.Sh(GP, 0, S7);
+  b.Sh(FP, 2, S7);
+  b.Sh(RA, 4, S7);
+  b.Addiu(S7, S7, 8);
+  b.Sll(GP, K1, 13);
+  b.Xor(K1, K1, GP);
+  b.Srl(GP, K1, 17);
+  b.Xor(K1, K1, GP);
+  b.Sll(GP, K1, 5);
+  b.Xor(K1, K1, GP);
+  b.Andi(FP, K1, 0x700u);  // in the blocks, or in the capture buffers once in eight times
+  b.Sltiu(FP, FP, 1);
+  b.Sll(FP, FP, 9);
+  b.Andi(GP, K1, kBlocksSize - 1u);
+  b.Subu(FP, GP, FP);
+  b.Addiu(FP, FP, static_cast<int32_t>(kFirstBlock));
+  b.Sh(FP, kIrqAddress, S0);
+  b.Lhu(GP, kControl, S0);
+  b.Nop();
+  b.Andi(FP, GP, 0xFFBFu);
+  b.Sh(FP, kControl, S0);  // acknowledge the interrupt
+  b.Lui(RA, 0x1F80u);
+  b.Addiu(FP, ZERO, -0x201);
+  b.Sw(FP, 0x1070, RA);
+  b.Sh(GP, kControl, S0);  // the next one may come at once, so only now
+  b.Lw(FP, 0x1070, RA);
+  b.Mfc0(GP, 14u);
+  b.Nop();
+  b.Jr(GP);
+  b.Rfe();
 }
 
 // Loops that wait for an interrupt handler to change something, in the shapes compilers produce, and loops that only look
@@ -1932,6 +2162,13 @@ std::vector<SyntheticTest> BuildSuite() {
   }});
   tests.push_back({"idle_wait_loops", 6, kMagicBase + 17u, false, true, [](BiosBuilder& b) { BuildIdleLoopProgram(b, kMagicBase + 17u); }});
 
+  for (uint32_t seed = 0; seed < 4; seed++) {
+    static constexpr const char* kNames[] = {"spu_irq_0", "spu_irq_1", "spu_irq_2", "spu_irq_3"};
+    const uint32_t spu_magic = kMagicBase + 0x20u + seed;
+    tests.push_back({kNames[seed], 180, spu_magic, false, true,
+                     [seed, spu_magic](BiosBuilder& b) { BuildSpuIrqProgram(b, spu_magic, seed); }});
+  }
+
   tests.push_back({"cache_isolated_access", 4, kMagicBase + 16u, false, false, [](BiosBuilder& b) {
     EmitCommonPrologue(b);
     b.Li32(T0, 0x80020000u);
@@ -2192,9 +2429,11 @@ int main(int argc, char** argv) {
       return 2;
     }
 
+    const bool is_spu_irq = std::strncmp(t.name, "spu_irq", 7) == 0;
+    CpuTargetConfig test_golden_cfg = t.compare_codecache_only ? targets[0] : golden_cfg;
+    test_golden_cfg.spu_irq_every_frame = is_spu_irq;
     CpuCapture golden;
-    if (!RunInstance(api, sys_dir, bios_file, t.compare_codecache_only ? targets[0] : golden_cfg,
-                     t.frames, "", &golden)) {
+    if (!RunInstance(api, sys_dir, bios_file, test_golden_cfg, t.frames, "", &golden)) {
       std::fprintf(stderr, "FAIL [%s] Golden %s failed to run\n", t.name,
                    t.compare_codecache_only ? "CachedInterpreter" : "Interpreter");
       total_failures++;
@@ -2206,6 +2445,15 @@ int main(int argc, char** argv) {
                    golden.results[0], t.magic);
       total_failures++;
       continue;
+    }
+
+    if (is_spu_irq) {
+      const uint32_t interrupts = (golden.results[2] - kFuzzIrqLog) / 8u;
+      std::printf("     %s: %u interrupts\n", t.name, interrupts);
+      if (interrupts < 150) {
+        std::printf("FAIL %-25s too few interrupts\n", t.name);
+        total_failures++;
+      }
     }
 
     if (std::strncmp(t.name, "fuzz_irq", 8) == 0) {

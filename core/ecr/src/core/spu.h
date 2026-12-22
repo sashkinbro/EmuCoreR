@@ -18,6 +18,7 @@ class SPU
 {
 public:
   static constexpr uint32_t RAM_SIZE = 512 * 1024, RAM_MASK = RAM_SIZE - 1;
+  static constexpr uint32_t IRQ_PAGE_SIZE = 2048;
 
   SPU();
   ~SPU();
@@ -344,7 +345,14 @@ private:
   void ProcessReverb(int16_t left_in, int16_t right_in, int32_t* left_out, int32_t* right_out);
 
   void Execute(TickCount ticks);
+  void ExecutePendingFrames();
   void UpdateEventInterval();
+
+  /// While the RAM interrupt is on, the event runs right after the frame that can raise it.
+  ALWAYS_INLINE bool IsRAMIRQTimed() const { return m_SPUCNT.enable && m_SPUCNT.irq9_enable; }
+  uint32_t PredictRAMIRQ();
+  void ScheduleRAMIRQ();
+  void InvalidateRAMIRQPrediction();
 
   void ExecuteFIFOWriteToRAM(TickCount& ticks);
   void ExecuteFIFOReadFromRAM(TickCount& ticks);
@@ -369,6 +377,8 @@ private:
   uint32_t m_transfer_address = 0;
 
   uint16_t m_irq_address = 0;
+  uint32_t m_irq_frames = 0; // the interrupt doesn't come earlier than in this one from now, 0 if not known
+  std::array<uint64_t, RAM_SIZE / IRQ_PAGE_SIZE / 64> m_irq_pages{}; // RAM this was read from
   uint16_t m_capture_buffer_position = 0;
 
   VolumeRegister m_main_volume_left_reg = {};

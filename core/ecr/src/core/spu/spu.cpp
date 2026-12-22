@@ -1,6 +1,7 @@
 #include "spu.h"
 #include "cdrom.h"
 #include "libecr/libecr_audio_stream.h"
+#include "common/log.h"
 #include "common/platform.h"
 #include "common/state_wrapper.h"
 #include "cpu_core.h"
@@ -22,6 +23,8 @@
   m_SPUSTAT.irq9_flag = true; \
   g_interrupt_controller.InterruptRequest(InterruptController::IRQ::SPU)
 
+Log_SetChannel(SPU);
+
 SPU g_spu;
 
 SPU::SPU() = default;
@@ -35,7 +38,13 @@ void SPU::Initialize()
   m_cpu_tick_divider = static_cast<TickCount>(g_settings.cpu_overclock_numerator * SYSCLK_TICKS_PER_SPU_TICK);
   m_tick_event = TimingEvents::CreateTimingEvent(
     "SPU Sample", m_cpu_ticks_per_spu_tick, m_cpu_ticks_per_spu_tick,
-    [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<SPU*>(param)->Execute(ticks); }, this, false);
+    [](void* param, TickCount ticks, TickCount ticks_late) {
+      SPU* const spu = static_cast<SPU*>(param);
+      spu->Execute(ticks);
+      if (spu->IsRAMIRQTimed())
+        spu->ScheduleRAMIRQ();
+    },
+    this, false);
   m_transfer_event = TimingEvents::CreateTimingEvent(
     "SPU Transfer", TRANSFER_TICKS_PER_HALFWORD, TRANSFER_TICKS_PER_HALFWORD,
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<SPU*>(param)->ExecuteTransfer(ticks); }, this,
@@ -71,6 +80,8 @@ void SPU::Reset()
   m_transfer_address = 0;
   m_transfer_address_reg = 0;
   m_irq_address = 0;
+  m_irq_frames = 0;
+  m_irq_pages.fill(0);
   m_capture_buffer_position = 0;
   m_main_volume_left_reg.bits = 0;
   m_main_volume_right_reg.bits = 0;
@@ -185,6 +196,11 @@ bool SPU::DoState(StateWrapper& sw)
   sw.Do(&m_transfer_fifo);
   sw.DoBytes(m_ram.data(), RAM_SIZE);
 
+  std::array<uint64_t, RAM_SIZE / IRQ_PAGE_SIZE / 64> any_page;
+  any_page.fill(~uint64_t(0));
+  sw.DoEx(&m_irq_frames, 61, uint32_t(0));
+  sw.DoEx(&m_irq_pages, 61, any_page);
+
   if (sw.IsReading())
   {
     /* A carry under a different overclock is kept modulo the current divider. */
@@ -207,7 +223,9 @@ bool SPU::DoState(StateWrapper& sw)
       }
     }
 
-    UpdateEventInterval();
+    // The time of the tick event is loaded with the other events.
+    if (m_irq_frames > g_host_interface->GetAudioStream()->GetBufferSize())
+      m_irq_frames = 0;
     UpdateTransferEvent();
   }
 
@@ -261,9 +279,11 @@ uint16_t SPU::ReadRegister(uint32_t offset)
       return static_cast<uint16_t>(m_reverb_on_register >> 16);
 
     case 0x1F801D9C - SPU_BASE:
+      GeneratePendingSamples();
       return static_cast<uint16_t>(m_endx_register);
 
     case 0x1F801D9E - SPU_BASE:
+      GeneratePendingSamples();
       return static_cast<uint16_t>(m_endx_register >> 16);
 
     case 0x1F801DA2 - SPU_BASE:
@@ -368,6 +388,7 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
     {
       GeneratePendingSamples();
       m_key_on_register = (m_key_on_register & 0xFFFF0000) | static_cast<uint32_t>(value);
+      InvalidateRAMIRQPrediction();
     }
     break;
 
@@ -375,6 +396,7 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
     {
       GeneratePendingSamples();
       m_key_on_register = (m_key_on_register & 0x0000FFFF) | (static_cast<uint32_t>(value) << 16);
+      InvalidateRAMIRQPrediction();
     }
     break;
 
@@ -396,6 +418,7 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
     {
       GeneratePendingSamples();
       m_pitch_modulation_enable_register = (m_pitch_modulation_enable_register & 0xFFFF0000) | static_cast<uint32_t>(value);
+      InvalidateRAMIRQPrediction();
     }
     break;
 
@@ -404,6 +427,7 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
       GeneratePendingSamples();
       m_pitch_modulation_enable_register =
         (m_pitch_modulation_enable_register & 0x0000FFFF) | (static_cast<uint32_t>(value) << 16);
+      InvalidateRAMIRQPrediction();
     }
     break;
 
@@ -441,6 +465,7 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
       m_reverb_registers.mBASE = value;
       m_reverb_base_address = static_cast<uint32_t>(value << 2) & 0x3FFFFu;
       m_reverb_current_address = m_reverb_base_address;
+      InvalidateRAMIRQPrediction();
     }
     break;
 
@@ -459,6 +484,7 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
           CheckForLateRAMIRQs();
       }
 
+      InvalidateRAMIRQPrediction();
       return;
     }
 
@@ -609,7 +635,8 @@ uint16_t SPU::ReadVoiceRegister(uint32_t offset)
 
   // ADSR volume needs to be updated when reading. A voice might be off as well, but key on is pending.
   const Voice& voice = m_voices[voice_index];
-  if (reg_index >= 6 && (voice.IsOn() || m_key_on_register & (1u << voice_index)))
+  // The interrupt keeps all of them going.
+  if (reg_index >= 6 && (voice.IsOn() || IsRAMIRQTimed() || m_key_on_register & (1u << voice_index)))
     GeneratePendingSamples();
 
   return voice.regs.index[reg_index];
@@ -622,7 +649,7 @@ void SPU::WriteVoiceRegister(uint32_t offset, uint16_t value)
   const uint32_t voice_index = (offset / 0x10);
 
   Voice& voice = m_voices[voice_index];
-  if (voice.IsOn() || m_key_on_register & (1u << voice_index))
+  if (voice.IsOn() || IsRAMIRQTimed() || m_key_on_register & (1u << voice_index))
     GeneratePendingSamples();
 
   switch (reg_index)
@@ -644,6 +671,7 @@ void SPU::WriteVoiceRegister(uint32_t offset, uint16_t value)
     case 0x04: // sample rate
     {
       voice.regs.adpcm_sample_rate = value;
+      InvalidateRAMIRQPrediction();
     }
     break;
 
@@ -686,6 +714,7 @@ void SPU::WriteVoiceRegister(uint32_t offset, uint16_t value)
       const bool ignore_loop_address = voice.IsOn() && !voice.is_first_block;
       voice.regs.adpcm_repeat_address = value;
       voice.ignore_loop_address |= ignore_loop_address;
+      InvalidateRAMIRQPrediction();
     }
     break;
 
@@ -757,6 +786,9 @@ void ALWAYS_INLINE SPU::ExecuteFIFOWriteToRAM(TickCount& ticks)
 {
   uint16_t value = m_transfer_fifo.Pop();
   std::memcpy(&m_ram[m_transfer_address], &value, sizeof(uint16_t));
+  const uint32_t page = m_transfer_address / IRQ_PAGE_SIZE;
+  if ((m_irq_pages[page / 64] >> (page % 64)) & 1u)
+    m_irq_frames = 0;
   m_transfer_address = (m_transfer_address + sizeof(uint16_t)) & RAM_MASK;
   ticks -= TRANSFER_TICKS_PER_HALFWORD;
 
@@ -769,6 +801,11 @@ void ALWAYS_INLINE SPU::ExecuteFIFOWriteToRAM(TickCount& ticks)
 void SPU::ExecuteTransfer(TickCount ticks)
 {
   const RAMTransferMode mode = m_SPUCNT.ram_transfer_mode;
+  const bool irq_timed = IsRAMIRQTimed();
+
+  // The frames before this read the RAM as it was, and write to the capture buffers that this may read.
+  if (irq_timed)
+    ExecutePendingFrames();
 
   if (mode == RAMTransferMode::DMARead)
   {
@@ -803,6 +840,8 @@ void SPU::ExecuteTransfer(TickCount ticks)
       // similar deal here, the FIFO can be written out in a long slice
       UpdateDMARequestInTransfer(&ticks);
     }
+    if (irq_timed && m_irq_frames == 0)
+      ScheduleRAMIRQ();
 
     // we're done if we have no more data to write
     if (m_transfer_fifo.IsEmpty())
@@ -975,6 +1014,11 @@ void SPU::GeneratePendingSamples()
   if (m_transfer_event->IsActive())
     m_transfer_event->InvokeEarly();
 
+  ExecutePendingFrames();
+}
+
+void SPU::ExecutePendingFrames()
+{
   const TickCount ticks_pending = m_tick_event->GetTicksSinceLastExecution();
   TickCount frames_to_execute;
   if (g_settings.cpu_overclock_active)
@@ -1717,6 +1761,11 @@ void SPU::Execute(TickCount ticks)
     m_ticks_carry = (ticks + m_ticks_carry) % SYSCLK_TICKS_PER_SPU_TICK;
   }
 
+#ifndef NDEBUG
+  uint32_t frames_before_irq = IsRAMIRQTimed() ? m_irq_frames : 0;
+#endif
+  m_irq_frames -= std::min(m_irq_frames, remaining_frames);
+
   while (remaining_frames > 0)
   {
     /* With the output buffer full the SPU still has to run; those frames are dropped. */
@@ -1735,6 +1784,9 @@ void SPU::Execute(TickCount ticks)
     const uint32_t frames_in_this_batch = std::min(remaining_frames, output_frame_space);
     for (uint32_t i = 0; i < frames_in_this_batch; i++)
     {
+#ifndef NDEBUG
+      const bool irq_possible = IsRAMIRQTriggerable();
+#endif
       int32_t left_sum = 0;
       int32_t right_sum = 0;
       int32_t reverb_in_left = 0;
@@ -1814,6 +1866,12 @@ void SPU::Execute(TickCount ticks)
       // Write to capture buffers.
       WriteToCaptureBuffers(cd_audio_left, cd_audio_right, static_cast<int16_t>(Clamp16(m_voices[1].last_volume)),
                             static_cast<int16_t>(Clamp16(m_voices[3].last_volume)));
+#ifndef NDEBUG
+      if (frames_before_irq > 0)
+        frames_before_irq--;
+      if (irq_possible && !IsRAMIRQTriggerable() && frames_before_irq > 0)
+        Log_ErrorPrintf("RAM interrupt at 0x%05X is %u frames too early", m_irq_address * 8u, frames_before_irq);
+#endif
 
       // Key off/on voices after the first frame.
       if (i == 0 && (m_key_off_register != 0 || m_key_on_register != 0))
@@ -1846,6 +1904,118 @@ void SPU::Execute(TickCount ticks)
   }
 }
 
+uint32_t SPU::PredictRAMIRQ()
+{
+  // Follows each voice from block to block, up to the one that reaches the address, or that nobody can tell yet. It
+  // may be too early, which only costs time, but never too late.
+  uint32_t frames = g_host_interface->GetAudioStream()->GetBufferSize();
+  m_irq_pages.fill(0);
+  if (!IsRAMIRQTriggerable())
+    return frames;
+  if (m_key_on_register != 0 || g_settings.spu_irq_every_frame)
+    return 1;
+
+  static constexpr uint32_t CAPTURE_BUFFERS_SIZE = CAPTURE_BUFFER_SIZE_PER_CHANNEL * 4;
+  const uint32_t irq_ram_address = static_cast<uint32_t>(m_irq_address) * 8;
+  if (irq_ram_address < CAPTURE_BUFFERS_SIZE)
+  {
+    const uint32_t distance = (irq_ram_address - m_capture_buffer_position) & (CAPTURE_BUFFER_SIZE_PER_CHANNEL - 1);
+    frames = std::min<uint32_t>(frames, distance / sizeof(int16_t) + 1);
+  }
+
+  // Blocks in memory that changes all the time could contain anything by then.
+  const uint32_t reverb_ram_address = m_SPUCNT.reverb_master_enable ? (m_reverb_base_address * 2) : RAM_SIZE;
+
+  for (uint32_t i = 0; i < NUM_VOICES; i++)
+  {
+    static constexpr uint32_t MAX_STEP = 0x3FFF;
+    static constexpr uint32_t BLOCK_END = NUM_SAMPLES_PER_ADPCM_BLOCK << 12;
+
+    const Voice& voice = m_voices[i];
+    const uint32_t step =
+      IsPitchModulationEnabled(i) ? MAX_STEP : std::min<uint32_t>(voice.regs.adpcm_sample_rate, MAX_STEP);
+    uint32_t counter = std::min<uint32_t>(voice.counter.bits, BLOCK_END - 1);
+    const auto frames_to_block_end = [step, &counter]() {
+      const uint32_t count = (BLOCK_END - counter + step - 1) / step;
+      counter += count * step - BLOCK_END;
+      return count;
+    };
+
+    uint16_t address = voice.current_address;
+    uint16_t repeat_address = voice.regs.adpcm_repeat_address;
+    const auto next_block = [&address, &repeat_address](ADPCMFlags flags) {
+      address = flags.loop_end ? static_cast<uint16_t>(repeat_address & ~1u) : static_cast<uint16_t>(address + 2);
+    };
+
+    uint32_t frame = 1; // the one that reads the block
+    if (voice.has_samples)
+    {
+      if (step == 0)
+        continue;
+      frame += frames_to_block_end();
+      next_block(voice.current_block_flags);
+    }
+
+    while (frame < frames)
+    {
+      if (address == m_irq_address || static_cast<uint16_t>(address + 1) == m_irq_address)
+      {
+        frames = frame;
+        break;
+      }
+      if (step == 0)
+        break;
+
+      const uint32_t flags_address = static_cast<uint32_t>(address) * 8 + 1;
+      frame += frames_to_block_end();
+      if (flags_address < CAPTURE_BUFFERS_SIZE || flags_address >= reverb_ram_address)
+      {
+        frames = std::min(frames, frame);
+        break;
+      }
+
+      const uint32_t page = flags_address / IRQ_PAGE_SIZE;
+      m_irq_pages[page / 64] |= uint64_t(1) << (page % 64);
+
+      const ADPCMFlags flags{m_ram[flags_address]};
+      if (flags.loop_start && !voice.ignore_loop_address)
+        repeat_address = address;
+      next_block(flags);
+    }
+  }
+
+  return frames;
+}
+
+void SPU::ScheduleRAMIRQ()
+{
+  if (m_irq_frames == 0)
+    m_irq_frames = PredictRAMIRQ();
+
+  // The first tick at which Execute() gets to that frame.
+  TickCount ticks;
+  if (g_settings.cpu_overclock_active)
+  {
+    const uint64_t num = static_cast<uint64_t>(m_irq_frames) * static_cast<uint32_t>(m_cpu_tick_divider) -
+                         static_cast<uint32_t>(m_ticks_carry);
+    ticks = static_cast<TickCount>((num + g_settings.cpu_overclock_denominator - 1) /
+                                   g_settings.cpu_overclock_denominator);
+  }
+  else
+  {
+    ticks = static_cast<TickCount>(m_irq_frames) * SYSCLK_TICKS_PER_SPU_TICK - m_ticks_carry;
+  }
+
+  m_tick_event->Schedule(std::max<TickCount>(ticks - m_tick_event->GetTicksSinceLastExecution(), 1));
+}
+
+void SPU::InvalidateRAMIRQPrediction()
+{
+  m_irq_frames = 0;
+  if (IsRAMIRQTimed())
+    ScheduleRAMIRQ();
+}
+
 void SPU::UpdateEventInterval()
 {
   // Don't generate more than the audio buffer since in a single slice, otherwise we'll both overflow the buffers when
@@ -1853,19 +2023,24 @@ void SPU::UpdateEventInterval()
   // the SPU state.
   const uint32_t max_slice_frames = g_host_interface->GetAudioStream()->GetBufferSize();
 
-  // TODO: Make this predict how long until the interrupt will be hit instead...
-  const uint32_t interval = (m_SPUCNT.enable && m_SPUCNT.irq9_enable) ? 1 : max_slice_frames;
+  // With the RAM interrupt on, each run of the event schedules the next one, and this is only a mark for that.
+  const bool irq_timed = IsRAMIRQTimed();
+  const uint32_t interval = irq_timed ? 1 : max_slice_frames;
   const TickCount interval_ticks = static_cast<TickCount>(interval) * m_cpu_ticks_per_spu_tick;
-  if (m_tick_event->IsActive() && m_tick_event->GetInterval() == interval_ticks)
-    return;
+  m_irq_frames = 0;
+  if (!m_tick_event->IsActive() || m_tick_event->GetInterval() != interval_ticks)
+  {
+    // Ensure all pending ticks have been executed, since we won't get them back after rescheduling.
+    m_tick_event->InvokeEarly(true);
+    m_tick_event->SetInterval(interval_ticks);
 
-  // Ensure all pending ticks have been executed, since we won't get them back after rescheduling.
-  m_tick_event->InvokeEarly(true);
-  m_tick_event->SetInterval(interval_ticks);
+    TickCount downcount = interval_ticks;
+    if (!g_settings.cpu_overclock_active)
+      downcount -= m_ticks_carry;
 
-  TickCount downcount = interval_ticks;
-  if (!g_settings.cpu_overclock_active)
-    downcount -= m_ticks_carry;
+    m_tick_event->Schedule(downcount);
+  }
 
-  m_tick_event->Schedule(downcount);
+  if (irq_timed)
+    ScheduleRAMIRQ();
 }

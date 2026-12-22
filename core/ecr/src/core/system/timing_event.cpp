@@ -102,7 +102,6 @@ static void SortEvent(TimingEvent* event)
       event->prev = nullptr;
       event->next = s_active_events_head;
       s_active_events_head = event;
-      UpdateCPUDowncount();
     }
   }
   else if (event->next && event_downcount > event->next->m_downcount)
@@ -144,6 +143,10 @@ static void SortEvent(TimingEvent* event)
       s_active_events_tail = event;
     }
   }
+
+  // Also when it was the first one before and has only come nearer, otherwise the CPU would run past it.
+  if (s_active_events_head == event)
+    UpdateCPUDowncount();
 }
 
 static void AddActiveEvent(TimingEvent* event)
