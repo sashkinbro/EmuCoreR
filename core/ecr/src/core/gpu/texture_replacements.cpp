@@ -613,7 +613,7 @@ void TextureReplacements::FindTextures(const std::string& dir)
 
   IndexReplacements();
 
-  size_t texpage_count = 0;
+  [[maybe_unused]] size_t texpage_count = 0; // in debug builds only
   for (const auto& entries : m_texpage_replacements)
     texpage_count += entries.size();
 

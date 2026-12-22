@@ -16,8 +16,7 @@ public:
   static GLuint CompileShader(GLenum type, const std::string_view source);
   static void ResetLastProgram();
 
-  bool Compile(const std::string_view vertex_shader, const std::string_view geometry_shader,
-               const std::string_view fragment_shader);
+  bool Compile(const std::string_view vertex_shader, const std::string_view fragment_shader);
 
   bool CreateFromBinary(const void* data, uint32_t data_length, uint32_t data_format);
 

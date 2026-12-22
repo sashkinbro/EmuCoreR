@@ -1,14 +1,11 @@
 #include "common/gl/program.h"
-#include "common/io/byte_stream.h"
 #include "common/util/log.h"
-#include "common/util/string_util.h"
 #include <array>
 Log_SetChannel(GL);
 
 namespace GL {
 
 GLuint Program::s_last_program_id = 0;
-static GLuint s_next_bad_shader_id = 1;
 
 Program::Program() = default;
 
@@ -57,18 +54,6 @@ GLuint Program::CompileShader(GLenum type, const std::string_view source)
     {
       Log_ErrorPrintf("Shader failed to compile:\n%s", info_log.c_str());
 
-      std::unique_ptr<ByteStream> ofs = ByteStream_OpenFileStream(
-        StringUtil::StdStringFromFormat("bad_shader_%u.txt", s_next_bad_shader_id++).c_str(),
-        BYTESTREAM_OPEN_CREATE | BYTESTREAM_OPEN_WRITE | BYTESTREAM_OPEN_TRUNCATE);
-      if (ofs)
-      {
-        ofs->Write(sources[0], static_cast<uint32_t>(source_lengths[0]));
-        static const char tail[] = "\n\nCompile failed, info log:\n";
-        ofs->Write(tail, sizeof(tail) - 1);
-        ofs->Write(info_log.c_str(), static_cast<uint32_t>(info_log.size()));
-        ofs->Commit();
-      }
-
       glDeleteShader(id);
       return 0;
     }
@@ -82,43 +67,20 @@ void Program::ResetLastProgram()
   s_last_program_id = 0;
 }
 
-bool Program::Compile(const std::string_view vertex_shader, const std::string_view geometry_shader,
-                      const std::string_view fragment_shader)
+bool Program::Compile(const std::string_view vertex_shader, const std::string_view fragment_shader)
 {
-  GLuint vertex_shader_id = 0;
-  if (!vertex_shader.empty())
-  {
-    vertex_shader_id = CompileShader(GL_VERTEX_SHADER, vertex_shader);
-    if (vertex_shader_id == 0)
-      return false;
-  }
+  // Link() or Destroy() let go of the shaders.
+  m_vertex_shader_id = CompileShader(GL_VERTEX_SHADER, vertex_shader);
+  if (m_vertex_shader_id == 0)
+    return false;
 
-  GLuint geometry_shader_id = 0;
-  if (!geometry_shader.empty())
-  {
-    geometry_shader_id = CompileShader(GL_GEOMETRY_SHADER, geometry_shader);
-    if (geometry_shader_id == 0)
-      return false;
-  }
-
-  GLuint fragment_shader_id = 0;
-  if (!fragment_shader.empty())
-  {
-    fragment_shader_id = CompileShader(GL_FRAGMENT_SHADER, fragment_shader);
-    if (fragment_shader_id == 0)
-    {
-      glDeleteShader(vertex_shader_id);
-      return false;
-    }
-  }
+  m_fragment_shader_id = CompileShader(GL_FRAGMENT_SHADER, fragment_shader);
+  if (m_fragment_shader_id == 0)
+    return false;
 
   m_program_id = glCreateProgram();
-  if (vertex_shader_id != 0)
-    glAttachShader(m_program_id, vertex_shader_id);
-  if (geometry_shader_id != 0)
-    glAttachShader(m_program_id, geometry_shader_id);
-  if (fragment_shader_id != 0)
-    glAttachShader(m_program_id, fragment_shader_id);
+  glAttachShader(m_program_id, m_vertex_shader_id);
+  glAttachShader(m_program_id, m_fragment_shader_id);
   return true;
 }
 
@@ -263,6 +225,8 @@ void Program::Destroy()
   }
   if (m_program_id != 0)
   {
+    if (s_last_program_id == m_program_id)
+      s_last_program_id = 0;
     glDeleteProgram(m_program_id);
     m_program_id = 0;
   }

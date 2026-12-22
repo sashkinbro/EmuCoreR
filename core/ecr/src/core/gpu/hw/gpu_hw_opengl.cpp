@@ -384,9 +384,9 @@ void main()
 }
 )";
 
-  if (!m_display_program.Compile(GetGLSLVersionHeader() + fullscreen_quad_vertex_shader, {},
+  if (!m_display_program.Compile(GetGLSLVersionHeader() + fullscreen_quad_vertex_shader,
                                  GetGLSLVersionHeader() + display_fragment_shader) ||
-      !m_cursor_program.Compile(GetGLSLVersionHeader() + fullscreen_quad_vertex_shader, {},
+      !m_cursor_program.Compile(GetGLSLVersionHeader() + fullscreen_quad_vertex_shader,
                                 GetGLSLVersionHeader() + cursor_fragment_shader))
   {
     Log_ErrorPrintf("Failed to compile display shaders");
@@ -1334,7 +1334,7 @@ bool GPU_HW_OpenGL::CompilePrograms()
     for (uint8_t interlaced = 0; interlaced < 2; interlaced++)
     {
       std::optional<GL::Program> prog = shader_cache.GetProgram(
-        shadergen.GenerateScreenQuadVertexShader(), {},
+        shadergen.GenerateScreenQuadVertexShader(),
         shadergen.GenerateVRAMFillFragmentShader(static_cast<bool>(wrapped), static_cast<bool>(interlaced)),
         [this, use_binding_layout](GL::Program& p) {
           if (!IsGLES() && !use_binding_layout)
@@ -1352,7 +1352,7 @@ bool GPU_HW_OpenGL::CompilePrograms()
   }
 
   std::optional<GL::Program> prog =
-    shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), {}, shadergen.GenerateVRAMReadFragmentShader(),
+    shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), shadergen.GenerateVRAMReadFragmentShader(),
                             [this, use_binding_layout](GL::Program& p) {
                               if (!IsGLES() && !use_binding_layout)
                                 p.BindFragData(0, "o_col0");
@@ -1370,7 +1370,7 @@ bool GPU_HW_OpenGL::CompilePrograms()
   progress.Increment();
 
   prog =
-    shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), {}, shadergen.GenerateVRAMCopyFragmentShader(),
+    shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), shadergen.GenerateVRAMCopyFragmentShader(),
                             [this, use_binding_layout](GL::Program& p) {
                               if (!IsGLES() && !use_binding_layout)
                                 p.BindFragData(0, "o_col0");
@@ -1387,7 +1387,7 @@ bool GPU_HW_OpenGL::CompilePrograms()
   m_vram_copy_program = std::move(*prog);
   progress.Increment();
 
-  prog = shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), {}, shadergen.GenerateCopyFragmentShader(),
+  prog = shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), shadergen.GenerateCopyFragmentShader(),
                                  [this, use_binding_layout](GL::Program& p) {
                                    if (!IsGLES() && !use_binding_layout)
                                      p.BindFragData(0, "o_col0");
@@ -1403,7 +1403,7 @@ bool GPU_HW_OpenGL::CompilePrograms()
   m_vram_replacement_program = std::move(*prog);
   progress.Increment();
 
-  prog = shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), {},
+  prog = shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(),
                                  shadergen.GenerateVRAMUpdateDepthFragmentShader());
   if (!prog)
     return false;
@@ -1415,7 +1415,7 @@ bool GPU_HW_OpenGL::CompilePrograms()
 
   if (m_use_texture_buffer_for_vram_writes || m_use_ssbo_for_vram_writes)
   {
-    prog = shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), {},
+    prog = shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(),
                                    shadergen.GenerateVRAMWriteFragmentShader(m_use_ssbo_for_vram_writes),
                                    [this, use_binding_layout](GL::Program& p) {
                                      if (!IsGLES() && !use_binding_layout)
@@ -1464,7 +1464,7 @@ bool GPU_HW_OpenGL::CompileDownsampleProgram()
   GPU_HW_ShaderGen& shadergen = *m_shadergen;
   const bool use_binding_layout = m_use_binding_layout;
 
-  auto prog = shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), {},
+  auto prog = shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(),
                                       shadergen.GenerateBoxSampleDownsampleFragmentShader(),
                                       [this, use_binding_layout](GL::Program& p) {
                                         if (!IsGLES() && !use_binding_layout)
@@ -1518,7 +1518,7 @@ bool GPU_HW_OpenGL::RebuildDisplayPrograms()
         static_cast<bool>(depth_24bit), static_cast<InterlacedRenderMode>(interlaced), m_chroma_smoothing);
 
       std::optional<GL::Program> prog =
-        m_shader_cache.GetProgram(vs, {}, fs, [this, use_binding_layout](GL::Program& p) {
+        m_shader_cache.GetProgram(vs, fs, [this, use_binding_layout](GL::Program& p) {
           if (!IsGLES() && !use_binding_layout)
             p.BindFragData(0, "o_col0");
         });
@@ -1688,7 +1688,7 @@ const GL::Program* GPU_HW_OpenGL::GetBatchProgram(GPUTextureFilter filter, uint8
     }
   };
 
-  std::optional<GL::Program> prog = m_shader_cache.GetProgram(batch_vs, {}, fs, link_callback);
+  std::optional<GL::Program> prog = m_shader_cache.GetProgram(batch_vs, fs, link_callback);
   if (!prog)
   {
     Log_ErrorPrintf("Lazy batch program compile failed for (f=%u, rm=%u, tm=%u, d=%u, i=%u)",
