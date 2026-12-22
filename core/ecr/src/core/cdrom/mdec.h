@@ -118,15 +118,7 @@ private:
   void CopyOutBlock();
 
   bool DecodeRLE_Old(int16_t* blk, const uint8_t* qt);
-  void IDCT_Old(int16_t* blk);
-  void YUVToRGB_Old(uint32_t xx, uint32_t yy, const std::array<int16_t, 64>& Crblk, const std::array<int16_t, 64>& Cbblk,
-                         const std::array<int16_t, 64>& Yblk);
-
   bool DecodeRLE_New(int16_t* blk, const uint8_t* qt);
-  void IDCT_New(int16_t* blk);
-  void YUVToRGB_New(uint32_t xx, uint32_t yy, const std::array<int16_t, 64>& Crblk, const std::array<int16_t, 64>& Cbblk,
-                         const std::array<int16_t, 64>& Yblk);
-
   void YUVToMono(const std::array<int16_t, 64>& Yblk);
 
   StatusRegister m_status = {};

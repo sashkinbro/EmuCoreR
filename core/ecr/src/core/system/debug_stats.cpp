@@ -11,7 +11,7 @@ namespace DebugStats {
 static constexpr uint32_t FRAMES_PER_REPORT = 300;
 static constexpr std::array<const char*, static_cast<size_t>(Counter::Count)> s_names = {
   {"blocks compiled", "blocks to interpreter", "blocks invalidated", "code pages invalidated", "slow writes to code pages", "run-ahead replays", "state code pages kept",
-   "state code pages changed", "idle ticks skipped", "VRAM render passes", "percent of VRAM in them"}};
+   "state code pages changed", "idle ticks skipped", "VRAM render passes", "percent of VRAM in them", "video blocks decoded"}};
 
 static std::array<uint32_t, static_cast<size_t>(Counter::Count)> s_counts = {};
 static uint32_t s_frames = 0;

@@ -14,7 +14,8 @@
 //   Options: --list  --no-vulkan  --no-gl  --scene <name>  --shard <i>/<n>  --dump-dir <dir>
 //   --set <key>=<value> gives the core an option.
 //   With --bios <file> --game <cue> it plays a game instead, pressing buttons by itself, and compares every --every-th
-//   of --frames frames between the renderers, and the frames after a state is loaded with those before.
+//   of --frames frames between the renderers, and the frames after a state is loaded with those before. With --no-input
+//   nothing is pressed, so the videos at the start of a game are played.
 #include "mips_emitter.h"
 
 #include <EGL/egl.h>
@@ -475,6 +476,7 @@ bool ReadbackVulkanFrame(GpuEnv& env, unsigned width, unsigned height) {
 
 // Without this a program that doesn't compile only shows as a picture with things missing.
 int g_core_errors = 0;
+bool g_press_buttons = true;
 
 void LogCallback(enum retro_log_level level, const char* fmt, ...) {
   if (level != RETRO_LOG_ERROR) return;
@@ -1467,7 +1469,7 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
   api.retro_set_input_poll([]() {});
   // Start and cross in turns get most games past their menus; left and right after that.
   api.retro_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
-    if (!g_gpu || !g_gpu->game || port != 0 || (device & RETRO_DEVICE_MASK) != RETRO_DEVICE_JOYPAD) return int16_t(0);
+    if (!g_gpu || !g_gpu->game || !g_press_buttons || port != 0 || (device & RETRO_DEVICE_MASK) != RETRO_DEVICE_JOYPAD) return int16_t(0);
     const uint32_t step = g_gpu->frame / 6u;
     if (id == RETRO_DEVICE_ID_JOYPAD_START) return int16_t(step % 10u == 0u);
     if (id == RETRO_DEVICE_ID_JOYPAD_B) return int16_t(step % 10u >= 5u && step % 10u < 9u);
@@ -1776,6 +1778,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--game") == 0 && i + 1 < argc) game.path = argv[++i];
     else if (std::strcmp(argv[i], "--bios") == 0 && i + 1 < argc) bios = argv[++i];
     else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) game.frames = std::strtoul(argv[++i], nullptr, 10);
+    else if (std::strcmp(argv[i], "--no-input") == 0) g_press_buttons = false;
     else if (std::strcmp(argv[i], "--every") == 0 && i + 1 < argc) game.every = std::max<uint32_t>(std::strtoul(argv[++i], nullptr, 10), 1u);
     else if (std::strcmp(argv[i], "--scene") == 0 && i + 1 < argc) only_scene = argv[++i];
     else if (std::strcmp(argv[i], "--set") == 0 && i + 1 < argc && std::strchr(argv[i + 1], '=')) {

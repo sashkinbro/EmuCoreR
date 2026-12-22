@@ -1,8 +1,10 @@
 #include "core/cdrom/mdec.h"
 #include "common/io/state_wrapper.h"
 #include "common/util/log.h"
+#include "core/cdrom/mdec_math.h"
 #include "core/cpu/cpu_core.h"
 #include "core/gpu/gpu_types.h"
+#include "core/system/debug_stats.h"
 #include "core/system/dma.h"
 #include "core/system/interrupt_controller.h"
 #include "core/system/system.h"
@@ -370,14 +372,14 @@ bool MDEC::DecodeMonoMacroblock()
     if (!DecodeRLE_Old(m_blocks[0].data(), m_iq_y.data()))
       return false;
 
-    IDCT_Old(m_blocks[0].data());
+    MDECMath::InverseDCTOld(m_blocks[0].data(), m_scale_table.data());
   }
   else
   {
     if (!DecodeRLE_New(m_blocks[0].data(), m_iq_y.data()))
       return false;
 
-    IDCT_New(m_blocks[0].data());
+    MDECMath::InverseDCT(m_blocks[0].data(), m_scale_table.data());
   }
 
   ResetDecoder();
@@ -399,20 +401,8 @@ bool MDEC::DecodeColoredMacroblock()
       if (!DecodeRLE_Old(m_blocks[m_current_block].data(), (m_current_block >= 2) ? m_iq_y.data() : m_iq_uv.data()))
         return false;
 
-      IDCT_Old(m_blocks[m_current_block].data());
+      MDECMath::InverseDCTOld(m_blocks[m_current_block].data(), m_scale_table.data());
     }
-
-    if (!m_data_out_fifo.IsEmpty())
-      return false;
-
-    // done decoding
-    ResetDecoder();
-    m_state = State::WritingMacroblock;
-
-    YUVToRGB_Old(0, 0, m_blocks[0], m_blocks[1], m_blocks[2]);
-    YUVToRGB_Old(8, 0, m_blocks[0], m_blocks[1], m_blocks[3]);
-    YUVToRGB_Old(0, 8, m_blocks[0], m_blocks[1], m_blocks[4]);
-    YUVToRGB_Old(8, 8, m_blocks[0], m_blocks[1], m_blocks[5]);
   }
   else
   {
@@ -421,20 +411,24 @@ bool MDEC::DecodeColoredMacroblock()
       if (!DecodeRLE_New(m_blocks[m_current_block].data(), (m_current_block >= 2) ? m_iq_y.data() : m_iq_uv.data()))
         return false;
 
-      IDCT_New(m_blocks[m_current_block].data());
+      MDECMath::InverseDCT(m_blocks[m_current_block].data(), m_scale_table.data());
     }
+  }
 
-    if (!m_data_out_fifo.IsEmpty())
-      return false;
+  if (!m_data_out_fifo.IsEmpty())
+    return false;
 
-    // done decoding
-    ResetDecoder();
-    m_state = State::WritingMacroblock;
+  // done decoding
+  ResetDecoder();
+  m_state = State::WritingMacroblock;
 
-    YUVToRGB_New(0, 0, m_blocks[0], m_blocks[1], m_blocks[2]);
-    YUVToRGB_New(8, 0, m_blocks[0], m_blocks[1], m_blocks[3]);
-    YUVToRGB_New(0, 8, m_blocks[0], m_blocks[1], m_blocks[4]);
-    YUVToRGB_New(8, 8, m_blocks[0], m_blocks[1], m_blocks[5]);
+  const auto convert = g_settings.use_old_mdec_routines ? &MDECMath::YUVToRGB<true> : &MDECMath::YUVToRGB<false>;
+  for (uint32_t i = 0; i < 4; i++)
+  {
+    const uint32_t x = i & 1u, y = i >> 1;
+    const uint32_t chroma_offset = y * 32 + x * 4;
+    convert(&m_block_rgb[y * 128 + x * 8], &m_blocks[0][chroma_offset], &m_blocks[1][chroma_offset],
+            m_blocks[2 + i].data(), m_status.data_output_signed);
   }
 
   ScheduleBlockCopyOut(TICKS_PER_BLOCK * 6);
@@ -448,6 +442,7 @@ void MDEC::ScheduleBlockCopyOut(TickCount ticks)
 
 void MDEC::CopyOutBlock()
 {
+  DEBUG_COUNT(VideoBlocksDecoded);
   m_block_copy_out_event->Deactivate();
 
   switch (m_status.data_output_depth)
@@ -486,100 +481,18 @@ void MDEC::CopyOutBlock()
 
     case DataOutputDepth_24Bit:
     {
-      // pack tightly
-      uint32_t index = 0;
-      uint32_t state = 0;
-      uint32_t rgb = 0;
-      while (index < m_block_rgb.size())
-      {
-        switch (state)
-        {
-          case 0:
-            rgb = m_block_rgb[index++]; // RGB-
-            state = 1;
-            break;
-          case 1:
-            rgb |= (m_block_rgb[index] & 0xFF) << 24; // RGBR
-            m_data_out_fifo.Push(rgb);
-            rgb = m_block_rgb[index] >> 8; // GB--
-            index++;
-            state = 2;
-            break;
-          case 2:
-            rgb |= m_block_rgb[index] << 16; // GBRG
-            m_data_out_fifo.Push(rgb);
-            rgb = m_block_rgb[index] >> 16; // B---
-            index++;
-            state = 3;
-            break;
-          case 3:
-            rgb |= m_block_rgb[index] << 8; // BRGB
-            m_data_out_fifo.Push(rgb);
-            index++;
-            state = 0;
-            break;
-        }
-      }
+      std::array<uint32_t, 192> packed;
+      MDECMath::PackRGB24(packed.data(), m_block_rgb.data());
+      m_data_out_fifo.PushRange(packed.data(), static_cast<uint32_t>(packed.size()));
       break;
     }
 
     case DataOutputDepth_15Bit:
     {
-      if (!g_settings.use_old_mdec_routines)
-      {
-        const uint32_t a = static_cast<uint32_t>(m_status.data_output_bit15.GetValue()) << 15;
-        for (uint32_t i = 0; i < static_cast<uint32_t>(m_block_rgb.size());)
-        {
-#define E8TO5(color) (std::min<uint32_t>((((color) + 4) >> 3), 0x1F))
-          uint32_t color = m_block_rgb[i++];
-          uint32_t r = E8TO5(color & 0xFFu);
-          uint32_t g = E8TO5((color >> 8) & 0xFFu);
-          uint32_t b = E8TO5((color >> 16) & 0xFFu);
-          const uint32_t color15a = r | (g << 5) | (b << 10) | a;
-
-          color = m_block_rgb[i++];
-          r = E8TO5(color & 0xFFu);
-          g = E8TO5((color >> 8) & 0xFFu);
-          b = E8TO5((color >> 16) & 0xFFu);
-          const uint32_t color15b = r | (g << 5) | (b << 10) | a;
-#undef E8TO5
-
-          m_data_out_fifo.Push(color15a | (color15b << 16));
-        }
-      }
-      else
-      {
-        // 'a' is the value of the data_output_bit15 status flag pre-shifted
-        // to bit 15 of a uint16_t (so it's either 0x0000 or 0x8000). It
-        // should be OR-combined into color15a/b directly to land in bit 15
-        // of the 15bpp pixel. The previous '(a << 15)' shifted it a second
-        // time, by 15 more bits, which on a uint16_t lvalue truncates the
-        // mask bit to zero. That silently lost the PS1's per-pixel
-        // semi-transparency / draw-mask flag for every 15bpp MDEC pixel
-        // written through the Old path, breaking games that rely on the
-        // mask bit being preserved through the MDEC->VRAM path - most
-        // visibly Oddworld: Abe's Oddysee / Exoddus, whose backgrounds
-        // composite with character sprites via the mask bit and present
-        // as garbled high-contrast noise / mis-blended sprites when it
-        // gets cleared (issue #127).
-        const uint16_t a = static_cast<uint16_t>(m_status.data_output_bit15.GetValue()) << 15;
-        for (uint32_t i = 0; i < static_cast<uint32_t>(m_block_rgb.size());)
-        {
-          uint32_t color = m_block_rgb[i++];
-          uint16_t r = static_cast<uint16_t>((color >> 3) & 0x1Fu);
-          uint16_t g = static_cast<uint16_t>((color >> 11) & 0x1Fu);
-          uint16_t b = static_cast<uint16_t>((color >> 19) & 0x1Fu);
-          const uint16_t color15a = static_cast<uint16_t>(r | (g << 5) | (b << 10)) | a;
-
-          color = m_block_rgb[i++];
-          r = static_cast<uint16_t>((color >> 3) & 0x1Fu);
-          g = static_cast<uint16_t>((color >> 11) & 0x1Fu);
-          b = static_cast<uint16_t>((color >> 19) & 0x1Fu);
-          const uint16_t color15b = static_cast<uint16_t>(r | (g << 5) | (b << 10)) | a;
-
-          m_data_out_fifo.Push(static_cast<uint32_t>(color15a) | (static_cast<uint32_t>(color15b) << 16));
-        }
-      }
+      std::array<uint32_t, 128> packed;
+      MDECMath::PackRGB15(packed.data(), m_block_rgb.data(), m_status.data_output_signed,
+                          m_status.data_output_bit15 != 0, g_settings.use_old_mdec_routines);
+      m_data_out_fifo.PushRange(packed.data(), static_cast<uint32_t>(packed.size()));
     }
     break;
 
@@ -670,83 +583,6 @@ bool MDEC::DecodeRLE_Old(int16_t* blk, const uint8_t* qt)
   return false;
 }
 
-void MDEC::IDCT_Old(int16_t* blk)
-{
-  int64_t temp_buffer[64];
-  for (uint32_t x = 0; x < 8; x++)
-  {
-    for (uint32_t y = 0; y < 8; y++)
-    {
-      int64_t sum = 0;
-      for (uint32_t u = 0; u < 8; u++)
-        sum += int32_t(blk[u * 8 + x]) * int32_t(m_scale_table[u * 8 + y]);
-      temp_buffer[x + y * 8] = sum;
-    }
-  }
-  for (uint32_t x = 0; x < 8; x++)
-  {
-    for (uint32_t y = 0; y < 8; y++)
-    {
-      int64_t sum = 0;
-      for (uint32_t u = 0; u < 8; u++)
-        sum += int64_t(temp_buffer[u + y * 8]) * int32_t(m_scale_table[u * 8 + x]);
-
-      blk[x + y * 8] =
-        static_cast<int16_t>(std::clamp<int32_t>((static_cast<int32_t>(static_cast<uint32_t>((sum >> 32) + ((sum >> 31) & 1)) << 23) >> 23), -128, 127));
-    }
-  }
-}
-
-void MDEC::YUVToRGB_Old(uint32_t xx, uint32_t yy, const std::array<int16_t, 64>& Crblk, const std::array<int16_t, 64>& Cbblk,
-                      const std::array<int16_t, 64>& Yblk)
-{
-  // The PSX MDEC is fixed-point integer hardware - the console has no FPU. The
-  // previous implementation evaluated the BT.601 YUV->RGB matrix in float
-  // (1.402f * Cr, etc.). That is a determinism hazard: those products can be
-  // computed with x87 80-bit intermediates, SSE single precision, or an FMA
-  // contraction depending on compiler/target/flags, so identical YUV could
-  // decode to different RGB across builds and break frame-hash determinism
-  // (netplay, runahead, rewind) for any title that drives the MDEC.
-  //
-  // The same coefficients are reproduced here in Q14 (16384-scale) fixed point.
-  // Truncation toward zero (signed integer division, NOT an arithmetic shift -
-  // a shift floors and diverges badly on negative chroma) matches the old
-  // static_cast<int16_t>(float) rounding direction. Brute-forced over the
-  // entire IDCT-clamped input domain (Cr, Cb, Y each in [-128,127], both addval
-  // modes, 33554432 pixels): byte-identical RGB for 33538952 of them; the
-  // remaining 0.046% differ by at most 1 LSB on a single channel - and those
-  // boundary pixels were already build-dependent under the float path. This is
-  // now fully deterministic.
-  static constexpr int32_t COEF_CR_TO_R = 22970;   //  1.402
-  static constexpr int32_t COEF_CB_TO_B = 29032;   //  1.772
-  static constexpr int32_t COEF_CB_TO_G = -5631;   // -0.3437
-  static constexpr int32_t COEF_CR_TO_G = -11703;  // -0.7143
-  static constexpr int32_t COEF_ONE = 16384;       // Q14 scale (1 << 14)
-
-  const int16_t addval = m_status.data_output_signed ? 0 : 0x80;
-  for (uint32_t y = 0; y < 8; y++)
-  {
-    for (uint32_t x = 0; x < 8; x++)
-    {
-      const int32_t Cr = Crblk[((x + xx) / 2) + ((y + yy) / 2) * 8];
-      const int32_t Cb = Cbblk[((x + xx) / 2) + ((y + yy) / 2) * 8];
-
-      const int32_t Rc = (COEF_CR_TO_R * Cr) / COEF_ONE;
-      const int32_t Bc = (COEF_CB_TO_B * Cb) / COEF_ONE;
-      const int32_t Gc = ((COEF_CB_TO_G * Cb) + (COEF_CR_TO_G * Cr)) / COEF_ONE;
-
-      const int32_t Y = Yblk[x + y * 8];
-      const int16_t R = static_cast<int16_t>(std::clamp(Y + Rc, -128, 127)) + addval;
-      const int16_t G = static_cast<int16_t>(std::clamp(Y + Gc, -128, 127)) + addval;
-      const int16_t B = static_cast<int16_t>(std::clamp(Y + Bc, -128, 127)) + addval;
-
-      m_block_rgb[(x + xx) + ((y + yy) * 16)] = static_cast<uint32_t>(static_cast<uint16_t>(R)) |
-                                                (static_cast<uint32_t>(static_cast<uint16_t>(G)) << 8) |
-                                                (static_cast<uint32_t>(static_cast<uint16_t>(B)) << 16);
-    }
-  }
-}
-
 bool MDEC::DecodeRLE_New(int16_t* blk, const uint8_t* qt)
 {
   // Swapped to row-major so we can vectorize the IDCT.
@@ -818,63 +654,11 @@ bool MDEC::DecodeRLE_New(int16_t* blk, const uint8_t* qt)
   return false;
 }
 
-void MDEC::IDCT_New(int16_t* blk)
-{
-  int32_t temp[64];
-  for (uint32_t x = 0; x < 8; x++)
-  {
-    for (uint32_t y = 0; y < 8; y++)
-    {
-      // TODO: We could invert scale_table to get these in row-major order,
-      // in which case we could do optimize this to a vector multiply.
-      int32_t sum = 0;
-      for (uint32_t z = 0; z < 8; z++)
-        sum += (int32_t(blk[x * 8 + z]) * int32_t(m_scale_table[z * 8 + y])) / 8;
-      temp[y * 8 + x] = static_cast<int32_t>((sum + 0x4000) >> 15);
-    }
-  }
-  for (uint32_t x = 0; x < 8; x++)
-  {
-    for (uint32_t y = 0; y < 8; y++)
-    {
-      int32_t sum = 0;
-      for (uint32_t z = 0; z < 8; z++)
-        sum += (temp[x * 8 + z] * int32_t(m_scale_table[z * 8 + y])) / 8;
-      blk[x * 8 + y] = static_cast<int16_t>(std::clamp((static_cast<int32_t>(static_cast<uint32_t>((sum + 0x4000) >> 15) << 23) >> 23), -128, 127));
-    }
-  }
-}
-
-void MDEC::YUVToRGB_New(uint32_t xx, uint32_t yy, const std::array<int16_t, 64>& Crblk, const std::array<int16_t, 64>& Cbblk,
-                        const std::array<int16_t, 64>& Yblk)
-{
-  const int32_t addval = m_status.data_output_signed ? 0 : 0x80;
-  for (uint32_t y = 0; y < 8; y++)
-  {
-    for (uint32_t x = 0; x < 8; x++)
-    {
-      const int32_t Cr = Crblk[((x + xx) / 2) + ((y + yy) / 2) * 8];
-      const int32_t Cb = Cbblk[((x + xx) / 2) + ((y + yy) / 2) * 8];
-      const int32_t Y = Yblk[x + y * 8];
-
-      // BT.601 YUV->RGB coefficients, rounding from Mednafen.
-      const int32_t r = std::clamp((static_cast<int32_t>(static_cast<uint32_t>(Y + (((359 * Cr) + 0x80) >> 8)) << 23) >> 23), -128, 127) + addval;
-      const int32_t g =
-        std::clamp((static_cast<int32_t>(static_cast<uint32_t>(Y + ((((-88 * Cb) & ~0x1F) + ((-183 * Cr) & ~0x07) + 0x80) >> 8)) << 23) >> 23), -128, 127) +
-        addval;
-      const int32_t b = std::clamp((static_cast<int32_t>(static_cast<uint32_t>(Y + (((454 * Cb) + 0x80) >> 8)) << 23) >> 23), -128, 127) + addval;
-
-      m_block_rgb[(x + xx) + ((y + yy) * 16)] =
-        static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16);
-    }
-  }
-}
-
 void MDEC::YUVToMono(const std::array<int16_t, 64>& Yblk)
 {
   const int32_t addval = m_status.data_output_signed ? 0 : 0x80;
   for (uint32_t i = 0; i < 64; i++)
-    m_block_rgb[i] = static_cast<uint32_t>(std::clamp((static_cast<int32_t>(static_cast<uint32_t>(Yblk[i]) << 23) >> 23), -128, 127) + addval);
+    m_block_rgb[i] = static_cast<uint8_t>(std::clamp((static_cast<int32_t>(static_cast<uint32_t>(Yblk[i]) << 23) >> 23), -128, 127) + addval);
 }
 
 void MDEC::HandleSetQuantTableCommand()
