@@ -24,7 +24,7 @@ vec3 sample_sharp(vec2 uv) {
     vec2 pixels = uv * tex_size;
     vec2 center = floor(pixels) + 0.5;
     vec2 out_px = max(pc.dst_rect.zw * pc.out_size, vec2(1.0));
-    vec2 scale = max(out_px / max(tex_size, vec2(1.0)), vec2(1.0));
+    vec2 scale = max(out_px / max(pc.src_rect.zw * tex_size, vec2(1.0)), vec2(1.0));
     vec2 offset = clamp((pixels - center) * scale, vec2(-0.5), vec2(0.5));
     return texture(u_linear, (center + offset) / tex_size).rgb;
 }
@@ -53,17 +53,20 @@ vec3 apply_lcd(vec2 uv, vec2 out_pix) {
 
 void main() {
     int effect = int(pc.effect + 0.5);
+    // The picture may be a part of the texture, and what lies beside it must not be mixed in at the edges.
+    vec2 half_texel = 0.5 / vec2(textureSize(u_point, 0));
+    vec2 uv = clamp(v_uv, pc.src_rect.xy + half_texel, pc.src_rect.xy + pc.src_rect.zw - half_texel);
     vec3 color;
     if (effect == 3) {
-        color = sample_sharp(v_uv);
+        color = sample_sharp(uv);
     } else if (effect == 1) {
-        color = apply_crt(v_uv, v_pixel);
+        color = apply_crt(uv, v_pixel);
     } else if (effect == 2) {
-        color = apply_lcd(v_uv, v_pixel);
+        color = apply_lcd(uv, v_pixel);
     } else if (effect == 4) {
-        color = texture(u_point, v_uv).rgb;
+        color = texture(u_point, uv).rgb;
     } else {
-        color = texture(u_linear, v_uv).rgb;
+        color = texture(u_linear, uv).rgb;
     }
     o_color = vec4(color, 1.0);
 }

@@ -877,9 +877,8 @@ void HostInterface::OnMemoryCardSaved(const std::string_view& path)
 void HostInterface::retro_get_system_av_info(struct retro_system_av_info* info)
 {
   const bool use_resolution_scale = (g_settings.gpu_renderer != GPURenderer::Software);
+  // The app asks for the frame rate at any time, which must not hide a change it has not been told of yet.
   GetSystemAVInfo(info, use_resolution_scale);
-  m_last_aspect_ratio        = info->geometry.aspect_ratio;
-  m_last_vertical_frequency  = static_cast<float>(info->timing.fps);
 }
 
 void HostInterface::GetSystemAVInfo(struct retro_system_av_info* info, bool use_resolution_scale)

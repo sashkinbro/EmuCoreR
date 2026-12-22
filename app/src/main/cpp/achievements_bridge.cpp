@@ -622,6 +622,14 @@ extern "C" void EmuCoreRAchievementsOnFrame()
   rc_client_do_frame(g_state.client);
 }
 
+// The game starts anew or goes on from another moment, so what the achievements had counted up to now is void.
+extern "C" void EmuCoreRAchievementsOnReset()
+{
+  std::lock_guard<std::recursive_mutex> lock(g_state.mutex);
+  if (g_state.client != nullptr && g_state.has_game.load(std::memory_order_relaxed))
+    rc_client_reset(g_state.client);
+}
+
 extern "C" void EmuCoreRAchievementsOnSessionEnd()
 {
   std::lock_guard<std::recursive_mutex> lock(g_state.mutex);

@@ -8,7 +8,8 @@ $out = Join-Path $here "..\shader_effects_spv.h"
 
 $glslcCandidates = @(
     "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358\shader-tools\windows-x86_64\glslc.exe",
-    "$env:LOCALAPPDATA\Android\Sdk\ndk\29.0.13113456\shader-tools\windows-x86_64\glslc.exe"
+    "$env:LOCALAPPDATA\Android\Sdk\ndk\29.0.13113456\shader-tools\windows-x86_64\glslc.exe",
+    "$env:LOCALAPPDATA\Android\Sdk\ndk\29.0.14206865\shader-tools\windows-x86_64\glslc.exe"
 ) + (Get-Command glslc -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
 
 $glslc = $glslcCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1

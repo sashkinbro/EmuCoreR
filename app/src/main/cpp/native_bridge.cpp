@@ -37,9 +37,11 @@
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include "libretro.h"
 #include "android_adpf.h"
@@ -199,6 +201,9 @@ struct FrontendState {
     // Core options (overrides only). GET_VARIABLE falls back to the core default
     // when a key is absent, which is what we want for untouched settings.
     std::unordered_map<std::string, std::string> options;
+    // The core gets pointers to option values and directories, and reads them after the lock is released. The text
+    // they point to stays here, where nothing changes or moves it.
+    std::unordered_set<std::string> strings_given_to_core;
     // Set whenever an option changes after boot so the core re-reads them
     // through GET_VARIABLE_UPDATE on its next frame.
     std::atomic<bool> options_dirty{false};
@@ -212,6 +217,7 @@ struct FrontendState {
     // Presentation aspect ratio taken from the core's AV info. The core is
     // only queried when it announces new geometry or when an option that can
     // alter the frame aspect changes, instead of on every presented frame.
+    // Written by the thread that runs the core, read by others with the lock.
     double aspect_ratio = 4.0 / 3.0;
     double frames_per_second = 60.0;
     std::atomic<bool> av_info_refresh_pending{true};
@@ -243,6 +249,18 @@ struct FrontendState {
 
 FrontendState g_frontend;
 
+// Call with g_frontend.mutex held.
+const char* StringForCoreLocked(const std::string& value) {
+    return g_frontend.strings_given_to_core.insert(value).first->c_str();
+}
+
+// The window with a reference to it, or null. The caller releases it.
+ANativeWindow* AcquireWindow() {
+    std::lock_guard<std::mutex> lock(g_frontend.mutex);
+    if (g_frontend.window != nullptr) ANativeWindow_acquire(g_frontend.window);
+    return g_frontend.window;
+}
+
 // The libretro VFS is exposed only to sessions that mount an archive disc.
 // Returning it for every session would route the core's regular file access
 // (BIOS, ISO, memory cards) through the archive layer as well, which is a code
@@ -263,6 +281,7 @@ struct GlRenderState {
     bool pending = false;
     bool ready = false;
     bool failed = false;
+    bool has_window = false;  // else [surface] is a small one off the screen, which only keeps the context usable
     uint32_t window_generation = 0;
 
     // Offscreen framebuffer the core renders into. The frontend then blits the
@@ -493,7 +512,7 @@ vec3 sample_sharp(vec2 uv) {
     vec2 pixels = uv * tex_size;
     vec2 center = floor(pixels) + 0.5;
     vec2 out_px = max(u_dst_rect.zw * u_out_size, vec2(1.0));
-    vec2 scale = max(out_px / max(tex_size, vec2(1.0)), vec2(1.0));
+    vec2 scale = max(out_px / max(u_src_rect.zw * tex_size, vec2(1.0)), vec2(1.0));
     vec2 offset = clamp((pixels - center) * scale, vec2(-0.5), vec2(0.5));
     return texture(u_tex, (center + offset) / tex_size).rgb;
 }
@@ -521,17 +540,18 @@ vec3 apply_lcd(vec2 uv, vec2 out_pix) {
 }
 
 void main() {
+    // The picture may be a part of the texture, and what lies beside it must not be mixed in at the edges.
+    vec2 half_texel = 0.5 / vec2(textureSize(u_tex, 0));
+    vec2 uv = clamp(v_uv, u_src_rect.xy + half_texel, u_src_rect.xy + u_src_rect.zw - half_texel);
     vec3 color;
     if (u_effect == 3) {
-        color = sample_sharp(v_uv);
+        color = sample_sharp(uv);
     } else if (u_effect == 1) {
-        color = apply_crt(v_uv, gl_FragCoord.xy);
+        color = apply_crt(uv, gl_FragCoord.xy);
     } else if (u_effect == 2) {
-        color = apply_lcd(v_uv, gl_FragCoord.xy);
-    } else if (u_effect == 4) {
-        color = texture(u_tex, v_uv).rgb;
+        color = apply_lcd(uv, gl_FragCoord.xy);
     } else {
-        color = texture(u_tex, v_uv).rgb;
+        color = texture(u_tex, uv).rgb;
     }
     o_color = vec4(color, 1.0);
 }
@@ -744,12 +764,12 @@ bool CreatePresentFramebuffer() {
     // high internal scales (16384x8192 at 16x).
     int window_width = 0;
     int window_height = 0;
-    {
-        std::lock_guard<std::mutex> lock(g_frontend.mutex);
-        if (g_frontend.window != nullptr) {
-            window_width = ANativeWindow_getWidth(g_frontend.window);
-            window_height = ANativeWindow_getHeight(g_frontend.window);
-        }
+    if (ANativeWindow* window = AcquireWindow()) {
+        window_width = ANativeWindow_getWidth(window);
+        window_height = ANativeWindow_getHeight(window);
+        ANativeWindow_release(window);
+    } else if (g_gl.fbo != 0) {
+        return true;  // nothing is shown now, and the next window tells the size
     }
     if (window_width > 0 && window_height > 0) {
         width = std::min(width, static_cast<GLsizei>(window_width));
@@ -782,33 +802,24 @@ bool CreatePresentFramebuffer() {
     }
     g_gl.fbo_width = width;
     g_gl.fbo_height = height;
-    retro_system_av_info avi{};
-    retro_get_system_av_info(&avi);
     LOGI("Present framebuffer %dx%d (internal render %ux%u)", width, height,
-         avi.geometry.base_width, avi.geometry.base_height);
+         info.geometry.base_width, info.geometry.base_height);
     return true;
 }
 
 void PresentHardwareFrame(int frame_width, int frame_height) {
-    if (g_gl.fbo == 0) return;
-    ANativeWindow* window = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(g_frontend.mutex);
-        window = g_frontend.window;
-    }
+    if (g_gl.fbo == 0 || !g_gl.has_window) return;
+    ANativeWindow* window = AcquireWindow();
     if (window == nullptr) return;
     const int win_width = ANativeWindow_getWidth(window);
     const int win_height = ANativeWindow_getHeight(window);
+    ANativeWindow_release(window);
     if (win_width <= 0 || win_height <= 0) return;
 
-    retro_system_av_info info{};
-    retro_get_system_av_info(&info);
     // The core reports the size of the frame it actually rendered into the
-    // FBO (the display pass is capped to the surface). base_width/height is
-    // the uncapped internal resolution, so using it sampled a much larger
-    // region of the padded FBO and left most of the screen black.
-    GLsizei src_width = static_cast<GLsizei>(frame_width > 0 ? frame_width : info.geometry.base_width);
-    GLsizei src_height = static_cast<GLsizei>(frame_height > 0 ? frame_height : info.geometry.base_height);
+    // FBO (the display pass is capped to the surface).
+    GLsizei src_width = static_cast<GLsizei>(frame_width);
+    GLsizei src_height = static_cast<GLsizei>(frame_height);
     if (src_width <= 0) src_width = g_gl.fbo_width;
     if (src_height <= 0) src_height = g_gl.fbo_height;
     if (src_width > g_gl.fbo_width) src_width = g_gl.fbo_width;
@@ -827,7 +838,7 @@ void PresentHardwareFrame(int frame_width, int frame_height) {
     const int src_x1 = src_width - crop.right;
     const int src_y1 = src_height - crop.top;
 
-    double display_aspect = info.geometry.aspect_ratio;
+    double display_aspect = g_frontend.aspect_ratio;
     if (crop_active && cropped_width > 0 && cropped_height > 0) {
         // The core reports the aspect of the full active region; recompute it
         // for the trimmed region so the fit stays undistorted.
@@ -868,7 +879,8 @@ void PresentHardwareFrame(int frame_width, int frame_height) {
         frame_options.total_subframes = 1;
         frame_options.current_subframe = 1;
         frame_options.aspect_ratio = static_cast<float>(display_aspect);
-        const double fps = std::isfinite(info.timing.fps) && info.timing.fps > 0.0 ? info.timing.fps : 60.0;
+        const double core_fps = g_frontend.frames_per_second;
+        const double fps = std::isfinite(core_fps) && core_fps > 0.0 ? core_fps : 60.0;
         frame_options.frames_per_second = static_cast<float>(fps);
         frame_options.frametime_delta = static_cast<uint32_t>(std::lround(1000.0 / fps));
         frame_options.brightness_nits = 200.0f;
@@ -916,6 +928,8 @@ void PresentHardwareFrame(int frame_width, int frame_height) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+// Makes the context current on the window, or without one on a small surface off the screen: the core still draws
+// and reads its memory back for a save state then.
 bool CreateEglContext(ANativeWindow* window) {
     if (g_gl.display == EGL_NO_DISPLAY) {
         g_gl.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -947,9 +961,18 @@ bool CreateEglContext(ANativeWindow* window) {
         eglDestroySurface(g_gl.display, g_gl.surface);
         g_gl.surface = EGL_NO_SURFACE;
     }
-    g_gl.surface = eglCreateWindowSurface(g_gl.display, g_gl.config, window, nullptr);
+    g_gl.has_window = false;
+    if (window != nullptr) {
+        g_gl.surface = eglCreateWindowSurface(g_gl.display, g_gl.config, window, nullptr);
+        g_gl.has_window = g_gl.surface != EGL_NO_SURFACE;
+        if (!g_gl.has_window) LOGE("EGL: eglCreateWindowSurface failed (0x%x)", eglGetError());
+    }
     if (g_gl.surface == EGL_NO_SURFACE) {
-        LOGE("EGL: eglCreateWindowSurface failed (0x%x)", eglGetError());
+        const EGLint attribs[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+        g_gl.surface = eglCreatePbufferSurface(g_gl.display, g_gl.config, attribs);
+    }
+    if (g_gl.surface == EGL_NO_SURFACE) {
+        LOGE("EGL: eglCreatePbufferSurface failed (0x%x)", eglGetError());
         return false;
     }
     if (eglMakeCurrent(g_gl.display, g_gl.surface, g_gl.surface, g_gl.context) != EGL_TRUE) {
@@ -960,8 +983,8 @@ bool CreateEglContext(ANativeWindow* window) {
 }
 
 // Runs on the frame worker thread. Creates the EGL surface for the current
-// window and tells the core its context is ready (which also rebuilds GL
-// resources whenever the surface is recreated).
+// window and, the first time, tells the core its context is ready. The context
+// and all the core has in it stay when the window goes away or another comes.
 bool EnsureHardwareContext() {
     if (vulkan::IsRequested()) {
         ANativeWindow* window = nullptr;
@@ -970,41 +993,48 @@ bool EnsureHardwareContext() {
             std::lock_guard<std::mutex> lock(g_frontend.mutex);
             window = g_frontend.window;
             generation = g_frontend.window_generation;
+            if (window != nullptr) ANativeWindow_acquire(window);
         }
         if (window == nullptr) return false;
-        ANativeWindow_acquire(window);
         const bool ready = vulkan::EnsureContext(window, generation);
         ANativeWindow_release(window);
         return ready;
     }
 
-    if (g_gl.callback == nullptr || g_gl.failed || g_gl.pending == false) return g_gl.ready;
+    if (g_gl.callback == nullptr || g_gl.failed) return g_gl.ready;
 
+    const bool first = !g_gl.ready || g_gl.pending;
     ANativeWindow* window = nullptr;
     uint32_t generation = 0;
     {
         std::lock_guard<std::mutex> lock(g_frontend.mutex);
-        window = g_frontend.window;
         generation = g_frontend.window_generation;
+        if (!first && generation == g_gl.window_generation) return true;
+        window = g_frontend.window;
+        if (window == nullptr && first) return false;
+        if (window != nullptr) ANativeWindow_acquire(window);
     }
-    if (window == nullptr) return false;
-    if (g_gl.ready && generation == g_gl.window_generation) return true;
 
-    if (!CreateEglContext(window)) {
-        g_gl.failed = true;
+    const bool current = CreateEglContext(window);
+    if (window != nullptr) ANativeWindow_release(window);
+    if (!current || (first && !g_gl.has_window)) {
+        g_gl.failed = first;
+        g_gl.window_generation = generation;
         return false;
     }
     // The core renders into an offscreen framebuffer; allocate it while the
     // context is current and before the core builds its resources.
     CreatePresentFramebuffer();
     g_gl.window_generation = generation;
+    if (!first) return true;
     g_gl.ready = true;
     g_gl.pending = false;
     if (g_gl.callback->context_reset != nullptr) g_gl.callback->context_reset();
     return true;
 }
 
-void DestroyHardwareContext() {    if (g_gl.display != EGL_NO_DISPLAY) {
+void DestroyHardwareContext() {
+    if (g_gl.display != EGL_NO_DISPLAY) {
         if (g_gl.surface != EGL_NO_SURFACE && g_gl.context != EGL_NO_CONTEXT)
             eglMakeCurrent(g_gl.display, g_gl.surface, g_gl.surface, g_gl.context);
         if (g_gl.fbo != 0) glDeleteFramebuffers(1, &g_gl.fbo);
@@ -1152,7 +1182,7 @@ bool EnvironmentCallback(unsigned cmd, void* data) {
             std::lock_guard<std::mutex> lock(g_frontend.mutex);
             const auto it = g_frontend.options.find(var->key);
             if (it == g_frontend.options.end()) return false;
-            var->value = it->second.c_str();
+            var->value = StringForCoreLocked(it->second);
             return true;
         }
 
@@ -1210,21 +1240,21 @@ bool EnvironmentCallback(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: {
             if (data == nullptr) return false;
             std::lock_guard<std::mutex> lock(g_frontend.mutex);
-            *static_cast<const char**>(data) = g_frontend.system_dir.c_str();
+            *static_cast<const char**>(data) = StringForCoreLocked(g_frontend.system_dir);
             return true;
         }
 
         case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: {
             if (data == nullptr) return false;
             std::lock_guard<std::mutex> lock(g_frontend.mutex);
-            *static_cast<const char**>(data) = g_frontend.save_dir.c_str();
+            *static_cast<const char**>(data) = StringForCoreLocked(g_frontend.save_dir);
             return true;
         }
 
         case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY: {
             if (data == nullptr) return false;
             std::lock_guard<std::mutex> lock(g_frontend.mutex);
-            *static_cast<const char**>(data) = g_frontend.core_assets_dir.c_str();
+            *static_cast<const char**>(data) = StringForCoreLocked(g_frontend.core_assets_dir);
             return true;
         }
 
@@ -1365,11 +1395,8 @@ void PresentSoftwareFrame(const void* data, unsigned width, unsigned height, siz
     const int32_t win_height = WindowHeight(window);
     if (win_width <= 0 || win_height <= 0) return;
 
-    // Aspect-preserving fit with letterboxing/pillarboxing. The core reports
-    // the intended display aspect ratio separately from the raw pixel size.
-    retro_system_av_info av_info{};
-    retro_get_system_av_info(&av_info);
-    double display_aspect = av_info.geometry.aspect_ratio;
+    // Aspect-preserving fit with letterboxing/pillarboxing.
+    double display_aspect = g_frontend.aspect_ratio;
     if (crop_active) {
         // The reported aspect covers the full frame, so rescale it for the
         // trimmed region instead of stretching the remaining pixels.
@@ -1424,6 +1451,13 @@ void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t
 
     // The same frame as before. It is on the screen already, and a swap would show an older one.
     if (data == nullptr) return;
+    if (g_frontend.av_info_refresh_pending.exchange(false)) {
+        retro_system_av_info info{};
+        retro_get_system_av_info(&info);
+        std::lock_guard<std::mutex> lock(g_frontend.mutex);
+        g_frontend.aspect_ratio = info.geometry.aspect_ratio;
+        g_frontend.frames_per_second = info.timing.fps;
+    }
     if (data == RETRO_HW_FRAME_BUFFER_VALID) {
         {
             // Hardware frames report the capped display size here; the overlay
@@ -1445,14 +1479,6 @@ void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t
                 window_attached = g_frontend.window != nullptr;
             }
             if (!window_attached) return;
-            // Query the core only after new geometry was announced or an
-            // option changed; the aspect stays valid in between.
-            if (g_frontend.av_info_refresh_pending.exchange(false)) {
-                retro_system_av_info info{};
-                retro_get_system_av_info(&info);
-                g_frontend.aspect_ratio = info.geometry.aspect_ratio;
-                g_frontend.frames_per_second = info.timing.fps;
-            }
             vulkan::Present(width, height, g_frontend.aspect_ratio, AspectRatioStretchRequested(),
                             g_frontend.frames_per_second);
             return;
@@ -1461,7 +1487,7 @@ void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t
         // it to the window, then present. width/height are the frame size the
         // core actually rendered (display pass capped to the surface).
         PresentHardwareFrame(static_cast<int>(width), static_cast<int>(height));
-        if (g_gl.ready && g_gl.display != EGL_NO_DISPLAY && g_gl.surface != EGL_NO_SURFACE)
+        if (g_gl.ready && g_gl.has_window)
             eglSwapBuffers(g_gl.display, g_gl.surface);
         return;
     }
@@ -1707,6 +1733,7 @@ extern const char* EmuCoreRGetDiscGameCodeFromFd(int fd);
 extern void EmuCoreRAchievementsInitializeJava(JNIEnv* env);
 extern void EmuCoreRAchievementsSetJavaVm(JavaVM* vm);
 extern void EmuCoreRAchievementsOnFrame();
+extern void EmuCoreRAchievementsOnReset();
 extern void EmuCoreRAchievementsOnSessionEnd();
 
 // ---------------------------------------------------------------------------
@@ -1798,6 +1825,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_createSession(JNIEnv*, jobject) {
         std::lock_guard<std::mutex> lock(g_frontend.mutex);
         g_frontend.present_source_width = 0;
         g_frontend.present_source_height = 0;
+        g_frontend.av_info_refresh_pending.store(true);
     }
     {
         std::lock_guard<std::mutex> lock(g_frontend.core_mutex);
@@ -2050,6 +2078,7 @@ JNIEXPORT jint JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_reset(JNIEnv*, jobject, jlong handle) {
     if (handle == 0) return -1;
     retro_reset();
+    EmuCoreRAchievementsOnReset();
     emucorer::shader_chain::ResetHistory();
     AdpfBreakChain();
     return 0;
@@ -2195,17 +2224,17 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_saveState(JNIEnv* env, jobject, jlo
     AdpfBreakChain();
     const size_t size = retro_serialize_size();
     if (size == 0) return -2;
-    std::vector<uint8_t> buffer(size);
-    if (!retro_serialize(buffer.data(), buffer.size())) return -3;
-    const size_t payload_size = SerializedStatePayloadSize(buffer.data(), buffer.size());
+    const std::unique_ptr<uint8_t[]> buffer(new uint8_t[size]);  // the size is the largest one, so not cleared
+    if (!retro_serialize(buffer.get(), size)) return -3;
+    const size_t payload_size = SerializedStatePayloadSize(buffer.get(), size);
     const char* chars = env->GetStringUTFChars(path, nullptr);
     int result = -4;
     if (chars != nullptr) {
         FILE* file = fopen(chars, "wb");
         if (file != nullptr) {
-            const size_t written = fwrite(buffer.data(), 1, payload_size, file);
-            fclose(file);
-            result = written == payload_size ? 0 : -5;
+            const size_t written = fwrite(buffer.get(), 1, payload_size, file);
+            const bool closed = fclose(file) == 0;
+            result = written == payload_size && closed ? 0 : -5;
         }
         env->ReleaseStringUTFChars(path, chars);
     }
@@ -2230,6 +2259,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_loadState(JNIEnv* env, jobject, jlo
                 if (read == buffer.size() && retro_unserialize(buffer.data(), buffer.size())) {
                     emucorer::shader_chain::ResetHistory();
                     AdpfBreakChain();
+                    EmuCoreRAchievementsOnReset();
                     result = 0;
                 } else {
                     result = -3;
@@ -2433,26 +2463,23 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getFrameSize(JNIEnv*, jobject, jlon
 // of guessing from the raw frame pixel size.
 JNIEXPORT jfloatArray JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_getPresentRect(JNIEnv* env, jobject) {
-    ANativeWindow* window = nullptr;
+    // Called by the UI at any time, so the core itself is not asked.
+    int win_width = 0;
+    int win_height = 0;
     unsigned source_width = 0;
     unsigned source_height = 0;
+    double display_aspect = 0.0;
     {
         std::lock_guard<std::mutex> lock(g_frontend.mutex);
-        window = g_frontend.window;
+        if (g_frontend.window == nullptr) return nullptr;
+        win_width = ANativeWindow_getWidth(g_frontend.window);
+        win_height = ANativeWindow_getHeight(g_frontend.window);
         source_width = g_frontend.present_source_width;
         source_height = g_frontend.present_source_height;
+        display_aspect = g_frontend.aspect_ratio;
     }
-    if (window == nullptr) return nullptr;
-    const int win_width = ANativeWindow_getWidth(window);
-    const int win_height = ANativeWindow_getHeight(window);
-    if (win_width <= 0 || win_height <= 0) return nullptr;
+    if (win_width <= 0 || win_height <= 0 || source_width == 0 || source_height == 0) return nullptr;
 
-    retro_system_av_info info{};
-    retro_get_system_av_info(&info);
-    if (source_width == 0) source_width = std::max(info.geometry.base_width, 1u);
-    if (source_height == 0) source_height = std::max(info.geometry.base_height, 1u);
-
-    double display_aspect = info.geometry.aspect_ratio;
     if (display_aspect <= 0.0 || !std::isfinite(display_aspect)) display_aspect = 4.0 / 3.0;
 
     const DisplayCropRect crop = ClampDisplayCrop(CurrentDisplayCrop(), source_width, source_height);

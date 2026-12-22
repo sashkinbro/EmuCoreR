@@ -86,12 +86,6 @@ struct State {
     bool active = false;
     bool context_reset_pending = false;
 
-    // Source-pixel crop applied before presentation and shader processing.
-    int crop_left = 0;
-    int crop_top = 0;
-    int crop_right = 0;
-    int crop_bottom = 0;
-
     retro_hw_render_callback* callback = nullptr;
     const retro_hw_render_context_negotiation_interface_vulkan* negotiation = nullptr;
 
@@ -101,6 +95,7 @@ struct State {
     uint32_t queue_family = kPreferredQueueFamilyNone;
 
     VkDevice device = VK_NULL_HANDLE;
+    bool device_ready = false;  // and everything CreateDevice() makes on it
     VkQueue queue = VK_NULL_HANDLE;
     VkQueue present_queue = VK_NULL_HANDLE;
     uint32_t present_queue_family = kPreferredQueueFamilyNone;
@@ -175,6 +170,11 @@ struct State {
 State g_vk;
 std::mutex g_queue_mutex;
 std::atomic<int> g_shader_effect{0};
+// Source-pixel crop applied before presentation and shader processing. A choice of the user, so it outlives a session.
+std::atomic<int> g_crop_left{0};
+std::atomic<int> g_crop_top{0};
+std::atomic<int> g_crop_right{0};
+std::atomic<int> g_crop_bottom{0};
 
 template <typename T>
 T LoadInstanceFunction(const char* name) {
@@ -380,7 +380,7 @@ bool PickPhysicalDevice() {
 }
 
 bool CreateDevice() {
-    if (g_vk.device != VK_NULL_HANDLE) return true;
+    if (g_vk.device != VK_NULL_HANDLE) return g_vk.device_ready;
     if (g_vk.negotiation == nullptr || g_vk.negotiation->create_device == nullptr) {
         VK_LOGE("Core did not provide a Vulkan context negotiation interface");
         return false;
@@ -540,6 +540,7 @@ bool CreateDevice() {
     }
 
     VK_LOGI("Vulkan render device ready");
+    g_vk.device_ready = true;
     return true;
 }
 
@@ -1622,6 +1623,22 @@ bool RecordPresentShaderChain(uint32_t swapchain_index, uint32_t source_width, u
 }
 #endif  // EMUCORER_HAVE_LIBRASHADER
 
+// A frame was given up after its image had been acquired: the image is still held and the semaphore will be signalled
+// without anything waiting for it, so neither can be used again as it is.
+void AbandonAcquiredImage() {
+    vkDeviceWaitIdle(g_vk.device);
+    vkDestroySemaphore(g_vk.device, g_vk.acquire_semaphore, nullptr);
+    g_vk.acquire_semaphore = VK_NULL_HANDLE;
+    VkSemaphoreCreateInfo semaphore_info{};
+    semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    if (vkCreateSemaphore(g_vk.device, &semaphore_info, nullptr, &g_vk.acquire_semaphore) != VK_SUCCESS) {
+        VK_LOGE("Failed to recreate the Vulkan acquire semaphore");
+        g_vk.failed = true;
+        return;
+    }
+    RecreateSwapchain();
+}
+
 }  // namespace
 
 bool Prepare(ANativeWindow* window, uint32_t window_generation) {
@@ -1688,10 +1705,10 @@ void SetDisplayCrop(int left, int top, int right, int bottom) {
         if (value > 64) return 64;
         return value;
     };
-    g_vk.crop_left = clamp(left);
-    g_vk.crop_top = clamp(top);
-    g_vk.crop_right = clamp(right);
-    g_vk.crop_bottom = clamp(bottom);
+    g_crop_left = clamp(left);
+    g_crop_top = clamp(top);
+    g_crop_right = clamp(right);
+    g_crop_bottom = clamp(bottom);
 }
 
 bool EnsureContext(ANativeWindow* window, uint32_t window_generation) {
@@ -1769,7 +1786,10 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
         VK_LOGW("vkAcquireNextImageKHR failed (0x%x)", result);
         return false;
     }
-    if (swapchain_index >= g_vk.swapchain_images.size()) return false;
+    if (swapchain_index >= g_vk.swapchain_images.size()) {
+        AbandonAcquiredImage();
+        return false;
+    }
 
 #if defined(EMUCORER_HAVE_LIBRASHADER)
     const bool want_chain = shader_chain::IsEnabled() && !shader_chain::PresetPath().empty();
@@ -1777,7 +1797,7 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
     constexpr bool want_chain = false;
 #endif
     const CropRect crop = ClampCrop(
-        CropRect{g_vk.crop_left, g_vk.crop_top, g_vk.crop_right, g_vk.crop_bottom}, source_width, source_height);
+        CropRect{g_crop_left, g_crop_top, g_crop_right, g_crop_bottom}, source_width, source_height);
     if (IsCropActive(crop)) {
         // The caller's aspect describes the full frame; rescale it for the
         // trimmed region so the fit stays undistorted.
@@ -1815,6 +1835,7 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
         recorded = RecordPresentBlit(swapchain_index, source_width, source_height, dst, crop);
     if (!recorded) {
         VK_LOGW("Failed to record Vulkan present commands");
+        AbandonAcquiredImage();
         return false;
     }
 
@@ -1827,10 +1848,12 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
     submit_info.pCommandBuffers = &g_vk.command_buffer;
     submit_info.signalSemaphoreCount = 1;
     submit_info.pSignalSemaphores = &g_vk.present_semaphores[swapchain_index];
+    bool submitted;
     {
         std::lock_guard<std::mutex> queue_lock(g_queue_mutex);
         vkResetFences(g_vk.device, 1, &g_vk.frame_fence);
-        if (vkQueueSubmit(g_vk.queue, 1, &submit_info, g_vk.frame_fence) != VK_SUCCESS) {
+        submitted = vkQueueSubmit(g_vk.queue, 1, &submit_info, g_vk.frame_fence) == VK_SUCCESS;
+        if (!submitted) {
             VK_LOGW("vkQueueSubmit failed");
             vkDestroyFence(g_vk.device, g_vk.frame_fence, nullptr);
             g_vk.frame_fence = VK_NULL_HANDLE;
@@ -1839,10 +1862,16 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
             fence_info.flags = VK_FENCE_CREATE_SIGNALED_BIT;
             if (vkCreateFence(g_vk.device, &fence_info, nullptr, &g_vk.frame_fence) != VK_SUCCESS) {
                 VK_LOGE("Failed to recreate Vulkan frame fence");
+                g_vk.failed = true;
             }
-            return false;
         }
-
+    }
+    if (!submitted) {
+        AbandonAcquiredImage();
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> queue_lock(g_queue_mutex);
         VkPresentInfoKHR present_info{};
         present_info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         present_info.waitSemaphoreCount = 1;
