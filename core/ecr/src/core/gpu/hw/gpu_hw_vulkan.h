@@ -135,6 +135,7 @@ private:
   static constexpr uint32_t MAX_PUSH_CONSTANTS_SIZE = 64, TEXTURE_REPLACEMENT_BUFFER_SIZE = 48 * 1024 * 1024,
                             MAX_TEXTURE_REPLACEMENT_BUFFER_SIZE = 256 * 1024 * 1024;
   static constexpr size_t MAX_TEXTURE_REPLACEMENTS = 512;
+  static constexpr VkFormat DISPLAY_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
   void SetCapabilities();
   void DestroyResources();
 
@@ -159,6 +160,11 @@ private:
   bool CreateFramebuffer();
   void ClearFramebuffer();
   void DestroyFramebuffer();
+
+  // The display texture takes as much memory as VRAM does, and only interlaced, 24-bit and multisampled pictures and
+  // the adaptive downsampling need it. So it is created with the first of them.
+  bool EnsureDisplayTexture();
+  void ClearDisplayTextureContents();
 
   // Downsample-only resource lifecycle. Extracted from
   // Create/DestroyFramebuffer so a downsample-mode toggle can be

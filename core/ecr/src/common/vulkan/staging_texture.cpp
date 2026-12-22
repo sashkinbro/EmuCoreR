@@ -13,14 +13,8 @@ namespace Vulkan {
 StagingTexture::StagingTexture() = default;
 
 StagingTexture::StagingTexture(StagingTexture&& move)
-  : m_staging_buffer(std::move(move.m_staging_buffer)), m_flush_fence_counter(move.m_flush_fence_counter),
-    m_width(move.m_width), m_height(move.m_height), m_texel_size(move.m_texel_size), m_map_stride(move.m_map_stride)
 {
-  move.m_flush_fence_counter = 0;
-  move.m_width = 0;
-  move.m_height = 0;
-  move.m_texel_size = 0;
-  move.m_map_stride = 0;
+  *this = std::move(move);
 }
 
 StagingTexture& StagingTexture::operator=(StagingTexture&& move)
@@ -34,6 +28,7 @@ StagingTexture& StagingTexture::operator=(StagingTexture&& move)
   std::swap(m_height, move.m_height);
   std::swap(m_texel_size, move.m_texel_size);
   std::swap(m_map_stride, move.m_map_stride);
+  std::swap(m_needs_flush, move.m_needs_flush);
   return *this;
 }
 
@@ -90,6 +85,7 @@ void StagingTexture::Destroy(bool defer /* = true */)
   m_height = 0;
   m_texel_size = 0;
   m_map_stride = 0;
+  m_needs_flush = false;
 }
 
 void StagingTexture::CopyFromTexture(VkCommandBuffer command_buffer, Texture& src_texture, uint32_t src_x, uint32_t src_y,
@@ -110,6 +106,19 @@ void StagingTexture::CopyFromTexture(VkCommandBuffer command_buffer, Texture& sr
   image_copy.imageExtent = {width, height, 1u};
   vkCmdCopyImageToBuffer(command_buffer, src_texture.GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                          m_staging_buffer.GetBuffer(), 1, &image_copy);
+
+  // A fence alone doesn't make the copy visible to the CPU.
+  const VkBufferMemoryBarrier barrier = {VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+                                         nullptr,
+                                         VK_ACCESS_TRANSFER_WRITE_BIT,
+                                         VK_ACCESS_HOST_READ_BIT,
+                                         VK_QUEUE_FAMILY_IGNORED,
+                                         VK_QUEUE_FAMILY_IGNORED,
+                                         m_staging_buffer.GetBuffer(),
+                                         0,
+                                         VK_WHOLE_SIZE};
+  vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1,
+                       &barrier, 0, nullptr);
 
   // Restore old source texture layout.
   src_texture.TransitionToLayout(command_buffer, old_layout);

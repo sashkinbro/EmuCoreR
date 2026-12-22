@@ -233,6 +233,10 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   const bool per_sample_shading = g_settings.gpu_per_sample_shading && m_supports_per_sample_shading;
   const GPUDownsampleMode downsample_mode = GetDownsampleMode(resolution_scale);
   const bool use_uv_limits = ShouldUseUVLimits();
+  const GPUTextureFilter texture_filter =
+    (!m_supports_dual_source_blend && TextureFilterRequiresDualSourceBlend(g_settings.gpu_texture_filter)) ?
+      GPUTextureFilter::Nearest :
+      g_settings.gpu_texture_filter;
 
   *framebuffer_changed =
     (m_resolution_scale != resolution_scale || m_multisamples != multisamples ||
@@ -275,7 +279,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   // without changing this API.
   const bool true_color = g_settings.UsingTrueColor();
   const bool scaled_dithering = g_settings.UsingScaledDithering() && !true_color;
-  const bool filter_diff           = (m_texture_filtering != g_settings.gpu_texture_filter);
+  const bool filter_diff           = (m_texture_filtering != texture_filter);
   const bool true_color_diff       = (m_true_color != true_color);
   const bool scaled_dithering_diff = (m_scaled_dithering != scaled_dithering);
   const bool dim_diff              = filter_diff || true_color_diff || scaled_dithering_diff;
@@ -323,7 +327,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   if (shader_source_changed)
   {
     *shader_source_changed =
-      (m_texture_filtering != g_settings.gpu_texture_filter) ||
+      (m_texture_filtering != texture_filter) ||
       (m_multisamples != multisamples) ||
       (m_per_sample_shading != per_sample_shading) ||
       (m_chroma_smoothing != g_settings.gpu_24bit_chroma_smoothing) ||
@@ -357,7 +361,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   {
     const bool chroma_diff = (m_chroma_smoothing != g_settings.gpu_24bit_chroma_smoothing);
     const bool other_source_diff =
-      (m_texture_filtering != g_settings.gpu_texture_filter) ||
+      (m_texture_filtering != texture_filter) ||
       (m_multisamples != multisamples) ||
       (m_per_sample_shading != per_sample_shading) ||
       (m_pgxp_depth_buffer != g_settings.UsingPGXPDepthBuffer()) ||
@@ -371,7 +375,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   m_per_sample_shading = per_sample_shading;
   m_true_color = true_color;
   m_scaled_dithering = scaled_dithering;
-  m_texture_filtering = g_settings.gpu_texture_filter;
+  m_texture_filtering = texture_filter;
   m_using_uv_limits = use_uv_limits;
   m_chroma_smoothing = g_settings.gpu_24bit_chroma_smoothing;
   m_downsample_mode = downsample_mode;
@@ -391,9 +395,6 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   m_batch_ubo_data.u_uv_limits = m_using_uv_limits ? 1u : 0u;
   m_batch_ubo_data.u_pgxp_interpolation = GetPGXPInterpolationFlags();
   m_batch_ubo_dirty = true;
-
-  if (!m_supports_dual_source_blend && TextureFilterRequiresDualSourceBlend(m_texture_filtering))
-    m_texture_filtering = GPUTextureFilter::Nearest;
 
   if (m_pgxp_depth_buffer != g_settings.UsingPGXPDepthBuffer())
   {

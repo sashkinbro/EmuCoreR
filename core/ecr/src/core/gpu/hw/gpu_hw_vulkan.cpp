@@ -149,6 +149,9 @@ bool LibecrVulkanHostDisplay::BeginSetDisplayPixels(HostDisplayPixelFormat forma
       !m_upload_staging_texture.Create(Vulkan::StagingBuffer::Type::Upload, vk_format, width, height))
     return false;
 
+  // The GPU may still be copying the previous picture from there.
+  m_upload_staging_texture.Flush();
+
   SetDisplayTexture(&m_display_pixels_texture, format, m_display_pixels_texture.GetWidth(),
                     m_display_pixels_texture.GetHeight(), 0, 0, width, height);
 
@@ -194,7 +197,7 @@ static bool RetroCreateVulkanDevice(struct retro_vulkan_context* context, VkInst
   }
 
   if (!Vulkan::Context::CreateFromExistingInstance(
-        instance, gpu, surface, false, false, false, required_device_extensions, num_required_device_extensions,
+        instance, gpu, surface, required_device_extensions, num_required_device_extensions,
         required_device_layers, num_required_device_layers, required_features))
   {
     Vulkan::ResetVulkanLibraryFunctionPointers();
@@ -549,12 +552,8 @@ bool LibecrVulkanHostDisplay::Render()
   m_frame_view.image_layout = m_frame_texture.GetLayout();
   m_ri->set_image(m_ri->handle, &m_frame_view, 0, nullptr, VK_QUEUE_FAMILY_IGNORED);
 
-  // TODO: We can't use this because it doesn't support passing fences...
-  // m_ri.set_command_buffers(m_ri.handle, 1, &cmdbuffer);
-  m_ri->lock_queue(m_ri->handle);
-  g_vulkan_context->SubmitCommandBuffer();
-  m_ri->unlock_queue(m_ri->handle);
-  g_vulkan_context->MoveToNextCommandBuffer();
+  // The frontend uses the queue on this thread too, so there is no need to lock it.
+  g_vulkan_context->ExecuteCommandBuffer(false);
 
   g_retro_video_refresh_callback(RETRO_HW_FRAME_BUFFER_VALID, display_width, display_height, 0);
   return true;
@@ -860,6 +859,13 @@ void GPU_HW_Vulkan::UpdateSettings()
   if (cache_was_enabled != IsTexturePageCacheEnabled())
     m_texture_page_cache.InvalidateContents();
 
+  // Most settings that lead here, the cropping for one, don't concern the renderer.
+  if (!framebuffer_changed && !shaders_changed && !downsample_changed)
+  {
+    StartShaderCompileThread();
+    return;
+  }
+
   if (framebuffer_changed)
   {
     const uint32_t new_resolution_scale = m_resolution_scale;
@@ -961,9 +967,6 @@ void GPU_HW_Vulkan::UpdateSettings()
       // spec const on the next UpdateDisplay. Mirrors the
       // OpenGL partial-clear.
       m_display_pipelines.enumerate(Vulkan::Util::SafeDestroyPipeline);
-
-      // It was stopped above, and this branch doesn't go through CompilePipelines().
-      StartShaderCompileThread();
     }
     else if (only_dim_changed)
     {
@@ -1018,6 +1021,10 @@ void GPU_HW_Vulkan::UpdateSettings()
       }
     }
   }
+
+  // It was stopped above, and only CompilePipelines() starts it again.
+  if (!m_shader_compile_thread.joinable())
+    StartShaderCompileThread();
 
   // this has to be done here, because otherwise we're using destroyed pipelines in the same cmdbuffer
   if (framebuffer_changed)
@@ -1561,12 +1568,6 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
                                   VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
                                   VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                                     VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
-      !m_display_texture.Create(
-        ((m_downsample_mode == GPUDownsampleMode::Adaptive) ? VRAM_WIDTH : GPU_MAX_DISPLAY_WIDTH) * m_resolution_scale,
-        GPU_MAX_DISPLAY_HEIGHT * m_resolution_scale, 1, 1, texture_format, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D,
-        VK_IMAGE_TILING_OPTIMAL,
-        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-          VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
       !m_vram_readback_texture.Create(VRAM_WIDTH, VRAM_HEIGHT, 1, 1, texture_format, VK_SAMPLE_COUNT_1_BIT,
                                       VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
                                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
@@ -1584,11 +1585,10 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
     g_vulkan_context->GetRenderPass(texture_format, depth_format, samples, VK_ATTACHMENT_LOAD_OP_CLEAR);
   m_vram_update_depth_render_pass =
     g_vulkan_context->GetRenderPass(VK_FORMAT_UNDEFINED, depth_format, samples, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
-  m_display_load_render_pass = g_vulkan_context->GetRenderPass(
-    m_display_texture.GetFormat(), VK_FORMAT_UNDEFINED, m_display_texture.GetSamples(), VK_ATTACHMENT_LOAD_OP_LOAD);
-  m_display_discard_render_pass =
-    g_vulkan_context->GetRenderPass(m_display_texture.GetFormat(), VK_FORMAT_UNDEFINED, m_display_texture.GetSamples(),
-                                    VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+  m_display_load_render_pass = g_vulkan_context->GetRenderPass(DISPLAY_FORMAT, VK_FORMAT_UNDEFINED,
+                                                               VK_SAMPLE_COUNT_1_BIT, VK_ATTACHMENT_LOAD_OP_LOAD);
+  m_display_discard_render_pass = g_vulkan_context->GetRenderPass(
+    DISPLAY_FORMAT, VK_FORMAT_UNDEFINED, VK_SAMPLE_COUNT_1_BIT, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
   m_vram_readback_render_pass =
     g_vulkan_context->GetRenderPass(m_vram_readback_texture.GetFormat(), VK_FORMAT_UNDEFINED,
                                     m_vram_readback_texture.GetSamples(), VK_ATTACHMENT_LOAD_OP_DONT_CARE);
@@ -1620,9 +1620,7 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
 
   m_vram_update_depth_framebuffer = m_vram_depth_texture.CreateFramebuffer(m_vram_update_depth_render_pass);
   m_vram_readback_framebuffer = m_vram_readback_texture.CreateFramebuffer(m_vram_readback_render_pass);
-  m_display_framebuffer = m_display_texture.CreateFramebuffer(m_display_load_render_pass);
-  if (m_vram_update_depth_framebuffer == VK_NULL_HANDLE || m_vram_readback_framebuffer == VK_NULL_HANDLE ||
-      m_display_framebuffer == VK_NULL_HANDLE)
+  if (m_vram_update_depth_framebuffer == VK_NULL_HANDLE || m_vram_readback_framebuffer == VK_NULL_HANDLE)
   {
     return false;
   }
@@ -1655,8 +1653,6 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
                                                     m_point_sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
   dsubuilder.AddCombinedImageSamplerDescriptorWrite(m_vram_read_descriptor_set, 1, m_vram_texture.GetView(),
                                                     m_point_sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-  dsubuilder.AddCombinedImageSamplerDescriptorWrite(m_display_descriptor_set, 1, m_display_texture.GetView(),
-                                                    m_point_sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
   dsubuilder.Update(g_vulkan_context->GetDevice());
 
   if (m_downsample_mode != GPUDownsampleMode::Disabled)
@@ -1672,6 +1668,46 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
   ClearFramebuffer();
   ClearDisplay();
   return true;
+}
+
+bool GPU_HW_Vulkan::EnsureDisplayTexture()
+{
+  if (m_display_framebuffer != VK_NULL_HANDLE)
+    return true;
+
+  // only the adaptive downsampling has it laid out like VRAM
+  const uint32_t width = (m_downsample_mode == GPUDownsampleMode::Adaptive) ? VRAM_WIDTH : GPU_MAX_DISPLAY_WIDTH;
+  if (!m_display_texture.Create(width * m_resolution_scale, GPU_MAX_DISPLAY_HEIGHT * m_resolution_scale, 1, 1,
+                                DISPLAY_FORMAT, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+                                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                  VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+  {
+    return false;
+  }
+
+  m_display_framebuffer = m_display_texture.CreateFramebuffer(m_display_load_render_pass);
+  if (m_display_framebuffer == VK_NULL_HANDLE)
+    return false;
+
+  // Nothing has used the set since it was allocated.
+  Vulkan::DescriptorSetUpdateBuilder dsubuilder;
+  dsubuilder.AddCombinedImageSamplerDescriptorWrite(m_display_descriptor_set, 1, m_display_texture.GetView(),
+                                                    m_point_sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  dsubuilder.Update(g_vulkan_context->GetDevice());
+
+  // Interlaced fields are drawn over what is there.
+  ClearDisplayTextureContents();
+  return true;
+}
+
+void GPU_HW_Vulkan::ClearDisplayTextureContents()
+{
+  VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
+  m_display_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+  static constexpr VkClearColorValue cc = {{0.0f, 0.0f, 0.0f, 1.0f}};
+  static constexpr VkImageSubresourceRange srr = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+  vkCmdClearColorImage(cmdbuf, m_display_texture.GetImage(), m_display_texture.GetLayout(), &cc, 1, &srr);
 }
 
 bool GPU_HW_Vulkan::CreateDownsampleResources(uint32_t texture_width, uint32_t texture_height, VkFormat texture_format)
@@ -3482,12 +3518,8 @@ void GPU_HW_Vulkan::ClearDisplay()
 
   m_host_display->ClearDisplayTexture();
 
-  VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
-  m_display_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-
-  static const VkClearColorValue cc = {{0.0f, 0.0f, 0.0f, 1.0f}};
-  static const VkImageSubresourceRange srr = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-  vkCmdClearColorImage(cmdbuf, m_display_texture.GetImage(), m_display_texture.GetLayout(), &cc, 1, &srr);
+  if (m_display_framebuffer != VK_NULL_HANDLE)
+    ClearDisplayTextureContents();
 }
 
 void GPU_HW_Vulkan::UpdateDisplay()
@@ -3546,10 +3578,13 @@ void GPU_HW_Vulkan::UpdateDisplay()
                                           scaled_display_width, scaled_display_height);
       }
     }
+    else if (!EnsureDisplayTexture())
+    {
+      Log_ErrorPrintf("Failed to create the display texture");
+      m_host_display->ClearDisplayTexture();
+    }
     else
     {
-      EndRenderPass();
-
       const uint32_t field_offset =
         (interlaced != InterlacedRenderMode::None) ? GetInterlacedDisplayField() : 0;
       const DisplayDeinterlacingMode deinterlacing_mode = g_settings.display_deinterlacing_mode;
@@ -4478,7 +4513,7 @@ void GPU_HW_Vulkan::DownsampleFramebufferAdaptive(Vulkan::Texture& source, uint3
     m_adaptive_downsample_unavailable = true;
     Log_ErrorPrintf("Adaptive downsampling is unavailable on this device; showing the undownsampled image instead");
   }
-  if (m_adaptive_downsample_unavailable)
+  if (m_adaptive_downsample_unavailable || !EnsureDisplayTexture())
   {
     m_host_display->SetDisplayTexture(&source, HostDisplayPixelFormat::RGBA8, source.GetWidth(), source.GetHeight(),
                                       left, top, width, height);

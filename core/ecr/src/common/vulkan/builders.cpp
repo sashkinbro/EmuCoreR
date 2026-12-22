@@ -439,6 +439,7 @@ void DescriptorSetUpdateBuilder::Clear()
 {
   m_writes = {};
   m_num_writes = 0;
+  m_num_infos = 0;
 }
 
 void DescriptorSetUpdateBuilder::Update(VkDevice device, bool clear /*= true*/)

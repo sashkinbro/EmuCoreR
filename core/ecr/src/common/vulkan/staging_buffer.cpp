@@ -12,8 +12,7 @@ StagingBuffer::StagingBuffer() = default;
 
 StagingBuffer::StagingBuffer(StagingBuffer&& move)
   : m_type(move.m_type), m_buffer(move.m_buffer), m_memory(move.m_memory), m_size(move.m_size),
-    m_coherent(move.m_coherent), m_map_pointer(move.m_map_pointer), m_map_offset(move.m_map_offset),
-    m_map_size(move.m_map_size)
+    m_coherent(move.m_coherent), m_map_pointer(move.m_map_pointer)
 {
   move.m_type = Type::Upload;
   move.m_buffer = VK_NULL_HANDLE;
@@ -21,8 +20,6 @@ StagingBuffer::StagingBuffer(StagingBuffer&& move)
   move.m_size = 0;
   move.m_coherent = false;
   move.m_map_pointer = nullptr;
-  move.m_map_offset = 0;
-  move.m_map_size = 0;
 }
 
 StagingBuffer::~StagingBuffer()
@@ -42,28 +39,20 @@ StagingBuffer& StagingBuffer::operator=(StagingBuffer&& move)
   std::swap(m_size, move.m_size);
   std::swap(m_coherent, move.m_coherent);
   std::swap(m_map_pointer, move.m_map_pointer);
-  std::swap(m_map_offset, move.m_map_offset);
-  std::swap(m_map_size, move.m_map_size);
   return *this;
 }
 
-bool StagingBuffer::Map(VkDeviceSize offset, VkDeviceSize size)
+bool StagingBuffer::Map()
 {
-  m_map_offset = offset;
-  if (size == VK_WHOLE_SIZE)
-    m_map_size = m_size - offset;
-  else
-    m_map_size = size;
-
   void* map_pointer;
-  VkResult res = vkMapMemory(g_vulkan_context->GetDevice(), m_memory, m_map_offset, m_map_size, 0, &map_pointer);
+  const VkResult res = vkMapMemory(g_vulkan_context->GetDevice(), m_memory, 0, VK_WHOLE_SIZE, 0, &map_pointer);
   if (res != VK_SUCCESS)
   {
     LOG_VULKAN_ERROR(res, "vkMapMemory failed: ");
     return false;
   }
 
-  m_map_pointer = reinterpret_cast<char*>(map_pointer);
+  m_map_pointer = static_cast<char*>(map_pointer);
   return true;
 }
 
@@ -71,25 +60,23 @@ void StagingBuffer::Unmap()
 {
   vkUnmapMemory(g_vulkan_context->GetDevice(), m_memory);
   m_map_pointer = nullptr;
-  m_map_offset = 0;
-  m_map_size = 0;
 }
 
-void StagingBuffer::FlushCPUCache(VkDeviceSize offset, VkDeviceSize size)
+void StagingBuffer::FlushCPUCache()
 {
   if (m_coherent || !IsMapped())
     return;
 
-  VkMappedMemoryRange range = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, nullptr, m_memory, offset - m_map_offset, size};
+  const VkMappedMemoryRange range = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, nullptr, m_memory, 0, VK_WHOLE_SIZE};
   vkFlushMappedMemoryRanges(g_vulkan_context->GetDevice(), 1, &range);
 }
 
-void StagingBuffer::InvalidateCPUCache(VkDeviceSize offset, VkDeviceSize size)
+void StagingBuffer::InvalidateCPUCache()
 {
   if (m_coherent || !IsMapped())
     return;
 
-  VkMappedMemoryRange range = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, nullptr, m_memory, offset - m_map_offset, size};
+  const VkMappedMemoryRange range = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, nullptr, m_memory, 0, VK_WHOLE_SIZE};
   vkInvalidateMappedMemoryRanges(g_vulkan_context->GetDevice(), 1, &range);
 }
 
@@ -133,6 +120,8 @@ bool StagingBuffer::AllocateBuffer(Type type, VkDeviceSize size, VkBufferUsageFl
   {
     LOG_VULKAN_ERROR(res, "vkAllocateMemory failed: ");
     vkDestroyBuffer(g_vulkan_context->GetDevice(), *out_buffer, nullptr);
+    *out_buffer = VK_NULL_HANDLE; // or the destructor would destroy it again
+    *out_memory = VK_NULL_HANDLE;
     return false;
   }
 
@@ -142,6 +131,8 @@ bool StagingBuffer::AllocateBuffer(Type type, VkDeviceSize size, VkBufferUsageFl
     LOG_VULKAN_ERROR(res, "vkBindBufferMemory failed: ");
     vkDestroyBuffer(g_vulkan_context->GetDevice(), *out_buffer, nullptr);
     vkFreeMemory(g_vulkan_context->GetDevice(), *out_memory, nullptr);
+    *out_buffer = VK_NULL_HANDLE;
+    *out_memory = VK_NULL_HANDLE;
     return false;
   }
 
@@ -183,8 +174,6 @@ void StagingBuffer::Destroy(bool defer /* = true */)
   m_size = 0;
   m_coherent = false;
   m_map_pointer = nullptr;
-  m_map_offset = 0;
-  m_map_size = 0;
 }
 
 } // namespace Vulkan

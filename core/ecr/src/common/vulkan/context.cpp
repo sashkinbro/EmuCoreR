@@ -16,8 +16,7 @@ std::unique_ptr<Vulkan::Context> g_vulkan_context;
 
 namespace Vulkan {
 
-Context::Context(VkInstance instance, VkPhysicalDevice physical_device, bool owns_device)
-  : m_instance(instance), m_physical_device(physical_device), m_owns_device(owns_device)
+Context::Context(VkPhysicalDevice physical_device) : m_physical_device(physical_device)
 {
   // Read device physical memory properties, we need it for allocating buffers
   vkGetPhysicalDeviceProperties(physical_device, &m_device_properties);
@@ -43,17 +42,7 @@ Context::~Context()
   DestroyGlobalDescriptorPool();
   DestroyCommandBuffers();
 
-  if (m_owns_device && m_device != VK_NULL_HANDLE)
-    vkDestroyDevice(m_device, nullptr);
-
-  if (m_debug_messenger_callback != VK_NULL_HANDLE)
-    DisableDebugUtils();
-
-  if (m_owns_device)
-  {
-    vkDestroyInstance(m_instance, nullptr);
-    Vulkan::UnloadVulkanLibrary();
-  }
+  // The instance and the device belong to the frontend.
 }
 
 Context::GPUList Context::EnumerateGPUs(VkInstance instance)
@@ -80,21 +69,16 @@ Context::GPUList Context::EnumerateGPUs(VkInstance instance)
 }
 
 bool Context::CreateFromExistingInstance(VkInstance instance, VkPhysicalDevice gpu, VkSurfaceKHR surface,
-                                         bool take_ownership, bool enable_validation_layer, bool enable_debug_utils,
                                          const char** required_device_extensions /* = nullptr */,
                                          uint32_t num_required_device_extensions /* = 0 */,
                                          const char** required_device_layers /* = nullptr */,
                                          uint32_t num_required_device_layers /* = 0 */,
                                          const VkPhysicalDeviceFeatures* required_features /* = nullptr */)
 {
-  g_vulkan_context.reset(new Context(instance, gpu, take_ownership));
-
-  // Enable debug utils if the "Host GPU" log category is enabled.
-  if (enable_debug_utils)
-    g_vulkan_context->EnableDebugUtils();
+  g_vulkan_context.reset(new Context(gpu));
 
   // Attempt to create the device.
-  if (!g_vulkan_context->CreateDevice(surface, enable_validation_layer, required_device_extensions,
+  if (!g_vulkan_context->CreateDevice(surface, required_device_extensions,
                                       num_required_device_extensions, required_device_layers,
                                       num_required_device_layers, required_features) ||
       !g_vulkan_context->CreateGlobalDescriptorPool() || !g_vulkan_context->CreateCommandBuffers())
@@ -111,57 +95,6 @@ void Context::Destroy()
   g_vulkan_context.reset();
 }
 
-bool Context::SelectDeviceExtensions(ExtensionList* extension_list, bool enable_surface)
-{
-  uint32_t extension_count = 0;
-  VkResult res = vkEnumerateDeviceExtensionProperties(m_physical_device, nullptr, &extension_count, nullptr);
-  if (res != VK_SUCCESS)
-  {
-    LOG_VULKAN_ERROR(res, "vkEnumerateDeviceExtensionProperties failed: ");
-    return false;
-  }
-
-  if (extension_count == 0)
-  {
-    Log_ErrorPrintf("Vulkan: No extensions supported by device.");
-    return false;
-  }
-
-  std::vector<VkExtensionProperties> available_extension_list(extension_count);
-  res =
-    vkEnumerateDeviceExtensionProperties(m_physical_device, nullptr, &extension_count, available_extension_list.data());
-
-  for (const auto& extension_properties : available_extension_list)
-    Log_InfoPrintf("Available extension: %s", extension_properties.extensionName);
-
-  auto SupportsExtension = [&](const char* name, bool required) {
-    if (std::find_if(available_extension_list.begin(), available_extension_list.end(),
-                     [&](const VkExtensionProperties& properties) {
-                       return !strcmp(name, properties.extensionName);
-                     }) != available_extension_list.end())
-    {
-      if (std::none_of(extension_list->begin(), extension_list->end(),
-                       [&](const char* existing_name) { return (std::strcmp(existing_name, name) == 0); }))
-      {
-        Log_InfoPrintf("Enabling extension: %s", name);
-        extension_list->push_back(name);
-      }
-
-      return true;
-    }
-
-    if (required)
-      Log_ErrorPrintf("Vulkan: Missing required extension %s.", name);
-
-    return false;
-  };
-
-  if (enable_surface && !SupportsExtension(VK_KHR_SWAPCHAIN_EXTENSION_NAME, true))
-    return false;
-
-  return true;
-}
-
 bool Context::SelectDeviceFeatures(const VkPhysicalDeviceFeatures* required_features)
 {
   VkPhysicalDeviceFeatures available_features;
@@ -176,7 +109,7 @@ bool Context::SelectDeviceFeatures(const VkPhysicalDeviceFeatures* required_feat
   return true;
 }
 
-bool Context::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer, const char** required_device_extensions,
+bool Context::CreateDevice(VkSurfaceKHR surface, const char** required_device_extensions,
                            uint32_t num_required_device_extensions, const char** required_device_layers,
                            uint32_t num_required_device_layers, const VkPhysicalDeviceFeatures* required_features)
 {
@@ -275,30 +208,16 @@ bool Context::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer, c
   }
   device_info.pQueueCreateInfos = queue_infos.data();
 
-  ExtensionList enabled_extensions;
-  for (uint32_t i = 0; i < num_required_device_extensions; i++)
-    enabled_extensions.emplace_back(required_device_extensions[i]);
-  if (!SelectDeviceExtensions(&enabled_extensions, surface != VK_NULL_HANDLE))
-    return false;
-
   device_info.enabledLayerCount = num_required_device_layers;
   device_info.ppEnabledLayerNames = required_device_layers;
-  device_info.enabledExtensionCount = static_cast<uint32_t>(enabled_extensions.size());
-  device_info.ppEnabledExtensionNames = enabled_extensions.data();
+  device_info.enabledExtensionCount = num_required_device_extensions;
+  device_info.ppEnabledExtensionNames = required_device_extensions;
 
   // Check for required features before creating.
   if (!SelectDeviceFeatures(required_features))
     return false;
 
   device_info.pEnabledFeatures = &m_device_features;
-
-  // Enable debug layer on debug builds
-  if (enable_validation_layer)
-  {
-    static const char* layer_names[] = {"VK_LAYER_LUNARG_standard_validation"};
-    device_info.enabledLayerCount = 1;
-    device_info.ppEnabledLayerNames = layer_names;
-  }
 
   VkResult res = vkCreateDevice(m_physical_device, &device_info, nullptr, &m_device);
   if (res != VK_SUCCESS)
@@ -326,8 +245,6 @@ bool Context::CreateCommandBuffers()
 
   for (FrameResources& resources : m_frame_resources)
   {
-    resources.needs_fence_wait = false;
-
     VkCommandPoolCreateInfo pool_info = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr, 0,
                                          m_graphics_queue_family_index};
     res = vkCreateCommandPool(m_device, &pool_info, nullptr, &resources.command_pool);
@@ -546,19 +463,13 @@ void Context::WaitForCommandBufferCompletion(uint32_t index)
   m_completed_fence_counter = now_completed_counter;
 }
 
-void Context::SubmitCommandBuffer(VkSemaphore wait_semaphore /* = VK_NULL_HANDLE */,
-                                  VkSemaphore signal_semaphore /* = VK_NULL_HANDLE */,
-                                  VkSwapchainKHR present_swap_chain /* = VK_NULL_HANDLE */,
-                                  uint32_t present_image_index /* = 0xFFFFFFFF */, bool submit_on_thread /* = false */)
+void Context::SubmitCommandBuffer()
 {
   FrameResources& resources = m_frame_resources[m_current_frame];
 
-  // End the current command buffer.
   VkResult res = vkEndCommandBuffer(resources.command_buffer);
   if (res != VK_SUCCESS)
-  {
     LOG_VULKAN_ERROR(res, "vkEndCommandBuffer failed: ");
-  }
 
   if (resources.has_uploads)
   {
@@ -567,46 +478,14 @@ void Context::SubmitCommandBuffer(VkSemaphore wait_semaphore /* = VK_NULL_HANDLE
       LOG_VULKAN_ERROR(res, "vkEndCommandBuffer (uploads) failed: ");
   }
 
-  // This command buffer now has commands, so can't be re-used without waiting.
-  resources.needs_fence_wait = true;
-
-  DoSubmitCommandBuffer(m_current_frame, wait_semaphore, signal_semaphore);
-}
-
-void Context::DoSubmitCommandBuffer(uint32_t index, VkSemaphore wait_semaphore, VkSemaphore signal_semaphore)
-{
-  FrameResources& resources = m_frame_resources[index];
-
   // In this order; barriers in the first one also hold back what is in the second one.
   const VkCommandBuffer command_buffers[] = {resources.upload_command_buffer, resources.command_buffer};
   const uint32_t first = resources.has_uploads ? 0u : 1u;
-
-  uint32_t wait_bits = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-  VkSubmitInfo submit_info = {VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr, 0,      nullptr, &wait_bits, 2u - first,
-                              &command_buffers[first],       0,       nullptr};
-
-  if (wait_semaphore != VK_NULL_HANDLE)
-  {
-    submit_info.pWaitSemaphores = &wait_semaphore;
-    submit_info.waitSemaphoreCount = 1;
-  }
-
-  if (signal_semaphore != VK_NULL_HANDLE)
-  {
-    submit_info.signalSemaphoreCount = 1;
-    submit_info.pSignalSemaphores = &signal_semaphore;
-  }
-
-  VkResult res = vkQueueSubmit(m_graphics_queue, 1, &submit_info, resources.fence);
+  const VkSubmitInfo submit_info = {VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr, 0,      nullptr, nullptr, 2u - first,
+                                    &command_buffers[first],       0,       nullptr};
+  res = vkQueueSubmit(m_graphics_queue, 1, &submit_info, resources.fence);
   if (res != VK_SUCCESS)
-  {
     LOG_VULKAN_ERROR(res, "vkQueueSubmit failed: ");
-  }
-}
-
-void Context::MoveToNextCommandBuffer()
-{
-  ActivateCommandBuffer((m_current_frame + 1) % NUM_COMMAND_BUFFERS);
 }
 
 void Context::ActivateCommandBuffer(uint32_t index)
@@ -662,10 +541,9 @@ VkCommandBuffer Context::GetUploadCommandBuffer()
 
 void Context::ExecuteCommandBuffer(bool wait_for_completion)
 {
-  // If we're waiting for completion, don't bother waking the worker thread.
   const uint32_t current_frame = m_current_frame;
   SubmitCommandBuffer();
-  MoveToNextCommandBuffer();
+  ActivateCommandBuffer((m_current_frame + 1) % NUM_COMMAND_BUFFERS);
   if (wait_for_completion)
     WaitForCommandBufferCompletion(current_frame);
 }
@@ -705,68 +583,6 @@ void Context::DeferGlobalDescriptorSetDestruction(VkDescriptorSet object)
   FrameResources& resources = m_frame_resources[m_current_frame];
   resources.cleanup_resources.push_back(
     [this, object]() { vkFreeDescriptorSets(m_device, m_global_descriptor_pool, 1, &object); });
-}
-
-VKAPI_ATTR VkBool32 VKAPI_CALL DebugMessengerCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
-                                                      VkDebugUtilsMessageTypeFlagsEXT messageType,
-                                                      const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData,
-                                                      void* pUserData)
-{
-  LogLevel level;
-  if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
-    level = LogLevel::Error;
-  else if (severity & (VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT))
-    level = LogLevel::Warning;
-  else if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT)
-    level = LogLevel::Info;
-  else
-    level = LogLevel::Debug;
-
-  Log::Writef("Vulkan", __func__, level, "Vulkan debug report: (%s) %s",
-              pCallbackData->pMessageIdName ? pCallbackData->pMessageIdName : "", pCallbackData->pMessage);
-  return VK_FALSE;
-}
-
-bool Context::EnableDebugUtils()
-{
-  // Already enabled?
-  if (m_debug_messenger_callback != VK_NULL_HANDLE)
-    return true;
-
-  // Check for presence of the functions before calling
-  if (!vkCreateDebugUtilsMessengerEXT || !vkDestroyDebugUtilsMessengerEXT || !vkSubmitDebugUtilsMessageEXT)
-  {
-    return false;
-  }
-
-  VkDebugUtilsMessengerCreateInfoEXT messenger_info = {
-    VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
-    nullptr,
-    0,
-    VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
-      VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT,
-    VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT |
-      VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT,
-    DebugMessengerCallback,
-    nullptr};
-
-  VkResult res = vkCreateDebugUtilsMessengerEXT(m_instance, &messenger_info, nullptr, &m_debug_messenger_callback);
-  if (res != VK_SUCCESS)
-  {
-    LOG_VULKAN_ERROR(res, "vkCreateDebugUtilsMessengerEXT failed: ");
-    return false;
-  }
-
-  return true;
-}
-
-void Context::DisableDebugUtils()
-{
-  if (m_debug_messenger_callback != VK_NULL_HANDLE)
-  {
-    vkDestroyDebugUtilsMessengerEXT(m_instance, m_debug_messenger_callback, nullptr);
-    m_debug_messenger_callback = VK_NULL_HANDLE;
-  }
 }
 
 bool Context::GetMemoryType(uint32_t bits, VkMemoryPropertyFlags properties, uint32_t* out_type_index)

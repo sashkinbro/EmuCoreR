@@ -34,16 +34,14 @@ public:
   ALWAYS_INLINE char* GetMapPointer() { return m_map_pointer; }
   ALWAYS_INLINE bool IsValid() const { return (m_buffer != VK_NULL_HANDLE); }
 
-  bool Map(VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE);
+  bool Map();
   void Unmap();
 
   // Upload part 1: Prepare from device read from the CPU side
-  void FlushCPUCache(VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE);
+  void FlushCPUCache();
 
   // Readback part 2: Prepare for host readback from the CPU side
-  void InvalidateCPUCache(VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE);
-
-  // offset is from the start of the buffer, not from the map offset
+  void InvalidateCPUCache();
 
   // Creates the optimal format of image copy.
   bool Create(Type type, VkDeviceSize size, VkBufferUsageFlags usage);
@@ -62,7 +60,5 @@ protected:
   bool m_coherent = false;
 
   char* m_map_pointer = nullptr;
-  VkDeviceSize m_map_offset = 0;
-  VkDeviceSize m_map_size = 0;
 };
 } // namespace Vulkan

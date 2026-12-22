@@ -28,7 +28,6 @@ public:
 
   // Creates a new context from a pre-existing instance.
   static bool CreateFromExistingInstance(VkInstance instance, VkPhysicalDevice gpu, VkSurfaceKHR surface,
-                                         bool take_ownership, bool enable_validation_layer, bool enable_debug_utils,
                                          const char** required_device_extensions = nullptr,
                                          uint32_t num_required_device_extensions = 0,
                                          const char** required_device_layers = nullptr,
@@ -37,10 +36,6 @@ public:
 
   // Destroys context.
   static void Destroy();
-
-  // Enable/disable debug message runtime.
-  bool EnableDebugUtils();
-  void DisableDebugUtils();
 
   // Global state accessors
   ALWAYS_INLINE VkPhysicalDevice GetPhysicalDevice() const { return m_physical_device; }
@@ -66,6 +61,7 @@ public:
   {
     return m_device_properties.limits.minStorageBufferOffsetAlignment;
   }
+  ALWAYS_INLINE VkDeviceSize GetNonCoherentAtomSize() const { return m_device_properties.limits.nonCoherentAtomSize; }
   ALWAYS_INLINE VkDeviceSize GetBufferImageGranularity() const
   {
     return m_device_properties.limits.bufferImageGranularity;
@@ -113,11 +109,6 @@ public:
   // queued and executed. Do not wait for this fence before the buffer is executed.
   uint64_t GetCurrentFenceCounter() const { return m_frame_resources[m_current_frame].fence_counter; }
 
-  void SubmitCommandBuffer(VkSemaphore wait_semaphore = VK_NULL_HANDLE, VkSemaphore signal_semaphore = VK_NULL_HANDLE,
-                           VkSwapchainKHR present_swap_chain = VK_NULL_HANDLE,
-                           uint32_t present_image_index = 0xFFFFFFFF, bool submit_on_thread = false);
-  void MoveToNextCommandBuffer();
-
   void ExecuteCommandBuffer(bool wait_for_completion);
 
   // Schedule a vulkan resource for destruction later on. This will occur when the command buffer
@@ -136,12 +127,10 @@ public:
   void WaitForGPUIdle();
 
 private:
-  Context(VkInstance instance, VkPhysicalDevice physical_device, bool owns_device);
+  explicit Context(VkPhysicalDevice physical_device);
 
-  using ExtensionList = std::vector<const char*>;
-  bool SelectDeviceExtensions(ExtensionList* extension_list, bool enable_surface);
   bool SelectDeviceFeatures(const VkPhysicalDeviceFeatures* required_features);
-  bool CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer, const char** required_device_extensions,
+  bool CreateDevice(VkSurfaceKHR surface, const char** required_device_extensions,
                     uint32_t num_required_device_extensions, const char** required_device_layers,
                     uint32_t num_required_device_layers, const VkPhysicalDeviceFeatures* required_features);
 
@@ -154,7 +143,7 @@ private:
   void ActivateCommandBuffer(uint32_t index);
   void WaitForCommandBufferCompletion(uint32_t index);
 
-  void DoSubmitCommandBuffer(uint32_t index, VkSemaphore wait_semaphore, VkSemaphore signal_semaphore);
+  void SubmitCommandBuffer();
 
   struct FrameResources
   {
@@ -164,13 +153,11 @@ private:
     VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
     uint64_t fence_counter = 0;
-    bool needs_fence_wait = false;
     bool has_uploads = false; // the upload command buffer is being recorded
 
     std::vector<std::function<void()>> cleanup_resources;
   };
 
-  VkInstance m_instance = VK_NULL_HANDLE;
   VkPhysicalDevice m_physical_device = VK_NULL_HANDLE;
   VkDevice m_device = VK_NULL_HANDLE;
 
@@ -188,13 +175,9 @@ private:
   uint64_t m_completed_fence_counter = 0;
   uint32_t m_current_frame;
 
-  bool m_owns_device = false;
-
   // Render pass cache
   using RenderPassCacheKey = std::tuple<VkFormat, VkFormat, VkSampleCountFlagBits, VkAttachmentLoadOp, bool>;
   std::map<RenderPassCacheKey, VkRenderPass> m_render_pass_cache;
-
-  VkDebugUtilsMessengerEXT m_debug_messenger_callback = VK_NULL_HANDLE;
 
   VkPhysicalDeviceFeatures m_device_features = {};
   VkPhysicalDeviceProperties m_device_properties = {};

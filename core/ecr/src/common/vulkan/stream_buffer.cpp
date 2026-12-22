@@ -13,11 +13,8 @@ namespace Vulkan {
 StreamBuffer::StreamBuffer() = default;
 
 StreamBuffer::StreamBuffer(StreamBuffer&& move)
-  : m_usage(move.m_usage), m_size(move.m_size), m_current_offset(move.m_current_offset),
-    m_current_space(move.m_current_space), m_current_gpu_position(move.m_current_gpu_position), m_buffer(move.m_buffer),
-    m_memory(move.m_memory), m_host_pointer(move.m_host_pointer), m_tracked_fences(std::move(move.m_tracked_fences)),
-    m_coherent_mapping(move.m_coherent_mapping)
 {
+  *this = std::move(move);
 }
 
 StreamBuffer::~StreamBuffer()
@@ -103,7 +100,7 @@ bool StreamBuffer::Create(VkBufferUsageFlags usage, uint32_t size)
 
   // Map this buffer into user-space
   void* mapped_ptr = nullptr;
-  res = vkMapMemory(g_vulkan_context->GetDevice(), memory, 0, size, 0, &mapped_ptr);
+  res = vkMapMemory(g_vulkan_context->GetDevice(), memory, 0, VK_WHOLE_SIZE, 0, &mapped_ptr);
   if (res != VK_SUCCESS)
   {
     LOG_VULKAN_ERROR(res, "vkMapMemory failed: ");
@@ -111,10 +108,6 @@ bool StreamBuffer::Create(VkBufferUsageFlags usage, uint32_t size)
     vkFreeMemory(g_vulkan_context->GetDevice(), memory, nullptr);
     return false;
   }
-
-  // Unmap current host pointer (if there was a previous buffer)
-  if (m_host_pointer)
-    vkUnmapMemory(g_vulkan_context->GetDevice(), m_memory);
 
   if (IsValid())
     Destroy(true);
@@ -226,8 +219,12 @@ void StreamBuffer::CommitMemory(uint32_t final_num_bytes)
   // For non-coherent mappings, flush the memory range
   if (!m_coherent_mapping)
   {
-    VkMappedMemoryRange range = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, nullptr, m_memory, m_current_offset,
-                                 final_num_bytes};
+    // The range has to consist of whole atoms, or reach to the end of the memory.
+    const uint32_t atom = static_cast<uint32_t>(g_vulkan_context->GetNonCoherentAtomSize());
+    const uint32_t start = Common::AlignDown(m_current_offset, atom);
+    const uint32_t end = Common::AlignUp(m_current_offset + final_num_bytes, atom);
+    const VkMappedMemoryRange range = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, nullptr, m_memory, start,
+                                       (end < m_size) ? static_cast<VkDeviceSize>(end - start) : VK_WHOLE_SIZE};
     vkFlushMappedMemoryRanges(g_vulkan_context->GetDevice(), 1, &range);
   }
 
