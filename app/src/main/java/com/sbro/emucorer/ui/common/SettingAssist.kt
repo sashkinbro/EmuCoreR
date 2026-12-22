@@ -476,17 +476,13 @@ private fun StyledDialogScaffold(
         onDismissRequest = onDismissRequest,
         properties = properties
     ) {
+        BindingCaptureInput()
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 // Tapping the dimmed area around the card closes the dialog, like a platform dialog:
                 // this full-window box would otherwise swallow those taps.
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    enabled = properties.dismissOnClickOutside,
-                    onClick = onDismissRequest
-                )
+                .clickableBackdrop(enabled = properties.dismissOnClickOutside, onClick = onDismissRequest)
                 // Only the dialog card keeps clear of the camera cutout (in landscape it sits on a side
                 // edge and covered the text field); screens behind stay edge-to-edge.
                 .dialogCutoutPadding()

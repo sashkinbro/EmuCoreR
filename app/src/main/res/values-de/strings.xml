@@ -236,6 +236,7 @@
     <string name="settings_gamepad_action_right_stick_down">Rechter Stick runter</string>
     <string name="settings_gamepad_action_right_stick_left">Rechter Stick links</string>
     <string name="settings_gamepad_action_right_stick_right">Rechter Stick rechts</string>
+    <string name="settings_gamepad_action_turbo_format">Turbo %1$s</string>
 
     <string name="gamepad_connected">Controller verbunden</string>
     <string name="emulation_hud_fps_label">FPS</string>

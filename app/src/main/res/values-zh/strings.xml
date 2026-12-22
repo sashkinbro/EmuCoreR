@@ -236,6 +236,7 @@
     <string name="settings_gamepad_action_right_stick_down">右摇杆下</string>
     <string name="settings_gamepad_action_right_stick_left">右摇杆左</string>
     <string name="settings_gamepad_action_right_stick_right">右摇杆右</string>
+    <string name="settings_gamepad_action_turbo_format">连发 %1$s</string>
 
     <string name="gamepad_connected">控制器已连接</string>
     <string name="emulation_hud_fps_label">FPS</string>

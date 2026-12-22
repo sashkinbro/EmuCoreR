@@ -400,6 +400,7 @@
     <string name="settings_gamepad_action_right_stick_down">右スティック下</string>
     <string name="settings_gamepad_action_right_stick_left">右スティック左</string>
     <string name="settings_gamepad_action_right_stick_right">右スティック右</string>
+    <string name="settings_gamepad_action_turbo_format">ターボ %1$s</string>
 
     <string name="gamepad_connected">コントローラーが接続されました</string>
     <string name="emulation_hud_fps_label">FPS</string>

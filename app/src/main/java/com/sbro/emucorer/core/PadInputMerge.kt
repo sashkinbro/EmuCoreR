@@ -1,8 +1,8 @@
 package com.sbro.emucorer.core
 
 /**
- * Pure merge rules for the source-isolated pad state. Gamepads/touch/network
- * publish into the legacy slot, keyboard and mouse into their own slots.
+ * Pure merge rules for the source-isolated pad state. Touch and the shell publish into the
+ * legacy slot, gamepads, keyboard and mouse into their own slots.
  */
 internal object PadInputMerge {
     const val ALL_RELEASED = 0xFFFF

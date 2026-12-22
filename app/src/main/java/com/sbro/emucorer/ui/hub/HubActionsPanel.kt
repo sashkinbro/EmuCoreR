@@ -57,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import com.sbro.emucorer.ui.common.clickableBackdrop
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -117,7 +118,7 @@ internal fun BoxScope.HubActionsPanel(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.32f))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+                .clickableBackdrop(onClick = onDismiss)
         )
     }
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp

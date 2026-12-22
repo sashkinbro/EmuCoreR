@@ -31,6 +31,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import com.sbro.emucorer.ui.common.ProvideGamepadFirstFocus
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
@@ -93,7 +96,13 @@ internal fun GameMenu(
         if (chosen !in tabs) chosenName = tabs.first().name
     }
     val focusRequesters = remember { EmulationMenuTab.entries.associateWith { FocusRequester() } }
+    val inputModeManager = LocalInputModeManager.current
+    LaunchedEffect(Unit) {
+        // The press that opened the menu went to the game, so Android may still be in touch mode.
+        if (gamepadConnected) inputModeManager.requestInputMode(InputMode.Keyboard)
+    }
     LaunchedEffect(chosen) { focusRequesters[chosen]?.requestFocus() }
+    ProvideGamepadFirstFocus(focusRequesters.getValue(chosen))
     fun step(by: Int) {
         val index = tabs.indexOf(chosen).coerceAtLeast(0)
         chosenName = tabs[(index + by + tabs.size) % tabs.size].name

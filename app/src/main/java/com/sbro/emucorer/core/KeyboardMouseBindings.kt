@@ -11,6 +11,7 @@ import kotlin.math.sqrt
 object KeyboardMouseBindings {
     const val PAD_SOURCE_KEYBOARD = 1
     const val PAD_SOURCE_MOUSE = 2
+    const val PAD_SOURCE_GAMEPAD = 3
 
     const val UNBOUND = -1
 

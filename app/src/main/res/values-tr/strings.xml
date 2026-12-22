@@ -400,6 +400,7 @@
     <string name="settings_gamepad_action_right_stick_down">Sağ çubuk aşağı</string>
     <string name="settings_gamepad_action_right_stick_left">Sağ çubuk sol</string>
     <string name="settings_gamepad_action_right_stick_right">Sağ çubuk sağ</string>
+    <string name="settings_gamepad_action_turbo_format">Turbo %1$s</string>
 
     <string name="gamepad_connected">Kontrolcü bağlandı</string>
     <string name="emulation_hud_fps_label">FPS</string>

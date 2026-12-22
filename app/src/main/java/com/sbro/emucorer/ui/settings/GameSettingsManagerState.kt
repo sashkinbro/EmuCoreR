@@ -81,7 +81,9 @@ internal class GameSettingsManagerState(private val context: Context) {
     fun save(draft: PerGameSettings, interfaceDefaults: PerGameInterfaceSettings) {
         repository.update(draft.gameKey) { existing ->
             draft.copy(
+                // The layout editor writes these two behind the back of the draft.
                 touchControlsLayout = existing?.touchControlsLayout,
+                customTouchControls = existing?.customTouchControls,
                 interfaceSettings = draft.interfaceSettings?.overridesComparedWith(interfaceDefaults),
                 providedKeys = null
             )

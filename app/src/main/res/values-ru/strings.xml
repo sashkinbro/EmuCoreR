@@ -237,6 +237,7 @@
     <string name="settings_gamepad_action_right_stick_down">Правый стик вниз</string>
     <string name="settings_gamepad_action_right_stick_left">Правый стик влево</string>
     <string name="settings_gamepad_action_right_stick_right">Правый стик вправо</string>
+    <string name="settings_gamepad_action_turbo_format">Турбо %1$s</string>
 
     <string name="gamepad_connected">Контроллер подключен</string>
     <string name="emulation_hud_fps_label">FPS</string>

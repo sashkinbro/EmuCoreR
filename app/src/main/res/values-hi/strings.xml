@@ -361,6 +361,7 @@
     <string name="settings_gamepad_action_right_stick_down">दायाँ स्टिक नीचे</string>
     <string name="settings_gamepad_action_right_stick_left">दायाँ स्टिक बाएँ</string>
     <string name="settings_gamepad_action_right_stick_right">दायाँ स्टिक दाएँ</string>
+    <string name="settings_gamepad_action_turbo_format">टर्बो %1$s</string>
 
     <string name="gamepad_connected">नियंत्रक कनेक्ट हो गया</string>
     <string name="emulation_hud_fps_label">FPS</string>

@@ -117,10 +117,6 @@ internal fun GamepadMappingDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             actions.forEach { action ->
-                val assignedKeyCode = GamepadManager.resolveBindingForAction(
-                    actionId = action.id,
-                    customBindings = selectedBindings
-                )
                 val isMappedBinding = selectedBindings.containsKey(action.id)
                 val isCustomBinding = if (state.gameSettingsProfileActive) {
                     state.gamepadBindingsByPad[chosenPad]
@@ -130,7 +126,7 @@ internal fun GamepadMappingDialog(
                 }
                 EmulationGamepadBindingRow(
                     title = gamepadActionLabel(action.id),
-                    value = assignedKeyCode?.let(GamepadManager::keyCodeLabel)
+                    value = GamepadManager.bindingLabel(chosenPad, action.id, selectedBindings)
                         ?: stringResource(R.string.settings_not_set),
                     autoLabel = if (isMappedBinding || action.defaultKeyCodes.isEmpty()) {
                         null

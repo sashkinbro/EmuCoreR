@@ -538,6 +538,7 @@
     <string name="settings_gamepad_action_right_stick_down">Right Stick Down</string>
     <string name="settings_gamepad_action_right_stick_left">Right Stick Left</string>
     <string name="settings_gamepad_action_right_stick_right">Right Stick Right</string>
+    <string name="settings_gamepad_action_turbo_format">Turbo %1$s</string>
 
     <!-- Gamepad -->
     <string name="gamepad_connected">Controller connected</string>

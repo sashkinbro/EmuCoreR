@@ -47,7 +47,7 @@ object NativeApp {
     private val padAnalogMode = booleanArrayOf(false, false)
     private val analogDpadOptionCache = arrayOfNulls<Boolean>(2)
     private val padAnalogHalfAxes = Array(2) { IntArray(8) }
-    // Keyboard and mouse keep their own active-low button masks and analog
+    // Gamepads, the keyboard and the mouse keep their own active-low button masks and analog
     // half-axes. The effective pad state intersects the button masks and takes
     // the strongest analog value from every source, so releasing one physical
     // source can never clear a button another source is still holding.
@@ -186,9 +186,7 @@ object NativeApp {
         pressed: Boolean,
         source: Int
     ) {
-        if (source != KeyboardMouseBindings.PAD_SOURCE_KEYBOARD &&
-            source != KeyboardMouseBindings.PAD_SOURCE_MOUSE
-        ) {
+        if (source !in KeyboardMouseBindings.PAD_SOURCE_KEYBOARD..KeyboardMouseBindings.PAD_SOURCE_GAMEPAD) {
             setPadButton(padIndex, index, range, pressed)
             return
         }
@@ -199,8 +197,9 @@ object NativeApp {
         }
         val halfAxis = analogHalfAxisIndex(index)
         if (halfAxis != null) {
-            sourcePadAnalogHalfAxes[source][padIndex][halfAxis] =
-                if (pressed) range.coerceIn(0, 255) else 0
+            val value = if (pressed) range.coerceIn(0, 255) else 0
+            if (sourcePadAnalogHalfAxes[source][padIndex][halfAxis] == value) return
+            sourcePadAnalogHalfAxes[source][padIndex][halfAxis] = value
             dispatchPadAnalog(padIndex)
             return
         }
@@ -210,6 +209,13 @@ object NativeApp {
             bit,
             pressed
         )
+        CoreRuntime.setPadButtons(padIndex, effectivePadButtons(padIndex))
+    }
+    @JvmStatic @Synchronized fun resetPadStateFromSource(padIndex: Int, source: Int) {
+        if (padIndex !in 0..1 || source !in 0 until PAD_INPUT_SOURCE_COUNT) return
+        sourcePadButtons[source][padIndex] = DPAD_ALL_RELEASED
+        sourcePadAnalogHalfAxes[source][padIndex].fill(0)
+        dispatchPadAnalog(padIndex)
         CoreRuntime.setPadButtons(padIndex, effectivePadButtons(padIndex))
     }
     @JvmStatic fun resetKeyStatus() { resetPadState(0); resetPadState(1) }
@@ -651,7 +657,7 @@ object NativeApp {
 
     private const val BIOS_SIZE_BYTES = 512L * 1024L
     private const val PAD_ANALOG_TOGGLE = 125
-    private const val PAD_INPUT_SOURCE_COUNT = 3
+    private const val PAD_INPUT_SOURCE_COUNT = 4
     private const val PS1_MEMORY_CARD_SIZE_BYTES = 128L * 1024L
     private const val DPAD_ALL_RELEASED = 0xFFFF
     private const val ANALOG_DPAD_THRESHOLD = 64

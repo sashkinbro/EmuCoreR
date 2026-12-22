@@ -531,6 +531,7 @@
     <string name="settings_gamepad_action_right_stick_down">Prawy drążek w dół</string>
     <string name="settings_gamepad_action_right_stick_left">Prawy drążek w lewo</string>
     <string name="settings_gamepad_action_right_stick_right">Prawy drążek w prawo</string>
+    <string name="settings_gamepad_action_turbo_format">Turbo %1$s</string>
 
     <!-- Gamepad -->
     <string name="gamepad_connected">Kontroler połączony</string>

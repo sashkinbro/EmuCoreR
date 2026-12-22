@@ -534,6 +534,7 @@
     <string name="settings_gamepad_action_right_stick_down">Pravá páčka dolů</string>
     <string name="settings_gamepad_action_right_stick_left">Pravá páčka vlevo</string>
     <string name="settings_gamepad_action_right_stick_right">Pravá páčka vpravo</string>
+    <string name="settings_gamepad_action_turbo_format">Turbo %1$s</string>
 
     <!-- Gamepad -->
     <string name="gamepad_connected">Ovladač připojen</string>

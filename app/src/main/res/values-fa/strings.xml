@@ -511,6 +511,7 @@
     <string name="settings_gamepad_action_right_stick_down">استیک راست پایین</string>
     <string name="settings_gamepad_action_right_stick_left">استیک راست چپ</string>
     <string name="settings_gamepad_action_right_stick_right">استیک راست راست</string>
+    <string name="settings_gamepad_action_turbo_format">توربو %1$s</string>
 
     <!-- Gamepad -->
     <string name="gamepad_connected">کنترلر متصل شد</string>

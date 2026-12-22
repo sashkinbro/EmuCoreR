@@ -985,6 +985,12 @@ object EmulatorBridge {
         }
     }
 
+    /** Lets go of what [source] holds on the pad; the other sources keep theirs. */
+    fun resetPadStateFromSource(padIndex: Int, source: Int) {
+        InputRemapper.reset(padIndex, source)
+        if (isNativeLoaded) NativeApp.resetPadStateFromSource(padIndex, source)
+    }
+
     suspend fun setPadVibration(enabled: Boolean) {
         setSetting("InputSources", "PadVibration", "bool", enabled.toString())
     }

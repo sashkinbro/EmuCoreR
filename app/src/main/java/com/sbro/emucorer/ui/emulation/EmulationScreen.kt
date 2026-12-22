@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.ui.common.clickableBackdrop
 import android.graphics.PixelFormat
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -10,8 +11,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -292,6 +291,7 @@ fun EmulationScreen(
             onSwapScreens = swapScreens,
             onFastForward = viewModel.settings::setFastForward
         )
+        if (!covered) InputAtOnce()
         if (controlsShown) {
             TouchPadLook(skin, feel) {
                 EmulationControls(
@@ -316,13 +316,7 @@ fun EmulationScreen(
         ) { menuState ->
             menuPlace.SaveableStateProvider("emulation_game_menu") {
                 Box(Modifier.fillMaxSize()) {
-                    Box(
-                        Modifier.matchParentSize().clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = toggleMenu
-                        )
-                    )
+                    Box(Modifier.matchParentSize().clickableBackdrop(onClick = toggleMenu))
                     GameMenu(
                         viewModel, menuState, actions, defaults, layoutDefaults, gamepadConnected, session, Modifier.fillMaxSize()
                     )

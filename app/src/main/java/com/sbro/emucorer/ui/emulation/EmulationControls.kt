@@ -36,7 +36,6 @@ internal fun EmulationControls(
 ) {
     val opacity = state.overlayOpacity / 100f
     val alpha = remember(opacity, dimFactor) { { opacity * dimFactor() } }
-    TouchesAtOnce()
     val layer = Modifier.fillMaxSize().zIndex(20f).wakesOverlay(dimming)
     if (state.localMultiplayerMode == AppPreferences.LOCAL_MULTIPLAYER_OFF) {
         OnScreenControls(
@@ -64,15 +63,15 @@ internal fun EmulationControls(
 }
 
 /**
- * Android keeps touches back until the next frame of the interface. The game takes its input at its
- * own pace, so for it they come as soon as the screen reports them.
+ * Android keeps touches and the axes of gamepads back until the next frame of the interface. The game
+ * takes its input at its own pace, so for it they come as soon as they are reported.
  */
 @Composable
-private fun TouchesAtOnce() {
+internal fun InputAtOnce() {
     val view = LocalView.current
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
     DisposableEffect(view) {
-        view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER)
+        view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER or InputDevice.SOURCE_CLASS_JOYSTICK)
         onDispose { view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_NONE) }
     }
 }

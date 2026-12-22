@@ -3,6 +3,7 @@ package com.sbro.emucorer.ui.common
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,6 +29,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.Lifecycle
@@ -118,6 +120,14 @@ fun Modifier.tvGamepadFocusableCard(
     }
 }
 
+/**
+ * A tap on the dimmed area around a dialog or a menu. Nothing is drawn there, so the gamepad must
+ * not stop at it; the back button does the same.
+ */
+fun Modifier.clickableBackdrop(enabled: Boolean = true, onClick: () -> Unit): Modifier = this
+    .focusProperties { canFocus = false }
+    .clickable(interactionSource = null, indication = null, enabled = enabled, onClick = onClick)
+
 /** Keeps D-pad traversal inside a horizontal/vertical control group on TV. */
 fun Modifier.tvFocusGroup(): Modifier = composed {
     if (LocalTvUiEnvironment.current.enabled) focusGroup() else this
@@ -129,6 +139,7 @@ fun RequestFocusOnResume(
     enabled: Boolean = true
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
+    ProvideGamepadFirstFocus(focusRequester, enabled)
 
     DisposableEffect(lifecycleOwner, focusRequester, enabled) {
         if (!enabled) {

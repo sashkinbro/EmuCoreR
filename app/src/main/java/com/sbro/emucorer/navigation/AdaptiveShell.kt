@@ -78,7 +78,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
@@ -99,6 +102,7 @@ import com.sbro.emucorer.core.TvUiMetrics
 import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.DrawerItemId
 import com.sbro.emucorer.data.DrawerVisualStyle
+import com.sbro.emucorer.ui.common.ProvideGamepadFirstFocus
 import com.sbro.emucorer.ui.common.ProvideGamepadMenuAction
 import com.sbro.emucorer.ui.common.rememberDebouncedClick
 import com.sbro.emucorer.ui.common.appStatusBarTopPadding
@@ -427,6 +431,10 @@ private fun CompactAdaptiveShell(
             }
         }
     }
+    ProvideGamepadFirstFocus(
+        requester = selectedDrawerItemFocusRequester,
+        enabled = drawerState.isOpen && mobileLeadingAction == MobileLeadingAction.Drawer
+    )
     ProvideGamepadMenuAction(
         enabled = mobileLeadingAction == MobileLeadingAction.Drawer && drawerInteractionEnabled,
         onMenu = {
@@ -967,7 +975,17 @@ private fun SideNavigation(
     CompositionLocalProvider(LocalDrawerVisualStyle provides drawerVisualStyle) {
         if (wrapInSurface) {
             Surface(
-                modifier = Modifier.fillMaxHeight(),
+                // Beside the page, so only sideways: up and down from the page must not end up here.
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .focusProperties {
+                        onEnter = {
+                            if (requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Down) {
+                                cancelFocusChange()
+                            }
+                        }
+                    }
+                    .focusGroup(),
                 shape = when (drawerVisualStyle) {
                     DrawerVisualStyle.COMPACT -> neonShape(14.dp)
                     DrawerVisualStyle.GLASS -> neonShape(36.dp)

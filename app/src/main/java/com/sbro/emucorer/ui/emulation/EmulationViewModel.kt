@@ -3,6 +3,9 @@ package com.sbro.emucorer.ui.emulation
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -869,8 +872,17 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
 
     // endregion
 
+    private val inputHandler = Handler(Looper.getMainLooper())
+    private val minimumPress = MinimumPressFilter(
+        clock = SystemClock::uptimeMillis,
+        postDelayed = { delay, release -> inputHandler.postDelayed(release, delay) },
+        removeCallbacks = inputHandler::removeCallbacks,
+        send = EmulatorBridge::setPadButton
+    )
+
+    /** What the controls on the screen press. */
     fun onPadInput(padIndex: Int, keyCode: Int, range: Int = 0, pressed: Boolean) =
-        EmulatorBridge.setPadButton(padIndex, keyCode, range, pressed)
+        minimumPress.input(padIndex, keyCode, range, pressed)
 
     private companion object {
         const val TAG = "EmulationViewModel"
