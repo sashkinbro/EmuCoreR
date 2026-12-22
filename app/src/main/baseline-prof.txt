@@ -11,8 +11,10 @@ HSPLcom/sbro/emucorer/data/PerGame**;->**(**)**
 HSPLcom/sbro/emucorer/data/SettingsSnapshot;->**(**)**
 HSPLcom/sbro/emucorer/ui/common/**;->**(**)**
 HSPLcom/sbro/emucorer/ui/emulation/**;->**(**)**
+HSPLcom/sbro/emucorer/ui/settings/**;->**(**)**
 HSPLcom/sbro/emucorer/ui/theme/**;->**(**)**
 Lcom/sbro/emucorer/core/**;
 Lcom/sbro/emucorer/ui/common/**;
 Lcom/sbro/emucorer/ui/emulation/**;
+Lcom/sbro/emucorer/ui/settings/**;
 Lcom/sbro/emucorer/ui/theme/**;

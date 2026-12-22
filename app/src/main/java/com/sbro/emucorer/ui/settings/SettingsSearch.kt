@@ -1,0 +1,197 @@
+package com.sbro.emucorer.ui.settings
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.sbro.emucorer.R
+
+internal data class SettingsSearchEntry(
+    val tab: SettingsTab,
+    val title: String,
+    val summary: String
+)
+
+@Composable
+internal fun rememberSettingsSearchEntries(hasSecondaryDisplay: Boolean): List<SettingsSearchEntry> {
+    @Composable
+    fun entry(tab: SettingsTab, @StringRes titleRes: Int): SettingsSearchEntry {
+        return SettingsSearchEntry(tab = tab, title = stringResource(titleRes), summary = tab.label())
+    }
+    return listOfNotNull(
+        entry(SettingsTab.General, R.string.settings_language),
+        entry(SettingsTab.General, R.string.settings_tv_interface),
+        entry(SettingsTab.General, R.string.settings_theme),
+        entry(SettingsTab.General, R.string.settings_theme_manager),
+        entry(SettingsTab.Customization, R.string.settings_customization_background),
+        entry(SettingsTab.Customization, R.string.settings_customization_grid_size),
+        entry(SettingsTab.Customization, R.string.settings_customization_font),
+        entry(SettingsTab.Customization, R.string.settings_customization_font_size),
+        entry(SettingsTab.Customization, R.string.settings_customization_music_section),
+        entry(SettingsTab.Customization, R.string.settings_customization_click_sound_section),
+        entry(SettingsTab.Customization, R.string.settings_customization_menu_sound_section),
+        entry(SettingsTab.Customization, R.string.settings_customization_touch_controls_style),
+        entry(SettingsTab.Customization, R.string.settings_customization_drawer_style),
+        entry(SettingsTab.Customization, R.string.settings_customization_touch_press_effect),
+        entry(SettingsTab.GameMenu, R.string.game_menu_edge_handle),
+        entry(SettingsTab.GameMenu, R.string.settings_game_menu_tabs_section),
+        entry(SettingsTab.GameMenu, R.string.settings_game_menu_layout_section),
+        entry(SettingsTab.GameMenu, R.string.settings_game_menu_session_sections),
+        entry(SettingsTab.General, R.string.settings_keep_screen_on),
+        entry(SettingsTab.General, R.string.settings_emulation_both_orientations),
+        entry(SettingsTab.General, R.string.settings_respect_display_cutout),
+        entry(SettingsTab.General, R.string.settings_orientation_lock),
+        entry(SettingsTab.General, R.string.settings_back_button_exits_game),
+        entry(SettingsTab.General, R.string.settings_confirm_save_load_actions),
+        entry(SettingsTab.General, R.string.settings_memory_card_notifications),
+        entry(SettingsTab.General, R.string.settings_floating_quick_actions),
+        entry(SettingsTab.General, R.string.settings_show_recent_games),
+        entry(SettingsTab.General, R.string.settings_show_home_search),
+        entry(SettingsTab.General, R.string.settings_prefer_english_game_titles),
+        entry(SettingsTab.Audio, R.string.settings_audio_volume),
+        entry(SettingsTab.Audio, R.string.settings_audio_mute),
+        entry(SettingsTab.Audio, R.string.settings_audio_output_latency),
+        entry(SettingsTab.Audio, R.string.settings_audio_minimal_latency),
+        entry(SettingsTab.Audio, R.string.settings_enable_cdda_audio),
+        entry(SettingsTab.Audio, R.string.ecr_core_audio_fasthook),
+        entry(SettingsTab.Controls, R.string.settings_overlay_scale),
+        entry(SettingsTab.Controls, R.string.settings_overlay_opacity),
+        entry(SettingsTab.Controls, R.string.settings_touchscreen_left_stick),
+        entry(SettingsTab.Controls, R.string.settings_touchscreen_left_stick_sensitivity),
+        entry(SettingsTab.Controls, R.string.settings_touchscreen_right_stick),
+        entry(SettingsTab.Controls, R.string.settings_touchscreen_right_stick_sensitivity),
+        entry(SettingsTab.Controls, R.string.settings_racing_mode),
+        entry(SettingsTab.Controls, R.string.settings_left_stick_sensitivity),
+        entry(SettingsTab.Controls, R.string.settings_right_stick_sensitivity),
+        entry(SettingsTab.Controls, R.string.settings_invert_left_stick),
+        entry(SettingsTab.Controls, R.string.settings_invert_left_stick_horizontal),
+        entry(SettingsTab.Controls, R.string.settings_invert_right_stick),
+        entry(SettingsTab.Controls, R.string.settings_invert_right_stick_horizontal),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_mode),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_external_player_one),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_assignment_title),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_hide_overlay),
+        entry(SettingsTab.Controls, R.string.settings_touch_haptics),
+        entry(SettingsTab.Controls, R.string.settings_touch_haptics_preset),
+        entry(SettingsTab.Controls, R.string.settings_touch_haptics_strength),
+        entry(SettingsTab.Controls, R.string.settings_touch_haptics_test),
+        entry(SettingsTab.Controls, R.string.settings_gyro_mode),
+        entry(SettingsTab.Controls, R.string.settings_gyro_sensitivity),
+        entry(SettingsTab.Controls, R.string.settings_gyro_smoothing),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_stick_deadzone),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_left_stick_sensitivity),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_right_stick_sensitivity),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_left_stick_negative_deadzone),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_right_stick_negative_deadzone),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_left_stick_anti_deadzone),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_right_stick_anti_deadzone),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_left_stick_curve),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_right_stick_curve),
+        entry(SettingsTab.Controls, R.string.controls_remap_title),
+        entry(SettingsTab.Controls, R.string.controls_floating_left_stick),
+        entry(SettingsTab.Controls, R.string.controls_floating_right_stick),
+        entry(SettingsTab.Controls, R.string.controls_touch_stick_deadzone),
+        entry(SettingsTab.Controls, R.string.controls_touch_stick_response),
+        entry(SettingsTab.Controls, R.string.controls_touch_stick_snap8),
+        entry(SettingsTab.Controls, R.string.controls_overlay_auto_dim),
+        entry(SettingsTab.Controls, R.string.controls_hotkeys),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_right_stick_up_to_r2),
+        entry(SettingsTab.Controls, R.string.settings_gamepad_right_stick_down_to_l2),
+        entry(SettingsTab.Controls, R.string.settings_pad_vibration),
+        entry(SettingsTab.Controls, R.string.settings_pad_vibration_strength),
+        entry(SettingsTab.Controls, R.string.settings_pad_vibration_test),
+        entry(SettingsTab.Controls, R.string.settings_pad_vibration_fallback),
+        entry(SettingsTab.Controls, R.string.settings_keyboard_input),
+        entry(SettingsTab.Controls, R.string.settings_mouse_input),
+        entry(SettingsTab.Controls, R.string.settings_keyboard_mapping_title),
+        entry(SettingsTab.Controls, R.string.settings_mouse_mapping_title),
+        entry(SettingsTab.Controls, R.string.settings_mouse_aim_mode),
+        entry(SettingsTab.Controls, R.string.settings_mouse_sensitivity),
+        entry(SettingsTab.Controls, R.string.settings_mouse_capture),
+        entry(SettingsTab.Library, R.string.settings_bios_path),
+        entry(SettingsTab.Library, R.string.settings_game_path),
+        entry(SettingsTab.Library, R.string.emulator_data_location_title),
+        entry(SettingsTab.Library, R.string.settings_memory_cards_tab),
+        entry(SettingsTab.Library, R.string.settings_cover_art_style),
+        entry(SettingsTab.Library, R.string.settings_cover_download_url),
+        entry(SettingsTab.Library, R.string.settings_clear_cover_cache),
+        entry(SettingsTab.Library, R.string.settings_reset_custom_covers),
+        entry(SettingsTab.Library, R.string.settings_backup_export_title),
+        entry(SettingsTab.Library, R.string.settings_backup_restore_title),
+        entry(SettingsTab.Graphics, R.string.settings_renderer),
+        entry(SettingsTab.Graphics, R.string.settings_upscale),
+        entry(SettingsTab.Graphics, R.string.settings_aspect_ratio),
+        entry(SettingsTab.Graphics, R.string.settings_retroarch_shaders),
+        entry(SettingsTab.Graphics, R.string.settings_shader_preset),
+        entry(SettingsTab.Patches, R.string.settings_patches_download),
+        entry(SettingsTab.Patches, R.string.settings_patches_source_official),
+        entry(SettingsTab.Patches, R.string.settings_patches_custom_url),
+        entry(SettingsTab.Patches, R.string.settings_widescreen_patches),
+        entry(SettingsTab.Emulation, R.string.settings_show_fps),
+        entry(SettingsTab.Emulation, R.string.settings_fast_boot),
+        entry(SettingsTab.Emulation, R.string.settings_fps_overlay_mode),
+        entry(SettingsTab.Emulation, R.string.settings_fps_overlay_position),
+        entry(SettingsTab.Emulation, R.string.settings_fps_overlay_scale),
+        entry(SettingsTab.Emulation, R.string.settings_fps_overlay_metrics),
+        if (hasSecondaryDisplay) entry(SettingsTab.DualScreen, R.string.settings_dual_screen_tab) else null,
+        if (hasSecondaryDisplay) entry(SettingsTab.DualScreen, R.string.settings_companion_display_mode) else null,
+        if (hasSecondaryDisplay) entry(SettingsTab.DualScreen, R.string.settings_companion_show_performance) else null,
+        entry(SettingsTab.Updates, R.string.settings_updates_tab),
+        entry(SettingsTab.Pro, R.string.settings_pro_title)
+    )
+}
+
+@Composable
+internal fun SettingsSearchResults(
+    query: String,
+    entries: List<SettingsSearchEntry>,
+    onOpen: (SettingsTab) -> Unit
+) {
+    val normalizedQuery = remember(query) { normalizeSettingsSearchToken(query) }
+    val filtered = remember(entries, normalizedQuery) {
+        entries.filter { entry ->
+            val haystack = normalizeSettingsSearchToken("${entry.title} ${entry.summary}")
+            haystack.contains(normalizedQuery)
+        }
+    }
+    SettingsSection(title = stringResource(R.string.settings_search_results_title)) {
+        if (filtered.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_search_no_results),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            filtered.forEach { entry ->
+                SettingsItem(
+                    icon = entry.tab.icon(),
+                    label = entry.title,
+                    value = entry.summary,
+                    onClick = { onOpen(entry.tab) }
+                )
+            }
+        }
+    }
+}
+
+private fun normalizeSettingsSearchToken(value: String): String {
+    return value
+        .lowercase()
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .trim()
+}
