@@ -1,5 +1,6 @@
 #pragma once
 #include "core/system/host_display.h"
+#include <array>
 #include <libretro.h>
 #include <vector>
 
@@ -40,6 +41,6 @@ private:
 
   std::vector<uint32_t> m_frame_buffer;
   uint32_t m_frame_buffer_pitch = 0;
-  retro_framebuffer m_software_fb = {};
+  std::array<uint32_t, 5> m_frame_buffer_layout = {}; // where the borders are
   retro_pixel_format m_current_pixel_format = RETRO_PIXEL_FORMAT_UNKNOWN;
 };

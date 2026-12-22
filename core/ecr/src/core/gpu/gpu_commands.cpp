@@ -407,9 +407,9 @@ bool GPU::HandleRenderLineCommand()
 
 bool GPU::HandleRenderPolyLineCommand()
 {
-  // always read the first two vertices, we test for the terminator after that
+  // The terminator can follow the second vertex, whose color comes before it with shading.
   const GPURenderCommand rc{FifoPeek(0)};
-  const uint32_t min_words = rc.shading_enable ? 3 : 4;
+  const uint32_t min_words = 3;
   CHECK_COMMAND_SIZE(min_words);
 
   if (IsInterlacedRenderingEnabled() && IsCRTCScanlinePending())

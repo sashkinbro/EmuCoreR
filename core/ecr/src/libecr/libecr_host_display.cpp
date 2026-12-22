@@ -122,62 +122,16 @@ bool LibecrHostDisplay::BeginSetDisplayPixels(HostDisplayPixelFormat format, uin
 
   const uint32_t full_width = (static_cast<uint32_t>(m_display_active_left) + static_cast<uint32_t>(m_display_width - m_display_active_left - m_display_active_width) + width);
   const uint32_t full_height = (static_cast<uint32_t>(m_display_active_top) + static_cast<uint32_t>(m_display_height - m_display_active_top - m_display_active_height) + height);
-  m_software_fb.data = nullptr;
-  m_software_fb.width = full_width;
-  m_software_fb.height = full_height;
-  m_software_fb.pitch = 0;
-  m_software_fb.format = RETRO_PIXEL_FORMAT_UNKNOWN;
-  m_software_fb.access_flags = RETRO_MEMORY_ACCESS_WRITE;
-  m_software_fb.memory_flags = 0;
   const uint32_t pixel_size = GetDisplayPixelFormatSize(format);
-
-  if (g_retro_environment_callback(RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER, &m_software_fb) &&
-      m_software_fb.format == retro_pf)
-  {
-    const uint32_t active_left = static_cast<uint32_t>(m_display_active_left);
-    const uint32_t active_right = static_cast<uint32_t>(m_display_width - m_display_active_left - m_display_active_width);
-    const uint32_t active_top = static_cast<uint32_t>(m_display_active_top);
-    const uint32_t active_bottom = static_cast<uint32_t>(m_display_height - m_display_active_top - m_display_active_height);
-    const uint32_t pitch = static_cast<uint32_t>(m_software_fb.pitch);
-    uint8_t* pixel_start = reinterpret_cast<uint8_t*>(m_software_fb.data);
-
-    if (active_top > 0)
-    {
-      std::memset(pixel_start, 0, pixel_size * active_top * pitch);
-      pixel_start += pixel_size * active_top * pitch;
-    }
-
-    if (active_left > 0 || active_right > 0)
-    {
-      const uint32_t left_pixel_size = pixel_size * active_left;
-      const uint32_t right_pixel_size = pixel_size * active_right;
-      uint8_t* pixel_end = pixel_start + ((active_left + width) * pixel_size);
-      for (uint32_t i = 0; i < height; i++)
-      {
-        std::memset(pixel_start, 0, left_pixel_size);
-        std::memset(pixel_end, 0, right_pixel_size);
-        pixel_start += pitch;
-        pixel_end += pitch;
-      }
-    }
-
-    if (active_bottom > 0)
-      std::memset(pixel_start, 0, pixel_size * active_bottom * pitch);
-
-    m_frame_buffer_pitch = m_software_fb.pitch;
-    SetDisplayTexture(m_software_fb.data, format, m_software_fb.width, m_software_fb.height, 0, 0, m_software_fb.width,
-                      m_software_fb.height);
-    *out_buffer = reinterpret_cast<uint8_t*>(m_software_fb.data) + (active_left * pixel_size) + (active_top * pitch);
-    *out_pitch = static_cast<uint32_t>(m_software_fb.pitch);
-    return true;
-  }
-
   const uint32_t pitch = Common::AlignUpPow2(full_width * GetDisplayPixelFormatSize(format), 4);
   const uint32_t required_size = full_height * pitch;
-  if (m_frame_buffer.size() != (required_size / 4))
+  const std::array<uint32_t, 5> layout = {static_cast<uint32_t>(m_display_active_left),
+                                          static_cast<uint32_t>(m_display_active_top), width, height, pitch};
+  if (m_frame_buffer.size() != (required_size / 4) || m_frame_buffer_layout != layout)
   {
-    m_frame_buffer.clear();
-    m_frame_buffer.resize(required_size / 4);
+    // what was a picture can be a border now
+    m_frame_buffer.assign(required_size / 4, 0u);
+    m_frame_buffer_layout = layout;
   }
 
   m_frame_buffer_pitch = pitch;
@@ -199,16 +153,10 @@ bool LibecrHostDisplay::Render()
     // When the frontend has cleared RETRO_AV_ENABLE_VIDEO for this frame
     // (single-instance runahead skip frame, fast-forward, etc.), suppress
     // the refresh callback. The HW renderers' GPU state has already been
-    // produced and remains intact for the next live frame; the SW
-    // renderer's framebuffer pointer (m_software_fb.data) is owned by
-    // the frontend and we still need to clear our handle below so the
-    // next frame's SetDisplayTexture replaces it cleanly.
+    // produced and remains intact for the next live frame.
     if (!g_retro_skip_video_this_frame)
       g_retro_video_refresh_callback(m_display_texture_handle, m_display_texture_view_width,
                                      m_display_texture_view_height, m_frame_buffer_pitch);
-
-    if (m_display_texture_handle == m_software_fb.data)
-      ClearDisplayTexture();
   }
   else if (!g_retro_skip_video_this_frame)
     g_retro_video_refresh_callback(nullptr, 0, 0, 0);

@@ -567,6 +567,7 @@ protected:
 
   /// Computes the area affected by a VRAM transfer, including wrap-around of X.
   Common::Rectangle<uint32_t> GetVRAMTransferBounds(uint32_t x, uint32_t y, uint32_t width, uint32_t height) const;
+  Common::Rectangle<uint32_t> GetVRAMReadbackBounds(uint32_t x, uint32_t y, uint32_t width, uint32_t height) const;
 
   /// Returns true if the VRAM copy shader should be used (oversized copies, masking).
   bool UseVRAMCopyShader(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) const;
@@ -727,6 +728,7 @@ protected:
   bool m_batch_ubo_dirty = true;
 
 private:
+  static void WrapPolygonVertices(BatchVertex* vertices, std::array<int32_t, 2>* native_positions, uint32_t num_vertices);
   void LoadVertices();
 
   ALWAYS_INLINE void AddVertex(const BatchVertex& v)

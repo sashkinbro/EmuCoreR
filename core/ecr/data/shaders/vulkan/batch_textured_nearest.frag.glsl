@@ -163,7 +163,11 @@ uvec2 FloatToIntegerCoords(vec2 coords)
   // from the batch VS aligned us on a texel centre). >1x: floor, since
   // the vertex offset is pre-applied CPU-side and we want the bottom-
   // left of the upscaled cell.
+#if defined(INTERP_SAMPLE) || defined(INTERP_CENTROID)
+  return uvec2(floor(coords)); // no offset in the VS with several samples in a pixel
+#else
   return uvec2((RESOLUTION_SCALE == 1u) ? roundEven(coords) : floor(coords));
+#endif
 }
 
 uint RGBA8ToRGBA5551(vec4 v)

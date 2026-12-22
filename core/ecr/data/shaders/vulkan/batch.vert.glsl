@@ -91,8 +91,13 @@ void main()
 {
   // 1x-resolution sub-pixel offset matches the shadergen original;
   // the >1x case has the offset pre-applied in CPU-side vertex prep,
-  // so the shader uses 0 there.
+  // so the shader uses 0 there. With several samples in a pixel half of
+  // a pixel more would blend every edge, so it is the same there.
+#if defined(INTERP_SAMPLE) || defined(INTERP_CENTROID)
+  const float vertex_offset = 0.0;
+#else
   float vertex_offset = (RESOLUTION_SCALE == 1u) ? 0.5 : 0.0;
+#endif
 
   // PSX VRAM addressing is 0..1023 horizontally, mapped to NDC -1..+1.
   float pos_x = ((a_pos.x + vertex_offset) /  512.0) - 1.0;

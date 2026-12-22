@@ -442,7 +442,8 @@ void GPU_SW_Backend::DrawSpan(const GPUBackendDrawPolygonCommand* cmd, int32_t y
       const uint8_t b = static_cast<uint8_t>(ig.b >> (COORD_FBS + COORD_POST_PADDING));
       const uint16_t solid_color = static_cast<uint16_t>(r >> 3) | (static_cast<uint16_t>(g >> 3) << 5) |
                                    (static_cast<uint16_t>(b >> 3) << 10) | cmd->params.GetMaskOR();
-      std::fill_n(&m_vram[VRAM_WIDTH * static_cast<uint32_t>(y) + static_cast<uint32_t>(x)], w, solid_color);
+      std::fill_n(&m_vram[VRAM_WIDTH * (static_cast<uint32_t>(y) & VRAM_HEIGHT_MASK) + static_cast<uint32_t>(x)], w,
+                  solid_color);
       return;
     }
   }

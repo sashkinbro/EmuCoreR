@@ -107,6 +107,7 @@ void GPU::SoftReset()
   m_GPUSTAT.display_area_color_depth_24 = false;
   m_GPUSTAT.vertical_interlace = false;
   m_GPUSTAT.display_disable = true;
+  m_GPUSTAT.interrupt_request = false;
   m_GPUSTAT.dma_direction = DMADirection::Off;
   m_drawing_area.Set(0, 0, 0, 0);
   m_drawing_area_changed = true;
@@ -280,7 +281,8 @@ bool GPU::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool upda
 
   if (!host_texture)
   {
-    if (!sw.DoMarker("GPU-VRAM"))
+    // Not for run-ahead: it only goes back by a frame, and the records of an upload it has seen do no harm.
+    if (!g_texture_replacements.DoVRAMWriteRecords(sw) || !sw.DoMarker("GPU-VRAM"))
       return false;
 
     if (sw.IsReading())

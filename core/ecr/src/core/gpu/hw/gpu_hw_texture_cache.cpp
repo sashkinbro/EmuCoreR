@@ -4,13 +4,13 @@
 #include "core/gpu/hw/gpu_hw_texture_cache.h"
 #include "common/io/state_wrapper.h"
 
+#include "xxhash.h"
+
 #include <algorithm>
 #include <cstring>
 #include <limits>
 
-// FNV-1a constants.
-static constexpr uint64_t FNV_OFFSET_BASIS = UINT64_C(14695981039346656037);
-static constexpr uint64_t FNV_PRIME = UINT64_C(1099511628211);
+static constexpr uint64_t HASH_CHAIN_MULTIPLIER = UINT64_C(0x9E3779B185EBCA87); // odd, so nothing gets lost
 
 // VK_FORMAT_A1R5G5B5_UNORM_PACK16 stores R in bits 14..10 and B in bits 4..0,
 // while PS1 5551 words store B in bits 14..10 and R in bits 4..0. Swap the two
@@ -181,28 +181,19 @@ uint64_t GPUTexturePageCache::HashVRAMRegionWrapped(const uint16_t* vram_ptr, ui
                                                     uint32_t y, uint32_t word_width,
                                                     uint32_t word_height)
 {
-  uint64_t hash = FNV_OFFSET_BASIS;
-  const bool no_x_wrap = (x + word_width) <= VRAM_WIDTH;
+  uint64_t hash = 0;
+  const auto add = [&hash](const uint16_t* words, uint32_t count) {
+    // XXH3 is fast because it doesn't chain its input, the order of the rows has to count nevertheless.
+    hash = (((hash << 27) | (hash >> 37)) ^ XXH3_64bits(words, count * sizeof(uint16_t))) * HASH_CHAIN_MULTIPLIER;
+  };
+
+  const uint32_t before_wrap = std::min(word_width, VRAM_WIDTH - x);
   for (uint32_t row = 0; row < word_height; row++)
   {
     const uint16_t* src = &vram_ptr[((y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
-    if (no_x_wrap)
-    {
-      const uint16_t* row_src = src + x;
-      for (uint32_t col = 0; col < word_width; col++)
-      {
-        hash ^= static_cast<uint64_t>(row_src[col]);
-        hash *= FNV_PRIME;
-      }
-    }
-    else
-    {
-      for (uint32_t col = 0; col < word_width; col++)
-      {
-        hash ^= static_cast<uint64_t>(src[(x + col) % VRAM_WIDTH]);
-        hash *= FNV_PRIME;
-      }
-    }
+    add(src + x, before_wrap);
+    if (before_wrap < word_width)
+      add(src, word_width - before_wrap);
   }
   return hash;
 }
@@ -415,6 +406,14 @@ GPUTexturePageCache::LookupResult GPUTexturePageCache::Lookup(const SourceKey& k
     return lookup_entry(m_last_lookup_slot);
   }
 
+  // Where this key was found the last time, if no other key has taken the place since.
+  uint16_t& hint = m_slot_hints[GetSlotHintIndex(key)];
+  if (m_entries[hint].allocated && m_entries[hint].key == key)
+  {
+    m_last_lookup_slot = hint;
+    return lookup_entry(hint);
+  }
+
   uint32_t free_slot = NO_SLOT;
   uint32_t lru_slot = NO_SLOT;
   uint64_t lru_use = std::numeric_limits<uint64_t>::max();
@@ -425,6 +424,7 @@ GPUTexturePageCache::LookupResult GPUTexturePageCache::Lookup(const SourceKey& k
     if (entry.allocated && entry.key == key)
     {
       m_last_lookup_slot = i;
+      hint = static_cast<uint16_t>(i);
       return lookup_entry(i);
     }
 
@@ -465,6 +465,7 @@ GPUTexturePageCache::LookupResult GPUTexturePageCache::Lookup(const SourceKey& k
 
   RegisterEntryInPages(slot);
   m_last_lookup_slot = slot;
+  hint = static_cast<uint16_t>(slot);
 
   return LookupResult{slot, false, newly_allocated, true};
 }

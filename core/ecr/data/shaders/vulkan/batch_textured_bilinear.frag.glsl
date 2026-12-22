@@ -126,7 +126,11 @@ uvec2 ApplyUpscaledTextureWindow(uvec2 coords)
 
 uvec2 FloatToIntegerCoords(vec2 coords)
 {
+#if defined(INTERP_SAMPLE) || defined(INTERP_CENTROID)
+  return uvec2(floor(coords)); // no offset in the VS with several samples in a pixel
+#else
   return uvec2((RESOLUTION_SCALE == 1u) ? roundEven(coords) : floor(coords));
+#endif
 }
 
 uint RGBA8ToRGBA5551(vec4 v)

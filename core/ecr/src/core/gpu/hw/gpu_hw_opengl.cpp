@@ -2053,7 +2053,7 @@ bool GPU_HW_OpenGL::BlitVRAMReplacementTexture(const TextureReplacementTexture* 
 
 uint64_t GPU_HW_OpenGL::QueryTextureReplacement(const TexturePageReplacement* replacement)
 {
-  if (!replacement || !replacement->image || replacement->image->GetWidth() == 0 || replacement->image->GetHeight() == 0)
+  if (!replacement)
     return 0;
 
   const auto it = m_texture_replacement_entries.find(replacement->id);
@@ -2062,7 +2062,9 @@ uint64_t GPU_HW_OpenGL::QueryTextureReplacement(const TexturePageReplacement* re
     // Upload the newer revision at the frame boundary; until then the previous
     // revision stays bound, and a page that has never been uploaded renders
     // through VRAM for one frame.
-    if (m_pending_replacement_uploads.size() < 1024)
+    if (!replacement->image)
+      g_texture_replacements.RequestReplacementImage(replacement->id);
+    else if (m_pending_replacement_uploads.size() < 1024)
       m_pending_replacement_uploads.insert_or_assign(replacement->id, *replacement);
 
     return (it != m_texture_replacement_entries.end()) ? it->second.revision : 0;
@@ -2073,7 +2075,7 @@ uint64_t GPU_HW_OpenGL::QueryTextureReplacement(const TexturePageReplacement* re
 
 bool GPU_HW_OpenGL::SetTextureReplacement(const TexturePageReplacement* replacement)
 {
-  if (!replacement || !replacement->image || replacement->image->GetWidth() == 0 || replacement->image->GetHeight() == 0)
+  if (!replacement)
   {
     m_replacement_texture_gl_id = 0;
     return true;
@@ -2170,6 +2172,8 @@ void GPU_HW_OpenGL::ReadVRAMShadowForReplacements()
     static constexpr size_t MAX_UPLOADS_PER_FRAME = 8;
     std::vector<uint64_t> processed_uploads;
     processed_uploads.reserve(MAX_UPLOADS_PER_FRAME);
+    std::vector<std::pair<uint64_t, uint64_t>> uploaded;
+    uploaded.reserve(MAX_UPLOADS_PER_FRAME);
 
     for (auto& pending : m_pending_replacement_uploads)
     {
@@ -2218,10 +2222,12 @@ void GPU_HW_OpenGL::ReadVRAMShadowForReplacements()
       }
 
       processed_uploads.push_back(pending.first);
+      uploaded.emplace_back(pending.first, pending.second.revision);
     }
 
     for (uint64_t id : processed_uploads)
       m_pending_replacement_uploads.erase(id);
+    g_texture_replacements.OnReplacementsUploaded(uploaded);
 
     // Uploading binds the new texture on the active unit; restore the VRAM
     // read texture that the batch path expects on unit 0.
@@ -2417,7 +2423,7 @@ void GPU_HW_OpenGL::UpdateDisplay()
       const uint32_t scaled_flipped_vram_offset_y = m_vram_texture.GetHeight() - scaled_vram_offset_y -
                                                reinterpret_field_offset - (scaled_display_height >> height_div2);
       const uint32_t reinterpret_start_x = m_crtc_state.regs.X * resolution_scale;
-      const uint32_t reinterpret_crop_left = (m_crtc_state.display_vram_left - m_crtc_state.regs.X) * resolution_scale;
+      const uint32_t reinterpret_crop_left = ((m_crtc_state.display_vram_left - m_crtc_state.regs.X) & VRAM_WIDTH_MASK) * resolution_scale;
       // 6 DWORDs to match the post-RESOLUTION_SCALE-refactor display_ps
       // cbuffer (u_vram_offset.xy, u_crop_left, u_field_offset,
       // u_resolution_scale, u_deinterlacing_mode). m_resolution_scale is pushed,
@@ -2467,7 +2473,7 @@ void GPU_HW_OpenGL::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   }
 
   // Get bounds with wrap-around handled.
-  const Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
+  const Common::Rectangle<uint32_t> copy_rect = GetVRAMReadbackBounds(x, y, width, height);
   if (IsVRAMShadowCurrent(copy_rect) && m_pending_readbacks.empty())
     return;
 
@@ -2477,8 +2483,9 @@ void GPU_HW_OpenGL::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   // Encode the 24-bit texture as 16-bit.
   // 6 DWORDs to match the post-RESOLUTION_SCALE-refactor vram_read_ps
   // cbuffer (u_base_coords.xy, u_size.xy, u_resolution_scale, u_pad0).
+  // The scale is the one of the texture, as this is also how VRAM is kept when the setting has changed.
   const uint32_t uniforms[6] = {copy_rect.left, VRAM_HEIGHT - copy_rect.top - copy_rect.GetHeight(), copy_rect.GetWidth(),
-                           copy_rect.GetHeight(), m_resolution_scale, 0u /* u_pad0 */};
+                           copy_rect.GetHeight(), m_vram_texture.GetWidth() / VRAM_WIDTH, 0u /* u_pad0 */};
   m_vram_encoding_texture.BindFramebuffer(GL_DRAW_FRAMEBUFFER);
   m_vram_texture.Bind();
   m_vram_read_program.Bind();

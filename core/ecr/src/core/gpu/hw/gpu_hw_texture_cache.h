@@ -250,7 +250,16 @@ private:
     Rect total;
   };
 
-  // FNV-1a hash over a wrapped word region (width/height in 16-bit words).
+  static constexpr uint32_t NUM_SLOT_HINTS = 512;
+  static uint32_t GetSlotHintIndex(const SourceKey& key)
+  {
+    // pages start at multiples of 64 and 256, palettes at multiples of 16
+    const uint32_t bits = (key.page_x / 64u) | ((key.page_y / 256u) << 4) | (static_cast<uint32_t>(key.mode) << 5) |
+                          ((key.palette_x / 16u) << 8) | (static_cast<uint32_t>(key.palette_y) << 14);
+    return (bits * UINT32_C(0x9E3779B1)) >> 23;
+  }
+
+  // Hash over a wrapped word region (width/height in 16-bit words).
   static uint64_t HashVRAMRegionWrapped(const uint16_t* vram_ptr, uint32_t x,
                                         uint32_t y, uint32_t word_width,
                                         uint32_t word_height);
@@ -287,4 +296,5 @@ private:
   DrawTracker m_draw_trackers[NUM_VRAM_PAGES];
   uint64_t m_use_counter;
   uint32_t m_last_lookup_slot = NO_SLOT;
+  uint16_t m_slot_hints[NUM_SLOT_HINTS] = {}; // only where to look first
 };

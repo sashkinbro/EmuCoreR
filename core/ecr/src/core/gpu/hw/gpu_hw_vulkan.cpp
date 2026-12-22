@@ -2691,7 +2691,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, GPUTextureFilte
   if ((static_cast<GPUTransparencyMode>(transparency_mode) != GPUTransparencyMode::Disabled &&
        (static_cast<BatchRenderMode>(render_mode) != BatchRenderMode::TransparencyDisabled &&
         static_cast<BatchRenderMode>(render_mode) != BatchRenderMode::OnlyOpaque)) ||
-      filter != GPUTextureFilter::Nearest)
+      TextureFilterRequiresDualSourceBlend(filter))
   {
     if (m_supports_dual_source_blend)
     {
@@ -3594,7 +3594,7 @@ void GPU_HW_Vulkan::UpdateDisplay()
       const uint32_t reinterpret_field_offset =
         (interlaced != InterlacedRenderMode::None && !full_frame_deinterlacing) ? field_offset : 0;
       const uint32_t reinterpret_start_x = m_crtc_state.regs.X * resolution_scale;
-      const uint32_t reinterpret_crop_left = (m_crtc_state.display_vram_left - m_crtc_state.regs.X) * resolution_scale;
+      const uint32_t reinterpret_crop_left = ((m_crtc_state.display_vram_left - m_crtc_state.regs.X) & VRAM_WIDTH_MASK) * resolution_scale;
       // 6 DWORDs to match the post-RESOLUTION_SCALE-refactor display_ps
       // cbuffer (u_vram_offset.xy, u_crop_left, u_field_offset,
       // u_resolution_scale, u_deinterlacing_mode). m_resolution_scale is pushed,
@@ -3654,7 +3654,7 @@ void GPU_HW_Vulkan::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   }
 
   // Get bounds with wrap-around handled.
-  const Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
+  const Common::Rectangle<uint32_t> copy_rect = GetVRAMReadbackBounds(x, y, width, height);
   if (IsVRAMShadowCurrent(copy_rect) && m_pending_readbacks.empty())
     return;
 
@@ -4215,7 +4215,7 @@ bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* 
 
 uint64_t GPU_HW_Vulkan::QueryTextureReplacement(const TexturePageReplacement* replacement)
 {
-  if (!replacement || !replacement->image || replacement->image->GetWidth() == 0 || replacement->image->GetHeight() == 0)
+  if (!replacement)
     return 0;
 
   auto it = m_texture_replacement_entries.find(replacement->id);
@@ -4224,7 +4224,9 @@ uint64_t GPU_HW_Vulkan::QueryTextureReplacement(const TexturePageReplacement* re
     // Upload the new revision at the frame boundary; until then the previous
     // revision stays bound, and a page that has never been uploaded renders
     // through VRAM for one frame.
-    if (m_pending_replacement_uploads.size() < 1024)
+    if (!replacement->image)
+      g_texture_replacements.RequestReplacementImage(replacement->id);
+    else if (m_pending_replacement_uploads.size() < 1024)
       m_pending_replacement_uploads.insert_or_assign(replacement->id, *replacement);
 
     return (it != m_texture_replacement_entries.end()) ? it->second.revision : 0;
@@ -4235,7 +4237,7 @@ uint64_t GPU_HW_Vulkan::QueryTextureReplacement(const TexturePageReplacement* re
 
 bool GPU_HW_Vulkan::SetTextureReplacement(const TexturePageReplacement* replacement)
 {
-  if (!replacement || !replacement->image || replacement->image->GetWidth() == 0 || replacement->image->GetHeight() == 0)
+  if (!replacement)
   {
     m_current_replacement_descriptor_set = VK_NULL_HANDLE;
     return true;
@@ -4287,6 +4289,8 @@ void GPU_HW_Vulkan::ReadVRAMShadowForReplacements()
     static constexpr size_t MAX_UPLOADS_PER_FRAME = 8;
     std::vector<uint64_t> processed_uploads;
     processed_uploads.reserve(MAX_UPLOADS_PER_FRAME);
+    std::vector<std::pair<uint64_t, uint64_t>> uploaded;
+    uploaded.reserve(MAX_UPLOADS_PER_FRAME);
 
     for (auto& pending : m_pending_replacement_uploads)
     {
@@ -4336,10 +4340,12 @@ void GPU_HW_Vulkan::ReadVRAMShadowForReplacements()
       }
 
       processed_uploads.push_back(pending.first);
+      uploaded.emplace_back(pending.first, pending.second.revision);
     }
 
     for (uint64_t id : processed_uploads)
       m_pending_replacement_uploads.erase(id);
+    g_texture_replacements.OnReplacementsUploaded(uploaded);
   }
 
   // Copy any readbacks that finished since the last boundary into the shadow.

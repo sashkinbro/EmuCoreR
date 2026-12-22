@@ -29,7 +29,7 @@ ALWAYS_INLINE static bool ShouldUseUVLimits()
   // samples the wrong palette entries when a polygon's UVs wrap or span a page
   // boundary - characters end up with another texture's CLUT. Texture
   // filtering still needs the limits so it cannot bleed outside the texture.
-  return g_settings.gpu_pgxp_texture_correction ||
+  return (g_settings.gpu_pgxp_enable && g_settings.gpu_pgxp_texture_correction) ||
          g_settings.gpu_texture_filter != GPUTextureFilter::Nearest;
 }
 
@@ -808,6 +808,27 @@ void GPU_HW::DrawLine(float x0, float y0, uint32_t col0, float x1, float y1, uin
   AddVertex(output[1]);
 }
 
+void GPU_HW::WrapPolygonVertices(BatchVertex* vertices, std::array<int32_t, 2>* native_positions, uint32_t num_vertices)
+{
+  // The GPU has 11 bits for a position. The host has more, so all of the vertices have to be moved.
+  for (uint32_t axis = 0; axis < 2; axis++)
+  {
+    const int32_t shift = native_positions[0][axis] - TruncateGPUVertexPosition(native_positions[0][axis]);
+    bool same = true;
+    for (uint32_t i = 1; i < num_vertices; i++)
+      same &= (native_positions[i][axis] - TruncateGPUVertexPosition(native_positions[i][axis])) == shift;
+
+    if (!same || shift == 0)
+      continue;
+
+    for (uint32_t i = 0; i < num_vertices; i++)
+    {
+      native_positions[i][axis] -= shift;
+      (axis == 0 ? vertices[i].x : vertices[i].y) -= static_cast<float>(shift);
+    }
+  }
+}
+
 void GPU_HW::LoadVertices()
 {
   if (m_GPUSTAT.check_mask_before_draw)
@@ -831,6 +852,7 @@ void GPU_HW::LoadVertices()
       std::array<BatchVertex, 4> vertices;
       std::array<std::array<int32_t, 2>, 4> native_vertex_positions;
       bool valid_geometry_depth = true;
+      bool out_of_range = false;
       for (uint32_t i = 0; i < num_vertices; i++)
       {
         const uint32_t color = (shaded && i > 0) ? (FifoPop() & UINT32_C(0x00FFFFFF)) : first_color;
@@ -841,6 +863,7 @@ void GPU_HW::LoadVertices()
         const int32_t native_y = m_drawing_offset.y + vp.y;
         native_vertex_positions[i][0] = native_x;
         native_vertex_positions[i][1] = native_y;
+        out_of_range |= native_x != TruncateGPUVertexPosition(native_x) || native_y != TruncateGPUVertexPosition(native_y);
         native_texcoords[i] = texcoord;
         vertices[i].Set(static_cast<float>(native_x), static_cast<float>(native_y), depth, 1.0f, color, texpage,
                         texcoord, 0xFFFF0000u);
@@ -884,7 +907,10 @@ void GPU_HW::LoadVertices()
         }
       }
 
-      if (rc.quad_polygon && m_resolution_scale > 1)
+      if (out_of_range)
+        WrapPolygonVertices(vertices.data(), native_vertex_positions.data(), num_vertices);
+
+      if (rc.quad_polygon && (m_resolution_scale > 1 || IsUsingMultisampling()))
         HandleFlippedQuadTextureCoordinates(vertices.data());
 
       if (m_using_uv_limits && textured)
@@ -1268,6 +1294,15 @@ Common::Rectangle<uint32_t> GPU_HW::GetVRAMTransferBounds(uint32_t x, uint32_t y
   return out_rc;
 }
 
+Common::Rectangle<uint32_t> GPU_HW::GetVRAMReadbackBounds(uint32_t x, uint32_t y, uint32_t width, uint32_t height) const
+{
+  // Pixels are read in pairs. One past the end of a row would land in the next.
+  Common::Rectangle<uint32_t> bounds = GetVRAMTransferBounds(x, y, width, height);
+  if ((bounds.GetWidth() & 1u) != 0 && bounds.right == VRAM_WIDTH)
+    bounds.left--;
+  return bounds;
+}
+
 GPU_HW::VRAMWriteUBOData GPU_HW::GetVRAMWriteUBOData(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t buffer_offset,
                                                      bool set_mask, bool check_mask) const
 {
@@ -1456,8 +1491,8 @@ void GPU_HW::EnsureVertexBufferSpaceForCurrentCommand()
       break;
   }
 
-  // can we fit these vertices in the current depth buffer range?
-  if ((m_current_depth + required_vertices) > MAX_BATCH_VERTEX_COUNTER_IDS)
+  // can we fit these vertices in the current depth buffer range? The depth is the one from PGXP with its buffer.
+  if (!m_pgxp_depth_buffer && (m_current_depth + required_vertices) > MAX_BATCH_VERTEX_COUNTER_IDS)
   {
     // implies FlushRender()
     ResetBatchVertexDepth();
@@ -1563,7 +1598,7 @@ void GPU_HW::FillBackendCommandParameters(GPUBackendCommand* cmd) const
   cmd->params.check_mask_before_draw = m_GPUSTAT.check_mask_before_draw;
   cmd->params.set_mask_while_drawing = m_GPUSTAT.set_mask_while_drawing;
   cmd->params.active_line_lsb = m_crtc_state.active_line_lsb;
-  cmd->params.interlaced_rendering = m_GPUSTAT.SkipDrawingToActiveField();
+  cmd->params.interlaced_rendering = IsInterlacedRenderingEnabled();
 }
 
 void GPU_HW::FillDrawCommand(GPUBackendDrawCommand* cmd, GPURenderCommand rc) const
@@ -1625,9 +1660,7 @@ void GPU_HW::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, u
 {
   g_texture_replacements.InvalidatePendingVRAMWriteReplacements(x, y, width, height);
 
-  IncludeVRAMDirtyRectangle(
-    Common::Rectangle<uint32_t>::FromExtents(x, y, width, height).Clamped(0, 0, VRAM_WIDTH, VRAM_HEIGHT),
-    VRAMDirtyKind::Written);
+  IncludeVRAMDirtyRectangle(GetVRAMTransferBounds(x, y, width, height), VRAMDirtyKind::Written);
 
   if (!m_sw_renderer)
   {

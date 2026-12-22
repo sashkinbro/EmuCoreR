@@ -4,7 +4,6 @@
 #include "core/gpu/gpu_types.h"
 #include "core/types.h"
 #include <array>
-#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <list>
@@ -51,7 +50,7 @@ class StateWrapper;
 // the image is that page upscaled by the replacement's scale.
 struct TexturePageReplacement
 {
-  std::shared_ptr<Common::RGBA8Image> image;
+  std::shared_ptr<Common::RGBA8Image> image; // null once the renderer has it, see OnReplacementsUploaded()
   uint64_t id = 0;                    // stable per page/mode/palette; id == 0 when there is no match
   uint64_t revision = 0;              // bumped whenever the composited image changes
   uint32_t vram_page_start_x = 0;     // page origin in VRAM word coordinates
@@ -130,10 +129,19 @@ public:
 
   void Shutdown();
 
+  /// The rectangles of the uploads are not in the video memory itself, so they are a part of a save state.
+  bool DoVRAMWriteRecords(StateWrapper& sw);
+
   // Called by the renderer at each frame boundary. Resets the per-frame
   // recomposition budget so animated pages spread their rebuilds over several
   // frames instead of stalling one.
   void BeginFrame();
+
+  // The renderer has these images (id and revision) in textures of its own, so the copies here are let go.
+  void OnReplacementsUploaded(const std::vector<std::pair<uint64_t, uint64_t>>& uploaded);
+
+  // The renderer has thrown its texture away and the image is no longer here: the page is put together again.
+  void RequestReplacementImage(uint64_t id);
 
 private:
   using VRAMWriteReplacementMap = std::unordered_map<TextureReplacementHash, std::string>;
@@ -265,6 +273,7 @@ private:
     std::vector<uint16_t> page_words;
     std::vector<uint16_t> palette_words;
     std::vector<ResolvedMatch> matches;
+    uint64_t load_generation = 0;
     bool textures_missing = false;
   };
 
@@ -277,12 +286,16 @@ private:
     float scale_x = 1.0f;
     float scale_y = 1.0f;
     std::shared_ptr<Common::RGBA8Image> image;
+    uint64_t load_generation = 0;
     bool textures_missing = false;
   };
 
   void StartComposeWorker();
   void StopComposeWorker();
-  bool TryQueueCompose(ComposeJob job);
+  /// Takes the job, or leaves it as it is when the queue is full.
+  bool TryQueueCompose(ComposeJob& job);
+  static CompletedCompose RunComposeJob(const ComposeJob& job);
+  void InstallComposedPage(CachedPage& cached, CompletedCompose& done);
   void DrainComposedPages();
   static void ComposeWorkerEntry(TextureReplacements* self);
   bool BuildComposeJob(const PageCacheKey& key, uint64_t page_hash, uint64_t palette_hash, uint32_t mode_index,
@@ -316,17 +329,16 @@ private:
   TextureReplacementHash GetVRAMWriteHash(uint32_t width, uint32_t height, const void* pixels) const;
 
   void FindTextures(const std::string& dir);
+  void IndexReplacements();
 
   std::shared_ptr<TextureReplacementTexture> AcquireTexture(const std::string& filename);
   const TextureReplacementTexture* LoadTexture(const std::string& filename);
   void PreloadTextures();
-  void PurgeUnreferencedTexturesFromCache();
 
   // Keeps the decoded texture cache inside a fixed memory budget by evicting
   // the least recently used entries when a new image is inserted.
   void EvictTexturesForBudget(size_t incoming_bytes, const std::string& keep_filename);
   void TouchTextureCacheEntry(const std::string& filename);
-  void ResetTextureCacheOrdering();
 
   // Replacement images are decoded on a worker thread. The emulation thread
   // never touches the filesystem: a cache miss queues a request and reports the
@@ -367,7 +379,7 @@ private:
   const uint16_t* GetPalettePointer(uint32_t palette_x, uint32_t palette_y) const;
   uint64_t HashPage(uint32_t page, GPUTextureMode mode) const;
   uint64_t HashPalette(uint32_t palette_x, uint32_t palette_y, GPUTextureMode mode) const;
-  uint64_t HashPartialPalette(uint32_t palette_x, uint32_t palette_y, uint32_t min, uint32_t max) const;
+  uint64_t HashPartialPalette(uint32_t palette_x, uint32_t palette_y, uint32_t first, uint32_t count) const;
   uint64_t HashRect(uint32_t left, uint32_t top, uint32_t width, uint32_t height) const;
 
   bool IsMatchingReplacementPalette(uint64_t full_palette_hash, GPUTextureMode mode, uint32_t palette_x,
@@ -378,22 +390,17 @@ private:
   void FindTexuploadMatches(std::vector<ReplacementMatch>& matches, uint32_t page, GPUTextureMode mode,
                             uint32_t palette_x, uint32_t palette_y, uint64_t full_palette_hash);
 
-  void DecodePage(std::vector<uint32_t>& pixels, uint32_t page, GPUTextureMode mode, uint32_t palette_x,
-                  uint32_t palette_y) const;
-  // Shared by the synchronous path and the compose worker; reads the page from
-  // a caller-provided (possibly packed) snapshot instead of the live shadow.
+  // Reads the page from a (possibly packed) snapshot instead of the live shadow.
   static void DecodeExpandedPage(std::vector<uint32_t>& pixels, GPUTextureMode mode, const uint16_t* page_ptr,
                                  size_t page_row_stride_words, const uint16_t* palette, size_t palette_words);
 
-  std::shared_ptr<Common::RGBA8Image> ComposePage(const std::vector<ReplacementMatch>& matches, uint32_t page,
-                                                  GPUTextureMode mode, uint32_t palette_x, uint32_t palette_y,
-                                                  float* scale_x, float* scale_y);
   static std::shared_ptr<Common::RGBA8Image> ComposePageImage(const std::vector<ResolvedMatch>& matches,
                                                               const std::vector<uint32_t>& base_pixels,
                                                               uint32_t max_texture_size, uint32_t resolution_scale,
                                                               float* scale_x, float* scale_y);
 
-  void EvictPageReplacementsForBudget(size_t incoming_bytes);
+  void EvictPageReplacementsForBudget();
+  void ForgetOldPages();
 
   std::string m_game_id;
 
@@ -412,7 +419,7 @@ private:
   std::deque<std::string> m_texture_loader_queue;
   std::deque<DecodedTexture> m_texture_loader_completed;
   std::unordered_set<std::string> m_texture_load_pending;
-  std::atomic<uint64_t> m_texture_load_generation{0};
+  uint64_t m_texture_load_generation = 0;
   bool m_texture_pending_hit = false;
 
   static constexpr size_t MAX_TEXTURE_LOAD_REQUESTS = 192;
@@ -440,20 +447,30 @@ private:
   std::array<std::vector<TexturePageReplacementEntry>, 3> m_texupload_replacements;
   uint32_t m_texupload_replacement_count = 0;
 
-  // Uploads seen on the CPU side, keyed by their VRAM rect. Games re-upload
+  // Where to look in the lists above, as positions in ascending order.
+  struct TexturePageIndex
+  {
+    std::unordered_map<uint64_t, std::vector<uint32_t>> by_palette; // those named after a whole palette
+    std::vector<uint32_t> others;                                   // a part of a palette, or none
+  };
+  std::array<TexturePageIndex, 3> m_texpage_index;
+  std::array<std::unordered_map<uint64_t, std::vector<uint32_t>>, 3> m_texupload_index; // by content
+
+  // Uploads seen on the CPU side, one for each VRAM rect, from the oldest to the newest. Games re-upload
   // the same texture constantly, so identical rects fold into one record and
   // the content hash is recomputed from the VRAM shadow at match time.
   struct VRAMWriteRecord
   {
+    uint64_t key;
     uint32_t x;
     uint32_t y;
     uint32_t width;
     uint32_t height;
   };
 
-  static constexpr size_t MAX_VRAM_WRITE_RECORDS = 256;
-  std::unordered_map<uint64_t, VRAMWriteRecord> m_vram_writes;
-  std::deque<uint64_t> m_vram_write_order;
+  static constexpr size_t MAX_VRAM_WRITE_RECORDS = 1024;
+  std::list<VRAMWriteRecord> m_vram_writes;
+  std::unordered_map<uint64_t, std::list<VRAMWriteRecord>::iterator> m_vram_write_positions;
   void AddVRAMWriteRecord(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
   void ClearVRAMWriteRecords();
 
@@ -467,6 +484,7 @@ private:
   // stack up into one long frame (a visible drop with an audible audio hitch).
   static constexpr uint32_t MAX_COMPOSES_PER_FRAME = 4;
 
+  static constexpr size_t MAX_CACHED_PAGES = 4096;
   std::unordered_map<PageCacheKey, CachedPage, PageCacheKeyHash> m_page_cache;
   size_t m_page_cache_bytes = 0;
   uint64_t m_page_cache_used_counter = 0;

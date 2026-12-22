@@ -104,6 +104,9 @@ const TextureReplacementTexture* TextureReplacements::GetVRAMWriteReplacement(ui
                                                                               uint32_t height, const void* pixels)
 {
   InvalidatePendingVRAMWriteReplacements(x, y, width, height);
+  if (m_vram_write_replacements.empty())
+    return nullptr;
+
   const TextureReplacementHash hash = GetVRAMWriteHash(width, height, pixels);
 
   const auto it = m_vram_write_replacements.find(hash);
@@ -320,30 +323,19 @@ void TextureReplacements::Reload()
 
   if (g_settings.texture_replacements.preload_textures)
     PreloadTextures();
-
-  PurgeUnreferencedTexturesFromCache();
 }
 
 void TextureReplacements::ClearVRAMWriteRecords()
 {
   m_vram_writes.clear();
-  m_vram_write_order.clear();
+  m_vram_write_positions.clear();
 }
 
 void TextureReplacements::RecordVRAMWrite(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
 {
   // Nothing to match against if the pack has no texupload entries; skip the
   // bookkeeping entirely so packs that don't use them cost nothing.
-  bool any_texupload = false;
-  for (const auto& entries : m_texupload_replacements)
-  {
-    if (!entries.empty())
-    {
-      any_texupload = true;
-      break;
-    }
-  }
-  if (!any_texupload || !m_vram || width == 0 || height == 0)
+  if (m_texupload_replacement_count == 0 || !m_vram || width == 0 || height == 0)
     return;
 
   x %= VRAM_WIDTH;
@@ -372,47 +364,72 @@ void TextureReplacements::AddVRAMWriteRecord(uint32_t x, uint32_t y, uint32_t wi
 {
   const uint64_t key = (static_cast<uint64_t>(x) << 40) | (static_cast<uint64_t>(y) << 30) |
                        (static_cast<uint64_t>(width) << 15) | static_cast<uint64_t>(height);
-  if (m_vram_writes.find(key) != m_vram_writes.end())
-    return;
-
-  if (m_vram_writes.size() >= MAX_VRAM_WRITE_RECORDS && !m_vram_write_order.empty())
+  const auto known = m_vram_write_positions.find(key);
+  if (known != m_vram_write_positions.end())
   {
-    const uint64_t oldest = m_vram_write_order.front();
-    m_vram_write_order.pop_front();
-    m_vram_writes.erase(oldest);
+    m_vram_writes.splice(m_vram_writes.end(), m_vram_writes, known->second);
+    return;
   }
 
-  m_vram_writes.emplace(key, VRAMWriteRecord{x, y, width, height});
-  m_vram_write_order.push_back(key);
-}
-
-void TextureReplacements::PurgeUnreferencedTexturesFromCache()
-{
-  TextureCache old_map = std::move(m_texture_cache);
-  for (const auto& it : m_vram_write_replacements)
+  if (m_vram_writes.size() >= MAX_VRAM_WRITE_RECORDS)
   {
-    auto it2 = old_map.find(it.second);
-    if (it2 != old_map.end())
+    m_vram_write_positions.erase(m_vram_writes.front().key);
+    m_vram_writes.pop_front();
+  }
+
+  m_vram_writes.push_back(VRAMWriteRecord{key, x, y, width, height});
+  m_vram_write_positions.emplace(key, std::prev(m_vram_writes.end()));
+
+  // The write may have left the same words as before, so the content of a page does not tell that there is another
+  // rectangle to match in it.
+  for (auto& [page_key, cached] : m_page_cache)
+  {
+    const uint32_t page_x = (page_key.page & 15u) * VRAM_PAGE_WIDTH;
+    const uint32_t page_y = (page_key.page >> 4) * VRAM_PAGE_HEIGHT;
+    if (!m_texupload_replacements[page_key.mode].empty() && x < page_x + (VRAM_PAGE_WIDTH << page_key.mode) &&
+        x + width > page_x && y < page_y + VRAM_PAGE_HEIGHT && y + height > page_y)
     {
-      m_texture_cache[it.second] = std::move(it2->second);
-      old_map.erase(it2);
+      cached.pending_rebuild = true;
     }
   }
-
-  ResetTextureCacheOrdering();
 }
 
-void TextureReplacements::ResetTextureCacheOrdering()
+bool TextureReplacements::DoVRAMWriteRecords(StateWrapper& sw)
 {
-  m_texture_lru.clear();
-  m_texture_lru_positions.clear();
-  m_texture_cache_bytes = 0;
-  for (auto& it : m_texture_cache)
+  uint32_t count = static_cast<uint32_t>(m_vram_writes.size());
+  sw.DoEx(&count, 62, 0u);
+  if (sw.HasError() || count > MAX_VRAM_WRITE_RECORDS)
+    return false;
+
+  if (sw.IsWriting())
   {
-    m_texture_lru.push_back(it.first);
-    m_texture_lru_positions.emplace(it.first, std::prev(m_texture_lru.end()));
-    m_texture_cache_bytes += static_cast<size_t>(it.second->GetWidth()) * it.second->GetHeight() * 4;
+    for (VRAMWriteRecord& record : m_vram_writes)
+    {
+      sw.Do(&record.x);
+      sw.Do(&record.y);
+      sw.Do(&record.width);
+      sw.Do(&record.height);
+    }
+    return !sw.HasError();
   }
+
+  ClearVRAMWriteRecords();
+  for (uint32_t i = 0; i < count; i++)
+  {
+    uint32_t x = 0, y = 0, width = 0, height = 0;
+    sw.Do(&x);
+    sw.Do(&y);
+    sw.Do(&width);
+    sw.Do(&height);
+    if (sw.HasError() || x >= VRAM_WIDTH || y >= VRAM_HEIGHT || width == 0 || width > VRAM_WIDTH - x || height == 0 ||
+        height > VRAM_HEIGHT - y)
+    {
+      return false;
+    }
+    if (m_texupload_replacement_count != 0)
+      AddVRAMWriteRecord(x, y, width, height);
+  }
+  return true;
 }
 
 void TextureReplacements::TouchTextureCacheEntry(const std::string& filename)
@@ -519,7 +536,8 @@ bool TextureReplacements::IsSupportedExtension(const std::string_view extension)
 void TextureReplacements::FindTextures(const std::string& dir)
 {
   FileSystem::FindResultsArray files;
-  FileSystem::FindFiles(dir.c_str(), "*", FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_RECURSIVE, &files);
+  // Without the code of a game this is the folder with the packs of all games, and only what lies right in it is for all.
+  FileSystem::FindFiles(dir.c_str(), "*", FILESYSTEM_FIND_FILES | (m_game_id.empty() ? 0u : FILESYSTEM_FIND_RECURSIVE), &files);
 
   for (FILESYSTEM_FIND_DATA& fd : files)
   {
@@ -593,12 +611,37 @@ void TextureReplacements::FindTextures(const std::string& dir)
       m_texupload_replacement_count++;
   }
 
+  IndexReplacements();
+
   size_t texpage_count = 0;
   for (const auto& entries : m_texpage_replacements)
     texpage_count += entries.size();
 
   Log_InfoPrintf("Found %zu replacement VRAM writes, %zu texture pages and %u texture uploads for '%s'",
                  m_vram_write_replacements.size(), texpage_count, m_texupload_replacement_count, m_game_id.c_str());
+}
+
+void TextureReplacements::IndexReplacements()
+{
+  for (uint32_t mode = 0; mode < m_texpage_replacements.size(); mode++)
+  {
+    TexturePageIndex& index = m_texpage_index[mode];
+    index = {};
+    const auto& pages = m_texpage_replacements[mode];
+    for (uint32_t i = 0; i < pages.size(); i++)
+    {
+      const TexturePageReplacementName& name = pages[i].name;
+      if (mode < 2 && name.pal_min == 0 && name.pal_max == GetPaletteWidth(static_cast<GPUTextureMode>(mode)) - 1u)
+        index.by_palette[name.pal_hash].push_back(i);
+      else
+        index.others.push_back(i);
+    }
+
+    m_texupload_index[mode].clear();
+    const auto& uploads = m_texupload_replacements[mode];
+    for (uint32_t i = 0; i < uploads.size(); i++)
+      m_texupload_index[mode][uploads[i].name.src_hash].push_back(i);
+  }
 }
 
 std::shared_ptr<TextureReplacementTexture> TextureReplacements::AcquireTexture(const std::string& filename)
@@ -761,7 +804,7 @@ void TextureReplacements::DrainLoadedTextures()
   }
 
   // Pages composited while these images were still loading need a rebuild.
-  m_texture_load_generation.fetch_add(1, std::memory_order_relaxed);
+  m_texture_load_generation++;
 }
 
 bool TextureReplacements::BuildComposeJob(const PageCacheKey& key, uint64_t page_hash, uint64_t palette_hash,
@@ -773,7 +816,6 @@ bool TextureReplacements::BuildComposeJob(const PageCacheKey& key, uint64_t page
   job->palette_hash = palette_hash;
   job->max_texture_size = m_max_texture_size;
   job->resolution_scale = m_resolution_scale;
-  job->textures_missing = false;
 
   const GPUTextureMode mode = static_cast<GPUTextureMode>(mode_index);
   const uint32_t page_row_words = VRAM_PAGE_WIDTH << mode_index;
@@ -806,10 +848,7 @@ bool TextureReplacements::BuildComposeJob(const PageCacheKey& key, uint64_t page
   {
     const std::shared_ptr<TextureReplacementTexture> image = AcquireTexture(match.entry->filename);
     if (!image || image->GetWidth() == 0 || image->GetHeight() == 0)
-    {
-      job->textures_missing = true;
       continue;
-    }
 
     ResolvedMatch resolved;
     resolved.image = image;
@@ -827,6 +866,8 @@ bool TextureReplacements::BuildComposeJob(const PageCacheKey& key, uint64_t page
     job->matches.push_back(std::move(resolved));
   }
 
+  // Not only of the matches: what is still being decoded was not among them to begin with.
+  job->textures_missing = m_texture_pending_hit;
   return !job->matches.empty();
 }
 
@@ -857,7 +898,7 @@ void TextureReplacements::StopComposeWorker()
   m_compose_stop = false;
 }
 
-bool TextureReplacements::TryQueueCompose(ComposeJob job)
+bool TextureReplacements::TryQueueCompose(ComposeJob& job)
 {
   StartComposeWorker();
 
@@ -869,6 +910,24 @@ bool TextureReplacements::TryQueueCompose(ComposeJob job)
   }
   m_compose_cv.notify_one();
   return true;
+}
+
+TextureReplacements::CompletedCompose TextureReplacements::RunComposeJob(const ComposeJob& job)
+{
+  CompletedCompose completed;
+  completed.key = job.key;
+  completed.serial = job.serial;
+  completed.page_hash = job.page_hash;
+  completed.palette_hash = job.palette_hash;
+  completed.load_generation = job.load_generation;
+  completed.textures_missing = job.textures_missing;
+
+  std::vector<uint32_t> base_pixels;
+  DecodeExpandedPage(base_pixels, static_cast<GPUTextureMode>(job.key.mode), job.page_words.data(), job.page_row_words,
+                     job.palette_words.empty() ? nullptr : job.palette_words.data(), job.palette_words.size());
+  completed.image = ComposePageImage(job.matches, base_pixels, job.max_texture_size, job.resolution_scale,
+                                     &completed.scale_x, &completed.scale_y);
+  return completed;
 }
 
 void TextureReplacements::ComposeWorkerEntry(TextureReplacements* self)
@@ -896,20 +955,7 @@ void TextureReplacements::ComposeWorkerEntry(TextureReplacements* self)
       self->m_compose_queue.pop_front();
     }
 
-    CompletedCompose completed;
-    completed.key = job.key;
-    completed.serial = job.serial;
-    completed.page_hash = job.page_hash;
-    completed.palette_hash = job.palette_hash;
-    completed.textures_missing = job.textures_missing;
-
-    std::vector<uint32_t> base_pixels;
-    DecodeExpandedPage(base_pixels, static_cast<GPUTextureMode>(job.key.mode), job.page_words.data(),
-                       job.page_row_words, job.palette_words.empty() ? nullptr : job.palette_words.data(),
-                       job.palette_words.size());
-    completed.image = ComposePageImage(job.matches, base_pixels, job.max_texture_size, job.resolution_scale,
-                                       &completed.scale_x, &completed.scale_y);
-
+    CompletedCompose completed = RunComposeJob(job);
     {
       std::lock_guard<std::mutex> lock(self->m_compose_mutex);
       self->m_compose_completed.push_back(std::move(completed));
@@ -938,44 +984,46 @@ void TextureReplacements::DrainComposedPages()
       continue; // superseded by a newer rebuild request
 
     cached.in_flight_serial = 0;
-    cached.pending_rebuild = false;
-    cached.incomplete = done.textures_missing;
-    cached.load_generation = m_texture_load_generation.load(std::memory_order_relaxed);
-
-    const size_t old_size = cached.size_bytes;
-    cached.page_hash = done.page_hash;
-    cached.palette_hash = done.palette_hash;
-    cached.size_bytes = 0;
-    m_page_cache_bytes -= old_size;
-
-    if (!done.image)
-    {
-      cached.replacement.image.reset();
-      cached.replacement.id = 0;
-      continue;
-    }
-
-    cached.replacement.image = std::move(done.image);
-    if (cached.replacement.id == 0)
-    {
-      cached.replacement.id = m_next_replacement_id++;
-      cached.replacement.revision = 1;
-    }
-    else
-    {
-      cached.replacement.revision++;
-    }
-    cached.replacement.vram_page_start_x = (done.key.page & 15u) * VRAM_PAGE_WIDTH;
-    cached.replacement.vram_page_start_y = (done.key.page >> 4) * VRAM_PAGE_HEIGHT;
-    cached.replacement.source_width = TEXPAGE_NATIVE_WIDTH;
-    cached.replacement.source_height = TEXPAGE_NATIVE_HEIGHT;
-    cached.replacement.scale_x = done.scale_x;
-    cached.replacement.scale_y = done.scale_y;
-    cached.size_bytes = static_cast<size_t>(cached.replacement.image->GetWidth()) *
-                        static_cast<size_t>(cached.replacement.image->GetHeight()) * sizeof(uint32_t);
-    m_page_cache_bytes += cached.size_bytes;
-    EvictPageReplacementsForBudget(0);
+    InstallComposedPage(cached, done);
+    EvictPageReplacementsForBudget();
   }
+}
+
+void TextureReplacements::InstallComposedPage(CachedPage& cached, CompletedCompose& done)
+{
+  cached.page_hash = done.page_hash;
+  cached.palette_hash = done.palette_hash;
+  cached.incomplete = done.textures_missing;
+  cached.load_generation = done.load_generation;
+
+  m_page_cache_bytes -= cached.size_bytes;
+  cached.size_bytes = 0;
+  cached.replacement.image = std::move(done.image);
+  if (!cached.replacement.image)
+  {
+    cached.replacement.id = 0;
+    return;
+  }
+
+  if (cached.replacement.id == 0)
+  {
+    cached.replacement.id = m_next_replacement_id++;
+    cached.replacement.revision = 1;
+  }
+  else
+  {
+    cached.replacement.revision++;
+  }
+  cached.replacement.vram_page_start_x = (done.key.page & 15u) * VRAM_PAGE_WIDTH;
+  cached.replacement.vram_page_start_y = (done.key.page >> 4) * VRAM_PAGE_HEIGHT;
+  // In expanded texel space a page is 256x256 for every mode.
+  cached.replacement.source_width = TEXPAGE_NATIVE_WIDTH;
+  cached.replacement.source_height = TEXPAGE_NATIVE_HEIGHT;
+  cached.replacement.scale_x = done.scale_x;
+  cached.replacement.scale_y = done.scale_y;
+  cached.size_bytes = static_cast<size_t>(cached.replacement.image->GetWidth()) *
+                      static_cast<size_t>(cached.replacement.image->GetHeight()) * sizeof(uint32_t);
+  m_page_cache_bytes += cached.size_bytes;
 }
 
 void TextureReplacements::PreloadTextures()
@@ -984,8 +1032,11 @@ void TextureReplacements::PreloadTextures()
   Common::Timer::Value last_update_time = Common::Timer::GetValue();
   uint32_t num_textures_loaded = 0;
   uint32_t total_textures = static_cast<uint32_t>(m_vram_write_replacements.size());
-  for (const auto& entries : m_texpage_replacements)
-    total_textures += static_cast<uint32_t>(entries.size());
+  for (const auto* replacements : {&m_texpage_replacements, &m_texupload_replacements})
+  {
+    for (const auto& entries : *replacements)
+      total_textures += static_cast<uint32_t>(entries.size());
+  }
 
 #define UPDATE_PROGRESS()                                                                                              \
   if ((Common::Timer::GetValue() - last_update_time) >= update_interval)                                              \
@@ -995,37 +1046,45 @@ void TextureReplacements::PreloadTextures()
     last_update_time = Common::Timer::GetValue();                                                                     \
   }
 
+  // Returns false once the cache is full: another image would only push out one loaded before it.
   const auto preload_one = [this](const std::string& filename) {
     if (m_texture_cache.find(filename) != m_texture_cache.end())
-      return;
+      return true;
 
     Common::RGBA8Image image;
     if (!Common::LoadImageFromFile(&image, filename.c_str()))
     {
       Log_ErrorPrintf("Failed to load '%s'", filename.c_str());
-      return;
+      return true;
     }
 
-    Log_InfoPrintf("Loaded '%s': %ux%u", filename.c_str(), image.GetWidth(), image.GetHeight());
+    const size_t image_bytes = static_cast<size_t>(image.GetWidth()) * image.GetHeight() * 4;
+    if (m_texture_cache_bytes + image_bytes > TEXTURE_CACHE_BUDGET_BYTES)
+      return false;
+
     InsertDecodedTexture(filename, std::move(image));
+    return true;
   };
 
   for (const auto& it : m_vram_write_replacements)
   {
     UPDATE_PROGRESS();
-
-    preload_one(it.second);
+    if (!preload_one(it.second))
+      return;
     num_textures_loaded++;
   }
 
-  for (const auto& entries : m_texpage_replacements)
+  for (const auto* replacements : {&m_texpage_replacements, &m_texupload_replacements})
   {
-    for (const TexturePageReplacementEntry& entry : entries)
+    for (const auto& entries : *replacements)
     {
-      UPDATE_PROGRESS();
-
-      preload_one(entry.filename);
-      num_textures_loaded++;
+      for (const TexturePageReplacementEntry& entry : entries)
+      {
+        UPDATE_PROGRESS();
+        if (!preload_one(entry.filename))
+          return;
+        num_textures_loaded++;
+      }
     }
   }
 
@@ -1441,10 +1500,10 @@ uint64_t TextureReplacements::HashPalette(uint32_t palette_x, uint32_t palette_y
   return XXH3_64bits(base, sizeof(uint16_t) * 256);
 }
 
-uint64_t TextureReplacements::HashPartialPalette(uint32_t palette_x, uint32_t palette_y, uint32_t min, uint32_t max) const
+uint64_t TextureReplacements::HashPartialPalette(uint32_t palette_x, uint32_t palette_y, uint32_t first,
+                                                 uint32_t count) const
 {
-  const uint32_t size = max - min + 1;
-  return XXH3_64bits(GetPalettePointer(palette_x, palette_y), sizeof(uint16_t) * size);
+  return XXH3_64bits(GetPalettePointer(palette_x, palette_y) + first, sizeof(uint16_t) * count);
 }
 
 uint64_t TextureReplacements::HashRect(uint32_t left, uint32_t top, uint32_t width, uint32_t height) const
@@ -1477,8 +1536,13 @@ bool TextureReplacements::IsMatchingReplacementPalette(uint64_t full_palette_has
   if ((palette_x + name.pal_max) >= VRAM_WIDTH)
     return false;
 
-  const uint64_t partial_hash = HashPartialPalette(palette_x, palette_y, name.pal_min, name.pal_max);
-  return (partial_hash == name.pal_hash);
+  if (name.pal_max < name.pal_min)
+    return false;
+
+  // Older packs have the hash of as many entries, but from the first one of the palette.
+  const uint32_t count = name.pal_max - name.pal_min + 1u;
+  return HashPartialPalette(palette_x, palette_y, name.pal_min, count) == name.pal_hash ||
+         (name.pal_min != 0 && HashPartialPalette(palette_x, palette_y, 0, count) == name.pal_hash);
 }
 
 void TextureReplacements::FindTexturePageMatches(std::vector<ReplacementMatch>& matches, uint32_t page,
@@ -1495,8 +1559,23 @@ void TextureReplacements::FindTexturePageMatches(std::vector<ReplacementMatch>& 
   const uint32_t page_start_y = (page >> 4) * VRAM_PAGE_HEIGHT;
   const uint32_t shift = GetTextureModeShift(mode);
 
-  for (const TexturePageReplacementEntry& entry : entries)
+  // Those with the hash of this palette, and those which have to be compared one by one, in the order they were found:
+  // a later one is drawn over an earlier one.
+  const TexturePageIndex& index = m_texpage_index[static_cast<uint8_t>(mode) & 3u];
+  const std::vector<uint32_t>* same_palette = nullptr;
+  if (const auto it = index.by_palette.find(full_palette_hash); has_palette && it != index.by_palette.end())
+    same_palette = &it->second;
+  std::vector<uint32_t> candidates;
+  candidates.reserve(index.others.size() + (same_palette ? same_palette->size() : 0));
+  if (same_palette)
+    std::merge(index.others.begin(), index.others.end(), same_palette->begin(), same_palette->end(),
+               std::back_inserter(candidates));
+  else
+    candidates = index.others;
+
+  for (const uint32_t candidate : candidates)
   {
+    const TexturePageReplacementEntry& entry = entries[candidate];
     const TexturePageReplacementName& name = entry.name;
 
     if (has_palette && !IsMatchingReplacementPalette(full_palette_hash, mode, palette_x, palette_y, name))
@@ -1570,7 +1649,9 @@ void TextureReplacements::FindTexuploadMatches(std::vector<ReplacementMatch>& ma
   const uint32_t page_word_width = VRAM_PAGE_WIDTH << (static_cast<uint8_t>(mode) & 3u);
   const uint32_t shift = GetTextureModeShift(mode);
 
-  for (const auto& [key, write] : m_vram_writes)
+  // From the oldest to the newest, which is drawn over the others.
+  const auto& index = m_texupload_index[static_cast<uint8_t>(mode) & 3u];
+  for (const VRAMWriteRecord& write : m_vram_writes)
   {
     // Only writes that overlap the page can contribute pixels to it. The hash
     // covers the whole write rect, exactly like the dumped filename does.
@@ -1588,12 +1669,14 @@ void TextureReplacements::FindTexuploadMatches(std::vector<ReplacementMatch>& ma
     const uint64_t write_hash =
       GetCachedRectHash(write_revision, write.x, write.y, write.width, write.height);
 
-    for (const TexturePageReplacementEntry& entry : entries)
-    {
-      const TexturePageReplacementName& name = entry.name;
-      if (name.src_hash != write_hash)
-        continue;
+    const auto same_content = index.find(write_hash);
+    if (same_content == index.end())
+      continue;
 
+    for (const uint32_t entry_index : same_content->second)
+    {
+      const TexturePageReplacementEntry& entry = entries[entry_index];
+      const TexturePageReplacementName& name = entry.name;
       if (has_palette && !IsMatchingReplacementPalette(full_palette_hash, mode, palette_x, palette_y, name))
         continue;
 
@@ -1604,8 +1687,8 @@ void TextureReplacements::FindTexuploadMatches(std::vector<ReplacementMatch>& ma
       // Place the replacement in page texel space. The write rect's top-left
       // maps to the name's (0,0); X offsets are in words -> texels.
       const int64_t dst_x = static_cast<int64_t>(name.offset_x) +
-                            (static_cast<int64_t>(write.x - page_start_x) << shift);
-      const int64_t dst_y = static_cast<int64_t>(name.offset_y) + static_cast<int64_t>(write.y - page_start_y);
+                            ((static_cast<int64_t>(write.x) - static_cast<int64_t>(page_start_x)) * (int64_t(1) << shift));
+      const int64_t dst_y = static_cast<int64_t>(name.offset_y) + static_cast<int64_t>(write.y) - static_cast<int64_t>(page_start_y);
       const int64_t dst_right = dst_x + name.width;
       const int64_t dst_bottom = dst_y + name.height;
       if (dst_right <= 0 || dst_bottom <= 0 || dst_x >= static_cast<int64_t>(TEXPAGE_NATIVE_WIDTH) ||
@@ -1647,20 +1730,6 @@ void TextureReplacements::FindTexuploadMatches(std::vector<ReplacementMatch>& ma
       matches.push_back(match);
     }
   }
-}
-
-void TextureReplacements::DecodePage(std::vector<uint32_t>& pixels, uint32_t page, GPUTextureMode mode,
-                                     uint32_t palette_x, uint32_t palette_y) const
-{
-  const uint16_t* palette = TextureModeHasPalette(mode) ? GetPalettePointer(palette_x, palette_y) : nullptr;
-  // Palette entries are read contiguously (a wrapped 8-bit palette
-  // runs into the next VRAM row); clamp to the end of VRAM so a malformed
-  // palette at the very last row can never read out of bounds.
-  const size_t palette_words =
-    TextureModeHasPalette(mode) ? ((static_cast<size_t>(VRAM_WIDTH) * VRAM_HEIGHT) -
-                                   ((static_cast<size_t>(palette_y) * VRAM_WIDTH) + palette_x)) :
-                                  0;
-  DecodeExpandedPage(pixels, mode, GetPagePointer(page), VRAM_WIDTH, palette, palette_words);
 }
 
 void TextureReplacements::DecodeExpandedPage(std::vector<uint32_t>& pixels, GPUTextureMode mode, const uint16_t* page_ptr,
@@ -1780,42 +1849,6 @@ static uint32_t SampleImageBilinear(const uint32_t* pixels, uint32_t width, uint
   return LerpRGBA8(LerpRGBA8(p00, p10, tx), LerpRGBA8(p01, p11, tx), ty);
 }
 
-
-std::shared_ptr<Common::RGBA8Image> TextureReplacements::ComposePage(const std::vector<ReplacementMatch>& matches,
-                                                                     uint32_t page, GPUTextureMode mode,
-                                                                     uint32_t palette_x, uint32_t palette_y,
-                                                                     float* out_scale_x, float* out_scale_y)
-{
-  // Resolve the replacement images on this thread; the compose worker only
-  // ever touches its own snapshot and reference-counted images.
-  std::vector<ResolvedMatch> resolved;
-  resolved.reserve(matches.size());
-  for (const ReplacementMatch& match : matches)
-  {
-    const std::shared_ptr<TextureReplacementTexture> image = AcquireTexture(match.entry->filename);
-    if (!image || image->GetWidth() == 0 || image->GetHeight() == 0)
-      continue;
-
-    ResolvedMatch out;
-    out.image = image;
-    out.semitransparent = match.entry->name.IsSemitransparent();
-    out.scale_x = match.scale_x;
-    out.scale_y = match.scale_y;
-    out.dst_x = match.dst_x;
-    out.dst_y = match.dst_y;
-    out.dst_width = match.dst_width;
-    out.dst_height = match.dst_height;
-    out.src_x = match.src_x;
-    out.src_y = match.src_y;
-    out.src_width = match.src_width;
-    out.src_height = match.src_height;
-    resolved.push_back(std::move(out));
-  }
-
-  std::vector<uint32_t> base_pixels;
-  DecodePage(base_pixels, page, mode, palette_x, palette_y);
-  return ComposePageImage(resolved, base_pixels, m_max_texture_size, m_resolution_scale, out_scale_x, out_scale_y);
-}
 
 std::shared_ptr<Common::RGBA8Image> TextureReplacements::ComposePageImage(const std::vector<ResolvedMatch>& matches,
                                                                           const std::vector<uint32_t>& base_pixels,
@@ -2037,25 +2070,87 @@ std::shared_ptr<Common::RGBA8Image> TextureReplacements::ComposePageImage(const 
   return image;
 }
 
-void TextureReplacements::EvictPageReplacementsForBudget(size_t incoming_bytes)
+void TextureReplacements::EvictPageReplacementsForBudget()
 {
-  while ((m_page_cache_bytes + incoming_bytes) > TEXTURE_PAGE_CACHE_BUDGET_BYTES && !m_page_cache.empty())
+  while (m_page_cache_bytes > TEXTURE_PAGE_CACHE_BUDGET_BYTES)
   {
-    auto oldest = m_page_cache.begin();
-    for (auto it = std::next(m_page_cache.begin()); it != m_page_cache.end(); ++it)
+    auto oldest = m_page_cache.end();
+    for (auto it = m_page_cache.begin(); it != m_page_cache.end(); ++it)
     {
-      if (it->second.last_used < oldest->second.last_used)
+      if (it->second.size_bytes != 0 && (oldest == m_page_cache.end() || it->second.last_used < oldest->second.last_used))
         oldest = it;
     }
+    if (oldest == m_page_cache.end())
+      return;
 
     m_page_cache_bytes -= oldest->second.size_bytes;
     m_page_cache.erase(oldest);
   }
 }
 
+void TextureReplacements::ForgetOldPages()
+{
+  // Every palette a page was drawn with has an entry, also when there is no replacement for it, and a game that
+  // animates palettes makes new ones without end. Half of them go at once, so that this is rarely done.
+  std::vector<uint64_t> ages;
+  ages.reserve(m_page_cache.size());
+  for (const auto& [key, cached] : m_page_cache)
+    ages.push_back(cached.last_used);
+  const auto middle = ages.begin() + static_cast<ptrdiff_t>(ages.size() / 2);
+  std::nth_element(ages.begin(), middle, ages.end());
+  const uint64_t oldest_kept = *middle;
+  for (auto it = m_page_cache.begin(); it != m_page_cache.end();)
+  {
+    if (it->second.last_used >= oldest_kept)
+    {
+      ++it;
+      continue;
+    }
+    m_page_cache_bytes -= it->second.size_bytes;
+    it = m_page_cache.erase(it);
+  }
+}
+
 void TextureReplacements::BeginFrame()
 {
   m_composes_remaining = MAX_COMPOSES_PER_FRAME;
+
+  // A page waits for its images without asking for them again.
+  if (!m_texture_load_pending.empty())
+    DrainLoadedTextures();
+}
+
+void TextureReplacements::OnReplacementsUploaded(const std::vector<std::pair<uint64_t, uint64_t>>& uploaded)
+{
+  if (uploaded.empty())
+    return;
+
+  for (auto& [key, cached] : m_page_cache)
+  {
+    if (cached.size_bytes == 0)
+      continue;
+
+    const std::pair<uint64_t, uint64_t> current(cached.replacement.id, cached.replacement.revision);
+    if (std::find(uploaded.begin(), uploaded.end(), current) == uploaded.end())
+      continue;
+
+    m_page_cache_bytes -= cached.size_bytes;
+    cached.size_bytes = 0;
+    cached.replacement.image.reset();
+  }
+}
+
+void TextureReplacements::RequestReplacementImage(uint64_t id)
+{
+  for (auto& [key, cached] : m_page_cache)
+  {
+    if (cached.replacement.id != id)
+      continue;
+
+    if (cached.in_flight_serial == 0)
+      cached.pending_rebuild = true;
+    return;
+  }
 }
 
 const TexturePageReplacement* TextureReplacements::GetTexturePageReplacement(GPUTextureMode mode, uint32_t texture_page_x,
@@ -2065,7 +2160,7 @@ const TexturePageReplacement* TextureReplacements::GetTexturePageReplacement(GPU
   // Install anything the compose worker finished since the last lookup.
   DrainComposedPages();
 
-  if (!m_vram || m_game_id.empty() || texture_page_x >= VRAM_WIDTH || texture_page_y >= VRAM_HEIGHT ||
+  if (!m_vram || texture_page_x >= VRAM_WIDTH || texture_page_y >= VRAM_HEIGHT ||
       palette_x >= VRAM_WIDTH || palette_y >= VRAM_HEIGHT)
   {
     return nullptr;
@@ -2119,139 +2214,25 @@ const TexturePageReplacement* TextureReplacements::GetTexturePageReplacement(GPU
   // stable for animated pages, so changing content never re-flushes or
   // flickers between the native and replaced paths.
   const PageCacheKey key = {page, mode_index, full_palette_hash};
+  // Images that arrive while the page is put together are not in it, so this is taken before looking for them.
+  const uint64_t load_generation = m_texture_load_generation;
   auto it = m_page_cache.find(key);
-  if (it != m_page_cache.end())
+  if (it == m_page_cache.end())
   {
-    CachedPage& cached = it->second;
-    cached.last_used = ++m_page_cache_used_counter;
-    const uint64_t texture_generation = m_texture_load_generation.load(std::memory_order_relaxed);
-    const bool waiting_for_textures = cached.incomplete && cached.load_generation != texture_generation;
-    if (cached.page_hash == page_hash && cached.palette_hash == full_palette_hash && !waiting_for_textures &&
-        !cached.pending_rebuild)
-    {
-      return (cached.replacement.id != 0) ? &cached.replacement : nullptr;
-    }
+    if (m_page_cache.size() >= MAX_CACHED_PAGES)
+      ForgetOldPages();
+    it = m_page_cache.emplace(key, CachedPage{}).first;
+    it->second.pending_rebuild = true;
+  }
 
-    // A worker rebuild may already be producing the next image for this page.
-    if (cached.in_flight_serial != 0)
-      return (cached.replacement.id != 0) ? &cached.replacement : nullptr;
-
-    // Content changed since the cached composition, or a replacement texture
-    // that was still decoding on the worker has arrived; rebuild in place.
-    m_texture_pending_hit = false;
-    std::vector<ReplacementMatch> matches;
-    FindTexturePageMatches(matches, page, canonical_mode, palette_x, palette_y, page_hash, full_palette_hash,
-                           page_revision);
-    FindTexuploadMatches(matches, page, canonical_mode, palette_x, palette_y, full_palette_hash);
-
-    if (matches.empty())
-    {
-      const size_t old_size = cached.size_bytes;
-      cached.page_hash = page_hash;
-      cached.palette_hash = full_palette_hash;
-      cached.size_bytes = 0;
-      cached.pending_rebuild = false;
-      cached.replacement.image.reset();
-      cached.replacement.id = 0;
-      cached.incomplete = false;
-      cached.load_generation = texture_generation;
-      m_page_cache_bytes -= old_size;
-      return nullptr;
-    }
-
-    // Offload the composition to the worker. The frame thread only snapshots
-    // the page and queues; the entry keeps serving its previous composite.
-    ComposeJob job;
-    const uint64_t compose_serial = m_next_compose_serial++;
-    if (BuildComposeJob(key, page_hash, full_palette_hash, mode_index, page, palette_x, palette_y, matches, &job))
-    {
-      job.serial = compose_serial;
-      if (TryQueueCompose(std::move(job)))
-      {
-        cached.in_flight_serial = compose_serial;
-        cached.pending_rebuild = false;
-        return (cached.replacement.id != 0) ? &cached.replacement : nullptr;
-      }
-    }
-    else
-    {
-      // Every matched image is still decoding; retry once one arrives.
-      cached.pending_rebuild = false;
-      cached.incomplete = true;
-      cached.load_generation = m_texture_load_generation.load(std::memory_order_relaxed);
-      return (cached.replacement.id != 0) ? &cached.replacement : nullptr;
-    }
-
-    // The worker queue is saturated; fall back to an in-place compose, subject
-    // to the per-frame budget so a burst cannot stall the frame.
-    if (m_composes_remaining == 0)
-    {
-      cached.pending_rebuild = true;
-      return (cached.replacement.id != 0) ? &cached.replacement : nullptr;
-    }
-
-    const size_t old_size = cached.size_bytes;
-    cached.page_hash = page_hash;
-    cached.palette_hash = full_palette_hash;
-    cached.size_bytes = 0;
-    cached.pending_rebuild = false;
-
-    if (matches.empty())
-    {
-      cached.replacement.image.reset();
-      cached.replacement.id = 0;
-      cached.incomplete = false;
-      cached.load_generation = texture_generation;
-      m_page_cache_bytes -= old_size;
-      return nullptr;
-    }
-
-    float scale_x = 1.0f;
-    float scale_y = 1.0f;
-    if (m_composes_remaining != 0)
-      m_composes_remaining--;
-    std::shared_ptr<Common::RGBA8Image> image =
-      ComposePage(matches, page, canonical_mode, palette_x, palette_y, &scale_x, &scale_y);
-    if (!image)
-    {
-      cached.replacement.image.reset();
-      cached.replacement.id = 0;
-      cached.incomplete = m_texture_pending_hit;
-      cached.load_generation = m_texture_load_generation.load(std::memory_order_relaxed);
-      m_page_cache_bytes -= old_size;
-      return nullptr;
-    }
-
-    cached.incomplete = m_texture_pending_hit;
-    cached.load_generation = m_texture_load_generation.load(std::memory_order_relaxed);
-    cached.replacement.image = std::move(image);
-    if (cached.replacement.id == 0)
-    {
-      cached.replacement.id = m_next_replacement_id++;
-      cached.replacement.revision = 1;
-    }
-    else
-    {
-      cached.replacement.revision++;
-    }
-    cached.replacement.vram_page_start_x = (page & 15u) * VRAM_PAGE_WIDTH;
-    cached.replacement.vram_page_start_y = (page >> 4) * VRAM_PAGE_HEIGHT;
-    cached.replacement.source_width = TEXPAGE_NATIVE_WIDTH;
-    cached.replacement.source_height = TEXPAGE_NATIVE_HEIGHT;
-    cached.replacement.scale_x = scale_x;
-    cached.replacement.scale_y = scale_y;
-    cached.size_bytes = static_cast<size_t>(cached.replacement.image->GetWidth()) *
-                        static_cast<size_t>(cached.replacement.image->GetHeight()) * sizeof(uint32_t);
-    const size_t new_size = cached.size_bytes;
-    m_page_cache_bytes -= old_size;
-
-    EvictPageReplacementsForBudget(new_size);
-    it = m_page_cache.find(key);
-    if (it == m_page_cache.end())
-      return nullptr;
-
-    m_page_cache_bytes += new_size;
-    return &it->second.replacement;
+  CachedPage& cached = it->second;
+  cached.last_used = ++m_page_cache_used_counter;
+  const auto current = [&cached]() { return (cached.replacement.id != 0) ? &cached.replacement : nullptr; };
+  const bool images_arrived = cached.incomplete && cached.load_generation != load_generation;
+  if (cached.in_flight_serial != 0 || (cached.page_hash == page_hash && cached.palette_hash == full_palette_hash &&
+                                       !images_arrived && !cached.pending_rebuild))
+  {
+    return current();
   }
 
   m_texture_pending_hit = false;
@@ -2260,64 +2241,47 @@ const TexturePageReplacement* TextureReplacements::GetTexturePageReplacement(GPU
                          page_revision);
   FindTexuploadMatches(matches, page, canonical_mode, palette_x, palette_y, full_palette_hash);
 
-  CachedPage cached;
-  cached.last_used = ++m_page_cache_used_counter;
-  cached.replacement.id = 0;
-  cached.page_hash = page_hash;
-  cached.palette_hash = full_palette_hash;
-  cached.incomplete = m_texture_pending_hit;
-  cached.load_generation = m_texture_load_generation.load(std::memory_order_relaxed);
-
-  if (!matches.empty())
+  ComposeJob job;
+  job.load_generation = load_generation;
+  if (matches.empty() ||
+      !BuildComposeJob(key, page_hash, full_palette_hash, mode_index, page, palette_x, palette_y, matches, &job))
   {
-    ComposeJob job;
-    const uint64_t compose_serial = m_next_compose_serial++;
-    if (BuildComposeJob(key, page_hash, full_palette_hash, mode_index, page, palette_x, palette_y, matches, &job))
-    {
-      job.serial = compose_serial;
-      if (TryQueueCompose(std::move(job)))
-      {
-        cached.in_flight_serial = compose_serial;
-      }
-      else if (m_composes_remaining != 0)
-      {
-        // Worker queue is saturated; compose here while the budget allows.
-        m_composes_remaining--;
-        float scale_x = 1.0f;
-        float scale_y = 1.0f;
-        std::shared_ptr<Common::RGBA8Image> image =
-          ComposePage(matches, page, canonical_mode, palette_x, palette_y, &scale_x, &scale_y);
-        if (image)
-        {
-          cached.replacement.image = std::move(image);
-          cached.replacement.id = m_next_replacement_id++;
-          cached.replacement.revision = 1;
-          cached.replacement.vram_page_start_x = (page & 15u) * VRAM_PAGE_WIDTH;
-          cached.replacement.vram_page_start_y = (page >> 4) * VRAM_PAGE_HEIGHT;
-          // In expanded texel space a page is 256x256 for every mode.
-          cached.replacement.source_width = TEXPAGE_NATIVE_WIDTH;
-          cached.replacement.source_height = TEXPAGE_NATIVE_HEIGHT;
-          cached.replacement.scale_x = scale_x;
-          cached.replacement.scale_y = scale_y;
-          cached.size_bytes = static_cast<size_t>(cached.replacement.image->GetWidth()) *
-                              static_cast<size_t>(cached.replacement.image->GetHeight()) * sizeof(uint32_t);
-        }
-      }
-      else
-      {
-        cached.pending_rebuild = true;
-      }
-    }
-    else
-    {
-      // Every matched image is still decoding; rebuild once one arrives.
-      cached.incomplete = true;
-      cached.load_generation = m_texture_load_generation.load(std::memory_order_relaxed);
-    }
+    // Nothing to show, or nothing yet.
+    CompletedCompose nothing;
+    nothing.key = key;
+    nothing.page_hash = page_hash;
+    nothing.palette_hash = full_palette_hash;
+    nothing.load_generation = load_generation;
+    nothing.textures_missing = m_texture_pending_hit;
+    InstallComposedPage(cached, nothing);
+    cached.pending_rebuild = false;
+    return nullptr;
   }
 
-  EvictPageReplacementsForBudget(cached.size_bytes);
-  it = m_page_cache.emplace(key, std::move(cached)).first;
-  m_page_cache_bytes += it->second.size_bytes;
-  return (it->second.replacement.id != 0) ? &it->second.replacement : nullptr;
+  // Offload the composition to the worker. The frame thread only snapshots the page and queues; the entry keeps
+  // serving its previous composite.
+  job.serial = m_next_compose_serial++;
+  const uint64_t serial = job.serial;
+  if (TryQueueCompose(job))
+  {
+    cached.in_flight_serial = serial;
+    cached.pending_rebuild = false;
+    return current();
+  }
+
+  // The worker queue is saturated; fall back to an in-place compose, subject to the per-frame budget so a burst cannot
+  // stall the frame.
+  if (m_composes_remaining == 0)
+  {
+    cached.pending_rebuild = true;
+    return current();
+  }
+
+  m_composes_remaining--;
+  CompletedCompose done = RunComposeJob(job);
+  InstallComposedPage(cached, done);
+  cached.pending_rebuild = false;
+  EvictPageReplacementsForBudget();
+  it = m_page_cache.find(key);
+  return (it != m_page_cache.end() && it->second.replacement.id != 0) ? &it->second.replacement : nullptr;
 }

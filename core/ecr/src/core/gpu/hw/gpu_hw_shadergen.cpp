@@ -204,8 +204,8 @@ std::string GPU_HW_ShaderGen::GenerateBatchVertexShader(bool textured)
 {
   // Offset the vertex position by 0.5 to ensure correct interpolation of texture coordinates
   // at 1x resolution scale. This doesn't work at >1x, we adjust the texture coordinates before
-  // uploading there instead.
-  float vertex_offset = (RESOLUTION_SCALE == 1u) ? 0.5 : 0.0;
+  // uploading there instead. With several samples in a pixel it would blend every edge.
+  float vertex_offset = (RESOLUTION_SCALE == 1u && MULTISAMPLES == 1u) ? 0.5 : 0.0;
 
   // 0..+1023 -> -1..1
   float pos_x = ((a_pos.x + vertex_offset) / 512.0) - 1.0;
@@ -225,14 +225,9 @@ std::string GPU_HW_ShaderGen::GenerateBatchVertexShader(bool textured)
   pos_z = (pos_z * 2.0) - 1.0;
 #endif
 
-  // NDC space Y flip in Vulkan.
-#if API_VULKAN
-  pos_y = -pos_y;
-#endif
-
   v_pos = float4(pos_x * pos_w, pos_y * pos_w, pos_z * pos_w, pos_w);
 
-#if API_OPENGL || API_OPENGL_ES || API_VULKAN
+#if API_OPENGL || API_OPENGL_ES
   // Smooth interpolation divides attributes by clip W. Preweight affine
   // attributes by W and divide by the matching interpolated W in the FS.
   // The unused color alpha carries W with the same sample/centroid qualifier.
@@ -243,7 +238,7 @@ std::string GPU_HW_ShaderGen::GenerateBatchVertexShader(bool textured)
   #if TEXTURED
     v_tex0 = float2(float((a_texcoord & 0xFFFFu) * RESOLUTION_SCALE),
                     float((a_texcoord >> 16) * RESOLUTION_SCALE));
-    #if API_OPENGL || API_OPENGL_ES || API_VULKAN
+    #if API_OPENGL || API_OPENGL_ES
       v_tex0 *= ((u_pgxp_interpolation & 1u) != 0u) ? 1.0 : pos_w;
     #endif
 
@@ -917,7 +912,7 @@ uint2 FloatToIntegerCoords(float2 coords)
 {
   // With the vertex offset applied at 1x resolution scale, we want to round the texture coordinates.
   // Floor them otherwise, as it currently breaks when upscaling as the vertex offset is not applied.
-  return uint2((RESOLUTION_SCALE == 1u) ? roundEven(coords) : floor(coords));
+  return uint2((RESOLUTION_SCALE == 1u && MULTISAMPLES == 1u) ? roundEven(coords) : floor(coords));
 }
 
 // Loads a VRAM texel using exact integer coordinates (texelFetch / Load) at
@@ -1059,7 +1054,7 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
 
   ss << R"(
 {
-#if API_OPENGL || API_OPENGL_ES || API_VULKAN
+#if API_OPENGL || API_OPENGL_ES
   float affine_scale = 1.0 / v_col0.a;
   float color_scale = ((u_pgxp_interpolation & 2u) != 0u) ? 1.0 : affine_scale;
   uint3 vertcol = uint3((v_col0.rgb * color_scale) * float3(255.0, 255.0, 255.0));
@@ -1091,7 +1086,7 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
     // We can't currently use upscaled coordinate for palettes because of how they're packed.
     // Not that it would be any benefit anyway, render-to-texture effects don't use palettes.
     float2 coords = v_tex0;
-    #if API_OPENGL || API_OPENGL_ES || API_VULKAN
+    #if API_OPENGL || API_OPENGL_ES
       coords *= ((u_pgxp_interpolation & 1u) != 0u) ? 1.0 : affine_scale;
     #endif
     #if PALETTE

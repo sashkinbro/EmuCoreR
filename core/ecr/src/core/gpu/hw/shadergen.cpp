@@ -140,11 +140,6 @@ void ShaderGen::WriteHeader(std::stringstream& ss)
 
   DefineMacro(ss, "API_OPENGL", m_render_api == HostDisplay::RenderAPI::OpenGL);
   DefineMacro(ss, "API_OPENGL_ES", m_render_api == HostDisplay::RenderAPI::OpenGLES);
-  // Always 0. The source text is the key of the shader cache, so without these lines (and the API_VULKAN tests in the
-  // shaders) every cached program would be compiled again; drop them when SHADER_CACHE_VERSION changes anyway.
-  DefineMacro(ss, "API_D3D11", false);
-  DefineMacro(ss, "API_D3D12", false);
-  DefineMacro(ss, "API_VULKAN", false);
 
   if (m_render_api == HostDisplay::RenderAPI::OpenGLES)
   {
@@ -411,7 +406,7 @@ std::string ShaderGen::GenerateScreenQuadVertexShader()
 {
   v_tex0 = float2(float((v_id << 1) & 2u), float(v_id & 2u));
   v_pos = float4(v_tex0 * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);
-  #if API_OPENGL || API_OPENGL_ES || API_VULKAN
+  #if API_OPENGL || API_OPENGL_ES
     v_pos.y = -v_pos.y;
   #endif
 }
