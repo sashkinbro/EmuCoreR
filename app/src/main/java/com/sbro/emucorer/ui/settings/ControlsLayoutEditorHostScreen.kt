@@ -139,8 +139,7 @@ fun ControlsLayoutEditorHostScreen(
             }
         } else {
             withContext(Dispatchers.IO) {
-                val existing = repository.get(normalizedGamePath)
-                repository.save(
+                repository.update(normalizedGamePath) { existing ->
                     existing
                         .withTouchControlsLayout(
                             gameKey = normalizedGamePath,
@@ -154,7 +153,7 @@ fun ControlsLayoutEditorHostScreen(
                             gameSerial = gameSerial,
                             library = customControls
                         )
-                )
+                }
             }
             persistedCustomControls = customControls
         }
@@ -331,12 +330,14 @@ fun ControlsLayoutEditorHostScreen(
                             withContext(Dispatchers.IO) {
                                 // Reset to the built-in defaults for this game; dropping the
                                 // override would silently inherit the customized global layout.
-                                repository.get(normalizedGamePath).withTouchControlsLayout(
-                                    gameKey = normalizedGamePath,
-                                    gameTitle = resolvedGameTitle,
-                                    gameSerial = gameSerial,
-                                    layout = TouchControlsLayoutProfile()
-                                ).let(repository::save)
+                                repository.update(normalizedGamePath) { existing ->
+                                    existing.withTouchControlsLayout(
+                                        gameKey = normalizedGamePath,
+                                        gameTitle = resolvedGameTitle,
+                                        gameSerial = gameSerial,
+                                        layout = TouchControlsLayoutProfile()
+                                    )
+                                }
                             }
                         }
                         loadState()

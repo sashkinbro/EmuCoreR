@@ -217,18 +217,17 @@ fun PerGameSettingsManagerScreen(
     suspend fun persistDraft(draft: PerGameSettings): List<PerGameSettings> {
         return profileMutationMutex.withLock {
             withContext(Dispatchers.IO) {
-                val currentLayout = repository.get(draft.gameKey)?.touchControlsLayout
                 // Interface options stay sparse: only values that differ from the app settings
                 // belong to the game, so the rest keeps following later global changes.
                 val interfaceOverrides = draft.interfaceSettings
                     ?.overridesComparedWith(preferences.readInterfaceSettings())
-                repository.save(
+                repository.update(draft.gameKey) { existing ->
                     draft.copy(
-                        touchControlsLayout = currentLayout,
+                        touchControlsLayout = existing?.touchControlsLayout,
                         interfaceSettings = interfaceOverrides,
                         providedKeys = null
                     )
-                )
+                }
                 repository.getAll()
             }
         }
