@@ -2,6 +2,7 @@ package com.sbro.emucorer.ui.profile
 
 import android.app.Activity
 import android.app.Application
+import android.util.Log
 import com.google.firebase.firestore.DocumentSnapshot
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,10 +21,18 @@ import com.sbro.emucorer.data.CloudEmulatorProfile
 import com.sbro.emucorer.data.CloudEmulatorSettingsRepository
 import com.sbro.emucorer.data.EmuAchievementRepository
 import com.sbro.emucorer.data.EmuAchievementState
+import com.sbro.emucorer.data.GameDeviceStat
+import com.sbro.emucorer.data.GameTopPeriod
 import com.sbro.emucorer.data.ProfileFeedEvent
 import com.sbro.emucorer.data.ProfileFriendship
 import com.sbro.emucorer.data.ProfileSocialRepository
+import com.sbro.emucorer.data.TopGameStat
+import com.sbro.emucorer.data.TopGamesRepository
+import com.sbro.emucorer.data.TopGamesSnapshot
+import com.sbro.emucorer.data.TopGamesSort
 import com.sbro.emucorer.data.ps1.Ps1CatalogRepository
+import com.sbro.emucorer.data.topGamesSorts
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -35,12 +44,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 
+/** The community top games tab. */
+data class TopGamesUiState(
+    val snapshot: TopGamesSnapshot = TopGamesSnapshot(GameTopPeriod.AllTime),
+    val sort: TopGamesSort = TopGamesSort.PlayTime,
+    val query: String = "",
+    val isLoading: Boolean = false,
+    val hasLoaded: Boolean = false,
+    val devices: TopGameDevices? = null
+)
+
+/** What the game of the open dialog is played on; [stats] is null while it loads. */
+data class TopGameDevices(val game: TopGameStat, val stats: List<GameDeviceStat>? = null)
+
 data class ProfileUiState(
     val account: PlayerAccount? = null,
     val profile: PlayerProfile? = null,
     val viewedProfile: PlayerProfile? = null,
     val games: List<PlayerGamePlayStat> = emptyList(),
     val leaderboard: List<PlayerLeaderboardEntry> = emptyList(),
+    val topGames: TopGamesUiState = TopGamesUiState(),
     val searchResults: List<PlayerLeaderboardEntry> = emptyList(),
     val leaderboardSearchQuery: String = "",
     val rankInsights: PlayerRankInsights? = null,
@@ -77,6 +100,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
     private val repository = PlayerProfileRepository(application)
     private val proPurchaseManager = ProPurchaseManager.getInstance(application)
     private val catalogRepository = Ps1CatalogRepository(application)
+    private val topGamesRepository = TopGamesRepository(application)
     private val deviceRepository = ProfileDeviceRepository(application)
     private val cloudSettingsRepository = CloudEmulatorSettingsRepository(application)
     private val achievementRepository = EmuAchievementRepository(application)
@@ -86,6 +110,8 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
 
     private var profileJob: Job? = null
     private var viewedProfileJob: Job? = null
+    private var topGamesJob: Job? = null
+    private var topGameDevicesJob: Job? = null
     private var searchJob: Job? = null
     private var rankJob: Job? = null
     private var devicesJob: Job? = null
@@ -101,6 +127,8 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
             repository.observeAuthState().collect { account ->
                 profileJob?.cancel()
                 viewedProfileJob?.cancel()
+                topGamesJob?.cancel()
+                topGameDevicesJob?.cancel()
                 searchJob?.cancel()
                 rankJob?.cancel()
                 devicesJob?.cancel()
@@ -117,6 +145,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
                         viewedProfile = null,
                         games = emptyList(),
                         leaderboard = emptyList(),
+                        topGames = TopGamesUiState(),
                         searchResults = emptyList(),
                         leaderboardSearchQuery = "",
                         rankInsights = null,
@@ -216,9 +245,76 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         when (tabName) {
             "Achievements" -> if (!_uiState.value.hasLoadedAchievements) refreshAchievements()
             "Leaderboard" -> if (!_uiState.value.hasLoadedLeaderboard) refreshLeaderboard()
+            "TopGames" -> if (!_uiState.value.topGames.hasLoaded) loadTopGames()
             "Stats" -> if (!_uiState.value.hasLoadedActivity) loadActivity()
         }
     }
+
+    fun refreshTopGames() = loadTopGames(forceRefresh = true)
+
+    fun selectTopGamesPeriod(period: GameTopPeriod) {
+        if (_uiState.value.topGames.snapshot.period == period) return
+        updateTopGames {
+            it.copy(
+                snapshot = TopGamesSnapshot(period),
+                sort = it.sort.takeIf { sort -> sort in topGamesSorts(period) } ?: TopGamesSort.PlayTime
+            )
+        }
+        loadTopGames()
+    }
+
+    fun updateTopGamesSort(sort: TopGamesSort) = updateTopGames { it.copy(sort = sort) }
+
+    fun updateTopGamesQuery(query: String) = updateTopGames { it.copy(query = query.take(48)) }
+
+    private fun loadTopGames(forceRefresh: Boolean = false) {
+        topGamesJob?.cancel()
+        updateTopGames { it.copy(isLoading = true) }
+        topGamesJob = viewModelScope.launch {
+            try {
+                val snapshot = topGamesRepository.load(_uiState.value.topGames.snapshot.period, forceRefresh)
+                updateTopGames { it.copy(snapshot = snapshot, isLoading = false, hasLoaded = true) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("ProfileViewModel", "The top games are not loaded", error)
+                updateTopGames { it.copy(isLoading = false, hasLoaded = false) }
+                showError(R.string.profile_top_games_load_failed)
+            }
+        }
+    }
+
+    fun openTopGameDevices(game: TopGameStat) {
+        topGameDevicesJob?.cancel()
+        updateTopGames { it.copy(devices = TopGameDevices(game)) }
+        topGameDevicesJob = viewModelScope.launch {
+            try {
+                val stats = topGamesRepository.loadDevices(game)
+                updateTopGames { it.copy(devices = TopGameDevices(game, stats)) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("ProfileViewModel", "The devices of a game are not loaded", error)
+                updateTopGames { it.copy(devices = null) }
+                showError(R.string.profile_game_devices_load_failed)
+            }
+        }
+    }
+
+    fun closeTopGameDevices() {
+        topGameDevicesJob?.cancel()
+        updateTopGames { it.copy(devices = null) }
+    }
+
+    fun openTopGameDetails(game: TopGameStat, onOpen: (Long) -> Unit) {
+        game.catalogId?.let(onOpen) ?: openCatalogGame(game.serial, game.title, onOpen)
+    }
+
+    private fun updateTopGames(change: (TopGamesUiState) -> TopGamesUiState) =
+        _uiState.update { it.copy(topGames = change(it.topGames)) }
+
+    private fun showError(message: Int) =
+        _uiState.update { it.copy(errorMessage = getApplication<Application>().getString(message)) }
 
     fun setDevicePublic(deviceId: String, visible: Boolean) = runFeatureAction(
         successKey = if (visible) "profile_device_public" else "profile_device_private"
@@ -510,13 +606,15 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun openGameDetails(game: PlayerGamePlayStat, onOpen: (Long) -> Unit) {
+    fun openGameDetails(game: PlayerGamePlayStat, onOpen: (Long) -> Unit) = openCatalogGame(game.serial, game.title, onOpen)
+
+    private fun openCatalogGame(serial: String?, title: String, onOpen: (Long) -> Unit) {
         viewModelScope.launch {
             val catalogId = withContext(Dispatchers.IO) {
                 runCatching {
                     catalogRepository.findBestMatchId(
-                        serial = game.serial,
-                        title = game.title
+                        serial = serial,
+                        title = title
                     )
                 }.getOrNull()
             }
@@ -524,7 +622,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
                 onOpen(catalogId)
             } else {
                 _uiState.update {
-                    it.copy(errorMessage = getApplication<Application>().getString(R.string.profile_catalog_game_not_found, game.title))
+                    it.copy(errorMessage = getApplication<Application>().getString(R.string.profile_catalog_game_not_found, title))
                 }
             }
         }

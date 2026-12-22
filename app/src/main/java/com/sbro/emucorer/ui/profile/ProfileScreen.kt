@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Leaderboard
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
@@ -111,7 +112,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -153,7 +153,6 @@ import com.sbro.emucorer.ui.common.shimmer
 import com.sbro.emucorer.ui.common.tvGamepadFocusableCard
 import com.sbro.emucorer.ui.theme.ScreenHorizontalPadding
 import java.text.DateFormat
-import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -170,6 +169,7 @@ private enum class ProfileTab {
     Games,
     Achievements,
     Leaderboard,
+    TopGames,
     Stats
 }
 
@@ -283,6 +283,10 @@ fun ProfileScreen(
             onUnblock = viewModel::unblockPlayer,
             onDismiss = { showBlockedPlayers = false }
         )
+    }
+
+    uiState.topGames.devices?.let { devices ->
+        TopGameDevicesDialog(devices = devices, onDismiss = viewModel::closeTopGameDevices)
     }
 
     BackHandler(enabled = isViewingLeaderboardProfile) {
@@ -519,6 +523,17 @@ fun ProfileScreen(
                                     }
                                 }
                             }
+
+                            ProfileTab.TopGames -> topGamesTab(
+                                state = uiState.topGames,
+                                ownGames = uiState.games,
+                                onPeriodChange = viewModel::selectTopGamesPeriod,
+                                onQueryChange = viewModel::updateTopGamesQuery,
+                                onSortChange = viewModel::updateTopGamesSort,
+                                onRefresh = viewModel::refreshTopGames,
+                                onDevicesClick = viewModel::openTopGameDevices,
+                                onGameClick = { viewModel.openTopGameDetails(it, onOpenGameDetails) }
+                            )
 
                             ProfileTab.Stats -> {
                                 item {
@@ -3344,56 +3359,12 @@ private fun LeaderboardRow(
 }
 
 @Composable
-private fun TopGameMetaPill(icon: ImageVector, text: String) {
-    Surface(
-        shape = neonShape(999.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(15.dp)
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun TopGameTimeBadge(text: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = neonShape(999.dp),
-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
-}
-
-
-@Composable
-private fun SkeletonBlock(modifier: Modifier = Modifier) {
+internal fun SkeletonBlock(modifier: Modifier = Modifier) {
     Box(modifier = modifier.shimmer())
 }
 
 @Composable
-private fun RevealOnEnter(
+internal fun RevealOnEnter(
     revealKey: Any,
     content: @Composable () -> Unit
 ) {
@@ -3408,7 +3379,7 @@ private fun RevealOnEnter(
 }
 
 @Composable
-private fun EmptyProfileState(text: String) {
+internal fun EmptyProfileState(text: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = neonShape(18.dp),
@@ -3455,6 +3426,7 @@ private fun ProfileTab.titleRes(): Int = when (this) {
     ProfileTab.Games -> R.string.profile_tab_games
     ProfileTab.Achievements -> R.string.profile_tab_achievements
     ProfileTab.Leaderboard -> R.string.profile_tab_leaderboard
+    ProfileTab.TopGames -> R.string.profile_tab_top_games
     ProfileTab.Stats -> R.string.profile_tab_stats
 }
 
@@ -3463,6 +3435,7 @@ private fun ProfileTab.icon() = when (this) {
     ProfileTab.Games -> Icons.Rounded.SportsEsports
     ProfileTab.Achievements -> Icons.Rounded.EmojiEvents
     ProfileTab.Leaderboard -> Icons.Rounded.Leaderboard
+    ProfileTab.TopGames -> Icons.Rounded.LocalFireDepartment
     ProfileTab.Stats -> Icons.Rounded.BarChart
 }
 
@@ -3570,46 +3543,6 @@ private fun formatDuration(durationMs: Long): String {
         hours > 0L -> String.format(Locale.US, "%dh %02dm", hours, minutes)
         else -> String.format(Locale.US, "%dm", minutes)
     }
-}
-
-@Composable
-private fun formatTopDuration(durationMs: Long): String {
-    val totalMinutes = (durationMs / 60_000L).coerceAtLeast(0L)
-    val hours = totalMinutes / 60L
-    val minutes = totalMinutes % 60L
-    val locale = LocalConfiguration.current.locales[0]
-    return when {
-        hours >= COMPACT_NUMBER_THRESHOLD ->
-            stringResource(R.string.profile_duration_hours_compact_format, formatCompactCount(hours, locale))
-        hours >= 100L -> stringResource(R.string.profile_duration_hours_format, hours)
-        hours > 0L -> stringResource(R.string.profile_duration_hours_minutes_format, hours, minutes)
-        else -> stringResource(R.string.profile_duration_minutes_format, minutes)
-    }
-}
-
-private const val COMPACT_NUMBER_THRESHOLD = 10_000L
-
-private val integerFormats = HashMap<Locale, NumberFormat>()
-
-private fun integerFormat(locale: Locale): NumberFormat = synchronized(integerFormats) {
-    integerFormats.getOrPut(locale) { NumberFormat.getIntegerInstance(locale) }
-}
-
-private fun formatCompactCount(value: Long, locale: Locale): String {
-    if (value < COMPACT_NUMBER_THRESHOLD) {
-        return integerFormat(locale).format(value)
-    }
-    return if (value >= 1_000_000L) {
-        "${formatCompactDecimal(value / 1_000_000.0, locale)}M"
-    } else {
-        "${formatCompactDecimal(value / 1_000.0, locale)}K"
-    }
-}
-
-private fun formatCompactDecimal(value: Double, locale: Locale): String {
-    return String.format(locale, "%.1f", value)
-        .trimEnd('0')
-        .trimEnd('.', ',')
 }
 
 private fun formatDate(timestampMs: Long): String {

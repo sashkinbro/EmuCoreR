@@ -127,15 +127,21 @@ internal class EmulationPlayTime(
     private suspend fun uploadStored(force: Boolean) {
         val now = System.currentTimeMillis()
         val lastSync = maxOf(lastCloudSyncAtMs, cache.getLastCloudSyncAtMs())
-        if (!force && now - lastSync < CLOUD_SYNC_INTERVAL_MS) return
+        if (!force && (now - lastSync < CLOUD_SYNC_INTERVAL_MS || now < cache.getNextUploadAtMs())) return
         if (!profile.hasSignedInUser()) return
-        val entries = cache.drain()
-        if (entries.isEmpty()) return
-        if (runCatching { profile.recordPlayTimeBatch(entries) }.isSuccess) {
+        // The batch left from a failed upload, then what has been played since.
+        repeat(2) {
+            val batch = cache.beginUpload() ?: return
+            try {
+                profile.recordPlayTimeBatch(batch.entries, batch.id)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                cache.recordUploadFailure(now)
+                throw error
+            }
             lastCloudSyncAtMs = now
-            cache.setLastCloudSyncAtMs(now)
-        } else {
-            cache.restore(entries)
+            cache.completeUpload(batch.id, now)
         }
     }
 

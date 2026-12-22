@@ -8,6 +8,8 @@ import java.io.FileOutputStream
 import java.text.Normalizer
 import java.util.Locale
 
+data class Ps1CatalogMatch(val igdbId: Long, val name: String, val coverUrl: String?)
+
 class Ps1CatalogRepository(private val context: Context) {
 
     companion object {
@@ -162,6 +164,22 @@ class Ps1CatalogRepository(private val context: Context) {
 
         Log.w(TAG, "No catalog match for serial=$serial title=$title")
         return null
+    }
+
+    /** The catalog games with exactly these names, found in one pass over the catalog. */
+    fun matchTitles(titles: Collection<String>): Map<String, Ps1CatalogMatch> {
+        val wanted = titles.toSet().groupBy(::normalizeIdentityTitle).filterKeys { it.isNotBlank() }
+        if (wanted.isEmpty() || !ensureDatabaseReady()) return emptyMap()
+        val db = getDatabase() ?: return emptyMap()
+        val found = HashMap<String, Ps1CatalogMatch>()
+        db.rawQuery("SELECT igdb_id, name, normalized_name, cover_url FROM games ORDER BY igdb_id", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                val names = wanted[cursor.getString(2)] ?: continue
+                val match = Ps1CatalogMatch(cursor.getLong(0), cursor.getString(1), toHighResImageUrl(cursor.getStringOrNull(3)))
+                names.forEach { found.putIfAbsent(it, match) }
+            }
+        }
+        return found
     }
 
     private fun findIdByDatabaseSerial(db: SQLiteDatabase, serials: List<String>): Long? {

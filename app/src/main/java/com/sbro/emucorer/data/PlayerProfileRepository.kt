@@ -438,8 +438,12 @@ class PlayerProfileRepository(context: Context) {
         auth.signOut()
     }
 
-    suspend fun recordPlayTimeBatch(entries: List<PlayerPlayTimeDelta>) {
-        val user = auth.currentUser ?: return
+    /**
+     * The [batchId] is kept in the user's document: a batch that arrived while its confirmation got
+     * lost is recognised on the retry and not counted twice.
+     */
+    suspend fun recordPlayTimeBatch(entries: List<PlayerPlayTimeDelta>, batchId: String) {
+        val user = checkNotNull(auth.currentUser) { "Signed out before the upload" }
         val validEntries = entries
             .filter { entry ->
                 !entry.gamePath.isNullOrBlank() &&
@@ -471,14 +475,31 @@ class PlayerProfileRepository(context: Context) {
             userRef.collection(ACTIVITY_COLLECTION).document(day)
         }
 
+        val gameStats = ArrayList<GameStatsDelta>(validEntries.size)
         firestore.runTransaction { transaction ->
+            // The transaction may run again when somebody else changed the document meanwhile.
+            gameStats.clear()
             val snapshot = transaction.get(userRef)
+            val recentBatchIds = snapshot.stringList(FIELD_RECENT_BATCH_IDS)
+            if (batchId in recentBatchIds) return@runTransaction null
             val activitySnapshots = activityRefs.mapValues { (_, reference) -> transaction.get(reference) }
             val existingGames = snapshot.getGamesMap().toMutableMap()
             val changedGames = LinkedHashMap<String, Map<String, Any>>()
             validEntries.forEach { (gameKey, entry) ->
                 val cleanTitle = entry.title.ifBlank { entry.gamePath.orEmpty().substringAfterLast('/').substringBeforeLast('.') }
                 val existingGame = existingGames[gameKey].toGameMap()
+                // Without a serial the key is a hash of the file's path, the same for nobody else.
+                if (!entry.serial.isNullOrBlank()) {
+                    gameStats += GameStatsDelta(
+                        key = gameKey,
+                        serial = entry.serial,
+                        title = cleanTitle,
+                        durationMs = entry.durationMs,
+                        sessions = entry.sessionCount,
+                        lastPlayedAtMs = entry.lastPlayedAtMs,
+                        firstPlay = existingGame.longValue(GAME_TOTAL_MS) == 0L
+                    )
+                }
                 val nextGame = buildMap<String, Any> {
                     put(GAME_TITLE, cleanTitle.take(MAX_GAME_TITLE_LENGTH))
                     put(GAME_TOTAL_MS, existingGame.longValue(GAME_TOTAL_MS) + entry.durationMs)
@@ -514,6 +535,7 @@ class PlayerProfileRepository(context: Context) {
                 FIELD_GAMES to existingGames,
                 FIELD_PROFILE_ACCENT to profileAccent,
                 FIELD_FAVORITE_GAME_KEYS to favoriteGameKeys,
+                FIELD_RECENT_BATCH_IDS to (recentBatchIds + batchId).takeLast(MAX_RECENT_BATCH_IDS),
                 FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
                 FIELD_CREATED_AT to (snapshot.getTimestamp(FIELD_CREATED_AT) ?: FieldValue.serverTimestamp())
             ) + snapshot.recentSessionList().let { sessions ->
@@ -582,7 +604,16 @@ class PlayerProfileRepository(context: Context) {
                     SetOptions.merge()
                 )
             }
+            null
         }.await()
+        // The community counters are additive and must never make play-time persistence fail.
+        if (gameStats.isNotEmpty()) {
+            runCatching { GameStatsUploader(appContext).record(gameStats) }
+                .onFailure { error ->
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "The community counters are not updated yet", error)
+                }
+        }
         // Achievement sync is additive and must never make play-time persistence fail.
         val _ = runCatching { EmuAchievementRepository(appContext).evaluateCurrentProfile() }
     }
@@ -974,8 +1005,11 @@ class PlayerProfileRepository(context: Context) {
     }
 
     private fun com.google.firebase.auth.FirebaseUser.bestPhotoUrl(): String? {
-        return photoUrl?.toString()
-            ?: providerData.firstNotNullOfOrNull { it.photoUrl?.toString() }
+        // The rules refuse the whole profile with a longer address.
+        return sequenceOf(photoUrl)
+            .plus(providerData.asSequence().map { it.photoUrl })
+            .mapNotNull { it?.toString() }
+            .firstOrNull { it.length <= MAX_PHOTO_URL_LENGTH }
     }
 
     private fun String?.cleanDisplayName(email: String?): String {
@@ -1061,9 +1095,12 @@ class PlayerProfileRepository(context: Context) {
         private const val MAX_GAME_TITLE_LENGTH = 120
         private const val MAX_SERIAL_LENGTH = 32
         private const val MAX_COVER_PATH_LENGTH = 500
+        private const val MAX_PHOTO_URL_LENGTH = 500
         private const val DEFAULT_DISPLAY_NAME = "Player"
         private const val DEFAULT_GAME_TITLE = "Unknown game"
         private const val BIOS_TITLE = "PlayStation BIOS"
+        private const val FIELD_RECENT_BATCH_IDS = "recentFlushIds"
+        private const val MAX_RECENT_BATCH_IDS = 8
         private const val FIELD_RECENT_SESSIONS = "recentSessions"
         private const val MAX_RECENT_SESSIONS = 50
         private const val MAX_SESSION_ID_LENGTH = 160
