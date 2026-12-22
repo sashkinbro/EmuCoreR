@@ -913,6 +913,26 @@ VkRenderPass Context::GetRenderPass(VkFormat color_format, VkFormat depth_format
                                   0,
                                   nullptr};
 
+  // Passes often follow each other on the same framebuffer with no layout change, so with no barrier, in between.
+  // Nothing orders them then, and Mali does overlap them: a clear could wipe out what the next pass has drawn.
+  VkSubpassDependency dependency = {};
+  dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+  dependency.dstSubpass = 0;
+  if (color_reference_ptr)
+  {
+    dependency.srcStageMask |= VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependency.srcAccessMask |= VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    dependency.dstAccessMask |= VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  }
+  if (depth_reference_ptr)
+  {
+    dependency.srcStageMask |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    dependency.srcAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    dependency.dstAccessMask |=
+      VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  }
+  dependency.dstStageMask = dependency.srcStageMask;
+
   VkRenderPassCreateInfo pass_info = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
                                       nullptr,
                                       0,
@@ -920,8 +940,8 @@ VkRenderPass Context::GetRenderPass(VkFormat color_format, VkFormat depth_format
                                       attachments.data(),
                                       1,
                                       &subpass,
-                                      0,
-                                      nullptr};
+                                      1,
+                                      &dependency};
 
   VkRenderPass pass;
   VkResult res = vkCreateRenderPass(m_device, &pass_info, nullptr, &pass);
