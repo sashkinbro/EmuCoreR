@@ -6,6 +6,13 @@
 //   - Interpreter / CachedInterpreter / Recompiler (MMap) / Recompiler + PGXP Mem / PGXP CPU
 //   - Software / OpenGL ES 3.0 / Vulkan 1.0 (1x and 2x internal resolution)
 // Reports: Avg ms/frame, P95 ms/frame, Wall FPS, Emulation % (vs 59.94 fps NTSC), Speedup.
+//
+//   --in-flight <N>       frames the GPU may be behind, 1 by default as in the app; the same for GL and Vulkan.
+//                         With 0 each frame waits for the GPU, so that its work counts in full.
+//   --present <W>x<H>     also draws each hardware frame into an image of that size, as the app does for the screen
+//   --set <key>=<value>   gives the core an option
+//   --only <text>         only configurations with this in their name
+//   --state               also times saving and loading a state
 #include "mips_emitter.h"
 
 #include <EGL/egl.h>
@@ -21,6 +28,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dlfcn.h>
+#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -49,6 +58,17 @@ struct RgbCapture {
   unsigned height = 0;
   std::vector<uint8_t> rgb;
 };
+
+struct BenchOptions {
+  uint32_t in_flight = 1;
+  uint32_t present_width = 0, present_height = 0;
+  bool state = false;
+  std::string only;
+  std::vector<std::pair<std::string, std::string>> overrides;
+};
+
+BenchOptions g_options;
+constexpr uint32_t MAX_IN_FLIGHT = 4;
 
 struct BenchEnv {
   std::string sys_dir;
@@ -81,6 +101,16 @@ struct BenchEnv {
   VkBuffer vk_staging_buf = VK_NULL_HANDLE;
   VkDeviceMemory vk_staging_mem = VK_NULL_HANDLE;
   VkDeviceSize vk_staging_size = 0;
+
+  // Frames the GPU has not finished
+  uint32_t slot = 0;
+  VkFence vk_fences[MAX_IN_FLIGHT] = {};
+  bool vk_fence_used[MAX_IN_FLIGHT] = {};
+  VkCommandBuffer vk_present_cmds[MAX_IN_FLIGHT] = {};
+  VkImage vk_present_image = VK_NULL_HANDLE;
+  VkDeviceMemory vk_present_mem = VK_NULL_HANDLE;
+  GLsync gl_fences[MAX_IN_FLIGHT] = {};
+  GLuint present_fbo = 0, present_tex = 0;
 
   RgbCapture capture;
 };
@@ -130,6 +160,16 @@ bool InitHeadlessEgl(BenchEnv& env) {
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, env.color_tex, 0);
   glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, env.depth_rb);
   const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+  if (g_options.present_width != 0) {
+    glGenTextures(1, &env.present_tex);
+    glBindTexture(GL_TEXTURE_2D, env.present_tex);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, static_cast<GLsizei>(g_options.present_width),
+                   static_cast<GLsizei>(g_options.present_height));
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glGenFramebuffers(1, &env.present_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, env.present_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, env.present_tex, 0);
+  }
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   return status == GL_FRAMEBUFFER_COMPLETE;
 }
@@ -138,6 +178,12 @@ void ShutdownHeadlessEgl(BenchEnv& env) {
   if (env.egl_display != EGL_NO_DISPLAY) {
     if (env.egl_context != EGL_NO_CONTEXT && env.egl_surface != EGL_NO_SURFACE) {
       eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
+      for (GLsync& fence : env.gl_fences) {
+        if (fence) glDeleteSync(fence);
+        fence = nullptr;
+      }
+      if (env.present_fbo) glDeleteFramebuffers(1, &env.present_fbo);
+      if (env.present_tex) glDeleteTextures(1, &env.present_tex);
       if (env.fbo) glDeleteFramebuffers(1, &env.fbo);
       if (env.depth_rb) glDeleteRenderbuffers(1, &env.depth_rb);
       if (env.color_tex) glDeleteTextures(1, &env.color_tex);
@@ -163,14 +209,127 @@ uint32_t VkGetSyncIndexMask(void*) { return 1; }
 void VkSetCommandBuffers(void*, uint32_t, const VkCommandBuffer*) {}
 void VkWaitSyncIndex(void* handle) {
   auto* env = static_cast<BenchEnv*>(handle);
-  if (env->vk_ctx.queue != VK_NULL_HANDLE) {
-    std::lock_guard<std::mutex> lock(env->vk_queue_mutex);
-    vkQueueWaitIdle(env->vk_ctx.queue);
+  if (g_options.in_flight == 0) {
+    if (env->vk_ctx.queue != VK_NULL_HANDLE) {
+      std::lock_guard<std::mutex> lock(env->vk_queue_mutex);
+      vkQueueWaitIdle(env->vk_ctx.queue);
+    }
+  } else if (env->vk_fence_used[env->slot]) {
+    vkWaitForFences(env->vk_ctx.device, 1, &env->vk_fences[env->slot], VK_TRUE, UINT64_MAX);
   }
 }
 void VkLockQueue(void* handle) { static_cast<BenchEnv*>(handle)->vk_queue_mutex.lock(); }
 void VkUnlockQueue(void* handle) { static_cast<BenchEnv*>(handle)->vk_queue_mutex.unlock(); }
 void VkSetSignalSemaphore(void*, VkSemaphore) {}
+
+bool CreatePresentImage(BenchEnv& env) {
+  VkImageCreateInfo ici{};
+  ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  ici.imageType = VK_IMAGE_TYPE_2D;
+  ici.format = VK_FORMAT_R8G8B8A8_UNORM;
+  ici.extent = {g_options.present_width, g_options.present_height, 1};
+  ici.mipLevels = 1;
+  ici.arrayLayers = 1;
+  ici.samples = VK_SAMPLE_COUNT_1_BIT;
+  ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+  ici.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+  if (vkCreateImage(env.vk_ctx.device, &ici, nullptr, &env.vk_present_image) != VK_SUCCESS) return false;
+  VkMemoryRequirements req{};
+  vkGetImageMemoryRequirements(env.vk_ctx.device, env.vk_present_image, &req);
+  VkPhysicalDeviceMemoryProperties mp{};
+  vkGetPhysicalDeviceMemoryProperties(env.vk_ctx.gpu, &mp);
+  for (uint32_t i = 0; i < mp.memoryTypeCount; i++) {
+    if (!(req.memoryTypeBits & (1u << i)) ||
+        !(mp.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) continue;
+    VkMemoryAllocateInfo mai{};
+    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize = req.size;
+    mai.memoryTypeIndex = i;
+    return vkAllocateMemory(env.vk_ctx.device, &mai, nullptr, &env.vk_present_mem) == VK_SUCCESS &&
+           vkBindImageMemory(env.vk_ctx.device, env.vk_present_image, env.vk_present_mem, 0) == VK_SUCCESS;
+  }
+  return false;
+}
+
+void ImageBarrier(VkCommandBuffer cmd, VkImage image, VkAccessFlags src, VkAccessFlags dst, VkImageLayout from,
+                  VkImageLayout to) {
+  VkImageMemoryBarrier b{};
+  b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+  b.srcAccessMask = src;
+  b.dstAccessMask = dst;
+  b.oldLayout = from;
+  b.newLayout = to;
+  b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  b.image = image;
+  b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+  vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0,
+                       nullptr, 1, &b);
+}
+
+// What the app does with a frame: it goes to the screen, and the CPU goes on until in_flight frames wait.
+void FinishVulkanFrame(BenchEnv& env, unsigned width, unsigned height) {
+  if (g_options.in_flight == 0 && env.vk_present_image == VK_NULL_HANDLE) return;
+  const uint32_t slot = env.slot;
+  if (env.vk_fence_used[slot]) {
+    vkWaitForFences(env.vk_ctx.device, 1, &env.vk_fences[slot], VK_TRUE, UINT64_MAX);
+    vkResetFences(env.vk_ctx.device, 1, &env.vk_fences[slot]);
+  }
+  VkSubmitInfo si{};
+  si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+  if (env.vk_present_image != VK_NULL_HANDLE && env.vk_has_image) {
+    VkCommandBuffer cmd = env.vk_present_cmds[slot];
+    VkCommandBufferBeginInfo cbbi{};
+    cbbi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    cbbi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(cmd, &cbbi);
+    const VkImage source = env.vk_current_image.create_info.image;
+    ImageBarrier(cmd, source, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                 env.vk_current_image.image_layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    ImageBarrier(cmd, env.vk_present_image, 0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkImageBlit blit{};
+    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.srcOffsets[1] = {static_cast<int32_t>(width), static_cast<int32_t>(height), 1};
+    blit.dstSubresource = blit.srcSubresource;
+    blit.dstOffsets[1] = {static_cast<int32_t>(g_options.present_width), static_cast<int32_t>(g_options.present_height), 1};
+    vkCmdBlitImage(cmd, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, env.vk_present_image,
+                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+    ImageBarrier(cmd, source, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, env.vk_current_image.image_layout);
+    vkEndCommandBuffer(cmd);
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &env.vk_present_cmds[slot];
+  }
+  std::lock_guard<std::mutex> lock(env.vk_queue_mutex);
+  vkQueueSubmit(env.vk_ctx.queue, 1, &si, env.vk_fences[slot]);
+  env.vk_fence_used[slot] = true;
+  env.slot = (slot + 1u) % std::max(g_options.in_flight, 1u);
+}
+
+void FinishGlFrame(BenchEnv& env, unsigned width, unsigned height) {
+  if (env.present_fbo) {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, env.fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, env.present_fbo);
+    glDisable(GL_SCISSOR_TEST);
+    glBlitFramebuffer(0, 0, static_cast<GLint>(width), static_cast<GLint>(height), 0, 0,
+                      static_cast<GLint>(g_options.present_width), static_cast<GLint>(g_options.present_height),
+                      GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  }
+  if (g_options.in_flight == 0) {
+    glFinish();
+    return;
+  }
+  GLsync& fence = env.gl_fences[env.slot];
+  if (fence) {
+    glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, UINT64_C(1000000000));
+    glDeleteSync(fence);
+  }
+  fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+  glFlush();
+  env.slot = (env.slot + 1u) % g_options.in_flight;
+}
 
 bool InitHeadlessVulkanForEnv(BenchEnv& env) {
   const VkApplicationInfo* app_info = (env.vk_negotiated && env.vk_neg.get_application_info) ?
@@ -223,7 +382,15 @@ bool InitHeadlessVulkanForEnv(BenchEnv& env) {
   cbai.commandPool = env.vk_cmd_pool;
   cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
   cbai.commandBufferCount = 1;
-  return vkAllocateCommandBuffers(env.vk_ctx.device, &cbai, &env.vk_cmd_buf) == VK_SUCCESS;
+  if (vkAllocateCommandBuffers(env.vk_ctx.device, &cbai, &env.vk_cmd_buf) != VK_SUCCESS) return false;
+  cbai.commandBufferCount = MAX_IN_FLIGHT;
+  if (vkAllocateCommandBuffers(env.vk_ctx.device, &cbai, env.vk_present_cmds) != VK_SUCCESS) return false;
+  for (VkFence& fence : env.vk_fences) {
+    VkFenceCreateInfo fci{};
+    fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    if (vkCreateFence(env.vk_ctx.device, &fci, nullptr, &fence) != VK_SUCCESS) return false;
+  }
+  return g_options.present_width == 0 || CreatePresentImage(env);
 }
 
 void CleanupVulkanOracleResources(BenchEnv& env) {
@@ -237,6 +404,15 @@ void CleanupVulkanOracleResources(BenchEnv& env) {
       vkFreeMemory(env.vk_ctx.device, env.vk_staging_mem, nullptr);
       env.vk_staging_mem = VK_NULL_HANDLE;
     }
+    for (VkFence& fence : env.vk_fences) {
+      if (fence != VK_NULL_HANDLE) vkDestroyFence(env.vk_ctx.device, fence, nullptr);
+      fence = VK_NULL_HANDLE;
+    }
+    std::fill(std::begin(env.vk_fence_used), std::end(env.vk_fence_used), false);
+    if (env.vk_present_image != VK_NULL_HANDLE) vkDestroyImage(env.vk_ctx.device, env.vk_present_image, nullptr);
+    if (env.vk_present_mem != VK_NULL_HANDLE) vkFreeMemory(env.vk_ctx.device, env.vk_present_mem, nullptr);
+    env.vk_present_image = VK_NULL_HANDLE;
+    env.vk_present_mem = VK_NULL_HANDLE;
     if (env.vk_cmd_pool != VK_NULL_HANDLE) {
       vkDestroyCommandPool(env.vk_ctx.device, env.vk_cmd_pool, nullptr);
       env.vk_cmd_pool = VK_NULL_HANDLE;
@@ -365,6 +541,12 @@ bool EnvironmentCallback(unsigned command, void* data) {
       auto* var = static_cast<retro_variable*>(data);
       const std::string key(var->key ? var->key : "");
       const char* val = nullptr;
+      for (const auto& [name, value] : g_options.overrides) {
+        if (key == name) {
+          var->value = value.c_str();
+          return true;
+        }
+      }
       if (key == "ecr_GPU_Renderer") val = g_env->cfg.renderer.c_str();
       else if (key == "ecr_GPU_UseThread") val = g_env->cfg.use_thread ? "true" : "false";
       else if (key == "ecr_GPU_ResolutionScale") val = g_env->res_scale_str.c_str();
@@ -460,7 +642,12 @@ bool EnvironmentCallback(unsigned command, void* data) {
 }
 
 void VideoCallback(const void* data, unsigned width, unsigned height, size_t pitch) {
-  if (!g_env || !g_env->capture_last || !g_env->dump_requested || !data || width == 0 || height == 0) return;
+  if (!g_env) return;
+  if (data == RETRO_HW_FRAME_BUFFER_VALID && width != 0 && height != 0) {
+    if (g_env->cfg.renderer == "Vulkan") FinishVulkanFrame(*g_env, width, height);
+    else FinishGlFrame(*g_env, width, height);
+  }
+  if (!g_env->capture_last || !g_env->dump_requested || !data || width == 0 || height == 0) return;
 
   if (data == RETRO_HW_FRAME_BUFFER_VALID) {
     if (g_env->cfg.renderer == "Vulkan") {
@@ -524,10 +711,12 @@ void VideoCallback(const void* data, unsigned width, unsigned height, size_t pit
 
 struct BenchStats {
   bool ok = false;
+  bool skipped = false;
   double total_ms = 0.0;
   double avg_ms = 0.0;
   double p95_ms = 0.0;
   double fps = 0.0;
+  double save_ms = 0.0, load_ms = 0.0;
   RgbCapture last_frame;
 };
 
@@ -535,6 +724,10 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
                         const std::string& game_path, const BenchConfig& cfg,
                         uint32_t warmup_frames, uint32_t measure_frames, bool want_dump) {
   BenchStats st;
+  if (std::strstr(cfg.label, g_options.only.c_str()) == nullptr) {
+    st.skipped = true;
+    return st;
+  }
   BenchEnv env;
   env.sys_dir = sys_dir;
   env.bios_file = bios_name;
@@ -598,6 +791,28 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   else if (is_vk && env.vk_ctx.queue != VK_NULL_HANDLE) vkQueueWaitIdle(env.vk_ctx.queue);
   const auto t1 = std::chrono::steady_clock::now();
 
+  if (g_options.state) {
+    const auto size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "retro_serialize_size"));
+    const auto save = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "retro_serialize"));
+    const auto load = reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "retro_unserialize"));
+    std::vector<uint8_t> state(size ? size() : 0u);
+    constexpr int TIMES = 10;
+    for (int i = 0; i < TIMES && save && load; i++) {
+      if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
+      const auto s0 = std::chrono::steady_clock::now();
+      const bool saved = save(state.data(), state.size());
+      const auto s1 = std::chrono::steady_clock::now();
+      if (!saved || !load(state.data(), state.size())) {
+        std::fprintf(stderr, "saving or loading a state failed\n");
+        break;
+      }
+      const auto s2 = std::chrono::steady_clock::now();
+      st.save_ms += std::chrono::duration<double, std::milli>(s1 - s0).count() / TIMES;
+      st.load_ms += std::chrono::duration<double, std::milli>(s2 - s1).count() / TIMES;
+      api.retro_run();
+    }
+  }
+
   if (is_gl) {
     if (env.hw_cb.context_destroy) {
       eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
@@ -625,6 +840,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
 
 void PrintRow(const char* workload, const BenchConfig& cfg, uint32_t frames,
               const BenchStats& st, double base_fps) {
+  if (st.skipped) return;
   if (!st.ok) {
     std::printf("ERR  %-22s %-28s FAILED\n", workload, cfg.label);
     return;
@@ -633,6 +849,7 @@ void PrintRow(const char* workload, const BenchConfig& cfg, uint32_t frames,
   const double speedup = (base_fps > 0.0) ? (st.fps / base_fps) : 1.0;
   std::printf("BENCH %-21s %-28s %4u fr | %6.2f ms (p95 %6.2f) | %7.1f FPS (%6.0f%%) | %5.2fx\n",
               workload, cfg.label, frames, st.avg_ms, st.p95_ms, st.fps, pct, speedup);
+  if (g_options.state) std::printf("STATE %-21s %-28s save %6.2f ms | load %6.2f ms\n", workload, cfg.label, st.save_ms, st.load_ms);
 }
 
 void BuildCpuAluKernel(BiosBuilder& b) {
@@ -727,7 +944,8 @@ int main(int argc, char** argv) {
   setvbuf(stderr, nullptr, _IONBF, 0);
 
   if (argc < 2) {
-    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--bios <path>] [--game <name=cue>]... [--dump-dir <dir>] [--skip-interp]\n", argv[0]);
+    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--bios <path>] [--game <name=cue>]... [--game-frames <N>] [--warmup <N>] [--dump-dir <dir>] [--skip-interp] [--games-only]\n"
+                         "  [--in-flight <N>] [--present <W>x<H>] [--set <key>=<value>]... [--only <text>] [--state]\n", argv[0]);
     return 2;
   }
 
@@ -736,7 +954,8 @@ int main(int argc, char** argv) {
   std::vector<GameArg> games;
   std::string dump_dir;
   bool skip_interp = false;
-  uint32_t game_frames = 360u;
+  bool games_only = false;
+  uint32_t game_frames = 360u, warmup_frames = 560u;
 
   for (int i = 2; i < argc; i++) {
     if (std::strcmp(argv[i], "--bios") == 0 && i + 1 < argc) bios_path = argv[++i];
@@ -751,6 +970,22 @@ int main(int argc, char** argv) {
       if (eq != std::string::npos) games.push_back({s.substr(0, eq), s.substr(eq + 1)});
       else games.push_back({"game", s});
     }
+    else if (std::strcmp(argv[i], "--warmup") == 0 && i + 1 < argc) warmup_frames = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+    else if (std::strcmp(argv[i], "--games-only") == 0) games_only = true;
+    else if (std::strcmp(argv[i], "--state") == 0) g_options.state = true;
+    else if (std::strcmp(argv[i], "--only") == 0 && i + 1 < argc) g_options.only = argv[++i];
+    else if (std::strcmp(argv[i], "--in-flight") == 0 && i + 1 < argc)
+      g_options.in_flight = std::min<uint32_t>(static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10)), MAX_IN_FLIGHT);
+    else if (std::strcmp(argv[i], "--present") == 0 && i + 1 < argc &&
+             std::sscanf(argv[i + 1], "%ux%u", &g_options.present_width, &g_options.present_height) == 2) i++;
+    else if (std::strcmp(argv[i], "--set") == 0 && i + 1 < argc && std::strchr(argv[i + 1], '=')) {
+      const std::string option = argv[++i];
+      g_options.overrides.emplace_back(option.substr(0, option.find('=')), option.substr(option.find('=') + 1));
+    }
+    else {
+      std::fprintf(stderr, "Unknown option %s\n", argv[i]);
+      return 2;
+    }
   }
 
   EcrApi api;
@@ -763,6 +998,7 @@ int main(int argc, char** argv) {
   const std::string synth_bios = sys_dir + "/bench_bios.bin";
 
   std::printf("=== EmuCoreR ECR Headless Performance Benchmark ===\n");
+  std::printf("frames in flight: %u, presented at %ux%u\n", g_options.in_flight, g_options.present_width, g_options.present_height);
 
   const std::vector<BenchConfig> cpu_cfgs = {
     {"Interp_SW",         "Interpreter",       "Disabled", "Software", false, 1, false, false, false},
@@ -774,7 +1010,7 @@ int main(int argc, char** argv) {
   };
 
   // 1. CPU ALU/Mem kernel
-  {
+  if (!games_only) {
     BiosBuilder b;
     BuildCpuAluKernel(b);
     b.WriteFile(synth_bios);
@@ -788,7 +1024,7 @@ int main(int argc, char** argv) {
   }
 
   // 2. GTE 3D transform + PGXP load-delay kernel
-  {
+  if (!games_only) {
     BiosBuilder b;
     BuildGte3DKernel(b);
     b.WriteFile(synth_bios);
@@ -812,6 +1048,7 @@ int main(int argc, char** argv) {
     };
     double base_fps = 0.0;
     for (const auto& c : bios_cfgs) {
+      if (games_only) break;
       auto st = RunBenchmark(api, sys_dir, "bench_bios.bin", "", c, 30, 150, !dump_dir.empty());
       if (base_fps == 0.0 && st.ok) base_fps = st.fps;
       PrintRow("real_bios_boot", c, 150, st, base_fps);
@@ -837,7 +1074,7 @@ int main(int argc, char** argv) {
       double g_base = 0.0;
       for (auto c : game_cfgs) {
         c.fast_boot = true;
-        auto st = RunBenchmark(api, sys_dir, "bench_bios.bin", g.path, c, 560, game_frames, !dump_dir.empty());
+        auto st = RunBenchmark(api, sys_dir, "bench_bios.bin", g.path, c, warmup_frames, game_frames, !dump_dir.empty());
         if (g_base == 0.0 && st.ok) g_base = st.fps;
         PrintRow(g.label.c_str(), c, game_frames, st, g_base);
         if (!dump_dir.empty() && st.ok && !st.last_frame.rgb.empty() &&
@@ -851,7 +1088,7 @@ int main(int argc, char** argv) {
     }
   }
 
-  std::remove(synth_bios.c_str());
-  rmdir(tmp_dir);
+  std::error_code ignored;
+  std::filesystem::remove_all(sys_dir, ignored); // the core makes folders of its own in it
   return 0;
 }

@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <sys/mman.h>
 #include <sys/wait.h>
@@ -573,8 +574,8 @@ int main(int argc, char** argv) {
                 g_target->name, sh->next_case, sh->rejected, sh->accepted);
   }
 
-  std::remove(bios_full.c_str());
-  rmdir(g_sys_dir.c_str());
+  std::error_code ignored;
+  std::filesystem::remove_all(g_sys_dir, ignored); // the core makes folders of its own in it
   std::printf("State Oracle Summary: %d targets, %d failures\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

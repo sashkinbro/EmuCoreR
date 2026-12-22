@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <sys/stat.h>
@@ -2623,8 +2624,8 @@ int main(int argc, char** argv) {
     }
   }
 
-  std::remove(bios_full.c_str());
-  rmdir(tmp_dir);
+  std::error_code ignored;
+  std::filesystem::remove_all(tmp_dir, ignored); // the core makes folders of its own in it
   std::printf("CPU Oracle Summary: %d comparisons, %d failures\n", total_checks, total_failures);
   return total_failures == 0 ? 0 : 1;
 }

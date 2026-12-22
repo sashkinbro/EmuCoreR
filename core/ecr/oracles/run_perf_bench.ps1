@@ -10,6 +10,8 @@ param(
     [int]$GameFrames = 360,
     [string]$DumpDir = '',
     [switch]$SkipInterp,
+    # further options of perf_bench, for example -Extra '--games-only','--set','ecr_GPU_ResolutionScale=4'
+    [string[]]$Extra = @(),
     [string]$Sdk = "$env:LOCALAPPDATA/Android/Sdk"
 )
 $ErrorActionPreference = 'Stop'
@@ -47,6 +49,7 @@ try {
     $shQuote = { param([string]$s) "'" + ($s -replace "'", "'`"`'`"`'") + "'" }
     $args = "--bios " + (& $shQuote $BiosPath) + " --game-frames $GameFrames"
     if ($SkipInterp) { $args += ' --skip-interp' }
+    foreach ($option in $Extra) { $args += ' ' + (& $shQuote $option) }
     foreach ($g in $Games) {
         if (-not [string]::IsNullOrWhiteSpace($g)) {
             $args += ' --game ' + (& $shQuote $g)

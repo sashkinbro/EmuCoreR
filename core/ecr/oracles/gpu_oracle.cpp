@@ -11,7 +11,7 @@
 //   clip/offset, texture-window wrap, Gouraud-textured modulation, winding/negative-vertex clipping,
 //   512x240 hi-res / 24-bit display, VRAM feedback self-copy, 2x upscaling, and GTE 3D PGXP checks.
 //
-//   Options: --no-vulkan  --no-gl  --scene <name>  --shard <i>/<n>  --dump-dir <dir>
+//   Options: --list  --no-vulkan  --no-gl  --scene <name>  --shard <i>/<n>  --dump-dir <dir>
 //   --set <key>=<value> gives the core an option.
 //   With --bios <file> --game <cue> it plays a game instead, pressing buttons by itself, and compares every --every-th
 //   of --frames frames between the renderers, and the frames after a state is loaded with those before.
@@ -31,6 +31,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -1761,7 +1762,7 @@ int main(int argc, char** argv) {
     return 2;
   }
 
-  bool run_vulkan = true, run_gl = true;
+  bool run_vulkan = true, run_gl = true, list = false;
   std::string dump_dir;
   const char* only_scene = nullptr;
   GameRun game;
@@ -1770,6 +1771,7 @@ int main(int argc, char** argv) {
   for (int i = 2; i < argc; i++) {
     if (std::strcmp(argv[i], "--no-vulkan") == 0) run_vulkan = false;
     else if (std::strcmp(argv[i], "--no-gl") == 0) run_gl = false;
+    else if (std::strcmp(argv[i], "--list") == 0) list = true;
     else if (std::strcmp(argv[i], "--dump-dir") == 0 && i + 1 < argc) dump_dir = argv[++i];
     else if (std::strcmp(argv[i], "--game") == 0 && i + 1 < argc) game.path = argv[++i];
     else if (std::strcmp(argv[i], "--bios") == 0 && i + 1 < argc) bios = argv[++i];
@@ -1807,11 +1809,18 @@ int main(int argc, char** argv) {
     int failures = CompareGame(api, dir, game, run_gl, run_vulkan, dump_dir);
     if (g_core_errors > 0) failures++;
     std::printf("Game Summary: %d failures, %d errors from the core or GL\n", failures, g_core_errors);
-    rmdir(sys_dir.c_str());
+    std::error_code ignored;
+    std::filesystem::remove_all(sys_dir, ignored);
     return failures == 0 ? 0 : 1;
   }
 
   const auto scenes = BuildScenes();
+  if (list) {
+    for (const auto& s : scenes) std::printf("%s\n", s.name);
+    std::error_code ignored;
+    std::filesystem::remove_all(sys_dir, ignored);
+    return 0;
+  }
   int total_checks = 0;
   int total_failures = 0;
 
@@ -1993,8 +2002,8 @@ int main(int argc, char** argv) {
     }
   }
 
-  std::remove((sys_dir + "/gpu_oracle_bios.bin").c_str());
-  rmdir(tmp_dir);
+  std::error_code ignored;
+  std::filesystem::remove_all(sys_dir, ignored); // the core makes folders of its own in it
   if (total_checks == 0) {
     std::printf("FAIL nothing was checked\n");
     total_failures++;
