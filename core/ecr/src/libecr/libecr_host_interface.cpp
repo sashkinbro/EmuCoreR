@@ -14,6 +14,7 @@
 #include "core/cheats.h"
 #include "core/digital_controller.h"
 #include "core/gpu.h"
+#include "core/gpu_backend.h"
 #include "core/namco_guncon.h"
 #include "core/negcon.h"
 #include "core/negcon_rumble.h"
@@ -100,6 +101,13 @@ extern "C" __attribute__((visibility("default"))) int EmuCoreRGetPadAnalogState(
   if (port < 0 || port >= static_cast<int>(NUM_CONTROLLER_AND_CARD_PORTS) || !System::IsValid())
     return -1;
   return s_pad_analog_state[port].load(std::memory_order_relaxed);
+}
+
+// EmuCoreR Android frontend hook: lets the app add the software renderer's thread to its
+// performance hint session. 0 without such a thread.
+extern "C" __attribute__((visibility("default"))) int EmuCoreRGetGpuThreadId()
+{
+  return GPUBackend::GetGPUThreadId();
 }
 
 extern "C" __attribute__((visibility("default"))) bool EmuCoreRChangeDisc(const char* path)

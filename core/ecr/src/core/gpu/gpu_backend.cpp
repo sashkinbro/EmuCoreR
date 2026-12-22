@@ -6,6 +6,7 @@
 
 #if defined(__ANDROID__)
 #include <pthread.h>
+#include <unistd.h>
 #endif
 
 GPUBackend::GPUBackend() = default;
@@ -207,8 +208,9 @@ void GPUBackend::Sync(bool allow_sleep)
 void GPUBackend::RunGPULoop()
 {
 #if defined(__ANDROID__)
-  // Named so the frontend can add this thread to its ADPF performance hint session.
   pthread_setname_np(pthread_self(), "EmuCoreR-GPU");
+  int thread_id = gettid();
+  s_gpu_thread_id.store(thread_id, std::memory_order_relaxed);
 #endif
 
   // 1ms spin window before the GPU thread sleeps, expressed in the timer's
@@ -283,6 +285,11 @@ void GPUBackend::RunGPULoop()
     last_command_time = allow_sleep ? 0 : Common::Timer::GetValue();
     m_command_fifo_read_ptr.store(read_ptr, std::memory_order_release);
   }
+
+#if defined(__ANDROID__)
+  // Unless the thread of a newer backend runs already.
+  s_gpu_thread_id.compare_exchange_strong(thread_id, 0, std::memory_order_relaxed);
+#endif
 }
 
 void GPUBackend::HandleCommand(const GPUBackendCommand* cmd)

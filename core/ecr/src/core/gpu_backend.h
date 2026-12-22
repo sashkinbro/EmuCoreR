@@ -37,6 +37,9 @@ public:
   void PushCommand(GPUBackendCommand* cmd);
   void Sync(bool allow_sleep);
 
+  /// Kernel id of the running GPU thread, 0 without one. Any thread may ask.
+  static int GetGPUThreadId() { return s_gpu_thread_id.load(std::memory_order_relaxed); }
+
 protected:
   virtual void FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color, GPUBackendCommandParameters params) = 0;
   virtual void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data,
@@ -70,6 +73,8 @@ protected:
   alignas(64) std::atomic<uint32_t> m_command_fifo_write_ptr{0};
 
 private:
+  static inline std::atomic<int> s_gpu_thread_id{0};
+
   /// Thread entry point for the GPU worker. Drains the command FIFO until
   /// m_gpu_loop_done is set.
   void RunGPULoop();

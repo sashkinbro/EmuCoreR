@@ -24,7 +24,6 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 
-#include <dirent.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -1644,18 +1643,18 @@ std::string RendererOptionForInteger(int renderer) {
 // ADPF (Android performance hint) session for the frame pipeline: the frame
 // worker thread that runs retro_run() (CoreRuntime's loop; the OpenGL ES and
 // Vulkan renderers draw and present on it too) plus the software renderer's
-// GPU thread (EmuCoreR-GPU, named by the core and found by name under
-// /proc/self/task, revalidated every 2 s). Each completed frame reports its
+// GPU thread, whose id the core tells. Each completed frame reports its
 // wall time against the frame period the Kotlin loop paces to, so a governor
 // that drops clocks while the screen is not touched sees the overrun and
 // raises them again. The session is closed while paused, without a surface,
 // with the frame limit off and when the session is destroyed, and recreated by
 // the next completed frame.
 // ---------------------------------------------------------------------------
-namespace {
 
-constexpr char kAdpfGpuThreadName[] = "EmuCoreR-GPU";  // GPUBackend::RunGPULoop
-constexpr int64_t kAdpfThreadLookupIntervalNs = 2'000'000'000;
+// Implemented by the core: 0 while the software renderer has no thread of its own.
+extern "C" int EmuCoreRGetGpuThreadId();
+
+namespace {
 
 struct AdpfFrameState {
     bool sessionRequested = false;  // UpdateSessionThreads ran for the signature below
@@ -1664,8 +1663,6 @@ struct AdpfFrameState {
     int64_t targetNs = 0;
     bool previousFrameCompleted = false;
     int64_t lastFrameNs = 0;
-    int32_t cachedGpuTid = 0;
-    int64_t lastGpuLookupNs = 0;
 #ifndef NDEBUG
     int64_t statsStartNs = 0;
     int statsFrames = 0;
@@ -1681,48 +1678,6 @@ std::atomic<int64_t> g_adpf_requested_target_ns{0};
 int64_t AdpfMonotonicNs() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-bool AdpfThreadHasName(int32_t tid, const char* name) {
-    char path[64];
-    snprintf(path, sizeof(path), "/proc/self/task/%d/comm", static_cast<int>(tid));
-    FILE* file = fopen(path, "re");
-    if (file == nullptr) return false;
-    char comm[32] = {};
-    const bool read = fgets(comm, sizeof(comm), file) != nullptr;
-    fclose(file);
-    if (!read) return false;
-    comm[strcspn(comm, "\n")] = '\0';
-    return strcmp(comm, name) == 0;
-}
-
-int32_t AdpfFindThreadByName(const char* name) {
-    DIR* dir = opendir("/proc/self/task");
-    if (dir == nullptr) return 0;
-    int32_t found = 0;
-    while (dirent* entry = readdir(dir)) {
-        const int tid = atoi(entry->d_name);
-        if (tid > 0 && AdpfThreadHasName(tid, name)) {
-            found = tid;
-            break;
-        }
-    }
-    closedir(dir);
-    return found;
-}
-
-// The software renderer's GPU thread only exists while that renderer runs with
-// threading on, and restarts with it, so the cached id is revalidated every
-// couple of seconds and looked up again when gone.
-int32_t AdpfResolveGpuTidLocked(int64_t nowNs) {
-    if (g_adpf.lastGpuLookupNs != 0 && nowNs - g_adpf.lastGpuLookupNs < kAdpfThreadLookupIntervalNs) {
-        return g_adpf.cachedGpuTid;
-    }
-    g_adpf.lastGpuLookupNs = nowNs;
-    if (g_adpf.cachedGpuTid <= 0 || !AdpfThreadHasName(g_adpf.cachedGpuTid, kAdpfGpuThreadName)) {
-        g_adpf.cachedGpuTid = AdpfFindThreadByName(kAdpfGpuThreadName);
-    }
-    return g_adpf.cachedGpuTid;
 }
 
 void AdpfCloseLocked() {
@@ -1741,11 +1696,10 @@ void AdpfClose() {
 }
 
 // Something other than a frame ran on the worker (state load/save, reset,
-// surface change): do not measure across the gap, and look the threads up again.
+// surface change): do not measure across the gap.
 void AdpfBreakChain() {
     std::lock_guard<std::mutex> lock(g_adpf_mutex);
     g_adpf.previousFrameCompleted = false;
-    g_adpf.lastGpuLookupNs = 0;
 }
 
 void AdpfOnFrameCompleted() {
@@ -1758,7 +1712,7 @@ void AdpfOnFrameCompleted() {
     }
     const int64_t nowNs = AdpfMonotonicNs();
     const int32_t emuTid = static_cast<int32_t>(gettid());
-    const int32_t gpuTid = AdpfResolveGpuTidLocked(nowNs);
+    const int32_t gpuTid = EmuCoreRGetGpuThreadId();
     if (!g_adpf.sessionRequested || emuTid != g_adpf.emuTid || gpuTid != g_adpf.gpuTid ||
         targetNs != g_adpf.targetNs) {
         const int32_t tids[] = {emuTid, gpuTid};
