@@ -32,6 +32,16 @@ Every recompiler mode also runs as `*_RW`, with `FastmemRewrite` on. `--shard <i
 
 Save → load → save must give the same bytes and replay the same frames; states cut short must be refused; states with random bytes changed must either be refused, leaving the running machine as it was, or run without a crash or a hang. Works on a synthetic BIOS or on `--bios` / `--game`.
 
+Beyond the result of each program, the CPU and state oracles check:
+
+- **PGXP values.** Every PGXP mode has its precise values (registers, GTE, RAM, scratchpad) compared with an interpreter in the same PGXP mode. They are read from an uncompressed save state.
+- **Every game frame.** `--game` compares the RAM after each frame, not only the last one. PGXP modes have a PGXP reference, because culling with precise values changes what a game reads from the GTE.
+- **Waiting loops.** `idle_wait_loops` logs the clock around loops the recompiler skips, and around loops that only look like them.
+- **Clean start.** `state_clean_start`: a reset, or loading a game again, gives the same state as the first start.
+- **Run-ahead.** `state_runahead`: two frames of run-ahead show what a plain run shows two frames later.
+
+A new check has to fail on a core that is broken on purpose before it counts.
+
 ## GPU & PGXP Oracle (`gpu_oracle.cpp`)
 
 Compares **SoftwareThreaded**, **HardwareOpenGL** (EGL ES 3.0), and **HardwareVulkan** (headless Vulkan 1.0 + staging readback) against **Software Single-Thread** across 14 scenes, plus PGXP 3D perspective/depth tests and `--dump-dir` PNG export.

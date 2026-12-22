@@ -602,6 +602,191 @@ void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic, bool interr
   EmitDoneMagic(b, magic);
 }
 
+// Loops that wait for an interrupt handler to change something, in the shapes compilers produce, and loops that only look
+// like it. The recompiler skips the passes of the former, which must not move the clock by a single cycle: it is logged
+// after every wait and in every interrupt, next to EPC and two registers of the loop.
+void BuildIdleLoopProgram(BiosBuilder& b, uint32_t magic) {
+  constexpr uint32_t kCodeRom = 0xBFC02000u, kCodeRam = 0x80050000u, kCodeWords = 0x300u;
+  constexpr uint32_t kHandlerRom = 0xBFC01800u, kHandlerWords = 40u, kCounter = 0x400u;
+  EmitCommonPrologue(b);
+  const auto copy_code = [&b](uint32_t from, uint32_t to, uint32_t words) {
+    b.Li32(T0, from);
+    b.Li32(T1, to);
+    b.Li32(T2, words);
+    BiosBuilder::Label copy;
+    b.Bind(copy);
+    b.Lw(T3, 0, T0);
+    b.Addiu(T0, T0, 4);
+    b.Sw(T3, 0, T1);
+    b.Addiu(T2, T2, -1);
+    b.Bne(T2, ZERO, copy);
+    b.Addiu(T1, T1, 4);
+  };
+  copy_code(kCodeRom, kCodeRam, kCodeWords);
+  copy_code(kHandlerRom, 0x80000080u, kHandlerWords);
+  b.Li32(S7, kFuzzIrqLog);
+  b.Li32(S5, kFuzzLog);
+  b.Li32(S0, 0x1F801120u);  // timer 2, system clock
+  b.Sw(ZERO, 4, S0);
+  b.Li32(S1, 0x80000000u + kCounter);
+  b.Li32(S3, 0x1F800000u);
+  b.Sw(ZERO, 0, S1);
+  b.Sw(ZERO, 0, S3);
+  b.Addu(K1, ZERO, ZERO);
+  b.Li32(T0, 0x1F801110u);  // timer 1: system clock, interrupt and restart at the target
+  b.Li32(T1, 1201u);
+  b.Sw(T1, 8, T0);
+  b.Li32(T1, 0x58u);
+  b.Sw(T1, 4, T0);
+  b.Li32(T0, 0x1F801070u);
+  b.Sw(ZERO, 0, T0);
+  b.Li32(T1, 0x20u);
+  b.Sw(T1, 4, T0);
+  b.Li32(S4, 30u);
+  b.Li32(AT, 0x40000401u);  // CU2, IM2, IEc; BEV off
+  b.Mtc0(AT, 12u);
+  b.Li32(AT, kCodeRam);
+  b.Jr(AT);
+  b.Nop();
+
+  b.Seek(kHandlerRom - 0xBFC00000u);
+  b.Lhu(RA, 0, S0);
+  b.Lui(GP, 0x8000u);
+  b.Sw(RA, 0, S7);
+  b.Lw(FP, kCounter, GP);
+  b.Lui(RA, 0x1F80u);
+  b.Addiu(FP, FP, 1);
+  b.Sw(FP, kCounter, GP);
+  b.Sw(FP, 0, RA);
+  b.Andi(FP, FP, 0xFFu);
+  b.Sll(FP, FP, 3);
+  b.Addiu(FP, FP, 700);  // another target each time
+  b.Sw(FP, 0x1118, RA);
+  b.Mfc0(GP, 14u);
+  b.Addiu(FP, ZERO, -0x21);
+  b.Sw(GP, 4, S7);
+  b.Sw(V0, 8, S7);
+  b.Sw(V1, 12, S7);
+  b.Addiu(S7, S7, 16);
+  b.Sw(FP, 0x1070, RA);  // acknowledge timer 1
+  b.Lw(FP, 0x1070, RA);
+  BiosBuilder::Label resume;
+  b.Beq(K1, ZERO, resume);
+  b.Nop();
+  b.Addu(GP, K1, ZERO);  // leaves the loop that never ends
+  b.Addu(K1, ZERO, ZERO);
+  b.Bind(resume);
+  b.Jr(GP);
+  b.Rfe();
+
+  b.Seek(kCodeRom - 0xBFC00000u);
+  const auto wait = [&b](const std::function<void(BiosBuilder::Label&)>& loop) {
+    b.Lw(S2, 0, S1);
+    b.Nop();
+    BiosBuilder::Label top;
+    b.J(kCodeRam + (b.CurrentAddr() - kCodeRom) + 8u);  // the loop is a block of its own, entered after a jump
+    b.Lw(T7, 0, S1);
+    b.Bind(top);
+    loop(top);
+    b.Lhu(AT, 0, S0);
+    b.Nop();
+    b.Sw(AT, 0, S5);
+    b.Sw(V0, 4, S5);
+    b.Sw(V1, 8, S5);
+    b.Sw(T6, 12, S5);
+    b.Addiu(S5, S5, 16);
+  };
+  using Label = BiosBuilder::Label;
+  const uint32_t round = kCodeRam;
+  wait([&b](Label& top) { b.Lw(V0, 0, S1); b.Nop(); b.Beq(V0, S2, top); b.Nop(); });
+  wait([&b](Label& top) { b.Lui(V0, 0x8000u); b.Lw(V0, kCounter, V0); b.Nop(); b.Beq(V0, S2, top); b.Nop(); });
+  wait([&b](Label& top) { b.Lui(V0, 0xA000u); b.Ori(V0, V0, kCounter); b.Lbu(V1, 0, V0); b.Andi(V0, S2, 0xFFu);
+                          b.Beq(V0, V1, top); b.Nop(); });
+  wait([&b](Label& top) { b.Lh(V0, 0, S1); b.Andi(T6, S2, 0x7FFFu); b.Subu(V1, V0, T6); b.Slti(AT, V1, 1);
+                          b.Bne(AT, ZERO, top); b.Lw(V1, 0, S1); });
+  // Reads the register whose load the jump to the loop has started.
+  wait([&b](Label& top) { b.Addu(V1, T7, ZERO); b.Lw(V0, 0, S1); b.Nop(); b.Beq(V0, S2, top); b.Nop(); });
+  // The scratchpad, a counter of the passes, a value from the pass before, and a timer.
+  wait([&b](Label& top) { b.Lw(V0, 0, S3); b.Nop(); b.Beq(V0, S2, top); b.Nop(); });
+  wait([&b](Label& top) { b.Lw(V0, 0, S1); b.Addiu(T6, T6, 1); b.Beq(V0, S2, top); b.Nop(); });
+  wait([&b](Label& top) { b.Lw(V0, 0, S1); b.Addu(V1, V0, ZERO); b.Beq(V1, S2, top); b.Nop(); });
+  wait([&b](Label& top) { b.Lhu(V0, 0, S0); b.Nop(); b.Andi(V0, V0, 0x400u); b.Beq(V0, ZERO, top); b.Nop(); });
+  wait([&b](Label& top) { b.Lui(V1, 0x1F80u); b.Lhu(V0, 0x1120, V1); b.Nop(); b.Andi(V0, V0, 0x400u);
+                          b.Bne(V0, ZERO, top); b.Nop(); });
+  // The wait of the PsyQ libraries: a time-out counted down on the stack, next to the check of the frame counter.
+  const auto countdown = [&b](uint32_t stack, uint32_t count, uint32_t limit, uint32_t counter_address, bool same_word = false) {
+    b.Lw(S2, 0, S1);
+    b.Addiu(T7, S2, 100);
+    b.Li32(T4, stack);
+    b.Li32(T5, count);
+    b.Sw(T5, 16, T4);
+    b.Li32(V1, limit);
+    BiosBuilder::Label top, check, done;
+    b.J(kCodeRam + (b.CurrentAddr() - kCodeRom) + 8u);
+    b.Nop();
+    b.Bind(top);
+    b.Lw(V0, 16, T4);
+    b.Nop();
+    b.Addiu(V0, V0, -1);
+    b.Sw(V0, 16, T4);
+    b.Lw(V0, 16, T4);
+    b.Nop();
+    b.Bne(V0, V1, check);
+    b.Nop();
+    b.Beq(ZERO, ZERO, done);  // timed out
+    b.Addiu(T6, T6, 0x100);
+    b.Bind(check);
+    b.Lui(V0, counter_address >> 16);
+    b.Lw(V0, static_cast<int32_t>(counter_address & 0xFFFFu), V0);
+    b.Nop();
+    if (same_word) {
+      b.Sltu(V0, T7, V0);  // ends the wait after a number of passes, not after an interrupt
+      b.Nop();
+    } else {
+      b.Xor(V0, V0, S2);
+      b.Sltiu(V0, V0, 1);
+    }
+    b.Bne(V0, ZERO, top);
+    b.Nop();
+    b.Bind(done);
+    b.Lhu(AT, 0, S0);
+    b.Lw(T5, 16, T4);
+    b.Sw(AT, 0, S5);
+    b.Sw(V0, 4, S5);
+    b.Sw(T5, 8, S5);
+    b.Sw(T6, 12, S5);
+    b.Addiu(S5, S5, 16);
+  };
+  countdown(0x801FF000u, 0x10000u, 0xFFFFFFFFu, 0x80000000u + kCounter);
+  countdown(0x001FF100u, 9u, 0xFFFFFFFFu, 0x80000000u + kCounter);
+  countdown(0x801FF000u, 1000u, 977u, 0x80000000u + kCounter);
+  countdown(0x801FF000u, 5u, 5u, 0xA0000000u + kCounter);
+  countdown(0x1F800100u, 0x10000u, 0xFFFFFFFFu, 0x80000000u + kCounter);
+  countdown(0x80000000u + kCounter - 16u, 0x800u, 0xFFFFFFFFu, 0x80000000u + kCounter, true);
+  b.Sw(S2, 0, S1);
+  // Endless; the handler continues at K1.
+  const uint32_t after = kCodeRam + (b.CurrentAddr() - kCodeRom) + 4u * 4u;
+  b.Lui(K1, after >> 16);
+  b.Ori(K1, K1, after & 0xFFFFu);
+  b.J(after - 8u);
+  b.Nop();
+  b.Lhu(AT, 0, S0);
+  b.Nop();
+  b.Sw(AT, 0, S5);
+  b.Addiu(S5, S5, 16);
+  b.Addiu(S4, S4, -1);
+  b.Beq(S4, ZERO, 3);
+  b.Nop();
+  b.J(round);
+  b.Nop();
+  b.Li32(AT, 0x40400000u);
+  b.Mtc0(AT, 12u);
+  b.Nop();
+  b.Sw(S5, 4, S6);
+  b.Sw(S7, 8, S6);
+  EmitDoneMagic(b, magic);
+}
+
 std::vector<SyntheticTest> BuildSuite() {
   std::vector<SyntheticTest> tests;
 
@@ -1629,6 +1814,8 @@ std::vector<SyntheticTest> BuildSuite() {
   }
 
   // 16. cache_isolated_access (loads and stores in blocks that cannot know the data cache is isolated)
+  tests.push_back({"idle_wait_loops", 6, kMagicBase + 17u, false, true, [](BiosBuilder& b) { BuildIdleLoopProgram(b, kMagicBase + 17u); }});
+
   tests.push_back({"cache_isolated_access", 4, kMagicBase + 16u, false, false, [](BiosBuilder& b) {
     EmitCommonPrologue(b);
     b.Li32(T0, 0x80020000u);
