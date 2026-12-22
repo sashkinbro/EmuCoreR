@@ -276,6 +276,7 @@ void StopHttpWorkerLocked()
   g_state.http_cv.notify_all();
   if (g_state.http_thread.joinable())
     g_state.http_thread.join();
+  g_state.http_completed.clear(); // their client is gone
   g_state.http_started = false;
 }
 

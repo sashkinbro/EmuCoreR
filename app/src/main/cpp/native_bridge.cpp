@@ -519,7 +519,9 @@ vec3 sample_sharp(vec2 uv) {
 
 vec3 apply_crt(vec2 uv, vec2 out_pix) {
     vec3 c = texture(u_tex, uv).rgb;
-    float scan = 0.82 + 0.18 * cos(out_pix.y * PI);
+    // One bright line for each of the 240 a television shows, however many pixels it takes.
+    float line = (uv.y - u_src_rect.y) / u_src_rect.w * 240.0;
+    float scan = 0.82 - 0.18 * cos(line * 2.0 * PI);
     float phase = mod(out_pix.x, 3.0);
     vec3 mask = vec3(1.0);
     if (phase < 1.0)

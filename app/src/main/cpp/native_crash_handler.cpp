@@ -185,7 +185,7 @@ void ChainToPreviousHandler(int signal_number, siginfo_t* info, void* context) {
 }
 
 void WriteCrashReport(int signal_number, siginfo_t* info) {
-    char report_storage[kReportCapacity];
+    static char report_storage[kReportCapacity];  // the stack of a signal handler is small
     LineBuffer buffer {report_storage, sizeof(report_storage), 0};
     report_storage[0] = '\0';
 
@@ -238,7 +238,7 @@ void HandleFatalSignal(int signal_number, siginfo_t* info, void* context) {
 void HandleTerminate() {
     if (g_handling_crash != 0) _exit(134);
     g_handling_crash = 1;
-    char report_storage[kReportCapacity];
+    static char report_storage[kReportCapacity];  // the stack of a signal handler is small
     LineBuffer buffer {report_storage, sizeof(report_storage), 0};
     report_storage[0] = '\0';
     char timestamp[48] = {};
