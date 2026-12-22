@@ -6,7 +6,9 @@
 #include "gte.h"
 #include "pgxp.h"
 #include "settings.h"
+#include <array>
 #include <cstring>
+#include <optional>
 Log_SetChannel(CPU::Recompiler);
 
 // TODO: Turn load+sext/zext into a single signed/unsigned load
@@ -31,6 +33,14 @@ bool CodeGenerator::CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* o
 
   EmitBeginBlock(true);
   BlockPrologue();
+#if defined(CPU_AARCH64)
+  AnalyzeIdleLoop();
+  if (m_idle_loop.ticks > 0 && m_idle_loop.first_reads_register)
+  {
+    m_idle_loop.entry_load_delay_reg = m_register_cache.AllocateScratch(RegSize_8);
+    EmitLoadCPUStructField(m_idle_loop.entry_load_delay_reg.GetHostRegister(), RegSize_8, offsetof(State, load_delay_reg));
+  }
+#endif
 
   m_current_instruction = m_block_start;
   while (m_current_instruction != m_block_end)
@@ -67,6 +77,7 @@ bool CodeGenerator::CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* o
       EmitEndBlock(true, true);
   }
 
+  m_idle_loop.entry_load_delay_reg.ReleaseAndClear();
   FinalizeBlock(out_host_code, out_host_code_size);
 
   m_current_instruction = nullptr;
@@ -981,6 +992,211 @@ void CodeGenerator::GenerateExceptionExit(const CodeBlockInstruction& cbi, Excep
   m_register_cache.PopState();
 
   EmitBindLabel(&skip_exception);
+}
+
+// lw v, offset(b); nop; addiu v, v, -1; sw v, offset(b); lw v, offset(b); nop; bne v, limit, second_pc; nop
+static std::unique_ptr<CountdownLoop> MatchCountdown(uint32_t pc, uint32_t second_pc)
+{
+  std::array<uint32_t, CountdownLoop::INSTRUCTION_COUNT> code;
+  for (uint32_t i = 0; i < CountdownLoop::INSTRUCTION_COUNT; i++)
+  {
+    if (!SafeReadInstruction(pc + i * sizeof(uint32_t), &code[i]))
+      return {};
+  }
+
+  const auto at = [&code](uint32_t index) {
+    Instruction inst;
+    inst.bits = code[index];
+    return inst;
+  };
+  const Instruction load = at(0), decrement = at(2), store = at(3), branch = at(6);
+  const Reg value = load.i.rt, base = load.i.rs, limit = branch.i.rt;
+  if (code[1] != 0 || code[5] != 0 || code[7] != 0 || load.op != InstructionOp::lw || code[4] != code[0] ||
+      decrement.op != InstructionOp::addiu || decrement.i.rs != value || decrement.i.rt != value ||
+      decrement.i.imm != UINT16_C(0xFFFF) || store.op != InstructionOp::sw || store.i.rs != base ||
+      store.i.rt != value || store.i.imm != load.i.imm || branch.op != InstructionOp::bne || branch.i.rs != value ||
+      GetDirectBranchTarget(branch, pc + 6 * sizeof(uint32_t)) != second_pc || value == Reg::zero || value == base ||
+      value == limit)
+  {
+    return {};
+  }
+
+  auto loop = std::make_unique<CountdownLoop>();
+  loop->pc = pc;
+  loop->code = code;
+  loop->value = value;
+  loop->limit = limit;
+  loop->base = base;
+  loop->offset = load.i.imm_sext32();
+  return loop;
+}
+
+void CodeGenerator::AnalyzeIdleLoop()
+{
+  constexpr size_t MAX_INSTRUCTIONS = 16;
+  m_idle_loop = {};
+  m_block->countdown_loop.reset();
+
+  // Fetches from a cold instruction cache would make the first pass longer than the others.
+  const std::vector<CodeBlockInstruction>& code = m_block->instructions;
+  if (g_settings.cpu_recompiler_icache || code.size() < 2 || code.size() > MAX_INSTRUCTIONS)
+    return;
+
+  const CodeBlockInstruction& branch = code[code.size() - 2];
+  if (!branch.is_direct_branch_instruction)
+    return;
+
+  const uint32_t target = GetDirectBranchTarget(branch.instruction, branch.pc);
+  std::unique_ptr<CountdownLoop> countdown;
+  if (target != m_block->GetPC())
+  {
+    // The precise values of a counter depend on every single step.
+    if (g_settings.UsingPGXPCPUMode() || !(countdown = MatchCountdown(target, m_block->GetPC())))
+      return;
+  }
+
+  struct Operands
+  {
+    uint32_t reads;
+    Reg dest;
+    bool is_load;
+  };
+  const auto bit = [](Reg reg) { return UINT32_C(1) << static_cast<uint32_t>(reg); };
+  const auto get_operands = [&bit](const Instruction inst, Operands* out) {
+    const uint32_t rs = bit(inst.r.rs), rt = bit(inst.r.rt);
+    switch (inst.op)
+    {
+      case InstructionOp::funct:
+        switch (inst.r.funct)
+        {
+          case InstructionFunct::sll: case InstructionFunct::srl: case InstructionFunct::sra:
+            *out = {rt, inst.r.rd, false};
+            return true;
+          case InstructionFunct::sllv: case InstructionFunct::srlv: case InstructionFunct::srav:
+          case InstructionFunct::addu: case InstructionFunct::subu: case InstructionFunct::and_:
+          case InstructionFunct::or_: case InstructionFunct::xor_: case InstructionFunct::nor:
+          case InstructionFunct::slt: case InstructionFunct::sltu:
+            *out = {rs | rt, inst.r.rd, false};
+            return true;
+          default:
+            return false;
+        }
+      case InstructionOp::addiu: case InstructionOp::slti: case InstructionOp::sltiu:
+      case InstructionOp::andi: case InstructionOp::ori: case InstructionOp::xori:
+        *out = {rs, inst.i.rt, false};
+        return true;
+      case InstructionOp::lui:
+        *out = {0, inst.i.rt, false};
+        return true;
+      case InstructionOp::lb: case InstructionOp::lbu: case InstructionOp::lh: case InstructionOp::lhu:
+      case InstructionOp::lw:
+        *out = {rs, inst.i.rt, true};
+        return true;
+      case InstructionOp::beq: case InstructionOp::bne:
+        *out = {rs | rt, Reg::zero, false};
+        return true;
+      case InstructionOp::blez: case InstructionOp::bgtz:
+        *out = {rs, Reg::zero, false};
+        return true;
+      case InstructionOp::b: // without the variants that link
+        *out = {rs, Reg::zero, false};
+        return (static_cast<uint32_t>(inst.i.rt.GetValue()) & 0x1Eu) != 0x10u;
+      case InstructionOp::j:
+        *out = {0, Reg::zero, false};
+        return true;
+      default:
+        return false;
+    }
+  };
+
+  std::array<Operands, MAX_INSTRUCTIONS> operands;
+  uint32_t written = 0;
+  for (size_t i = 0; i < code.size(); i++)
+  {
+    if ((code[i].is_branch_instruction && &code[i] != &branch) || !get_operands(code[i].instruction, &operands[i]))
+      return;
+    written |= bit(operands[i].dest);
+  }
+  written &= ~bit(Reg::zero);
+  if (countdown)
+  {
+    // The second block has to replace the value that the first one leaves, and not to change what that one uses.
+    if ((written & bit(countdown->value)) == 0 || (written & (bit(countdown->limit) | bit(countdown->base))) != 0)
+      return;
+  }
+
+  // Every pass does the same if none reads a register that the pass before it has written.
+  IdleLoop loop;
+  std::array<std::optional<uint32_t>, 32> constants = {};
+  constants[0] = 0;
+  uint32_t defined = 0;      // written earlier in the same pass
+  uint32_t delayed_load = 0; // written, but not visible yet
+  for (size_t i = 0; i < code.size(); i++)
+  {
+    const Instruction inst = code[i].instruction;
+    const Operands& op = operands[i];
+    if ((op.reads & written & ~defined) != 0)
+      return;
+
+    loop.ticks++;
+    const std::optional<uint32_t> base = constants[static_cast<uint32_t>(inst.i.rs.GetValue())];
+    if (op.is_load)
+    {
+      // Only RAM and only through events: registers of the devices change by themselves, and reading some has effects.
+      if (base.has_value())
+      {
+        const uint32_t address = *base + inst.i.imm_sext32();
+        const Segment segment = GetSegmentForAddress(address);
+        if ((address & UINT32_C(0x7F800000)) != 0 && (segment != Segment::KSEG1 || (address & UINT32_C(0x1F800000)) != 0))
+          return;
+        if (countdown)
+          countdown->read_addresses.push_back(address);
+      }
+      else if ((written & bit(inst.i.rs)) != 0)
+      {
+        return;
+      }
+      else
+      {
+        loop.addresses.emplace_back(inst.i.rs, inst.i.imm_sext32());
+      }
+      loop.ticks += Bus::RAM_READ_TICKS;
+    }
+
+    defined |= delayed_load;
+    delayed_load = 0;
+    if (op.dest == Reg::zero)
+      continue;
+
+    std::optional<uint32_t>& constant = constants[static_cast<uint32_t>(op.dest)];
+    if (op.is_load)
+    {
+      delayed_load = bit(op.dest);
+      constant.reset();
+      continue;
+    }
+    defined |= bit(op.dest);
+    if (inst.op == InstructionOp::lui)
+      constant = inst.i.imm_zext32() << 16;
+    else if (inst.op == InstructionOp::addiu && base.has_value())
+      constant = *base + inst.i.imm_sext32();
+    else if (inst.op == InstructionOp::ori && base.has_value())
+      constant = *base | inst.i.imm_zext32();
+    else
+      constant.reset();
+  }
+
+  loop.first_reads_register = (operands[0].reads & ~bit(Reg::zero)) != 0;
+  if (countdown)
+  {
+    if (loop.first_reads_register || !loop.addresses.empty())
+      return;
+    countdown->ticks = loop.ticks + static_cast<TickCount>(CountdownLoop::INSTRUCTION_COUNT) + 2 * Bus::RAM_READ_TICKS;
+    m_block->countdown_loop = std::move(countdown);
+    return;
+  }
+
+  m_idle_loop = std::move(loop);
 }
 
 void CodeGenerator::BlockPrologue()
@@ -2683,6 +2899,12 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
           WriteNewPC(branch_target, false);
           EmitConditionalBranch(Condition::GreaterEqual, false, pending_ticks.GetHostRegister(), downcount,
                                 &return_to_dispatcher);
+#if defined(CPU_AARCH64)
+          if (m_idle_loop.ticks > 0)
+            EmitIdleLoopSkip(pending_ticks.GetHostRegister(), downcount.GetHostRegister(), &return_to_dispatcher);
+          if (m_block->countdown_loop)
+            EmitCountdownSkip(pending_ticks.GetHostRegister(), downcount.GetHostRegister());
+#endif
 
           // we're committed at this point :D
           EmitEndBlock(true, false);
@@ -2719,6 +2941,10 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
 
       EmitConditionalBranch(Condition::GreaterEqual, false, pending_ticks.GetHostRegister(), downcount,
                             &return_to_dispatcher);
+#if defined(CPU_AARCH64)
+      if (m_idle_loop.ticks > 0 && condition == Condition::Always)
+        EmitIdleLoopSkip(pending_ticks.GetHostRegister(), downcount.GetHostRegister(), &return_to_dispatcher);
+#endif
 
       EmitEndBlock(true, false);
 

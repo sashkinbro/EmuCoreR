@@ -52,6 +52,20 @@ struct CodeBlockInstruction
   bool has_load_delay : 1;
 };
 
+/// The other half of a wait that counts down in memory, as in VSync() of the PsyQ libraries: a block that decrements a
+/// word and ends the wait if it reaches a limit, followed by one that checks something and jumps back to the first.
+struct CountdownLoop
+{
+  static constexpr uint32_t INSTRUCTION_COUNT = 8;
+
+  uint32_t pc; // of the block that counts
+  std::array<uint32_t, INSTRUCTION_COUNT> code;
+  std::vector<uint32_t> read_addresses; // what the second block loads from
+  TickCount ticks;                      // of one pass through both
+  Reg value, limit, base;
+  uint32_t offset;
+};
+
 struct CodeBlock
 {
   using HostCodePointer = void (*)();
@@ -73,6 +87,7 @@ struct CodeBlock
   std::vector<CodeBlockInstruction> instructions;
   std::vector<LinkInfo> link_predecessors;
   std::vector<LinkInfo> link_successors;
+  std::unique_ptr<CountdownLoop> countdown_loop;
 
   TickCount uncached_fetch_ticks = 0;
   uint32_t icache_line_count = 0;

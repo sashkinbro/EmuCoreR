@@ -2,6 +2,7 @@
 #include "cpu_core_private.h"
 #include "cpu_recompiler_code_generator.h"
 #include "cpu_recompiler_thunks.h"
+#include "debug_stats.h"
 #include "pgxp.h"
 #include "settings.h"
 #include "timing_event.h"
@@ -236,6 +237,60 @@ void CodeGenerator::EmitAddPendingCyclesAndLoadDowncount(HostReg pending_ticks, 
 
   m_gte_done_cycle = std::max<TickCount>(m_gte_done_cycle - m_delayed_cycles_add, 0);
   m_delayed_cycles_add = 0;
+}
+
+void CodeGenerator::EmitCountdownSkip(HostReg pending_ticks, HostReg downcount)
+{
+  // Two passes or more, so that the last ones before the event, which the skip leaves, don't call it again.
+  a64::Label done;
+  m_emit->Sub(GetHostReg32(RSCRATCH), GetHostReg32(downcount), GetHostReg32(pending_ticks));
+  m_emit->Cmp(GetHostReg32(RSCRATCH), 2 * m_block->countdown_loop->ticks);
+  m_emit->B(&done, a64::lt);
+  EmitFunctionCall(nullptr, &Thunks::SkipCountdown,
+                   Value::FromConstantPtr(static_cast<const CountdownLoop*>(m_block->countdown_loop.get())));
+  m_emit->Bind(&done);
+}
+
+void CodeGenerator::EmitIdleLoopSkip(HostReg pending_ticks, HostReg downcount, LabelType* exit_label)
+{
+  const a64::Register pending = GetHostReg32(pending_ticks);
+  const a64::Register remaining = GetHostReg32(downcount);
+  const a64::Register scratch = GetHostReg32(RSCRATCH);
+  a64::Label not_idle;
+
+  if (m_idle_loop.first_reads_register)
+  {
+    m_emit->Cmp(GetHostReg32(m_idle_loop.entry_load_delay_reg.GetHostRegister()), static_cast<uint32_t>(Reg::count));
+    m_emit->B(&not_idle, a64::ne);
+  }
+
+  // The registers are all in the state by now, and the loop doesn't write these.
+  for (const auto& [base, offset] : m_idle_loop.addresses)
+  {
+    m_emit->Ldr(scratch, a64::MemOperand(GetCPUPtrReg(), State::GPRRegisterOffset(static_cast<uint32_t>(base))));
+    if (offset != 0)
+      m_emit->Add(scratch, scratch, static_cast<int32_t>(offset));
+    m_emit->Tst(scratch, UINT32_C(0x7F800000));
+    m_emit->B(&not_idle, a64::ne);
+  }
+
+  // The loop would end at the first pass that reaches the downcount.
+  m_emit->Sub(remaining, remaining, pending);
+  m_emit->Add(remaining, remaining, m_idle_loop.ticks - 1);
+  m_emit->Mov(scratch, m_idle_loop.ticks);
+  m_emit->Udiv(remaining, remaining, scratch);
+  m_emit->Madd(pending, remaining, scratch, pending);
+  m_emit->Str(pending, a64::MemOperand(GetCPUPtrReg(), offsetof(State, pending_ticks)));
+#ifndef NDEBUG
+  m_emit->Mul(remaining, remaining, scratch);
+  EmitLoadGlobalAddress(RSCRATCH, DebugStats::GetCounter(DebugStats::Counter::IdleTicksSkipped));
+  m_emit->Ldr(pending, a64::MemOperand(GetHostReg64(RSCRATCH)));
+  m_emit->Add(pending, pending, remaining);
+  m_emit->Str(pending, a64::MemOperand(GetHostReg64(RSCRATCH)));
+#endif
+  m_emit->B(exit_label);
+
+  m_emit->Bind(&not_idle);
 }
 
 void CodeGenerator::EmitExceptionExit()

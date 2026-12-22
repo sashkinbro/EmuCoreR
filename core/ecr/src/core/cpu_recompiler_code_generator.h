@@ -51,6 +51,9 @@ public:
 
   // AddPendingCycles(true) that leaves the new pending_ticks and downcount in registers.
   void EmitAddPendingCyclesAndLoadDowncount(HostReg pending_ticks, HostReg downcount);
+  void EmitCountdownSkip(HostReg pending_ticks, HostReg downcount);
+  /// Leaves the block through exit_label with the passes until the next event already counted, if it only waits.
+  void EmitIdleLoopSkip(HostReg pending_ticks, HostReg downcount, LabelType* exit_label);
   vixl::aarch64::MemOperand GetGlobalOperand(const void* ptr, RegSize size);
   void EmitLoadGlobalPage(HostReg host_reg, const void* ptr);
 #endif
@@ -279,6 +282,17 @@ private:
   uint32_t m_pc = 0;
   bool m_pc_valid = false;
   bool m_block_linked = false;
+
+  // Set for a block that jumps to itself and does the same on every pass until an event changes what it reads.
+  struct IdleLoop
+  {
+    TickCount ticks = 0; // of one pass, 0 if the block is not such a loop
+    std::vector<std::pair<Reg, uint32_t>> addresses; // base and offset of loads that have to be in RAM
+    bool first_reads_register = false; // the first pass can then see the value from before a load delay
+    Value entry_load_delay_reg;
+  };
+  void AnalyzeIdleLoop();
+  IdleLoop m_idle_loop;
 
   // whether various flags need to be reset.
   bool m_current_instruction_in_branch_delay_slot_dirty = false;

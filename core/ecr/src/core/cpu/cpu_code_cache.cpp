@@ -7,6 +7,7 @@
 #include "settings.h"
 #include "system.h"
 #include "timing_event.h"
+#include <algorithm>
 #include <cstring>
 Log_SetChannel(CPU::CodeCache);
 
@@ -1110,6 +1111,47 @@ Common::PageFaultHandler::HandlerResult LUTPageFaultHandler(void* exception_pc, 
 } // namespace CPU::CodeCache
 
 #ifdef WITH_RECOMPILER
+
+void CPU::Recompiler::Thunks::SkipCountdown(const CountdownLoop* loop)
+{
+  const uint32_t* const regs = g_state.regs.r;
+  const uint32_t address = regs[static_cast<uint32_t>(loop->base)] + loop->offset;
+  if ((address & UINT32_C(0x7F800003)) != 0 || g_state.cop0_regs.sr.Isc ||
+      Bus::IsRAMCodePage(Bus::GetRAMCodePageIndex(address)))
+  {
+    return;
+  }
+
+  const uint32_t ram_address = address & Bus::g_ram_mask;
+  for (const uint32_t read_address : loop->read_addresses)
+  {
+    if ((read_address & Bus::g_ram_mask & ~UINT32_C(3)) == ram_address)
+      return;
+  }
+
+  // The first block can have been rewritten since the second one was compiled.
+  for (uint32_t i = 0; i < CountdownLoop::INSTRUCTION_COUNT; i++)
+  {
+    uint32_t bits;
+    if (!SafeReadInstruction(loop->pc + i * sizeof(bits), &bits) || bits != loop->code[i])
+      return;
+  }
+
+  uint32_t count;
+  std::memcpy(&count, Bus::g_ram + ram_address, sizeof(count));
+  const uint32_t passes_to_event = static_cast<uint32_t>(g_state.downcount - g_state.pending_ticks - 1) /
+                                   static_cast<uint32_t>(loop->ticks);
+  const uint32_t passes_to_limit = count - regs[static_cast<uint32_t>(loop->limit)] - 1;
+  const uint32_t passes = std::min(passes_to_event, passes_to_limit);
+  if (passes == 0)
+    return;
+
+  // The clock stays before the event, so the first block follows and stores the word once more, as PGXP has to see it.
+  count -= passes;
+  std::memcpy(Bus::g_ram + ram_address, &count, sizeof(count));
+  g_state.pending_ticks += static_cast<TickCount>(passes) * loop->ticks;
+  DEBUG_COUNT_ADD(IdleTicksSkipped, passes * static_cast<uint32_t>(loop->ticks));
+}
 
 void CPU::Recompiler::Thunks::ResolveBranch(CodeBlock* block, void* host_pc, void* host_resolve_pc, uint32_t host_pc_size)
 {

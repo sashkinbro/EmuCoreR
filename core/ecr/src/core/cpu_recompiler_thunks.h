@@ -5,6 +5,7 @@
 namespace CPU {
 struct CodeBlock;
 struct CodeBlockInstruction;
+struct CountdownLoop;
 
 namespace Recompiler::Thunks {
 
@@ -31,6 +32,9 @@ uint32_t UncheckedReadMemoryWord(uint32_t address);
 void UncheckedWriteMemoryByte(uint32_t address, uint32_t value);
 void UncheckedWriteMemoryHalfWord(uint32_t address, uint32_t value);
 void UncheckedWriteMemoryWord(uint32_t address, uint32_t value);
+
+/// Counts the passes that end before the next event at once. Called with all registers in the state.
+void SkipCountdown(const CountdownLoop* loop);
 
 void ResolveBranch(CodeBlock* block, void* host_pc, void* host_resolve_pc, uint32_t host_pc_size);
 
