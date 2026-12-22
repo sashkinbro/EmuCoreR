@@ -67,6 +67,7 @@ private:
   std::atomic_bool m_is_reading{false};
   std::atomic_bool m_can_readahead{false};
   std::atomic_bool m_seek_error{false};
+  bool m_uncached_read_waiting = false; // behind m_mutex
 
   std::vector<BufferSlot> m_buffers;
   std::atomic<uint32_t> m_buffer_front{0};

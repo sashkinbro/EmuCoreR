@@ -3943,7 +3943,7 @@ object EcrCoreOptions {
                 Choice("31", "31 Sectors (207KB / 62ms)"),
                 Choice("32", "32 Sectors (213KB / 64ms)"),
             ),
-            defaultValue = "8",
+            defaultValue = "16",
         ),
         Option(
             key = "ecr_CPU_Overclock",

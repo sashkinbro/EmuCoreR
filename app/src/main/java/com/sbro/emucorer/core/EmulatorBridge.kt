@@ -381,7 +381,6 @@ object EmulatorBridge {
                 add(settingOp("EmuCoreR", "UpscaleMultiplier", "float", upscaleMultiplier.toString()))
                 add(settingOp("InputSources", "PadVibration", "bool", padVibrationEnabled.toString()))
                 add(settingOp("EmuCoreR/CPU", "enableIcacheEmulation", "bool", enableIcacheEmulation.toString()))
-                add(settingOp("EmuCoreR/CPU", "cdReadAhead", "int", cdReadAhead.toString()))
                 add(settingOp("EmuCoreR/Audio", "enableCddaAudio", "bool", enableCddaAudio.toString()))
                 add(settingOp("EmuCoreR/Input", "multitapMode", "int", multitapMode.toString()))
             }

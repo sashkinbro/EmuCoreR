@@ -1799,7 +1799,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
      {"30", "30 Sectors (200KB / 60ms)"}, {"31", "31 Sectors (207KB / 62ms)"},
      {"32", "32 Sectors (213KB / 64ms)"}, {NULL, NULL},
    },
-   "8"},
+   "16"},
   {"ecr_CPU_Overclock",
    "CPU Overclocking",
    NULL,

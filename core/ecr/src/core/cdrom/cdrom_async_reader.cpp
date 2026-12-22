@@ -1,5 +1,6 @@
 #include "core/cdrom/cdrom_async_reader.h"
 #include "common/util/log.h"
+#include <pthread.h>
 Log_SetChannel(CDROMAsyncReader);
 
 CDROMAsyncReader::CDROMAsyncReader() = default;
@@ -84,22 +85,26 @@ void CDROMAsyncReader::QueueReadSector(CDImage::LBA lba)
     return;
   }
 
-  const uint32_t buffer_count = m_buffer_count.load();
+  // What is buffered is thrown away when the thread gets to a request it has not seen yet, so then it is of no use.
+  const uint32_t buffer_count = m_next_position_set.load() ? 0 : m_buffer_count.load();
   if (buffer_count > 0)
   {
     // don't re-read the same sector if it was the last one we read
     // the CDC code does this when seeking->reading
     const uint32_t buffer_front = m_buffer_front.load();
-    if (m_buffers[buffer_front].lba == lba)
+    if (m_buffers[buffer_front].lba == lba && m_buffers[buffer_front].result)
       return;
 
-    // did we readahead to the correct sector?
-    const uint32_t next_buffer = (buffer_front + 1) % static_cast<uint32_t>(m_buffers.size());
-    if (m_buffer_count > 1 && m_buffers[next_buffer].lba == lba)
+    // did we readahead to the correct sector? Games skip some, too.
+    for (uint32_t i = 1; i < buffer_count; i++)
     {
+      const uint32_t buffer = (buffer_front + i) % static_cast<uint32_t>(m_buffers.size());
+      if (m_buffers[buffer].lba != lba || !m_buffers[buffer].result)
+        continue;
+
       // great, don't need a seek, but still kick the thread to start reading ahead again
-      m_buffer_front.store(next_buffer);
-      m_buffer_count.fetch_sub(1);
+      m_buffer_front.store(buffer);
+      m_buffer_count.fetch_sub(i);
       m_can_readahead.store(true);
       m_do_read_cv.notify_one();
       return;
@@ -120,7 +125,8 @@ bool CDROMAsyncReader::ReadSectorUncached(CDImage::LBA lba, CDImage::SubChannelQ
 
   std::unique_lock lock(m_mutex);
 
-  // wait until the read thread is idle
+  // wait until the read thread is done with its current sector, not with everything it reads ahead
+  m_uncached_read_waiting = true;
   m_notify_read_complete_cv.wait(lock, [this]() { return !m_is_reading.load(); });
 
   // read while the lock is held so it has to wait
@@ -132,6 +138,8 @@ bool CDROMAsyncReader::ReadSectorUncached(CDImage::LBA lba, CDImage::SubChannelQ
     m_can_readahead.store(false);
   }
 
+  m_uncached_read_waiting = false;
+  m_notify_read_complete_cv.notify_all();
   return result;
 }
 
@@ -222,6 +230,8 @@ void CDROMAsyncReader::ReadSectorNonThreaded(CDImage::LBA lba)
 
 void CDROMAsyncReader::WorkerThreadEntryPoint()
 {
+  pthread_setname_np(pthread_self(), "EmuCoreR-CD");
+
   std::unique_lock lock(m_mutex);
 
   for (;;)
@@ -295,6 +305,7 @@ void CDROMAsyncReader::WorkerThreadEntryPoint()
       // readahead time! read as many sectors as we have space for
       while (m_buffer_count.load() < static_cast<uint32_t>(m_buffers.size()))
       {
+        m_notify_read_complete_cv.wait(lock, [this]() { return !m_uncached_read_waiting; });
         if (m_shutdown_flag.load() || !m_can_readahead.load() || !m_media || m_next_position_set.load())
         {
           // a seek request, media change, or shutdown came in while we were reading

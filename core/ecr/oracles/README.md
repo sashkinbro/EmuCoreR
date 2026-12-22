@@ -73,6 +73,14 @@ Compares the vector arithmetic of the MDEC (`core/cdrom/mdec_math.h`) with plain
 
 To see that the videos of a game decode to the same pictures in two builds, run `gpu_oracle` with `--no-input`: with buttons pressed most games skip them.
 
+## Disc Reader Oracle (`cdrom_reader_oracle.cpp`)
+
+Checks the thread that reads the disc ahead of the game (`core/cdrom/cdrom_async_reader.cpp`) on a made-up disc that is slow at random and at times fails: the sector that comes back is the one asked for last, a failed sector is read again, and a request for the position doesn't wait for everything that is read ahead. It needs neither the core nor a game.
+
+## GPU Queue Oracle (`gpu_queue_oracle.cpp`)
+
+Checks the queue between the emulation and the thread of the software renderer (`core/gpu/gpu_backend.cpp`) with commands of all sizes and a reader that stalls until the queue is full: every command arrives once, in order and with its data. It needs neither the core nor a game.
+
 ## Headless Performance Benchmark (`perf_bench.cpp`)
 
 Benchmarks synthetic CPU ALU/Mem, GTE 3D PGXP, real PS1 BIOS boot, and real PS1 games across Interpreter/Cached/JIT and Software/OpenGL/Vulkan (`1x` and `2x`).

@@ -172,7 +172,7 @@ object EcrOptions {
                     EcrChoice(R.string.ecr_choice_value_16, "16"),
                     EcrChoice(R.string.ecr_choice_value_32, "32"),
                 ),
-                default = "8",
+                default = "16",
             ),
 
             // --------------------------------------------------------------- Audio

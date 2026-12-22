@@ -219,7 +219,7 @@ struct Settings
   static constexpr SaveStateCompressionMode DEFAULT_SAVE_STATE_COMPRESSION_MODE =
     SaveStateCompressionMode::DeflateDefault;
 
-  static constexpr uint8_t DEFAULT_CDROM_READAHEAD_SECTORS = 8;
+  static constexpr uint8_t DEFAULT_CDROM_READAHEAD_SECTORS = 16;
 
   static constexpr MemoryCardType DEFAULT_MEMORY_CARD_1_TYPE = MemoryCardType::Libretro;
   static constexpr MemoryCardType DEFAULT_MEMORY_CARD_2_TYPE = MemoryCardType::None;

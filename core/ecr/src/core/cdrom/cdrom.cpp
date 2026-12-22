@@ -1651,8 +1651,13 @@ void CDROM::BeginPlaying(uint8_t track, TickCount ticks_late /* = 0 */, bool aft
     // play specific track?
     if (track > m_reader.GetMedia()->GetTrackCount())
     {
-      // restart current track
-      track = static_cast<uint8_t>(m_reader.GetMedia()->GetTrackNumber());
+      // restart current track. Not the one the image is at, which reads ahead on another thread.
+      track = 1;
+      for (const CDImage::Track& it : m_reader.GetMedia()->GetTracks())
+      {
+        if (it.start_lba <= m_current_lba)
+          track = static_cast<uint8_t>(it.track_number);
+      }
     }
 
     m_setloc_position = m_reader.GetMedia()->GetTrackStartMSFPosition(track);

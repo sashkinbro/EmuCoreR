@@ -960,9 +960,6 @@ internal object CoreRuntime {
                 bool?.let { "ecr_Controller_EnableRumble" to it.toString() }
             "EmuCoreR/CPU:enableIcacheEmulation" ->
                 bool?.let { "ecr_CPU_RecompilerICache" to it.toString() }
-            "EmuCoreR/CPU:cdReadAhead" -> value.toIntOrNull()?.let {
-                "ecr_CDROM_ReadaheadSectors" to it.coerceAtLeast(0).toString()
-            }
             "EmuCoreR/Audio:enableCddaAudio" ->
                 bool?.let { "ecr_CDROM_MuteCDAudio" to (!it).toString() }
             "EmuCoreR/Display:Upscale" -> value.toFloatOrNull()?.let {
