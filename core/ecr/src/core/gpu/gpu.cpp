@@ -1394,10 +1394,10 @@ uint64_t GPU::GetVRAMRegionRevision(uint32_t left, uint32_t right, uint32_t top,
   return signature;
 }
 
-void GPU::BumpVRAMPageRevisions(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom)
+uint32_t GPU::GetVRAMPageMask(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom)
 {
   if (right <= left || bottom <= top)
-    return;
+    return 0;
 
   const uint32_t width = std::min(right - left, VRAM_WIDTH);
   const uint32_t height = std::min(bottom - top, VRAM_HEIGHT);
@@ -1410,11 +1410,11 @@ void GPU::BumpVRAMPageRevisions(uint32_t left, uint32_t right, uint32_t top, uin
     if (rect_width == 0 || rect_height == 0)
       return;
 
+    const uint32_t first_x = rect_left / 64u;
+    const uint32_t last_x = (rect_left + rect_width - 1u) / 64u;
+    const uint32_t row = ((2u << last_x) - 1u) & ~((1u << first_x) - 1u);
     for (uint32_t page_y = rect_top / 256u; page_y <= (rect_top + rect_height - 1u) / 256u; page_y++)
-    {
-      for (uint32_t page_x = rect_left / 64u; page_x <= (rect_left + rect_width - 1u) / 64u; page_x++)
-        pages |= (1u << ((page_y * 16u) + page_x));
-    }
+      pages |= row << (page_y * 16u);
   };
 
   const uint32_t first_width = std::min(width, VRAM_WIDTH - left);
@@ -1423,7 +1423,12 @@ void GPU::BumpVRAMPageRevisions(uint32_t left, uint32_t right, uint32_t top, uin
   include_rect(0, top, width - first_width, first_height);
   include_rect(left, 0, first_width, height - first_height);
   include_rect(0, 0, width - first_width, height - first_height);
+  return pages;
+}
 
+void GPU::BumpVRAMPageRevisions(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom)
+{
+  uint32_t pages = GetVRAMPageMask(left, right, top, bottom);
   while (pages != 0)
   {
     const uint32_t page = static_cast<uint32_t>(__builtin_ctz(pages));
@@ -1517,8 +1522,9 @@ void GPU::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, co
       {
         // TODO: Handle unaligned reads...
         uint16_t* pixel_ptr = &dst_row_ptr[(x + col++) % VRAM_WIDTH];
+        const uint16_t src_pixel = *(src_ptr++); // a protected pixel uses up its data too
         if (((*pixel_ptr) & mask_and) == 0)
-          *pixel_ptr = *(src_ptr++) | mask_or;
+          *pixel_ptr = src_pixel | mask_or;
       }
     }
   }

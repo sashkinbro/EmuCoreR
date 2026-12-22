@@ -1870,6 +1870,9 @@ void GPU_HW_OpenGL::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
     }
   }
 
+  if (!used_page_cache)
+    UpdateVRAMReadTextureForBatch();
+
   // Fetch the batch program via the lazy helper. In 'Enabled'
   // precompile mode every slot was filled at CompilePrograms time
   // so this is a fast IsValid() check + array index. In 'Lazy' /
@@ -2019,7 +2022,7 @@ bool GPU_HW_OpenGL::BlitVRAMReplacementTexture(const TextureReplacementTexture* 
       const Common::Rectangle<uint32_t> native_bounds(left / m_resolution_scale, top / m_resolution_scale,
         right / m_resolution_scale, bottom / m_resolution_scale);
       OnVRAMDrawnRectangle(native_bounds.left, native_bounds.right, native_bounds.top, native_bounds.bottom);
-      IncludeVRAMDirtyRectangle(native_bounds);
+      IncludeVRAMDirtyRectangle(native_bounds, VRAMDirtyKind::Written);
     }
   }
   if (use_shader)
@@ -2447,6 +2450,9 @@ void GPU_HW_OpenGL::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
 
   // Get bounds with wrap-around handled.
   const Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
+  if (IsVRAMShadowCurrent(copy_rect) && m_pending_readbacks.empty())
+    return;
+
   const uint32_t encoded_width = (copy_rect.GetWidth() + 1) / 2;
   const uint32_t encoded_height = copy_rect.GetHeight();
 
@@ -2474,6 +2480,7 @@ void GPU_HW_OpenGL::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   glPixelStorei(GL_PACK_ALIGNMENT, 4);
   glPixelStorei(GL_PACK_ROW_LENGTH, 0);
   RestoreGraphicsAPIState();
+  OnVRAMShadowRead(copy_rect);
 }
 
 bool GPU_HW_OpenGL::BeginVRAMReadback(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
@@ -2572,13 +2579,16 @@ void GPU_HW_OpenGL::CompleteVRAMReadbacks()
     }
 
     const uint8_t* src = static_cast<const uint8_t*>(mapped);
-    uint16_t* dst = &m_vram_shadow[static_cast<size_t>(pending.top) * VRAM_WIDTH + pending.left];
-    for (uint32_t row = 0; row < pending.height; row++)
-    {
-      std::memcpy(dst, src, static_cast<size_t>(encoded_width) * 4);
-      src += static_cast<size_t>(encoded_width) * 4;
-      dst += VRAM_WIDTH;
-    }
+    const size_t src_stride = static_cast<size_t>(encoded_width) * 4;
+    ForEachReadbackPage(pending.left, pending.top, pending.width, pending.height, pending.skip_pages,
+                        [&](uint32_t page_x, uint32_t page_y, uint32_t page_width, uint32_t page_height) {
+                          for (uint32_t row = page_y; row < page_y + page_height; row++)
+                          {
+                            std::memcpy(&m_vram_shadow[(pending.top + row) * VRAM_WIDTH + pending.left + page_x],
+                                        src + row * src_stride + page_x * sizeof(uint16_t),
+                                        page_width * sizeof(uint16_t));
+                          }
+                        });
     glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     BumpVRAMPageRevisions(pending.left, pending.left + pending.width, pending.top, pending.top + pending.height);
@@ -2643,8 +2653,7 @@ void GPU_HW_OpenGL::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t 
 
   // Keep the CPU-side shadow current for texture replacement hashing. The
   // original coordinates are needed here (the shadow writer handles wrapping).
-  if (!m_sw_renderer)
-    GPU::UpdateVRAM(x, y, width, height, data, set_mask, check_mask);
+  UpdateVRAMShadow(x, y, width, height, data, set_mask, check_mask);
 
   if (!check_mask)
   {
@@ -2772,13 +2781,11 @@ void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
 
   const Common::Rectangle<uint32_t> dst_bounds = GetVRAMTransferBounds(dst_x, dst_y, width, height);
   const Common::Rectangle<uint32_t> src_bounds = GetVRAMTransferBounds(src_x, src_y, width, height);
-  const bool src_dirty = m_vram_dirty_rect.Intersects(src_bounds);
 
   if (UseVRAMCopyShader(src_x, src_y, dst_x, dst_y, width, height))
   {
-    if (src_dirty)
-      UpdateVRAMReadTexture();
-    IncludeVRAMDirtyRectangle(dst_bounds);
+    UpdateVRAMReadTextureForCopy(src_bounds);
+    IncludeVRAMDirtyRectangle(dst_bounds, VRAMDirtyKind::Drawn);
 
     VRAMCopyUBOData uniforms = GetVRAMCopyUBOData(src_x, src_y, dst_x, dst_y, width, height);
     uniforms.u_src_y = m_vram_texture.GetHeight() - uniforms.u_src_y - uniforms.u_height;
@@ -2838,8 +2845,7 @@ void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
   {
     // glBlitFramebufer with same source/destination should be legal, but on Mali (at least Bifrost) it breaks.
     // So, blit from the shadow texture, like in the other renderers.
-    if (src_dirty)
-      UpdateVRAMReadTexture();
+    UpdateVRAMReadTextureForCopy(src_bounds);
 
     glDisable(GL_SCISSOR_TEST);
     m_vram_read_texture.BindFramebuffer(GL_READ_FRAMEBUFFER);
@@ -2848,12 +2854,12 @@ void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
     glEnable(GL_SCISSOR_TEST);
   }
 
-  IncludeVRAMDirtyRectangle(dst_bounds);
+  IncludeVRAMDirtyRectangle(dst_bounds, VRAMDirtyKind::Drawn);
 }
 
-void GPU_HW_OpenGL::UpdateVRAMReadTexture()
+void GPU_HW_OpenGL::CopyToVRAMReadTexture(const Common::Rectangle<uint32_t>& rect)
 {
-  const auto scaled_rect = m_vram_dirty_rect * m_resolution_scale;
+  const auto scaled_rect = rect * m_resolution_scale;
   const uint32_t width = scaled_rect.GetWidth();
   const uint32_t height = scaled_rect.GetHeight();
   const uint32_t x = scaled_rect.left;
@@ -2884,8 +2890,6 @@ void GPU_HW_OpenGL::UpdateVRAMReadTexture()
     glEnable(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_vram_fbo_id);
   }
-
-  GPU_HW::UpdateVRAMReadTexture();
 }
 
 void GPU_HW_OpenGL::UpdateDepthBufferFromMaskBit()

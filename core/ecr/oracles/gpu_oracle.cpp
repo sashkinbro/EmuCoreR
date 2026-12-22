@@ -11,7 +11,10 @@
 //   clip/offset, texture-window wrap, Gouraud-textured modulation, winding/negative-vertex clipping,
 //   512x240 hi-res / 24-bit display, VRAM feedback self-copy, 2x upscaling, and GTE 3D PGXP checks.
 //
-//   Options: --no-vulkan  --dump-dir <dir>
+//   Options: --no-vulkan  --no-gl  --scene <name>  --shard <i>/<n>  --dump-dir <dir>
+//   --set <key>=<value> gives the core an option.
+//   With --bios <file> --game <cue> it plays a game instead, pressing buttons by itself, and compares every --every-th
+//   of --frames frames between the renderers, and the frames after a state is loaded with those before.
 #include "mips_emitter.h"
 
 #include <EGL/egl.h>
@@ -23,9 +26,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dlfcn.h>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -59,7 +64,17 @@ struct GpuRunOptions {
   bool pgxp_depth_buffer = false;
 };
 
+// A real game instead of a scene.
+struct GameRun {
+  std::string path;
+  std::string bios;  // name in the system directory
+  uint32_t frames = 900;
+  uint32_t every = 30;
+};
+
 struct GpuEnv {
+  const GameRun* game = nullptr;
+  uint32_t frame = 0;
   std::string sys_dir;
   GpuRunOptions opts;
   std::string res_scale_str = "1";
@@ -457,8 +472,27 @@ bool ReadbackVulkanFrame(GpuEnv& env, unsigned width, unsigned height) {
   return true;
 }
 
+// Without this a program that doesn't compile only shows as a picture with things missing.
+int g_core_errors = 0;
+
+void LogCallback(enum retro_log_level level, const char* fmt, ...) {
+  if (level != RETRO_LOG_ERROR) return;
+  if (++g_core_errors > 20) return;
+  va_list args;
+  va_start(args, fmt);
+  std::printf("CORE ERROR: ");
+  std::vprintf(fmt, args);
+  va_end(args);
+}
+
+// Options of the core from --set.
+std::vector<std::pair<std::string, std::string>> g_option_overrides;
+
 bool EnvironmentCallback(unsigned command, void* data) {
   switch (command) {
+    case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+      static_cast<retro_log_callback*>(data)->log = LogCallback;
+      return true;
     case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
     case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
       *static_cast<const char**>(data) = g_gpu->sys_dir.c_str();
@@ -467,6 +501,12 @@ bool EnvironmentCallback(unsigned command, void* data) {
       auto* var = static_cast<retro_variable*>(data);
       const std::string key(var->key ? var->key : "");
       const char* val = nullptr;
+      for (const auto& [name, value] : g_option_overrides) {
+        if (key == name) {
+          var->value = value.c_str();
+          return true;
+        }
+      }
       if (key == "ecr_GPU_Renderer") val = g_gpu->opts.renderer.c_str();
       else if (key == "ecr_GPU_UseThread") val = g_gpu->opts.use_thread ? "true" : "false";
       else if (key == "ecr_GPU_ResolutionScale") val = g_gpu->res_scale_str.c_str();
@@ -486,8 +526,9 @@ bool EnvironmentCallback(unsigned command, void* data) {
       else if (key == "ecr_CPU_ExecutionMode") val = g_gpu->opts.cpu_mode.c_str();
       else if (key == "ecr_CPU_FastmemMode") val = "MMap";
       else if (key == "ecr_Console_Region") val = "NTSC-U";
-      else if (key == "ecr_BIOS_PathNTSCU") val = "gpu_oracle_bios.bin";
+      else if (key == "ecr_BIOS_PathNTSCU") val = g_gpu->game ? g_gpu->game->bios.c_str() : "gpu_oracle_bios.bin";
       else if (key == "ecr_MemoryCards_Card1Type" || key == "ecr_MemoryCards_Card2Type") val = "None";
+      else if (key == "ecr_BIOS_PatchFastBoot" && g_gpu->game) val = "true";
       else if (key == "ecr_BIOS_PatchFastBoot" || key == "ecr_Main_ApplyGameSettings") val = "false";
       else if (key == "ecr_CDROM_ReadThread" || key == "ecr_Audio_FastHook") val = "false";
       var->value = val;
@@ -927,6 +968,53 @@ void EmitGte3DScene(BiosBuilder& b) {
   b.HaltLoop();
 }
 
+// Copies a VRAM area through GP0(C0) to RAM and from there to the display, so that what the game reads can be seen.
+void EmitShowVramRead(BiosBuilder& b, int16_t x, int16_t y, int16_t w, int16_t h, int16_t to_x, int16_t to_y) {
+  constexpr uint32_t BUFFER = 0xA0010000u;
+  const uint32_t bytes = static_cast<uint32_t>(w) * static_cast<uint32_t>(h) * 2u;
+  EmitGpuWaitReady(b);
+  Gp0(b, 0xC0000000u); Gp0(b, PackXY(x, y)); Gp0(b, PackXY(w, h));
+  b.Lw(T9, 4, S0);
+  b.Lui(T8, 0x0800u);  // GPUSTAT bit 27: there is data to read
+  b.And(T9, T9, T8);
+  b.Beq(T9, ZERO, -4);
+  b.Nop();
+  b.Li32(T3, BUFFER);
+  b.Li32(T4, BUFFER + bytes);
+  b.Lw(T2, 0, S0);
+  b.Nop();
+  b.Sw(T2, 0, T3);
+  b.Addiu(T3, T3, 4);
+  b.Bne(T3, T4, -5);
+  b.Nop();
+
+  EmitGpuWaitReady(b);
+  Gp0(b, 0xE6000000u);
+  Gp0(b, 0xA0000000u); Gp0(b, PackXY(to_x, to_y)); Gp0(b, PackXY(w, h));
+  b.Li32(T3, BUFFER);
+  b.Lw(T2, 0, T3);
+  b.Nop();
+  b.Sw(T2, 0, S0);
+  b.Addiu(T3, T3, 4);
+  b.Bne(T3, T4, -5);
+  b.Nop();
+  EmitGpuWaitReady(b);
+}
+
+// Every pixel differs from its neighbours, so data that ends up a pixel away shows.
+void EmitUploadGradient(BiosBuilder& b, int16_t x, int16_t y, uint32_t w, uint32_t h, uint32_t seed, bool mask_checks) {
+  EmitGpuWaitReady(b);
+  Gp0(b, 0xA0000000u); Gp0(b, PackXY(x, y));
+  Gp0(b, PackXY(static_cast<int16_t>(w), static_cast<int16_t>(h)));
+  const auto pixel = [&](uint32_t px, uint32_t py) -> uint32_t {
+    const uint32_t color = ((px + seed) & 31u) | (((py + px * 3u) & 31u) << 5) | (((py * 5u + seed) & 31u) << 10);
+    return color | ((mask_checks && (((px / 4u) + (py / 4u)) & 1u)) ? 0x8000u : 0u);
+  };
+  for (uint32_t i = 0; i < w * h; i += 2u)
+    Gp0(b, pixel(i % w, i / w) | (pixel((i + 1u) % w, (i + 1u) / w) << 16));
+  EmitGpuWaitReady(b);
+}
+
 struct GpuScene {
   const char* name;
   int resolution_scale = 1;
@@ -1175,6 +1263,156 @@ std::vector<GpuScene> BuildScenes() {
     b.HaltLoop();
   }});
 
+  // Uploads that respect the mask bit: a protected pixel stays, and uses up its data all the same.
+  scenes.push_back({"masked_uploads", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x102018u);
+    EmitUploadGradient(b, 20, 20, 64, 64, 3, true);
+    Gp0(b, 0xE6000002u);
+    EmitUploadGradient(b, 20, 20, 64, 64, 17, false);
+    Gp0(b, 0xE6000000u);
+    EmitUploadGradient(b, 120, 20, 64, 64, 9, true);
+    Gp0(b, 0xE6000003u);
+    EmitUploadGradient(b, 104, 36, 96, 32, 21, false);
+    Gp0(b, 0xE6000000u);
+    b.HaltLoop();
+  }});
+
+  // What the game reads from VRAM after everything that can change it.
+  scenes.push_back({"vram_reads", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x181028u);
+    EmitUploadGradient(b, 640, 0, 64, 64, 5, true);
+    EmitShowVramRead(b, 640, 0, 64, 64, 16, 16);  // uploaded
+    Gp0(b, 0x0240A0F8u); Gp0(b, PackXY(656, 16)); Gp0(b, PackXY(32, 24));
+    EmitShowVramRead(b, 640, 0, 64, 64, 92, 16);  // filled in part
+    Gp0(b, 0xE6000002u);
+    EmitUploadGradient(b, 640, 0, 64, 64, 23, false);
+    EmitShowVramRead(b, 640, 0, 64, 64, 168, 16);  // uploaded with the mask check
+    Gp0(b, 0xE3000000u);
+    Gp0(b, 0xE4000000u | (511u << 10) | 1023u);
+    Gp0(b, 0x28F800F8u);
+    Gp0(b, PackXY(648, 8)); Gp0(b, PackXY(688, 8)); Gp0(b, PackXY(648, 40)); Gp0(b, PackXY(688, 40));
+    Gp0(b, 0xE4000000u | (239u << 10) | 319u);
+    EmitShowVramRead(b, 640, 0, 64, 64, 244, 16);  // drawn to
+    EmitUploadGradient(b, 640, 0, 64, 256, 11, false);
+    EmitShowVramRead(b, 640, 0, 64, 64, 16, 96);  // drawn to, then all of the page uploaded
+    EmitGpuWaitReady(b);
+    Gp0(b, 0x80000000u); Gp0(b, PackXY(24, 24)); Gp0(b, PackXY(648, 16)); Gp0(b, PackXY(40, 32));
+    EmitShowVramRead(b, 640, 0, 64, 64, 92, 96);  // copied to
+    EmitShowVramRead(b, 640, 0, 64, 64, 168, 96);  // read again
+    EmitShowVramRead(b, 632, 4, 66, 50, 244, 96);  // across pages, one of them never written
+    b.HaltLoop();
+  }});
+
+  // A masked upload over all of a page that was drawn to: the read has parts of both.
+  scenes.push_back({"vram_read_masked_page", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x102028u);
+    Gp0(b, 0xE6000001u);  // what is drawn gets the mask bit
+    Gp0(b, 0xE4000000u | (511u << 10) | 1023u);
+    Gp0(b, 0x2840C0F8u);
+    Gp0(b, PackXY(648, 8)); Gp0(b, PackXY(688, 8)); Gp0(b, PackXY(648, 40)); Gp0(b, PackXY(688, 40));
+    Gp0(b, 0xE4000000u | (239u << 10) | 319u);
+    Gp0(b, 0xE6000002u);
+    EmitUploadGradient(b, 640, 0, 64, 256, 13, false);
+    EmitShowVramRead(b, 640, 0, 64, 64, 60, 40);
+    b.HaltLoop();
+  }});
+
+  // Textures and palettes that were themselves drawn or copied, each from the one before.
+  scenes.push_back({"render_to_texture_chain", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x182810u);
+    UploadTexturesAndPalettes(b);
+    const auto quad = [&b](int16_t x, int16_t y, uint32_t page, uint16_t clut) {
+      Gp0(b, 0x2D000000u);
+      Gp0(b, PackXY(x, y)); Gp0(b, PackUVPal(0, 0, clut));
+      Gp0(b, PackXY(x + 64, y)); Gp0(b, PackUVPal(64, 0, static_cast<uint16_t>(page)));
+      Gp0(b, PackXY(x, y + 64)); Gp0(b, PackUVPal(0, 64, 0));
+      Gp0(b, PackXY(x + 64, y + 64)); Gp0(b, PackUVPal(64, 64, 0));
+    };
+    const auto area = [&b](uint32_t right, uint32_t bottom) { Gp0(b, 0xE4000000u | (bottom << 10) | right); };
+    const uint32_t clut = PackClut(0u, 256u), copied_clut = PackClut(0u, 300u);
+    const uint32_t tp4 = PackTexpage(8u, 0u, 0u), tp15 = PackTexpage(10u, 0u, 2u);
+
+    area(1023, 511);
+    Gp0(b, 0x28F04020u);  // drawn, not flushed before it is a texture
+    Gp0(b, PackXY(768, 0)); Gp0(b, PackXY(800, 0)); Gp0(b, PackXY(768, 32)); Gp0(b, PackXY(800, 32));
+    Gp0(b, 0x2820F040u);
+    Gp0(b, PackXY(800, 32)); Gp0(b, PackXY(832, 32)); Gp0(b, PackXY(800, 64)); Gp0(b, PackXY(832, 64));
+    // Not side by side: the areas that the core keeps are a pixel wider than what is drawn.
+    quad(896, 0, PackTexpage(12u, 0u, 2u), 0);  // the first texture drawn to a second one
+    quad(960, 0, PackTexpage(14u, 0u, 2u), 0);  // and that one to a third
+    area(319, 239);
+    quad(16, 16, PackTexpage(15u, 0u, 2u), 0);
+    quad(92, 16, PackTexpage(12u, 0u, 2u), 0);
+    quad(168, 16, tp15, 0);  // an uploaded one in between
+
+    EmitGpuWaitReady(b);
+    Gp0(b, 0x80000000u); Gp0(b, PackXY(0, 256)); Gp0(b, PackXY(0, 300)); Gp0(b, PackXY(16, 1));
+    quad(16, 100, tp4, static_cast<uint16_t>(copied_clut));  // palette copied
+    area(1023, 511);
+    Gp0(b, 0x60F0F020u); Gp0(b, PackXY(4, 300)); Gp0(b, PackXY(6, 1));
+    area(319, 239);
+    quad(92, 100, tp4, static_cast<uint16_t>(clut));
+    quad(168, 100, tp4, static_cast<uint16_t>(copied_clut));  // palette drawn to
+    EmitGpuWaitReady(b);
+    Gp0(b, 0x02A02060u); Gp0(b, PackXY(512, 16)); Gp0(b, PackXY(16, 16));
+    quad(244, 100, tp4, static_cast<uint16_t>(clut));  // texture filled in part
+    b.HaltLoop();
+  }});
+
+  // A texture that is still waiting to be drawn when it is used. Twice, as the first copy of VRAM takes all of it:
+  // once with another texture in between, and once with the same page all along.
+  for (const bool same_page : {false, true}) {
+    scenes.push_back({same_page ? "texture_drawn_again" : "texture_from_waiting_draws", 1, false, 40.0, 99.5,
+                      [same_page](BiosBuilder& b) {
+      EmitScenePrologue(b, 0x182010u);
+      UploadTexturesAndPalettes(b);
+      Gp0(b, 0xE4000000u | (511u << 10) | 1023u);
+      // Not enlarged: the software renderer rounds half texels up, the hardware ones do not.
+      const auto quad = [&b](int16_t x, int16_t y, uint32_t page, uint32_t clut) {
+        Gp0(b, 0x2D000000u);
+        Gp0(b, PackXY(x, y)); Gp0(b, PackUVPal(0, 0, static_cast<uint16_t>(clut)));
+        Gp0(b, PackXY(x + 64, y)); Gp0(b, PackUVPal(64, 0, static_cast<uint16_t>(page)));
+        Gp0(b, PackXY(x, y + 64)); Gp0(b, PackUVPal(0, 64, 0));
+        Gp0(b, PackXY(x + 64, y + 64)); Gp0(b, PackUVPal(64, 64, 0));
+      };
+      static constexpr uint32_t colors[4] = {0x28B848C8u, 0x2858E090u, 0x28F09838u, 0x2870D0A8u};
+      for (uint32_t pass = 0; pass < 3; pass++) {
+        for (uint32_t i = 0; i < 4; i++) {
+          const int16_t x = static_cast<int16_t>(896 + i * 4);
+          Gp0(b, colors[(i + pass) % 4u] ^ (pass * 0x183050u));
+          Gp0(b, PackXY(x, 256)); Gp0(b, PackXY(x + 4, 256)); Gp0(b, PackXY(x, 320)); Gp0(b, PackXY(x + 4, 320));
+        }
+        quad(static_cast<int16_t>(24 + pass * 96), 40, PackTexpage(14u, 1u, 0u), PackClut(0u, 256u));
+        if (!same_page)
+          quad(static_cast<int16_t>(24 + pass * 96), 140, PackTexpage(9u, 0u, 1u), PackClut(0u, 258u));
+      }
+      b.HaltLoop();
+    }});
+  }
+
+  // One texture page written anew between draws of the same frame: every draw must keep the contents it was made with.
+  scenes.push_back({"texture_rewritten_in_frame", 1, false, 25.0, 96.0, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x182018u);
+    UploadTexturesAndPalettes(b);
+    const uint16_t pal4 = static_cast<uint16_t>(PackClut(0u, 256u));
+    const uint16_t tp4 = static_cast<uint16_t>(PackTexpage(8u, 0u, 0u));
+    for (uint32_t n = 0; n < 12u; n++) {
+      EmitGpuWaitReady(b);
+      Gp0(b, 0xA0000000u); Gp0(b, PackXY(512, 0)); Gp0(b, PackXY(8, 32));
+      for (uint32_t i = 0; i < 128u; i++) {
+        const uint32_t row = i / 4u, idx = 1u + ((n + row / 4u + ((i & 1u) ? 5u : 0u)) % 15u);
+        Gp0(b, idx * 0x11111111u);
+      }
+      const int16_t x = static_cast<int16_t>(12 + (n % 4u) * 76u), y = static_cast<int16_t>(12 + (n / 4u) * 74u);
+      Gp0(b, 0x2D000000u);
+      Gp0(b, PackXY(x, y)); Gp0(b, PackUVPal(0, 0, pal4));
+      Gp0(b, PackXY(x + 64, y)); Gp0(b, PackUVPal(32, 0, tp4));
+      Gp0(b, PackXY(x, y + 64)); Gp0(b, PackUVPal(0, 32, 0));
+      Gp0(b, PackXY(x + 64, y + 64)); Gp0(b, PackUVPal(32, 32, 0));
+    }
+    b.HaltLoop();
+  }});
+
   // 13. 2x resolution scaling accuracy check (smooth 4bpp/8bpp/Gouraud geometry comparing 2x HW vs 1x-scaled SW)
   scenes.push_back({"resolution_scaling_2x", 2, false, 23.0, 93.0, [](BiosBuilder& b) {
     EmitScenePrologue(b, 0x161620u);
@@ -1193,13 +1431,17 @@ std::vector<GpuScene> BuildScenes() {
   return scenes;
 }
 
+bool SameAfterState(uint32_t index, const RgbImage& before, const RgbImage& after);
+
 bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene,
-                  const GpuRunOptions& opts, RgbImage* out) {
+                  const GpuRunOptions& opts, RgbImage* out, const GameRun* game = nullptr,
+                  std::vector<RgbImage>* samples = nullptr, bool* state_ok = nullptr) {
   GpuEnv env;
   env.sys_dir = sys_dir;
   env.opts = opts;
   env.res_scale_str = std::to_string(opts.resolution_scale);
   env.capture_enabled = false;
+  env.game = game;
   g_gpu = &env;
 
   const bool is_gl = (opts.renderer == "OpenGL");
@@ -1210,8 +1452,8 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
   }
 
   BiosBuilder builder;
-  scene.build(builder);
-  if (!builder.WriteFile(sys_dir + "/gpu_oracle_bios.bin")) {
+  if (!game) scene.build(builder);
+  if (!game && !builder.WriteFile(sys_dir + "/gpu_oracle_bios.bin")) {
     ShutdownHeadlessEgl(env);
     g_gpu = nullptr;
     return false;
@@ -1222,10 +1464,20 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
   api.retro_set_audio_sample([](int16_t, int16_t) {});
   api.retro_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
   api.retro_set_input_poll([]() {});
-  api.retro_set_input_state([](unsigned, unsigned, unsigned, unsigned) { return int16_t(0); });
+  // Start and cross in turns get most games past their menus; left and right after that.
+  api.retro_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
+    if (!g_gpu || !g_gpu->game || port != 0 || (device & RETRO_DEVICE_MASK) != RETRO_DEVICE_JOYPAD) return int16_t(0);
+    const uint32_t step = g_gpu->frame / 6u;
+    if (id == RETRO_DEVICE_ID_JOYPAD_START) return int16_t(step % 10u == 0u);
+    if (id == RETRO_DEVICE_ID_JOYPAD_B) return int16_t(step % 10u >= 5u && step % 10u < 9u);
+    if (id == RETRO_DEVICE_ID_JOYPAD_RIGHT) return int16_t(step % 40u >= 25u);
+    return int16_t(0);
+  });
 
   api.retro_init();
-  if (!api.retro_load_game(nullptr)) {
+  retro_game_info game_info{};
+  if (game) game_info.path = game->path.c_str();
+  if (!api.retro_load_game(game ? &game_info : nullptr)) {
     std::fprintf(stderr, "FAIL [%s] retro_load_game failed for %s\n", scene.name, opts.renderer.c_str());
     api.retro_deinit();
     ShutdownHeadlessEgl(env);
@@ -1257,10 +1509,52 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
     env.hw_cb.context_reset();
   }
 
-  for (int f = 0; f < 10; f++) {
-    env.capture_enabled = (f == 9);
+  const auto run_frame = [&](bool capture) {
+    env.capture_enabled = capture;
     if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
     api.retro_run();
+    if (is_gl) {
+      for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError()) {
+        std::printf("GL ERROR: 0x%x in frame %u of %s\n", error, env.frame, scene.name);
+        g_core_errors++;
+      }
+    }
+    env.frame++;
+  };
+
+  if (!game) {
+    for (int f = 0; f < 10; f++) run_frame(f == 9);
+  } else {
+    while (env.frame < game->frames) {
+      const bool capture = (env.frame % game->every) == game->every - 1u;
+      run_frame(capture);
+      if (capture) samples->push_back(env.capture);
+    }
+
+    // The same frames once more from a state.
+    constexpr uint32_t REPLAY = 8;
+    const auto serialize_size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "retro_serialize_size"));
+    const auto serialize = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "retro_serialize"));
+    const auto unserialize = reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "retro_unserialize"));
+    std::vector<uint8_t> state(serialize_size ? serialize_size() : 0u);
+    *state_ok = !state.empty() && serialize && serialize(state.data(), state.size());
+    const uint32_t start = env.frame;
+    std::vector<RgbImage> first;
+    for (uint32_t i = 0; i < REPLAY; i++) {
+      run_frame(true);
+      first.push_back(env.capture);
+    }
+    *state_ok = *state_ok && unserialize && unserialize(state.data(), state.size());
+    // With runahead the machine is saved as many frames ahead, and runs ahead again after the load.
+    uint32_t ahead = 0;
+    for (const auto& [name, value] : g_option_overrides) {
+      if (name == "ecr_Main_RunaheadFrameCount") ahead = std::min<uint32_t>(std::strtoul(value.c_str(), nullptr, 10), REPLAY - 1u);
+    }
+    env.frame = start + ahead;
+    for (uint32_t i = ahead; i < REPLAY; i++) {
+      run_frame(true);
+      if (env.capture.rgb != first[i].rgb && !SameAfterState(i, first[i], env.capture)) *state_ok = false;
+    }
   }
 
   if (is_gl) {
@@ -1366,6 +1660,31 @@ ImageDiffMetrics CompareImages(const RgbImage& ref, const RgbImage& cand) {
   return m;
 }
 
+// Two builds that draw the same have the same number here, however far both are from the software renderer.
+unsigned long long PictureHash(const RgbImage& img) {
+  return static_cast<unsigned long long>(Fnv1a64(img.rgb.data(), img.rgb.size()));
+}
+
+// A scene that draws nothing would pass everywhere.
+bool HasPicture(const RgbImage& img) {
+  uint32_t colors[4] = {};
+  size_t count = 0;
+  for (size_t i = 0; i + 2 < img.rgb.size() && count < 4; i += 3) {
+    const uint32_t color = img.rgb[i] | (img.rgb[i + 1] << 8) | (img.rgb[i + 2] << 16);
+    if (std::find(colors, colors + count, color) == colors + count) colors[count++] = color;
+  }
+  return count == 4;
+}
+
+// The hardware renderers draw with 8 bits a color, and a state has 5.
+bool SameAfterState(uint32_t index, const RgbImage& before, const RgbImage& after) {
+  const auto m = CompareImages(before, after);
+  if (before.rgb.size() == after.rgb.size() && before.width == after.width && m.max_diff_8bit < 8) return true;
+  std::printf("frame %u after loading the state is not the one from before: %ux%u, was %ux%u, max=%d within1=%.2f%% PSNR=%.2f\n",
+              index, after.width, after.height, before.width, before.height, m.max_diff_8bit, m.within1lsb5_pct, m.psnr_db);
+  return false;
+}
+
 double ForegroundRatio(const RgbImage& img, uint8_t bg_r, uint8_t bg_g, uint8_t bg_b) {
   const size_t pixels = static_cast<size_t>(img.width) * img.height;
   size_t fg = 0;
@@ -1380,26 +1699,96 @@ double ForegroundRatio(const RgbImage& img, uint8_t bg_r, uint8_t bg_g, uint8_t 
 
 }  // namespace
 
+int CompareGame(EcrApi& api, const std::string& sys_dir, const GameRun& game, bool run_gl, bool run_vulkan,
+                const std::string& dump_dir) {
+  const GpuScene scene{"game", 1, false, 0.0, 0.0, [](BiosBuilder&) {}};
+  int failures = 0;
+  std::vector<RgbImage> software;
+  for (const char* renderer : {"Software", "OpenGL", "Vulkan"}) {
+    if ((!run_gl && std::strcmp(renderer, "OpenGL") == 0) || (!run_vulkan && std::strcmp(renderer, "Vulkan") == 0))
+      continue;
+    GpuRunOptions opts;
+    opts.renderer = renderer;
+    opts.cpu_mode = "Recompiler";
+    RgbImage last;
+    std::vector<RgbImage> samples;
+    bool state_ok = false;
+    if (!CaptureScene(api, sys_dir, scene, opts, &last, &game, &samples, &state_ok)) {
+      std::printf("FAIL game_run     renderer=%s\n", renderer);
+      failures++;
+      continue;
+    }
+    std::printf("%s game_state   renderer=%s\n", state_ok ? "PASS" : "FAIL", renderer);
+    if (!state_ok) failures++;
+
+    const bool reference = software.empty();
+    double worst = 99.99;
+    size_t worst_index = 0, bad = 0, pictures = 0;
+    uint64_t hash = 0;
+    for (size_t i = 0; i < samples.size(); i++) {
+      hash = (hash * 1099511628211ull) ^ PictureHash(samples[i]);
+      std::printf("  %-8s frame=%u pic=%016llX", renderer, static_cast<unsigned>((i + 1u) * game.every), PictureHash(samples[i]));
+      if (HasPicture(samples[i])) pictures++;
+      if (!reference && i < software.size()) {
+        const auto m = CompareImages(software[i], samples[i]);
+        std::printf(" PSNR=%.2f within1=%.2f%%", m.psnr_db, m.within1lsb5_pct);
+        if (m.psnr_db < 24.0) bad++;
+        if (m.psnr_db < worst) { worst = m.psnr_db; worst_index = i; }
+      }
+      std::printf("\n");
+    }
+    const bool ok = bad == 0 && pictures * 5u > samples.size();
+    std::printf("%s game_frames  renderer=%-8s frames=%zu with a picture=%zu bad=%zu worst=%.2f dB at %u all=%016llX\n",
+                ok ? "PASS" : "FAIL", renderer, samples.size(), pictures, bad, worst,
+                static_cast<unsigned>((worst_index + 1u) * game.every), static_cast<unsigned long long>(hash));
+    if (!ok) failures++;
+    if (!dump_dir.empty() && !reference && worst_index < software.size() && worst_index < samples.size()) {
+      const RgbImage& a = software[worst_index];
+      const RgbImage& c = samples[worst_index];
+      WriteRgbPng(dump_dir + "/game_worst_" + renderer + "_sw.png", a.width, a.height, a.rgb.data());
+      WriteRgbPng(dump_dir + "/game_worst_" + renderer + ".png", c.width, c.height, c.rgb.data());
+    }
+    if (reference) software = std::move(samples);
+  }
+  return failures;
+}
+
 int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IONBF, 0);
   setvbuf(stderr, nullptr, _IONBF, 0);
   if (argc < 2) {
-    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--no-vulkan] [--dump-dir <dir>] [--shard <i>/<n>]\n", argv[0]);
+    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--no-vulkan] [--no-gl] [--dump-dir <dir>] [--shard <i>/<n>] [--scene <name>]\n", argv[0]);
     return 2;
   }
 
-  bool run_vulkan = true;
+  bool run_vulkan = true, run_gl = true;
   std::string dump_dir;
+  const char* only_scene = nullptr;
+  GameRun game;
+  std::string bios;
   unsigned shard_index = 0, shard_count = 1;
   for (int i = 2; i < argc; i++) {
     if (std::strcmp(argv[i], "--no-vulkan") == 0) run_vulkan = false;
+    else if (std::strcmp(argv[i], "--no-gl") == 0) run_gl = false;
     else if (std::strcmp(argv[i], "--dump-dir") == 0 && i + 1 < argc) dump_dir = argv[++i];
+    else if (std::strcmp(argv[i], "--game") == 0 && i + 1 < argc) game.path = argv[++i];
+    else if (std::strcmp(argv[i], "--bios") == 0 && i + 1 < argc) bios = argv[++i];
+    else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) game.frames = std::strtoul(argv[++i], nullptr, 10);
+    else if (std::strcmp(argv[i], "--every") == 0 && i + 1 < argc) game.every = std::max<uint32_t>(std::strtoul(argv[++i], nullptr, 10), 1u);
+    else if (std::strcmp(argv[i], "--scene") == 0 && i + 1 < argc) only_scene = argv[++i];
+    else if (std::strcmp(argv[i], "--set") == 0 && i + 1 < argc && std::strchr(argv[i + 1], '=')) {
+      const std::string option = argv[++i];
+      g_option_overrides.emplace_back(option.substr(0, option.find('=')), option.substr(option.find('=') + 1));
+    }
     else if (std::strcmp(argv[i], "--shard") == 0 && i + 1 < argc) {
       if (std::sscanf(argv[++i], "%u/%u", &shard_index, &shard_count) != 2 || shard_count == 0 ||
           shard_index >= shard_count) {
         std::fprintf(stderr, "Bad --shard, expected <index>/<count>\n");
         return 2;
       }
+    } else {
+      std::fprintf(stderr, "Unknown option %s\n", argv[i]);
+      return 2;
     }
   }
 
@@ -1411,6 +1800,17 @@ int main(int argc, char** argv) {
   if (!tmp_dir) { std::perror("mkdtemp"); return 2; }
   const std::string sys_dir(tmp_dir);
 
+  if (!game.path.empty()) {
+    const size_t slash = bios.find_last_of('/');
+    const std::string dir = slash == std::string::npos ? "." : bios.substr(0, slash);
+    game.bios = slash == std::string::npos ? bios : bios.substr(slash + 1u);
+    int failures = CompareGame(api, dir, game, run_gl, run_vulkan, dump_dir);
+    if (g_core_errors > 0) failures++;
+    std::printf("Game Summary: %d failures, %d errors from the core or GL\n", failures, g_core_errors);
+    rmdir(sys_dir.c_str());
+    return failures == 0 ? 0 : 1;
+  }
+
   const auto scenes = BuildScenes();
   int total_checks = 0;
   int total_failures = 0;
@@ -1419,12 +1819,13 @@ int main(int argc, char** argv) {
   for (size_t scene_index = 0; scene_index < scenes.size(); scene_index++) {
     if (scene_index % shard_count != shard_index) continue;
     const auto& s = scenes[scene_index];
+    if (only_scene && std::strcmp(only_scene, s.name) != 0) continue;
     if (s.is_pgxp) {
       // PGXP 3D suite: capture Software (Recompiler, PGXP OFF), GL (PGXP OFF / Mem / CPU / Depth), Vulkan (PGXP CPU + Depth)
       GpuRunOptions sw_opt;
       sw_opt.renderer = "Software"; sw_opt.resolution_scale = s.resolution_scale; sw_opt.cpu_mode = "Recompiler";
       RgbImage sw_1x;
-      if (!CaptureScene(api, sys_dir, s, sw_opt, &sw_1x)) {
+      if (!CaptureScene(api, sys_dir, s, sw_opt, &sw_1x) || !HasPicture(sw_1x)) {
         std::fprintf(stderr, "FAIL %-26s Golden Software failed\n", s.name);
         total_failures++;
         continue;
@@ -1432,12 +1833,13 @@ int main(int argc, char** argv) {
       if (!dump_dir.empty()) WriteRgbPng(dump_dir + "/" + s.name + "_sw_off.png", sw_1x.width, sw_1x.height, sw_1x.rgb.data());
 
       struct PgxpVariant { const char* label; const char* renderer; bool pgxp; bool cpu; bool depth; };
-      std::vector<PgxpVariant> variants = {
-        {"OpenGL_PGXP_OFF",  "OpenGL", false, false, false},
-        {"OpenGL_PGXP_Mem",  "OpenGL", true,  false, false},
-        {"OpenGL_PGXP_CPU",  "OpenGL", true,  true,  false},
-        {"OpenGL_PGXP_Dep",  "OpenGL", true,  true,  true},
-      };
+      std::vector<PgxpVariant> variants;
+      if (run_gl) {
+        variants.push_back({"OpenGL_PGXP_OFF", "OpenGL", false, false, false});
+        variants.push_back({"OpenGL_PGXP_Mem", "OpenGL", true,  false, false});
+        variants.push_back({"OpenGL_PGXP_CPU", "OpenGL", true,  true,  false});
+        variants.push_back({"OpenGL_PGXP_Dep", "OpenGL", true,  true,  true});
+      }
       if (run_vulkan) {
         variants.push_back({"Vulkan_PGXP_Mem", "Vulkan", true, false, false});
         variants.push_back({"Vulkan_PGXP_CPU", "Vulkan", true, true,  false});
@@ -1469,9 +1871,9 @@ int main(int argc, char** argv) {
         const double fg_pct = ForegroundRatio(cand, 0x24, 0x18, 0x10);
         const bool ok = (cand.width == ref_scaled.width && cand.height == ref_scaled.height &&
                          fg_pct >= 5.0 && m.psnr_db >= 21.0);
-        std::printf("%s %-26s variant=%-16s (%ux%u) fg=%.1f%% MAE=%.2f PSNR=%.2f dB\n",
+        std::printf("%s %-26s variant=%-16s (%ux%u) fg=%.1f%% MAE=%.2f PSNR=%.2f dB pic=%016llX\n",
                     ok ? "PASS" : "FAIL", s.name, v.label, cand.width, cand.height,
-                    fg_pct, m.mae_8bit, m.psnr_db);
+                    fg_pct, m.mae_8bit, m.psnr_db, PictureHash(cand));
         if (!ok) total_failures++;
         if (std::strcmp(v.label, "OpenGL_PGXP_CPU") == 0) gl_pgxp_cpu = std::move(cand);
         if (std::strcmp(v.label, "Vulkan_PGXP_CPU") == 0) vk_pgxp_cpu = std::move(cand);
@@ -1496,7 +1898,7 @@ int main(int argc, char** argv) {
     GpuRunOptions sw_opt;
     sw_opt.renderer = "Software"; sw_opt.resolution_scale = s.resolution_scale;
     RgbImage golden;
-    if (!CaptureScene(api, sys_dir, s, sw_opt, &golden)) {
+    if (!CaptureScene(api, sys_dir, s, sw_opt, &golden) || !HasPicture(golden)) {
       std::fprintf(stderr, "FAIL %-26s Golden Software failed\n", s.name);
       total_failures++;
       continue;
@@ -1527,7 +1929,7 @@ int main(int argc, char** argv) {
     // 2. HardwareOpenGL
     RgbImage gl;
     bool have_gl = false;
-    {
+    if (run_gl) {
       total_checks++;
       GpuRunOptions gl_opt;
       gl_opt.renderer = "OpenGL";
@@ -1542,9 +1944,9 @@ int main(int argc, char** argv) {
         const bool dims_ok = (gl.width == golden.width * static_cast<unsigned>(s.resolution_scale) &&
                               gl.height == golden.height * static_cast<unsigned>(s.resolution_scale));
         const bool acc_ok = dims_ok && (m.psnr_db >= s.min_psnr_db) && (m.within1lsb5_pct >= s.min_within1_pct);
-        std::printf("%s %-26s backend=HardwareOpenGL   (%ux%u) exact5=%.2f%% +/-1LSB5=%.2f%% MAE=%.3f maxDiff=%d PSNR=%.2f dB\n",
+        std::printf("%s %-26s backend=HardwareOpenGL   (%ux%u) exact5=%.2f%% +/-1LSB5=%.2f%% MAE=%.3f maxDiff=%d PSNR=%.2f dB pic=%016llX\n",
                     acc_ok ? "PASS" : "FAIL", s.name, gl.width, gl.height,
-                    m.exact5_pct, m.within1lsb5_pct, m.mae_8bit, m.max_diff_8bit, m.psnr_db);
+                    m.exact5_pct, m.within1lsb5_pct, m.mae_8bit, m.max_diff_8bit, m.psnr_db, PictureHash(gl));
         if (!dump_dir.empty()) {
           WriteRgbPng(dump_dir + "/" + s.name + "_gl.png", gl.width, gl.height, gl.rgb.data());
           DumpDiffPng(dump_dir + "/" + s.name + "_gl_vs_sw_diff4x.png", ref_scaled, gl);
@@ -1569,9 +1971,9 @@ int main(int argc, char** argv) {
         const bool dims_ok = (vk.width == golden.width * static_cast<unsigned>(s.resolution_scale) &&
                               vk.height == golden.height * static_cast<unsigned>(s.resolution_scale));
         const bool acc_ok = dims_ok && (m.psnr_db >= s.min_psnr_db) && (m.within1lsb5_pct >= s.min_within1_pct);
-        std::printf("%s %-26s backend=HardwareVulkan   (%ux%u) exact5=%.2f%% +/-1LSB5=%.2f%% MAE=%.3f maxDiff=%d PSNR=%.2f dB\n",
+        std::printf("%s %-26s backend=HardwareVulkan   (%ux%u) exact5=%.2f%% +/-1LSB5=%.2f%% MAE=%.3f maxDiff=%d PSNR=%.2f dB pic=%016llX\n",
                     acc_ok ? "PASS" : "FAIL", s.name, vk.width, vk.height,
-                    m.exact5_pct, m.within1lsb5_pct, m.mae_8bit, m.max_diff_8bit, m.psnr_db);
+                    m.exact5_pct, m.within1lsb5_pct, m.mae_8bit, m.max_diff_8bit, m.psnr_db, PictureHash(vk));
         if (!dump_dir.empty()) {
           WriteRgbPng(dump_dir + "/" + s.name + "_vk.png", vk.width, vk.height, vk.rgb.data());
           DumpDiffPng(dump_dir + "/" + s.name + "_vk_vs_sw_diff4x.png", ref_scaled, vk);
@@ -1593,6 +1995,14 @@ int main(int argc, char** argv) {
 
   std::remove((sys_dir + "/gpu_oracle_bios.bin").c_str());
   rmdir(tmp_dir);
+  if (total_checks == 0) {
+    std::printf("FAIL nothing was checked\n");
+    total_failures++;
+  }
+  if (g_core_errors > 0) {
+    std::printf("FAIL %d errors from the core or GL\n", g_core_errors);
+    total_failures++;
+  }
   std::printf("GPU Oracle Summary: %d comparisons, %d failures\n", total_checks, total_failures);
   return total_failures == 0 ? 0 : 1;
 }

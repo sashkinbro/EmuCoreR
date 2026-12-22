@@ -48,6 +48,17 @@ A new check has to fail on a core that is broken on purpose before it counts.
 
 Compares **SoftwareThreaded**, **HardwareOpenGL** (EGL ES 3.0), and **HardwareVulkan** (headless Vulkan 1.0 + staging readback) against **Software Single-Thread** across 14 scenes, plus PGXP 3D perspective/depth tests and `--dump-dir` PNG export.
 
+Scenes for what the hardware renderers keep a copy of: `masked_uploads`, `vram_reads`, `vram_read_masked_page`,
+`render_to_texture_chain`, `texture_from_waiting_draws`, `texture_drawn_again`, `texture_rewritten_in_frame`. Each has
+been seen to fail with a core that skips the step it is about. Errors from the core's log and from GL fail the run, and
+so does a scene that draws nothing.
+
+`--scene <name>` runs one scene, `--no-gl` / `--no-vulkan` leave a renderer out, `--set <key>=<value>` gives the core an
+option. `pic=` is a hash of the picture: two builds that draw the same have the same one.
+
+With `--bios <file> --game <cue>` it plays a game, pressing buttons by itself, and compares every `--every`-th of
+`--frames` frames with the software renderer, then the frames after a state is loaded with those before.
+
 ## Audio Oracle (`audio_oracle.cpp`)
 
 Checks the sample queue and the resampler of the app (`app/src/main/cpp/audio_queue.h`): the order of the samples with both sides running at once, the delay without a frame limit, clicks at every gap and skip, and the pitch, level and noise of a sine at each output rate. Needs no core and no game.

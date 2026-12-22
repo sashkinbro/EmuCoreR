@@ -46,9 +46,8 @@ public:
   // Decoded page textures are always 256x256 texels.
   static constexpr uint32_t PAGE_TEXELS = 256;
 
-  // Upper bound on live cache entries. Each slot owns two persistent
-  // 256x256 textures once allocated: RGBA8 (512 KiB), or packed 16-bit
-  // on Vulkan when supported (256 KiB).
+  // Upper bound on live cache entries. The backend keeps a 256x256 texture for
+  // each: 128 KiB in the packed 16-bit format, 256 KiB as RGBA8.
   static constexpr uint32_t MAX_ENTRIES = 256;
 
   // Returned when no slot can be handed out.

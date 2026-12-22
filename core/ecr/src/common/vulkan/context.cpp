@@ -338,14 +338,17 @@ bool Context::CreateCommandBuffers()
     }
 
     VkCommandBufferAllocateInfo buffer_info = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr,
-                                               resources.command_pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1};
+                                               resources.command_pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 2};
 
-    res = vkAllocateCommandBuffers(m_device, &buffer_info, &resources.command_buffer);
+    VkCommandBuffer command_buffers[2] = {};
+    res = vkAllocateCommandBuffers(m_device, &buffer_info, command_buffers);
     if (res != VK_SUCCESS)
     {
       LOG_VULKAN_ERROR(res, "vkAllocateCommandBuffers failed: ");
       return false;
     }
+    resources.upload_command_buffer = command_buffers[0];
+    resources.command_buffer = command_buffers[1];
 
     VkFenceCreateInfo fence_info = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, VK_FENCE_CREATE_SIGNALED_BIT};
 
@@ -400,8 +403,11 @@ void Context::DestroyCommandBuffers()
     }
     if (resources.command_buffer != VK_NULL_HANDLE)
     {
-      vkFreeCommandBuffers(m_device, resources.command_pool, 1, &resources.command_buffer);
+      const VkCommandBuffer command_buffers[] = {resources.upload_command_buffer, resources.command_buffer};
+      vkFreeCommandBuffers(m_device, resources.command_pool, 2, command_buffers);
+      resources.upload_command_buffer = VK_NULL_HANDLE;
       resources.command_buffer = VK_NULL_HANDLE;
+      resources.has_uploads = false;
     }
     if (resources.command_pool != VK_NULL_HANDLE)
     {
@@ -554,6 +560,13 @@ void Context::SubmitCommandBuffer(VkSemaphore wait_semaphore /* = VK_NULL_HANDLE
     LOG_VULKAN_ERROR(res, "vkEndCommandBuffer failed: ");
   }
 
+  if (resources.has_uploads)
+  {
+    res = vkEndCommandBuffer(resources.upload_command_buffer);
+    if (res != VK_SUCCESS)
+      LOG_VULKAN_ERROR(res, "vkEndCommandBuffer (uploads) failed: ");
+  }
+
   // This command buffer now has commands, so can't be re-used without waiting.
   resources.needs_fence_wait = true;
 
@@ -564,9 +577,13 @@ void Context::DoSubmitCommandBuffer(uint32_t index, VkSemaphore wait_semaphore, 
 {
   FrameResources& resources = m_frame_resources[index];
 
+  // In this order; barriers in the first one also hold back what is in the second one.
+  const VkCommandBuffer command_buffers[] = {resources.upload_command_buffer, resources.command_buffer};
+  const uint32_t first = resources.has_uploads ? 0u : 1u;
+
   uint32_t wait_bits = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-  VkSubmitInfo submit_info = {VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr, 0,      nullptr, &wait_bits, 1u,
-                              &resources.command_buffer,     0,       nullptr};
+  VkSubmitInfo submit_info = {VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr, 0,      nullptr, &wait_bits, 2u - first,
+                              &command_buffers[first],       0,       nullptr};
 
   if (wait_semaphore != VK_NULL_HANDLE)
   {
@@ -624,7 +641,23 @@ void Context::ActivateCommandBuffer(uint32_t index)
 
   m_current_frame = index;
   m_current_command_buffer = resources.command_buffer;
+  resources.has_uploads = false;
   resources.fence_counter = m_next_fence_counter++;
+}
+
+VkCommandBuffer Context::GetUploadCommandBuffer()
+{
+  FrameResources& resources = m_frame_resources[m_current_frame];
+  if (!resources.has_uploads)
+  {
+    const VkCommandBufferBeginInfo begin_info = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
+                                                 VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr};
+    const VkResult res = vkBeginCommandBuffer(resources.upload_command_buffer, &begin_info);
+    if (res != VK_SUCCESS)
+      LOG_VULKAN_ERROR(res, "vkBeginCommandBuffer (uploads) failed: ");
+    resources.has_uploads = true;
+  }
+  return resources.upload_command_buffer;
 }
 
 void Context::ExecuteCommandBuffer(bool wait_for_completion)

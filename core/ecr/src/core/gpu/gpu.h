@@ -148,6 +148,8 @@ protected:
 
   /// Bumps the per-page revisions after the CPU shadow has actually changed.
   /// Right/bottom may extend past VRAM to describe wrapped regions.
+  /// One bit for each 64x256 page that the rectangle touches (16 a row). It may wrap around.
+  static uint32_t GetVRAMPageMask(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom);
   void BumpVRAMPageRevisions(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom);
 
   TickCount CRTCTicksToSystemTicks(TickCount crtc_ticks, TickCount fractional_ticks) const;

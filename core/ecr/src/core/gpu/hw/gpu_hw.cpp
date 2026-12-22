@@ -127,7 +127,8 @@ void GPU_HW::Reset(bool clear_vram)
   m_batch_current_vertex_ptr = m_batch_start_vertex_ptr;
 
   m_vram_shadow.fill(0);
-  m_vram_shadow_dirty_pages = 0;
+  m_vram_shadow_dirty_pages = clear_vram ? 0u : UINT32_C(0xFFFFFFFF);
+  SkipPendingReadbackPages(UINT32_C(0xFFFFFFFF));
   m_replacement_sampled_pages = 0;
   BumpVRAMPageRevisions(0, VRAM_WIDTH, 0, VRAM_HEIGHT);
   if (m_sw_renderer)
@@ -185,7 +186,7 @@ bool GPU_HW::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool u
   if (!GPU::DoState(sw, host_texture, false))
     return false;
 
-  if (host_texture && IsTexturePageCacheTrackingEnabled())
+  if (host_texture)
   {
     if (m_sw_renderer && sw.IsWriting())
     {
@@ -193,6 +194,7 @@ bool GPU_HW::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool u
       std::memcpy(m_vram_shadow.data(), m_sw_renderer->GetVRAM(), VRAM_WIDTH * VRAM_HEIGHT * sizeof(uint16_t));
     }
     sw.DoBytes(m_vram_shadow.data(), VRAM_WIDTH * VRAM_HEIGHT * sizeof(uint16_t));
+    sw.Do(&m_vram_shadow_dirty_pages);
     DoTexturePageCacheState(sw);
     if (sw.HasError())
       return false;
@@ -207,7 +209,9 @@ bool GPU_HW::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool u
   if (sw.IsReading())
   {
     m_batch_current_vertex_ptr = m_batch_start_vertex_ptr;
-    m_vram_shadow_dirty_pages = 0;
+    if (!host_texture)
+      m_vram_shadow_dirty_pages = 0; // all of it was just uploaded
+    SkipPendingReadbackPages(UINT32_C(0xFFFFFFFF));
     m_replacement_sampled_pages = 0;
     BumpVRAMPageRevisions(0, VRAM_WIDTH, 0, VRAM_HEIGHT);
     SetFullVRAMDirtyRectangle();
@@ -455,10 +459,6 @@ GPUDownsampleMode GPU_HW::GetDownsampleMode(uint32_t resolution_scale) const
   return g_settings.gpu_downsample_mode;
 }
 
-void GPU_HW::UpdateVRAMReadTexture()
-{
-  ClearVRAMDirtyRectangle();
-}
 
 void GPU_HW::HandleFlippedQuadTextureCoordinates(BatchVertex* vertices)
 {
@@ -909,7 +909,7 @@ void GPU_HW::LoadVertices()
         const uint32_t clip_bottom =
           static_cast<uint32_t>(std::clamp<int32_t>(max_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
-        m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
+        m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
         MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
         if (IsTexturePageCacheTrackingEnabled())
           OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
@@ -943,7 +943,7 @@ void GPU_HW::LoadVertices()
           const uint32_t clip_bottom =
             static_cast<uint32_t>(std::clamp<int32_t>(max_y_123, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
-          m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
+          m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
           MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
           if (IsTexturePageCacheTrackingEnabled())
             OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
@@ -1063,7 +1063,7 @@ void GPU_HW::LoadVertices()
       const uint32_t clip_bottom =
         static_cast<uint32_t>(std::clamp<int32_t>(pos_y + rectangle_height, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
-      m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
+      m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
       MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
       if (IsTexturePageCacheTrackingEnabled())
         OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
@@ -1125,7 +1125,7 @@ void GPU_HW::LoadVertices()
         const uint32_t clip_bottom =
           static_cast<uint32_t>(std::clamp<int32_t>(max_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
-            m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
+            m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
             MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
             if (IsTexturePageCacheTrackingEnabled())
               OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
@@ -1193,7 +1193,7 @@ void GPU_HW::LoadVertices()
             const uint32_t clip_bottom =
               static_cast<uint32_t>(std::clamp<int32_t>(max_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
-          m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
+          m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
           MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
             if (IsTexturePageCacheTrackingEnabled())
               OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
@@ -1312,17 +1312,22 @@ GPU_HW::VRAMCopyUBOData GPU_HW::GetVRAMCopyUBOData(uint32_t src_x, uint32_t src_
   return uniforms;
 }
 
-void GPU_HW::IncludeVRAMDirtyRectangle(const Common::Rectangle<uint32_t>& rect)
+void GPU_HW::IncludeVRAMDirtyRectangle(const Common::Rectangle<uint32_t>& rect, VRAMDirtyKind kind)
 {
-  m_vram_dirty_rect.Include(rect);
+  m_vram_dirty_rects[static_cast<uint8_t>(kind)].Include(rect);
 
   // NOTE: this helper is only used by CPU/GPU VRAM transfers (FillVRAM,
-  // UpdateVRAM, CopyVRAM), not by rasterized draws - those call
-  // m_vram_dirty_rect.Include() directly and notify the page cache through
+  // UpdateVRAM, CopyVRAM), not by rasterized draws - those add to
+  // m_batch_drawn_rect and notify the page cache through
   // OnVRAMDrawnRectangle() at the primitive site. Marking transfer rectangles
   // as "drawn" here would permanently exclude every CPU-uploaded texture page
   // from the page cache.
 
+  CheckTexturePageOverwritten(rect);
+}
+
+void GPU_HW::CheckTexturePageOverwritten(const Common::Rectangle<uint32_t>& rect)
+{
   // the vram area can include the texture page, but the game can leave it as-is. in this case, set it as dirty so the
   // shadow texture is updated
   if (!m_draw_mode.IsTexturePageChanged() &&
@@ -1333,37 +1338,98 @@ void GPU_HW::IncludeVRAMDirtyRectangle(const Common::Rectangle<uint32_t>& rect)
   }
 }
 
+uint8_t GPU_HW::GetDirtyVRAMReadRects(const Common::Rectangle<uint32_t>& page,
+                                      const Common::Rectangle<uint32_t>& palette) const
+{
+  uint8_t rects = 0;
+  for (uint8_t i = 0; i < NUM_VRAM_DIRTY_KINDS; i++)
+  {
+    const Common::Rectangle<uint32_t>& dirty = m_vram_dirty_rects[i];
+    if (page.Intersects(dirty) || palette.Intersects(dirty))
+      rects |= static_cast<uint8_t>(1u << i);
+  }
+
+  // What waits in the batch becomes a drawn rectangle when the batch goes out.
+  if (page.Intersects(m_batch_drawn_rect) || palette.Intersects(m_batch_drawn_rect))
+    rects |= static_cast<uint8_t>(1u << static_cast<uint8_t>(VRAMDirtyKind::Drawn));
+  return rects;
+}
+
+void GPU_HW::UpdateVRAMReadTexture(uint8_t rects)
+{
+  for (uint8_t i = 0; i < NUM_VRAM_DIRTY_KINDS; i++)
+  {
+    Common::Rectangle<uint32_t>& dirty = m_vram_dirty_rects[i];
+    if (!(rects & (1u << i)) || !dirty.Valid())
+      continue;
+
+    CopyToVRAMReadTexture(dirty);
+    dirty = Common::Rectangle<uint32_t>();
+  }
+}
+
+void GPU_HW::UpdateVRAMReadTextureForCopy(const Common::Rectangle<uint32_t>& src_bounds)
+{
+  UpdateVRAMReadTexture(GetDirtyVRAMReadRects(src_bounds, Common::Rectangle<uint32_t>()));
+}
+
+void GPU_HW::UpdateVRAMReadTextureForBatch()
+{
+  if (m_batch_vram_read_rects == 0 || m_batch.texture_mode == GPUTextureMode::Disabled)
+    return;
+
+  UpdateVRAMReadTexture(m_batch_vram_read_rects);
+  m_batch_vram_read_rects = 0;
+}
+
 void GPU_HW::MarkVRAMShadowDirty(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom)
 {
   if (right <= left || bottom <= top)
     return;
 
   g_texture_replacements.InvalidatePendingVRAMWriteReplacements(left, top, right - left, bottom - top);
-  if (!m_texture_replacements_enabled)
+  m_vram_shadow_dirty_pages |= GetVRAMPageMask(left, right, top, bottom);
+}
+
+bool GPU_HW::IsVRAMShadowCurrent(const Common::Rectangle<uint32_t>& rect) const
+{
+  return (m_vram_shadow_dirty_pages & GetVRAMPageMask(rect.left, rect.right, rect.top, rect.bottom)) == 0;
+}
+
+static uint32_t GetCoveredVRAMPages(const Common::Rectangle<uint32_t>& rect)
+{
+  uint32_t pages = 0;
+  for (uint32_t page = 0; page < 32u; page++)
+  {
+    const uint32_t x = (page % 16u) * 64u, y = (page / 16u) * 256u;
+    if (rect.left <= x && rect.right >= x + 64u && rect.top <= y && rect.bottom >= y + 256u)
+      pages |= 1u << page;
+  }
+  return pages;
+}
+
+void GPU_HW::OnVRAMShadowRead(const Common::Rectangle<uint32_t>& rect)
+{
+  m_vram_shadow_dirty_pages &= ~GetCoveredVRAMPages(rect);
+  SkipPendingReadbackPages(GetVRAMPageMask(rect.left, rect.right, rect.top, rect.bottom));
+  BumpVRAMPageRevisions(rect.left, rect.right, rect.top, rect.bottom);
+}
+
+void GPU_HW::OnVRAMShadowWritten(uint32_t x, uint32_t y, uint32_t width, uint32_t height, bool every_pixel)
+{
+  SkipPendingReadbackPages(GetVRAMPageMask(x, x + width, y, y + height));
+  if (every_pixel)
+    m_vram_shadow_dirty_pages &= ~GetCoveredVRAMPages(Common::Rectangle<uint32_t>::FromExtents(x, y, width, height));
+}
+
+void GPU_HW::UpdateVRAMShadow(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask,
+                              bool check_mask)
+{
+  if (m_sw_renderer)
     return;
 
-  const uint32_t width = std::min(right - left, VRAM_WIDTH);
-  const uint32_t height = std::min(bottom - top, VRAM_HEIGHT);
-  left %= VRAM_WIDTH;
-  top %= VRAM_HEIGHT;
-
-  const auto mark_rect = [this](uint32_t rect_left, uint32_t rect_top, uint32_t rect_width,
-                                uint32_t rect_height) {
-    if (rect_width == 0 || rect_height == 0)
-      return;
-    for (uint32_t page_y = rect_top / 256u; page_y <= (rect_top + rect_height - 1u) / 256u; page_y++)
-    {
-      for (uint32_t page_x = rect_left / 64u; page_x <= (rect_left + rect_width - 1u) / 64u; page_x++)
-        m_vram_shadow_dirty_pages |= (1u << ((page_y * 16u) + page_x));
-    }
-  };
-
-  const uint32_t first_width = std::min(width, VRAM_WIDTH - left);
-  const uint32_t first_height = std::min(height, VRAM_HEIGHT - top);
-  mark_rect(left, top, first_width, first_height);
-  mark_rect(0, top, width - first_width, first_height);
-  mark_rect(left, 0, first_width, height - first_height);
-  mark_rect(0, 0, width - first_width, height - first_height);
+  GPU::UpdateVRAM(x, y, width, height, data, set_mask, check_mask);
+  OnVRAMShadowWritten(x, y, width, height, !check_mask);
 }
 
 void GPU_HW::EnsureVertexBufferSpaceForCurrentCommand()
@@ -1525,10 +1591,14 @@ void GPU_HW::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, u
   g_texture_replacements.InvalidatePendingVRAMWriteReplacements(x, y, width, height);
 
   IncludeVRAMDirtyRectangle(
-    Common::Rectangle<uint32_t>::FromExtents(x, y, width, height).Clamped(0, 0, VRAM_WIDTH, VRAM_HEIGHT));
+    Common::Rectangle<uint32_t>::FromExtents(x, y, width, height).Clamped(0, 0, VRAM_WIDTH, VRAM_HEIGHT),
+    VRAMDirtyKind::Written);
 
-  if ((IsTexturePageCacheTrackingEnabled() || m_texture_replacements_enabled) && !m_sw_renderer)
+  if (!m_sw_renderer)
+  {
     GPU::FillVRAM(x, y, width, height, color);
+    OnVRAMShadowWritten(x, y, width, height, !IsInterlacedRenderingEnabled());
+  }
 
   if (IsTexturePageCacheTrackingEnabled())
     OnVRAMWrittenRectangle(x, x + width, y, y + height, !IsInterlacedRenderingEnabled());
@@ -1541,7 +1611,7 @@ void GPU_HW::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
   // mapped the transfer into VRAM by the time it calls this), so the CPU-side
   // shadow sync for texture replacements happens in the backend override which
   // still has the original (possibly wrapping) coordinates.
-  IncludeVRAMDirtyRectangle(Common::Rectangle<uint32_t>::FromExtents(x, y, width, height));
+  IncludeVRAMDirtyRectangle(Common::Rectangle<uint32_t>::FromExtents(x, y, width, height), VRAMDirtyKind::Written);
 
   // Notify the texture cache of a CPU write. check_mask resolves the write
   // against destination bits whose source is the CPU shadow, which is stale
@@ -1561,7 +1631,8 @@ void GPU_HW::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t d
 {
 
   IncludeVRAMDirtyRectangle(
-    Common::Rectangle<uint32_t>::FromExtents(dst_x, dst_y, width, height).Clamped(0, 0, VRAM_WIDTH, VRAM_HEIGHT));
+    Common::Rectangle<uint32_t>::FromExtents(dst_x, dst_y, width, height).Clamped(0, 0, VRAM_WIDTH, VRAM_HEIGHT),
+    VRAMDirtyKind::Drawn);
 
   // Notify the texture cache of a CPU-initiated transfer. The destination is
   // produced by the GPU from a source that may contain GPU draws, so the CPU
@@ -1583,19 +1654,25 @@ void GPU_HW::DispatchRenderCommand()
   GPUTextureMode texture_mode;
   if (rc.IsTexturingEnabled())
   {
+    // The page can stay the same while untextured primitives draw over it. Textured ones that draw over their own page
+    // are left out: a page that merely shares its area with the frame buffer would need a copy for every primitive.
+    if (m_batch.texture_mode == GPUTextureMode::Disabled)
+      CheckTexturePageOverwritten(m_batch_drawn_rect);
+
     // texture page changed - check that the new page doesn't intersect the drawing area
     if (m_draw_mode.IsTexturePageChanged())
     {
-      m_draw_mode.ClearTexturePageChangedFlag();
-      if (m_vram_dirty_rect.Valid() && (m_draw_mode.mode_reg.GetTexturePageRectangle().Intersects(m_vram_dirty_rect) ||
-                                        (m_draw_mode.mode_reg.IsUsingPalette() &&
-                                         m_draw_mode.GetTexturePaletteRectangle().Intersects(m_vram_dirty_rect))))
+      const uint8_t needed = GetDirtyVRAMReadRects(
+        m_draw_mode.mode_reg.GetTexturePageRectangle(),
+        m_draw_mode.mode_reg.IsUsingPalette() ? m_draw_mode.GetTexturePaletteRectangle() : Common::Rectangle<uint32_t>());
+      if (needed != 0 || needed != m_batch_vram_read_rects)
       {
-        if (m_batch_current_vertex_ptr != m_batch_start_vertex_ptr)
-          FlushRender();
-
-        UpdateVRAMReadTexture();
+        FlushRender();
+        m_batch_vram_read_rects = needed;
       }
+
+      // after the flush, which can set it for what it has just drawn
+      m_draw_mode.ClearTexturePageChangedFlag();
     }
 
     texture_mode = m_draw_mode.mode_reg.texture_mode;
@@ -1750,6 +1827,9 @@ void GPU_HW::FlushRender()
   if (vertex_count == 0)
     return;
 
+  const Common::Rectangle<uint32_t> drawn_rect = m_batch_drawn_rect;
+  m_batch_drawn_rect = Common::Rectangle<uint32_t>();
+
   if (NeedsTwoPassRendering())
   {
     // Two-pass: upload once for OnlyOpaque and once for OnlyTransparent so
@@ -1777,6 +1857,11 @@ void GPU_HW::FlushRender()
 
     DrawBatchVertices(render_mode, m_batch_base_vertex, vertex_count);
   }
+
+  // Only now: a copy for this batch must not count what the batch itself draws.
+  m_vram_dirty_rects[static_cast<uint8_t>(VRAMDirtyKind::Drawn)].Include(drawn_rect);
+  if (m_batch.texture_mode == GPUTextureMode::Disabled)
+    CheckTexturePageOverwritten(drawn_rect);
 }
 
 GPU_HW::ShaderCompileProgressTracker::ShaderCompileProgressTracker(std::string title, uint32_t total)

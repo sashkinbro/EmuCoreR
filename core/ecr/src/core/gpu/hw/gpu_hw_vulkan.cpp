@@ -1163,6 +1163,7 @@ void GPU_HW_Vulkan::DestroyResources()
   m_vertex_stream_buffer.Destroy(false);
   m_uniform_stream_buffer.Destroy(false);
   m_texture_stream_buffer.Destroy(false);
+  m_page_stream_buffer.Destroy(false);
 
   Vulkan::Util::SafeDestroyPipelineLayout(m_vram_write_pipeline_layout);
   Vulkan::Util::SafeDestroyPipelineLayout(m_single_sampler_pipeline_layout);
@@ -1316,118 +1317,90 @@ bool GPU_HW_Vulkan::CreateSamplers()
   return true;
 }
 
-bool GPU_HW_Vulkan::EnsurePageResource(uint32_t slot)
+std::unique_ptr<GPU_HW_Vulkan::PageImage> GPU_HW_Vulkan::CreatePageImage()
 {
-  PageResource& res = m_page_resources[slot];
-  if (res.buffers[0].texture.GetImage() != VK_NULL_HANDLE &&
-      res.buffers[1].texture.GetImage() != VK_NULL_HANDLE)
-    return true;
-
-  // A previous attempt may have failed halfway (texture created, descriptor
-  // set allocation failed); rebuild from scratch so CPUDecodeAndUploadPage can
-  // never be handed a null image or descriptor set.
-  const auto cleanup = [&res]() {
-    for (PageResource::Buffer& buffer : res.buffers)
-    {
-      Vulkan::Util::SafeFreeGlobalDescriptorSet(buffer.descriptor_set);
-      buffer.texture.Destroy(false);
-      buffer.last_used_frame = 0;
-    }
-    res.current = 0;
-  };
-  cleanup();
-
-  for (uint32_t i = 0; i < 2; i++)
+  std::unique_ptr<PageImage> image = std::make_unique<PageImage>();
+  if (!image->texture.Create(GPUTexturePageCache::PAGE_TEXELS, GPUTexturePageCache::PAGE_TEXELS, 1, 1,
+                             m_page_texture_format, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D,
+                             VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT))
   {
-    PageResource::Buffer& buffer = res.buffers[i];
-    if (!buffer.texture.Create(GPUTexturePageCache::PAGE_TEXELS, GPUTexturePageCache::PAGE_TEXELS, 1, 1,
-                               m_page_texture_format, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D,
-                               VK_IMAGE_TILING_OPTIMAL,
-                               VK_IMAGE_USAGE_SAMPLED_BIT |
-                                 VK_IMAGE_USAGE_TRANSFER_DST_BIT))
-    {
-      Log_ErrorPrintf("Failed to create texture page %u buffer %u", slot, i);
-      cleanup();
-      return false;
-    }
-
-    buffer.descriptor_set = g_vulkan_context->AllocateGlobalDescriptorSet(m_batch_descriptor_set_layout);
-    if (buffer.descriptor_set == VK_NULL_HANDLE)
-    {
-      Log_ErrorPrintf("Failed to allocate texture page descriptor set %u buffer %u", slot, i);
-      cleanup();
-      return false;
-    }
-
-    Vulkan::DescriptorSetUpdateBuilder dsubuilder;
-    dsubuilder.AddBufferDescriptorWrite(buffer.descriptor_set, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
-                                        m_uniform_stream_buffer.GetBuffer(), 0, sizeof(BatchUBOData));
-    dsubuilder.AddCombinedImageSamplerDescriptorWrite(buffer.descriptor_set, 1, buffer.texture.GetView(), m_point_sampler,
-                                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    dsubuilder.Update(g_vulkan_context->GetDevice());
+    Log_ErrorPrint("Failed to create a texture page image");
+    return nullptr;
   }
 
-  res.current = 0;
-  return true;
+  image->descriptor_set = g_vulkan_context->AllocateGlobalDescriptorSet(m_batch_descriptor_set_layout);
+  if (image->descriptor_set == VK_NULL_HANDLE)
+  {
+    Log_ErrorPrint("Failed to allocate a texture page descriptor set");
+    image->texture.Destroy(false);
+    return nullptr;
+  }
+
+  Vulkan::DescriptorSetUpdateBuilder dsubuilder;
+  dsubuilder.AddBufferDescriptorWrite(image->descriptor_set, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+                                      m_uniform_stream_buffer.GetBuffer(), 0, sizeof(BatchUBOData));
+  dsubuilder.AddCombinedImageSamplerDescriptorWrite(image->descriptor_set, 1, image->texture.GetView(), m_point_sampler,
+                                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  dsubuilder.Update(g_vulkan_context->GetDevice());
+  return image;
+}
+
+std::unique_ptr<GPU_HW_Vulkan::PageImage> GPU_HW_Vulkan::TakePageImage()
+{
+  if (m_free_page_images.empty() ||
+      m_free_page_images.front()->last_used_fence > g_vulkan_context->GetCompletedFenceCounter())
+  {
+    return CreatePageImage();
+  }
+
+  std::unique_ptr<PageImage> image = std::move(m_free_page_images.front());
+  m_free_page_images.pop_front();
+  return image;
+}
+
+void GPU_HW_Vulkan::ReleasePageImage(uint32_t slot)
+{
+  if (!m_page_images[slot])
+    return;
+
+  m_page_images[slot]->released_frame = m_page_frame_number;
+  m_free_page_images.push_back(std::move(m_page_images[slot]));
 }
 
 bool GPU_HW_Vulkan::CPUDecodeAndUploadPage(uint32_t slot, const GPUTexturePageCache::SourceKey& key)
 {
-  PageResource& res = m_page_resources[slot];
-  const uint32_t next = res.current ^ 1u;
-
-  // Never write into a buffer a pending frame may still be sampling.
-  if (res.buffers[next].last_used_frame != 0 &&
-      res.buffers[next].last_used_frame + 2u > m_page_frame_number)
+  static constexpr uint32_t PAGE_TEXEL_COUNT = GPUTexturePageCache::PAGE_TEXELS * GPUTexturePageCache::PAGE_TEXELS;
+  const uint32_t size = PAGE_TEXEL_COUNT * (m_page_texture_16bit ? sizeof(uint16_t) : sizeof(uint32_t));
+  if (!m_page_stream_buffer.IsValid() &&
+      !m_page_stream_buffer.Create(VK_BUFFER_USAGE_TRANSFER_SRC_BIT, PAGE_STREAM_BUFFER_SIZE))
   {
     return false;
   }
+  if (!m_page_stream_buffer.ReserveMemory(size, 256))
+    return false;
 
-  // The page upload records image transitions and a buffer->image copy. A
-  // previous batch in the same frame can still have the VRAM render pass open,
-  // and recording those commands inside a render pass is invalid - it shows up
-  // as flickering pages. DrawBatchVertices reopens the pass after the lookup.
-  EndRenderPass();
+  std::unique_ptr<PageImage> image = TakePageImage();
+  if (!image)
+    return false;
 
-  VkFormat staging_format;
-  const void* upload_data;
-  uint32_t upload_stride;
+  const uint32_t offset = m_page_stream_buffer.GetCurrentOffset();
+  void* const data = m_page_stream_buffer.GetCurrentHostPointer();
   if (m_page_texture_16bit)
-  {
-    if (m_page_decode_scratch16.empty())
-      m_page_decode_scratch16.resize(GPUTexturePageCache::PAGE_TEXELS * GPUTexturePageCache::PAGE_TEXELS);
-    GPUTexturePageCache::DecodePage16(key, m_vram_shadow.data(), m_page_decode_scratch16.data());
-    staging_format = m_page_texture_format;
-    upload_data = m_page_decode_scratch16.data();
-    upload_stride = GPUTexturePageCache::PAGE_TEXELS * sizeof(uint16_t);
-  }
+    GPUTexturePageCache::DecodePage16(key, m_vram_shadow.data(), static_cast<uint16_t*>(data));
   else
-  {
-    if (m_page_decode_scratch.empty())
-      m_page_decode_scratch.resize(GPUTexturePageCache::PAGE_TEXELS * GPUTexturePageCache::PAGE_TEXELS);
-    GPUTexturePageCache::DecodePage(key, m_vram_shadow.data(), m_page_decode_scratch.data());
-    staging_format = m_page_texture_format;
-    upload_data = m_page_decode_scratch.data();
-    upload_stride = GPUTexturePageCache::PAGE_TEXELS * sizeof(uint32_t);
-  }
+    GPUTexturePageCache::DecodePage(key, m_vram_shadow.data(), static_cast<uint32_t*>(data));
+  m_page_stream_buffer.CommitMemory(size);
 
-  Vulkan::StagingTexture staging;
-  if (!staging.Create(Vulkan::StagingBuffer::Type::Upload, staging_format,
-                      GPUTexturePageCache::PAGE_TEXELS, GPUTexturePageCache::PAGE_TEXELS))
-  {
-    return false;
-  }
-  staging.WriteTexels(0, 0, GPUTexturePageCache::PAGE_TEXELS, GPUTexturePageCache::PAGE_TEXELS,
-                      upload_data, upload_stride);
+  const VkCommandBuffer cmdbuf = g_vulkan_context->GetUploadCommandBuffer();
+  image->texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  image->texture.UpdateFromBuffer(cmdbuf, 0, 0, 0, 0, GPUTexturePageCache::PAGE_TEXELS,
+                                  GPUTexturePageCache::PAGE_TEXELS, m_page_stream_buffer.GetBuffer(), offset,
+                                  GPUTexturePageCache::PAGE_TEXELS);
+  image->texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  image->last_used_fence = g_vulkan_context->GetCurrentFenceCounter();
 
-  VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
-  Vulkan::Texture& tex = res.buffers[next].texture;
-
-  tex.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-  staging.CopyToTexture(cmdbuf, 0, 0, tex, 0, 0, 0, 0, GPUTexturePageCache::PAGE_TEXELS, GPUTexturePageCache::PAGE_TEXELS);
-  tex.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
-  res.current = next;
+  ReleasePageImage(slot);
+  m_page_images[slot] = std::move(image);
   m_page_decodes_this_frame++;
   return true;
 }
@@ -1460,51 +1433,38 @@ void GPU_HW_Vulkan::OnVRAMWrittenRectangle(uint32_t left, uint32_t right, uint32
   m_texture_page_cache.AddWrittenRectangle(left, top, right, bottom, shadow_is_authoritative);
 }
 
-void GPU_HW_Vulkan::SweepUnusedPageResources()
+void GPU_HW_Vulkan::SweepUnusedPageImages()
 {
   for (uint32_t i = 0; i < GPUTexturePageCache::MAX_ENTRIES; i++)
   {
-    if (m_texture_page_cache.IsSlotAllocated(i))
-      continue;
-
-    PageResource& res = m_page_resources[i];
-    if (res.buffers[0].texture.GetImage() == VK_NULL_HANDLE)
-      continue;
-
-    bool in_flight = false;
-    for (const PageResource::Buffer& buffer : res.buffers)
-    {
-      if (buffer.last_used_frame != 0 && buffer.last_used_frame + 2u > m_page_frame_number)
-      {
-        in_flight = true;
-        break;
-      }
-    }
-    if (in_flight)
-      continue;
-
-    for (PageResource::Buffer& buffer : res.buffers)
-    {
-      Vulkan::Util::SafeFreeGlobalDescriptorSet(buffer.descriptor_set);
-      buffer.texture.Destroy(false);
-      buffer.last_used_frame = 0;
-    }
-    res.current = 0;
+    if (!m_texture_page_cache.IsSlotAllocated(i))
+      ReleasePageImage(i);
   }
+
+  // One a frame is enough, and doesn't show.
+  if (m_free_page_images.empty())
+    return;
+  PageImage& image = *m_free_page_images.front();
+  if (image.released_frame + FREE_PAGE_IMAGE_FRAMES > m_page_frame_number ||
+      image.last_used_fence > g_vulkan_context->GetCompletedFenceCounter())
+  {
+    return;
+  }
+  Vulkan::Util::SafeFreeGlobalDescriptorSet(image.descriptor_set);
+  image.texture.Destroy(false);
+  m_free_page_images.pop_front();
 }
 
 void GPU_HW_Vulkan::DestroyPageCacheResources()
 {
-  for (PageResource& res : m_page_resources)
+  for (uint32_t i = 0; i < GPUTexturePageCache::MAX_ENTRIES; i++)
+    ReleasePageImage(i);
+  for (std::unique_ptr<PageImage>& image : m_free_page_images)
   {
-    for (PageResource::Buffer& buffer : res.buffers)
-    {
-      Vulkan::Util::SafeFreeGlobalDescriptorSet(buffer.descriptor_set);
-      buffer.texture.Destroy(false);
-      buffer.last_used_frame = 0;
-    }
-    res.current = 0;
+    Vulkan::Util::SafeFreeGlobalDescriptorSet(image->descriptor_set);
+    image->texture.Destroy(false);
   }
+  m_free_page_images.clear();
 
   VkDevice device = g_vulkan_context->GetDevice();
   m_batch_cached_pipelines.enumerate([device](std::atomic<VkPipeline>& slot) {
@@ -3348,9 +3308,6 @@ void GPU_HW_Vulkan::DestroyPipelines()
 
 void GPU_HW_Vulkan::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_vertex, uint32_t num_vertices)
 {
-  // Page-cache lookup happens before the VRAM pass is (re)started. The CPU
-  // decode only records a staging->image copy, so it must still run before
-  // BeginVRAMRenderPass to keep the batch self-contained.
   bool used_page_cache = false;
   VkDescriptorSet page_descriptor_set = VK_NULL_HANDLE;
   const uint8_t cache_texture_mode =
@@ -3381,25 +3338,26 @@ void GPU_HW_Vulkan::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
       // the following frames have decoded them.
       if (!valid && lookup.needs_upload && m_page_decodes_this_frame < MAX_PAGE_DECODES_PER_FRAME)
       {
-        if (EnsurePageResource(lookup.slot) && CPUDecodeAndUploadPage(lookup.slot, key))
+        if (CPUDecodeAndUploadPage(lookup.slot, key))
         {
           m_texture_page_cache.MarkDecoded(lookup.slot);
           valid = true;
         }
       }
 
-      // If the upload was deferred (budget spent or target buffer still in
-      // flight) fall back to the direct VRAM path for this batch.
-      if (valid && EnsurePageResource(lookup.slot))
+      // If the upload was put off, this batch reads VRAM directly.
+      if (valid && m_page_images[lookup.slot])
       {
-        PageResource& resource = m_page_resources[lookup.slot];
-        const PageResource::Buffer& buffer = resource.buffers[resource.current];
-        page_descriptor_set = buffer.descriptor_set;
-        resource.buffers[resource.current].last_used_frame = m_page_frame_number;
-        used_page_cache = (page_descriptor_set != VK_NULL_HANDLE);
+        PageImage& image = *m_page_images[lookup.slot];
+        image.last_used_fence = g_vulkan_context->GetCurrentFenceCounter();
+        page_descriptor_set = image.descriptor_set;
+        used_page_cache = true;
       }
     }
   }
+
+  if (!used_page_cache)
+    UpdateVRAMReadTextureForBatch();
 
   BeginVRAMRenderPass();
 
@@ -3481,13 +3439,11 @@ void GPU_HW_Vulkan::UpdateDisplay()
   GPU_HW::UpdateDisplay();
   EndRenderPass();
 
-  // New frame: page textures written from now on are never recycled by the
-  // cache while an in-flight frame could still be sampling them.
   m_page_decodes_this_frame = 0;
 
   m_page_frame_number++;
   m_texture_page_cache.Compact(m_page_frame_number);
-  SweepUnusedPageResources();
+  SweepUnusedPageImages();
 
   // Replacement shadow sync runs at the frame boundary, after all rendering
   // for this frame has been recorded. Never during draws: mid-frame readbacks
@@ -3607,6 +3563,9 @@ void GPU_HW_Vulkan::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
 
   // Get bounds with wrap-around handled.
   const Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
+  if (IsVRAMShadowCurrent(copy_rect) && m_pending_readbacks.empty())
+    return;
+
   const uint32_t encoded_width = (copy_rect.GetWidth() + 1) / 2;
   const uint32_t encoded_height = copy_rect.GetHeight();
 
@@ -3649,6 +3608,7 @@ void GPU_HW_Vulkan::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   m_vram_readback_staging_texture.ReadTexels(0, 0, encoded_width, encoded_height,
                                              &m_vram_shadow[copy_rect.top * VRAM_WIDTH + copy_rect.left],
                                              VRAM_WIDTH * sizeof(uint16_t));
+  OnVRAMShadowRead(copy_rect);
 }
 
 bool GPU_HW_Vulkan::BeginVRAMReadback(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
@@ -3730,11 +3690,14 @@ void GPU_HW_Vulkan::CompleteVRAMReadbacks()
     if (!force && g_vulkan_context->GetCompletedFenceCounter() < pending.fence_counter)
       break;
 
-    const uint32_t encoded_width = (pending.width + 1) / 2;
     pending.staging.Flush();
-    pending.staging.ReadTexels(0, 0, encoded_width, pending.height,
-                               &m_vram_shadow[static_cast<size_t>(pending.top) * VRAM_WIDTH + pending.left],
-                               VRAM_WIDTH * sizeof(uint16_t));
+    ForEachReadbackPage(pending.left, pending.top, pending.width, pending.height, pending.skip_pages,
+                        [&](uint32_t page_x, uint32_t page_y, uint32_t page_width, uint32_t page_height) {
+                          pending.staging.ReadTexels(
+                            page_x / 2, page_y, page_width / 2, page_height,
+                            &m_vram_shadow[(pending.top + page_y) * VRAM_WIDTH + pending.left + page_x],
+                            VRAM_WIDTH * sizeof(uint16_t));
+                        });
     BumpVRAMPageRevisions(pending.left, pending.left + pending.width, pending.top, pending.top + pending.height);
 
     m_free_readback_staging_textures.push_back(std::move(pending.staging));
@@ -3787,8 +3750,7 @@ void GPU_HW_Vulkan::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t 
 
   // Keep the CPU-side shadow current for texture replacement hashing. The
   // original coordinates are needed here (the shadow writer handles wrapping).
-  if (!m_sw_renderer)
-    GPU::UpdateVRAM(x, y, width, height, data, set_mask, check_mask);
+  UpdateVRAMShadow(x, y, width, height, data, set_mask, check_mask);
 
   if (!check_mask)
   {
@@ -3859,9 +3821,8 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
   {
     const Common::Rectangle<uint32_t> src_bounds = GetVRAMTransferBounds(src_x, src_y, width, height);
     const Common::Rectangle<uint32_t> dst_bounds = GetVRAMTransferBounds(dst_x, dst_y, width, height);
-    if (m_vram_dirty_rect.Intersects(src_bounds))
-      UpdateVRAMReadTexture();
-    IncludeVRAMDirtyRectangle(dst_bounds);
+    UpdateVRAMReadTextureForCopy(src_bounds);
+    IncludeVRAMDirtyRectangle(dst_bounds, VRAMDirtyKind::Drawn);
 
     const VRAMCopyUBOData uniforms(GetVRAMCopyUBOData(src_x, src_y, dst_x, dst_y, width, height));
     const Common::Rectangle<uint32_t> dst_bounds_scaled(dst_bounds * m_resolution_scale);
@@ -3887,9 +3848,8 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
 
   const Common::Rectangle<uint32_t> src_bounds = GetVRAMTransferBounds(src_x, src_y, width, height);
   const Common::Rectangle<uint32_t> dst_bounds = GetVRAMTransferBounds(dst_x, dst_y, width, height);
-  if (m_vram_dirty_rect.Intersects(src_bounds))
-    UpdateVRAMReadTexture();
-  IncludeVRAMDirtyRectangle(dst_bounds);
+  UpdateVRAMReadTextureForCopy(src_bounds);
+  IncludeVRAMDirtyRectangle(dst_bounds, VRAMDirtyKind::Drawn);
 
   src_x *= m_resolution_scale;
   src_y *= m_resolution_scale;
@@ -3915,7 +3875,7 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
   m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 }
 
-void GPU_HW_Vulkan::UpdateVRAMReadTexture()
+void GPU_HW_Vulkan::CopyToVRAMReadTexture(const Common::Rectangle<uint32_t>& rect)
 {
   EndRenderPass();
 
@@ -3923,7 +3883,7 @@ void GPU_HW_Vulkan::UpdateVRAMReadTexture()
   m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
   m_vram_read_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
-  const auto scaled_rect = m_vram_dirty_rect * m_resolution_scale;
+  const auto scaled_rect = rect * m_resolution_scale;
 
   if (m_vram_texture.GetSamples() > VK_SAMPLE_COUNT_1_BIT)
   {
@@ -3949,8 +3909,6 @@ void GPU_HW_Vulkan::UpdateVRAMReadTexture()
 
   m_vram_read_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
   m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-
-  GPU_HW::UpdateVRAMReadTexture();
 }
 
 void GPU_HW_Vulkan::UpdateDepthBufferFromMaskBit()
@@ -4151,7 +4109,7 @@ bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* 
       const Common::Rectangle<uint32_t> native_bounds(left / m_resolution_scale, top / m_resolution_scale,
         right / m_resolution_scale, bottom / m_resolution_scale);
       OnVRAMDrawnRectangle(native_bounds.left, native_bounds.right, native_bounds.top, native_bounds.bottom);
-      IncludeVRAMDirtyRectangle(native_bounds);
+      IncludeVRAMDirtyRectangle(native_bounds, VRAMDirtyKind::Written);
     }
   }
   if (use_shader)

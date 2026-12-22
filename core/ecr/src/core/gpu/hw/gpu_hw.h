@@ -308,7 +308,7 @@ protected:
                         bool* shader_source_changed = nullptr,
                         bool* display_only_source_changed = nullptr);
 
-  virtual void UpdateVRAMReadTexture();
+  virtual void CopyToVRAMReadTexture(const Common::Rectangle<uint32_t>& rect) = 0;
   virtual void UpdateDepthBufferFromMaskBit() = 0;
   virtual void ClearDepthBuffer() = 0;
   virtual void SetScissorFromDrawingArea() = 0;
@@ -326,23 +326,69 @@ protected:
     return (m_downsample_mode != GPUDownsampleMode::Disabled && !m_GPUSTAT.display_area_color_depth_24);
   }
 
+  // What changed in VRAM since it was copied to the texture that draws read from. Drawn and written areas are usually
+  // far apart, and the written ones are often read through the page cache only, so there is a rectangle for each.
+  enum class VRAMDirtyKind : uint8_t
+  {
+    Drawn,
+    Written
+  };
+  static constexpr uint8_t NUM_VRAM_DIRTY_KINDS = 2;
+
   void SetFullVRAMDirtyRectangle()
   {
-    m_vram_dirty_rect.Set(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
+    m_vram_dirty_rects[static_cast<uint8_t>(VRAMDirtyKind::Written)].Set(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
     m_draw_mode.SetTexturePageChanged();
   }
-  void ClearVRAMDirtyRectangle()
-  {
-    // Sets the rectangle to invalid coordinates (right < left, top < bottom).
-    m_vram_dirty_rect.Set(m_vram_dirty_rect.InvalidMinCoord, m_vram_dirty_rect.InvalidMinCoord, m_vram_dirty_rect.InvalidMaxCoord, m_vram_dirty_rect.InvalidMaxCoord);
-  }
-  void IncludeVRAMDirtyRectangle(const Common::Rectangle<uint32_t>& rect);
+  void IncludeVRAMDirtyRectangle(const Common::Rectangle<uint32_t>& rect, VRAMDirtyKind kind);
+
+  /// Makes the next textured primitive look again at what it reads, if the area has its texture page or palette.
+  void CheckTexturePageOverwritten(const Common::Rectangle<uint32_t>& rect);
+
+  /// Bit for each kind that changed something in one of these areas.
+  uint8_t GetDirtyVRAMReadRects(const Common::Rectangle<uint32_t>& page,
+                                const Common::Rectangle<uint32_t>& palette) const;
+  void UpdateVRAMReadTexture(uint8_t rects);
+  void UpdateVRAMReadTextureForCopy(const Common::Rectangle<uint32_t>& src_bounds);
+
+  /// Backends call it before a batch that reads VRAM directly, not from a decoded page.
+  void UpdateVRAMReadTextureForBatch();
 
   /// Marks the VRAM pages covered by [left, right) x [top, bottom) as having
   /// been modified by a draw, so the CPU-side shadow is refreshed before
   /// texture replacement hashing. Coordinates are top-left inclusive,
   /// bottom-right exclusive.
   void MarkVRAMShadowDirty(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom);
+
+  /// True if the CPU-side copy has what a read of this area would return.
+  bool IsVRAMShadowCurrent(const Common::Rectangle<uint32_t>& rect) const;
+
+  /// The area was read back to the CPU-side copy.
+  void OnVRAMShadowRead(const Common::Rectangle<uint32_t>& rect);
+  void OnVRAMShadowWritten(uint32_t x, uint32_t y, uint32_t width, uint32_t height, bool every_pixel);
+  void UpdateVRAMShadow(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask,
+                        bool check_mask);
+
+  /// Calls copy(x, y, width, height), relative to the area, for its pages that aren't to be skipped. Readbacks are made
+  /// of whole pages. The skipped ones have a mix of both contents now, so they have to be read again.
+  template<typename T>
+  void ForEachReadbackPage(uint32_t left, uint32_t top, uint32_t width, uint32_t height, uint32_t skip_pages, T copy)
+  {
+    for (uint32_t y = 0; y < height; y += 256u)
+    {
+      for (uint32_t x = 0; x < width; x += 64u)
+      {
+        const uint32_t page = 1u << (((top + y) / 256u) * 16u + (left + x) / 64u);
+        if (skip_pages & page)
+          m_vram_shadow_dirty_pages |= page;
+        else
+          copy(x, y, std::min(width - x, 64u), std::min(height - y, 256u));
+      }
+    }
+  }
+
+  /// Readbacks that are still on their way must not put older contents into these pages of the CPU-side copy.
+  virtual void SkipPendingReadbackPages(uint32_t pages) = 0;
 
   uint32_t GetBatchVertexSpace() const { return static_cast<uint32_t>(m_batch_end_vertex_ptr - m_batch_current_vertex_ptr); }
   uint32_t GetBatchVertexCount() const { return static_cast<uint32_t>(m_batch_current_vertex_ptr - m_batch_start_vertex_ptr); }
@@ -659,7 +705,9 @@ protected:
                                       bool shadow_is_authoritative) {}
 
   // Bounding box of VRAM area that the GPU has drawn into.
-  Common::Rectangle<uint32_t> m_vram_dirty_rect;
+  std::array<Common::Rectangle<uint32_t>, NUM_VRAM_DIRTY_KINDS> m_vram_dirty_rects;
+  Common::Rectangle<uint32_t> m_batch_drawn_rect; // what the batch that is being collected draws to
+  uint8_t m_batch_vram_read_rects = 0;            // to copy if it doesn't use a decoded page
 
   // Changed state
   bool m_batch_ubo_dirty = true;

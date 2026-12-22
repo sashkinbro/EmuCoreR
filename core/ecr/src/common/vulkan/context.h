@@ -88,6 +88,11 @@ public:
   // is submitted, after that you should call these functions again.
   ALWAYS_INLINE VkCommandBuffer GetCurrentCommandBuffer() const { return m_current_command_buffer; }
 
+  /// Commands recorded here run before everything in the current command buffer, whenever they are recorded. So a
+  /// texture can be filled without interrupting a render pass, as long as nothing in the current command buffer uses
+  /// its old contents.
+  VkCommandBuffer GetUploadCommandBuffer();
+
   /// Allocates a descriptor set from the pool reserved for the current frame.
   VkDescriptorSet AllocateDescriptorSet(VkDescriptorSetLayout set_layout);
 
@@ -152,13 +157,14 @@ private:
 
   struct FrameResources
   {
-    // [0] - Init (upload) command buffer, [1] - draw command buffer
     VkCommandPool command_pool = VK_NULL_HANDLE;
+    VkCommandBuffer upload_command_buffer = VK_NULL_HANDLE;
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
     VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
     uint64_t fence_counter = 0;
     bool needs_fence_wait = false;
+    bool has_uploads = false; // the upload command buffer is being recorded
 
     std::vector<std::function<void()>> cleanup_resources;
   };

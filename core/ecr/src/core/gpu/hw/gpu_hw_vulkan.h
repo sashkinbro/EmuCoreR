@@ -10,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -113,7 +114,12 @@ protected:
   void FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color) override;
   void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask) override;
   void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) override;
-  void UpdateVRAMReadTexture() override;
+  void CopyToVRAMReadTexture(const Common::Rectangle<uint32_t>& rect) override;
+  void SkipPendingReadbackPages(uint32_t pages) override
+  {
+    for (PendingReadback& pending : m_pending_readbacks)
+      pending.skip_pages |= pages;
+  }
   void UpdateDepthBufferFromMaskBit() override;
   void ClearDepthBuffer() override;
   void SetScissorFromDrawingArea() override;
@@ -266,32 +272,25 @@ private:
 
   bool BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
 
-  // Hardware texture page cache. Each slot owns two 256x256 RGBA8 textures
-  // (double buffered) that CPUDecodeAndUploadPage fills from m_vram_shadow via
-  // a staging texture. Re-decoding a stale page writes the buffer that no
-  // recent frame is sampling, so in-flight draws keep the texture they were
-  // queued with.
-  struct PageResource
+  // Hardware texture page cache. A page is decoded from m_vram_shadow into an image that nothing recorded so far
+  // samples, by commands that run before those of the frame, so the render pass goes on. The image it had before is
+  // kept for reuse, and draws that are already recorded still find their contents there.
+  struct PageImage
   {
-    struct Buffer
-    {
-      Vulkan::Texture texture;
-      VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
-      uint64_t last_used_frame = 0;
-    };
-
-    Buffer buffers[2];
-    uint32_t current = 0;
+    Vulkan::Texture texture;
+    VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
+    uint64_t last_used_fence = 0;
+    uint64_t released_frame = 0;
   };
 
-  bool EnsurePageResource(uint32_t slot);
+  std::unique_ptr<PageImage> CreatePageImage();
+  // An image that the GPU is done with, or a new one.
+  std::unique_ptr<PageImage> TakePageImage();
+  void ReleasePageImage(uint32_t slot);
   void DestroyPageCacheResources();
-  // Releases page texture resources for cache slots that were compacted away.
-  // Runs at the frame boundary and only touches buffers no in-flight frame can
-  // still be sampling.
-  void SweepUnusedPageResources();
-  // Decodes the page from CPU m_vram_shadow into RGBA8 and uploads via staging.
-  // Returns false when the target buffer is still in flight.
+  // Takes the images from cache slots that were compacted away, and frees those that weren't needed for long.
+  void SweepUnusedPageImages();
+  // Decodes the page and records its upload. Returns false when there is no room for it.
   bool CPUDecodeAndUploadPage(uint32_t slot, const GPUTexturePageCache::SourceKey& key);
   // True when the current batch may be drawn through the page cache.
   bool ShouldUsePageCache(uint32_t texture_mode) const;
@@ -304,19 +303,14 @@ private:
                               bool shadow_is_authoritative) override;
 
   GPUTexturePageCache m_texture_page_cache;
-  std::array<PageResource, GPUTexturePageCache::MAX_ENTRIES> m_page_resources;
+  std::array<std::unique_ptr<PageImage>, GPUTexturePageCache::MAX_ENTRIES> m_page_images;
+  std::deque<std::unique_ptr<PageImage>> m_free_page_images; // the one released first is at the front
+  Vulkan::StreamBuffer m_page_stream_buffer;
   // Decoded page texture format. A1R5G5B5 is used when the device supports it:
   // it stores the exact PS1 5551 word (half the VRAM and bandwidth of RGBA8).
   VkFormat m_page_texture_format = VK_FORMAT_R8G8B8A8_UNORM;
   bool m_page_texture_16bit = false;
-  // Monotonic frame counter used to avoid recycling page textures that a
-  // recent in-flight frame may still be sampling.
   uint64_t m_page_frame_number = 0;
-  // Reused CPU scratch buffers for page decodes (256x256 RGBA8 / A1R5G5B5).
-  std::vector<uint32_t> m_page_decode_scratch;
-  std::vector<uint16_t> m_page_decode_scratch16;
-
-
   // Decodes performed in the frame currently being ended, used to budget the
   // decode work in DrawBatchVertices.
   uint32_t m_page_decodes_this_frame = 0;
@@ -325,6 +319,9 @@ private:
   // them over subsequent frames and let the direct VRAM path cover the
   // not-yet-decoded pages instead of stalling the frame.
   static constexpr uint32_t MAX_PAGE_DECODES_PER_FRAME = 6;
+  // Room for the pages of the frames that can be in flight, also at 32 bits a texel.
+  static constexpr uint32_t PAGE_STREAM_BUFFER_SIZE = 8 * 1024 * 1024;
+  static constexpr uint32_t FREE_PAGE_IMAGE_FRAMES = 600;
 
   // Cached-page batch pipelines, same dimension order as m_batch_pipelines.
   // Only the Nearest filter with the three plain texture formats is ever
@@ -391,6 +388,7 @@ private:
     uint32_t top = 0;
     uint32_t width = 0;
     uint32_t height = 0;
+    uint32_t skip_pages = 0; // changed on the CPU side since
   };
 
   static constexpr size_t MAX_PENDING_READBACKS = 6;
