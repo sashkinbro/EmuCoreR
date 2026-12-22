@@ -748,7 +748,7 @@ bool Initialize(bool force_software_renderer)
   }
 
   if (g_settings.gpu_pgxp_enable)
-    PGXP::Initialize();
+    PGXP::Initialize(true);
 
   // CPU code cache must happen after GPU, because it might steal our address space.
   CPU::CodeCache::Initialize();
@@ -946,7 +946,7 @@ void Reset()
   TimingEvents::Reset();
   CPU::CodeCache::Flush();
   if (g_settings.gpu_pgxp_enable)
-    PGXP::Initialize();
+    PGXP::Initialize(true);
 
   Bus::Reset();
   CPU::Reset();

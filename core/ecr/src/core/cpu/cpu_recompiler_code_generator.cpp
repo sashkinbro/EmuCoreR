@@ -1172,7 +1172,39 @@ void CodeGenerator::EmitPGXPMemoryALU(const CodeBlockInstruction& cbi, const Val
       EmitPGXPRegisterInvalidation(dest);
       return;
   }
+
+  // Only an operand that leaves the other one unchanged makes this a copy, and few values do.
+  const bool shift = (inst.r.funct == InstructionFunct::sllv || inst.r.funct == InstructionFunct::srlv ||
+                      inst.r.funct == InstructionFunct::srav);
+  const bool subtract = (inst.r.funct == InstructionFunct::sub || inst.r.funct == InstructionFunct::subu);
+  const uint32_t neutral = (inst.r.funct == InstructionFunct::and_) ? UINT32_MAX : 0;
+  const uint32_t mask = shift ? 31u : UINT32_MAX;
+  const Value* const operands[] = {subtract ? nullptr : &lhs, shift ? nullptr : &rhs};
+  for (const Value* value : operands)
+  {
+    if (value && value->IsConstant() && (static_cast<uint32_t>(value->constant_value) & mask) == neutral)
+    {
+      EmitFunctionCall(nullptr, PGXP::CPU_MemoryALU, Value::FromConstantU32(inst.bits), lhs, rhs);
+      return;
+    }
+  }
+
+  LabelType maybe_copy, done;
+  for (const Value* value : operands)
+  {
+    if (!value || value->IsConstant())
+      continue;
+    if (shift)
+      EmitTest(value->GetHostRegister(), Value::FromConstantU32(mask));
+    else
+      EmitCmp(value->GetHostRegister(), Value::FromConstantU32(neutral));
+    EmitConditionalBranch(Condition::Equal, false, &maybe_copy);
+  }
+  EmitPGXPRegisterInvalidation(dest);
+  EmitBranch(&done);
+  EmitBindLabel(&maybe_copy);
   EmitFunctionCall(nullptr, PGXP::CPU_MemoryALU, Value::FromConstantU32(inst.bits), lhs, rhs);
+  EmitBindLabel(&done);
 }
 
 void CodeGenerator::EmitPGXPRegisterInvalidation(Reg reg)
@@ -1202,12 +1234,44 @@ void CodeGenerator::EmitPGXPLoadDelayCancellation(Reg reg)
   }
 }
 
+void CodeGenerator::EmitPGXPUpdateLoadDelay(const CodeBlockInstruction& cbi)
+{
+  // A load run by the interpreter leaves its value in the next slot. Anything else only has the pending load of the
+  // instruction before it to finish.
+  if (cbi.has_load_delay)
+  {
+    if (m_load_delay_dirty || m_register_cache.HasLoadDelay() || cbi.instruction.i.rt != Reg::zero)
+      EmitFunctionCall(nullptr, PGXP::CPU_UpdateLoadDelay);
+    return;
+  }
+
+  if (m_load_delay_dirty)
+  {
+    // The block before this one rarely ends in a load.
+    LabelType no_load_delay;
+    {
+      Value pending = m_register_cache.AllocateScratch(RegSize_32);
+      EmitLoadGlobal(pending.GetHostRegister(), RegSize_32, PGXP::CPU_GetLoadDelayRegister());
+      EmitCmp(pending.GetHostRegister(), Value::FromConstantU32(static_cast<uint32_t>(Reg::count)));
+    }
+    EmitConditionalBranch(Condition::Equal, false, &no_load_delay);
+    EmitFunctionCall(nullptr, PGXP::CPU_CommitLoadDelay);
+    EmitBindLabel(&no_load_delay);
+  }
+  else if (m_register_cache.HasLoadDelay())
+  {
+#ifdef CPU_AARCH64
+    EmitPGXPCommitLoadDelay(m_register_cache.GetLoadDelayRegister());
+#else
+    EmitFunctionCall(nullptr, PGXP::CPU_CommitLoadDelay);
+#endif
+  }
+}
+
 void CodeGenerator::InstructionEpilogue(const CodeBlockInstruction& cbi)
 {
-  if (g_settings.gpu_pgxp_enable && !m_pgxp_load_delay_updated &&
-      (m_load_delay_dirty || m_register_cache.HasLoadDelay() ||
-       (cbi.has_load_delay && cbi.instruction.i.rt != Reg::zero)))
-    EmitFunctionCall(nullptr, PGXP::CPU_UpdateLoadDelay);
+  if (g_settings.gpu_pgxp_enable && !m_pgxp_load_delay_updated)
+    EmitPGXPUpdateLoadDelay(cbi);
   m_pgxp_load_delay_updated = false;
 
   m_register_cache.UpdateLoadDelay();
@@ -2097,7 +2161,11 @@ bool CodeGenerator::Compile_Add(const CodeBlockInstruction& cbi)
       return false;
   }
 
-  // detect register moves and handle them for pgxp
+  Value result = AddValues(lhs, rhs, check_overflow);
+  if (check_overflow)
+    GenerateExceptionExit(cbi, Exception::Ov, Condition::Overflow);
+
+  // detect register moves and handle them for pgxp, once it is clear that the instruction does not trap
   if (g_settings.UsingPGXPCPUMode() && dest != Reg::zero)
   {
     if (rhs.HasConstantValue(0))
@@ -2115,10 +2183,6 @@ bool CodeGenerator::Compile_Add(const CodeBlockInstruction& cbi)
       EmitFunctionCall(nullptr, &PGXP::CPU_ADD, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
     }
   }
-
-  Value result = AddValues(lhs, rhs, check_overflow);
-  if (check_overflow)
-    GenerateExceptionExit(cbi, Exception::Ov, Condition::Overflow);
 
   EmitPGXPMemoryALU(cbi, lhs, rhs);
   m_register_cache.WriteGuestRegister(dest, std::move(result));
@@ -2144,6 +2208,10 @@ bool CodeGenerator::Compile_Subtract(const CodeBlockInstruction& cbi)
   SpeculativeValue lhs_spec = SpeculativeReadReg(cbi.instruction.r.rs);
   SpeculativeValue rhs_spec = SpeculativeReadReg(cbi.instruction.r.rt);
 
+  Value result = SubValues(lhs, rhs, check_overflow);
+  if (check_overflow)
+    GenerateExceptionExit(cbi, Exception::Ov, Condition::Overflow);
+
   if (g_settings.UsingPGXPCPUMode() && cbi.instruction.r.rd != Reg::zero)
   {
     if (rhs.HasConstantValue(0))
@@ -2158,10 +2226,6 @@ bool CodeGenerator::Compile_Subtract(const CodeBlockInstruction& cbi)
       EmitFunctionCall(nullptr, &PGXP::CPU_SUB, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
     }
   }
-
-  Value result = SubValues(lhs, rhs, check_overflow);
-  if (check_overflow)
-    GenerateExceptionExit(cbi, Exception::Ov, Condition::Overflow);
 
   EmitPGXPMemoryALU(cbi, lhs, rhs);
   m_register_cache.WriteGuestRegister(cbi.instruction.r.rd, std::move(result));
@@ -2980,6 +3044,13 @@ bool CodeGenerator::Compile_cop0(const CodeBlockInstruction& cbi)
             {
               EmitStoreCPUStructField(offset, value);
             }
+          }
+          else if (g_settings.UsingPGXPCPUMode())
+          {
+            Value current_value = m_register_cache.AllocateScratch(RegSize_32);
+            EmitLoadCPUStructField(current_value.GetHostRegister(), RegSize_32, offset);
+            EmitFunctionCall(nullptr, &PGXP::CPU_MTC0, Value::FromConstantU32(cbi.instruction.bits), current_value,
+                             m_register_cache.ReadGuestRegister(cbi.instruction.r.rt));
           }
         }
 

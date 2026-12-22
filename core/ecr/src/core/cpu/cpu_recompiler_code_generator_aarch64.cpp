@@ -2,6 +2,7 @@
 #include "cpu_core_private.h"
 #include "cpu_recompiler_code_generator.h"
 #include "cpu_recompiler_thunks.h"
+#include "pgxp.h"
 #include "settings.h"
 #include "timing_event.h"
 #include <limits>
@@ -1801,8 +1802,34 @@ a64::MemOperand CodeGenerator::GetGlobalOperand(const void* ptr, RegSize size)
     return a64::MemOperand(GetCPUPtrReg(), static_cast<int64_t>(offset));
   }
 
-  EmitLoadGlobalAddress(RSCRATCH, ptr);
+  const uint32_t page_offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(ptr) & 0xFFFu);
+  EmitLoadGlobalPage(RSCRATCH, ptr);
+  if ((page_offset & ((1u << shift) - 1u)) == 0)
+    return a64::MemOperand(GetHostReg64(RSCRATCH), page_offset);
+
+  m_emit->add(GetHostReg64(RSCRATCH), GetHostReg64(RSCRATCH), page_offset);
   return a64::MemOperand(GetHostReg64(RSCRATCH));
+}
+
+void CodeGenerator::EmitPGXPCommitLoadDelay(Reg reg)
+{
+  Value low = m_register_cache.AllocateScratch(RegSize_32);
+  Value none = m_register_cache.AllocateScratch(RegSize_32);
+  a64::Label cancelled;
+
+  EmitLoadGlobalAddress(RSCRATCH, PGXP::CPU_GetLoadDelayRegister());
+  const a64::XRegister base = GetHostReg64(RSCRATCH);
+  m_emit->Ldr(GetHostReg32(low), a64::MemOperand(base));
+  m_emit->Cmp(GetHostReg32(low), static_cast<uint32_t>(reg));
+  m_emit->B(&cancelled, a64::ne);
+  m_emit->Mov(GetHostReg32(none), static_cast<uint32_t>(Reg::count));
+  m_emit->Ldr(a64::q16, a64::MemOperand(base, PGXP::LOAD_DELAY_VALUE_OFFSET));
+  m_emit->Ldr(GetHostReg32(low), a64::MemOperand(base, PGXP::LOAD_DELAY_VALUE_OFFSET + 16));
+  m_emit->Str(GetHostReg32(none), a64::MemOperand(base));
+  EmitLoadGlobalAddress(RSCRATCH, PGXP::CPU_GetRegister(static_cast<uint32_t>(reg)));
+  m_emit->Str(a64::q16, a64::MemOperand(base));
+  m_emit->Str(GetHostReg32(low), a64::MemOperand(base, 16));
+  m_emit->Bind(&cancelled);
 }
 
 void CodeGenerator::EmitLoadGlobal(HostReg host_reg, RegSize size, const void* ptr)
@@ -2209,22 +2236,23 @@ void CodeGenerator::EmitBindLabel(LabelType* label)
 
 void CodeGenerator::EmitLoadGlobalAddress(HostReg host_reg, const void* ptr)
 {
+  EmitLoadGlobalPage(host_reg, ptr);
+  const uint32_t page_offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(ptr) & 0xFFFu);
+  if (page_offset != 0)
+    m_emit->add(GetHostReg64(host_reg), GetHostReg64(host_reg), page_offset);
+}
+
+void CodeGenerator::EmitLoadGlobalPage(HostReg host_reg, const void* ptr)
+{
   const void* current_code_ptr_page = reinterpret_cast<const void*>(
     reinterpret_cast<uintptr_t>(GetCurrentCodePointer()) & ~static_cast<uintptr_t>(0xFFF));
   const void* ptr_page =
     reinterpret_cast<const void*>(reinterpret_cast<uintptr_t>(ptr) & ~static_cast<uintptr_t>(0xFFF));
   const int64_t page_displacement = GetPCDisplacement(current_code_ptr_page, ptr_page) >> 10;
-  const uint32_t page_offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(ptr) & 0xFFFu);
   if (vixl::IsInt21(page_displacement))
-  {
     m_emit->adrp(GetHostReg64(host_reg), page_displacement);
-    if (page_offset != 0)
-      m_emit->add(GetHostReg64(host_reg), GetHostReg64(host_reg), page_offset);
-  }
   else
-  {
-    m_emit->Mov(GetHostReg64(host_reg), reinterpret_cast<uintptr_t>(ptr));
-  }
+    m_emit->Mov(GetHostReg64(host_reg), reinterpret_cast<uintptr_t>(ptr_page));
 }
 
 CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher(CodeBlock::HostCodePointer* out_compile_entry,

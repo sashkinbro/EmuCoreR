@@ -502,7 +502,8 @@ ALWAYS_INLINE_RELEASE static void WriteMem16(const PGXP_value* src, uint32_t add
 
 // Size the precision mirror from the RAM the bus actually booted with. The
 // buffer is reallocated when the 2MB/8MB configuration changes.
-static void EnsureMemory()
+// Returns true if the mirror is new, which leaves it empty.
+static bool EnsureMemory()
 {
   const uint32_t ram_size = (Bus::g_ram_size != 0) ? Bus::g_ram_size : Bus::RAM_8MB_SIZE;
   s_mem_scratch_offset = ram_size / 4;
@@ -524,10 +525,12 @@ static void EnsureMemory()
       std::abort();
     }
     s_mem_allocated_count = s_mem_value_count;
+    return true;
   }
+  return false;
 }
 
-void Initialize()
+void Initialize(bool gpu_restarts)
 {
   ResetLoadDelay();
   ResetGPUVertices();
@@ -537,7 +540,11 @@ void Initialize()
   std::memset(GTE_data_reg, 0, sizeof(GTE_data_reg));
   std::memset(GTE_ctrl_reg, 0, sizeof(GTE_ctrl_reg));
 
-  EnsureMemory();
+  if (!EnsureMemory())
+    std::memset(Mem, 0, sizeof(PGXP_value) * s_mem_value_count);
+
+  if (gpu_restarts)
+    s_gpu_vertex_sequence = 0;
 
   if (g_settings.gpu_pgxp_vertex_cache && !vertexCache)
   {
@@ -1383,6 +1390,14 @@ void CPU_CancelLoadDelay(uint32_t reg)
 uint32_t* CPU_GetLoadDelayRegister()
 {
   return &s_load_delay.reg;
+}
+
+static_assert(offsetof(DelayedLoad, value) == LOAD_DELAY_VALUE_OFFSET && sizeof(PGXP_value) == REGISTER_SIZE &&
+              NO_LOAD_DELAY == static_cast<uint32_t>(CPU::Reg::count));
+
+void* CPU_GetRegister(uint32_t reg)
+{
+  return &CPU_reg[reg];
 }
 
 void CPU_SB(uint32_t instr, uint8_t rtVal, uint32_t addr)
@@ -2295,6 +2310,9 @@ void CPU_MTC0(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
   // CP0[Rd] = CPU[Rt]
   Validate(&CPU_reg[rt(instr)], rtVal);
   CP0_reg[rd(instr)] = CPU_reg[rt(instr)];
+  // Not all bits of these registers can be written.
+  if (rdVal != rtVal)
+    CP0_reg[rd(instr)].flags = 0;
   CP0_reg[rd(instr)].value = rdVal;
 }
 

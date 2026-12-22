@@ -52,6 +52,7 @@ public:
   // AddPendingCycles(true) that leaves the new pending_ticks and downcount in registers.
   void EmitAddPendingCyclesAndLoadDowncount(HostReg pending_ticks, HostReg downcount);
   vixl::aarch64::MemOperand GetGlobalOperand(const void* ptr, RegSize size);
+  void EmitLoadGlobalPage(HostReg host_reg, const void* ptr);
 #endif
   void EmitExceptionExit();
   void EmitExceptionExitOnBool(const Value& value);
@@ -221,6 +222,10 @@ private:
   void InstructionEpilogue(const CodeBlockInstruction& cbi);
   void EmitPGXPMemoryALU(const CodeBlockInstruction& cbi, const Value& lhs, const Value& rhs);
   void EmitPGXPRegisterInvalidation(Reg reg);
+  void EmitPGXPUpdateLoadDelay(const CodeBlockInstruction& cbi);
+#ifdef CPU_AARCH64
+  void EmitPGXPCommitLoadDelay(Reg reg);
+#endif
   void TruncateBlockAtCurrentInstruction();
   void AddPendingCycles(bool commit);
   void AddGTETicks(TickCount ticks);

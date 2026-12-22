@@ -25,7 +25,8 @@ class StateWrapper;
 
 namespace PGXP {
 
-void Initialize();
+// gpu_restarts: the GPU starts over as well, so no word in its queue can still hold the handle of an old vertex.
+void Initialize(bool gpu_restarts);
 void Reset();
 void Shutdown();
 
@@ -76,6 +77,10 @@ void CPU_CommitLoadDelay();
 void CPU_FlushLoadDelay();
 void CPU_CancelLoadDelay(uint32_t reg);
 uint32_t* CPU_GetLoadDelayRegister();
+// Layout for generated code: the pending value follows its register number and is copied whole to the register.
+inline constexpr uint32_t LOAD_DELAY_VALUE_OFFSET = 4;
+inline constexpr uint32_t REGISTER_SIZE = 20;
+void* CPU_GetRegister(uint32_t reg);
 void CPU_SB(uint32_t instr, uint8_t rtVal, uint32_t addr);
 void CPU_SH(uint32_t instr, uint16_t rtVal, uint32_t addr);
 void CPU_SW(uint32_t instr, uint32_t rtVal, uint32_t addr);

@@ -47,6 +47,7 @@ struct Settings
   bool gpu_force_ntsc_timings = false;
   bool gpu_widescreen_hack = false;
   bool gpu_pgxp_enable = false;
+  bool gpu_pgxp_keep_with_software = false; // for the test programs, which check the CPU's part of it without a GPU
   bool gpu_pgxp_culling = true;
   bool gpu_pgxp_texture_correction = true;
   bool gpu_pgxp_color_correction = false;

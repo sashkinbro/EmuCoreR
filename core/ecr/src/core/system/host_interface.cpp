@@ -197,7 +197,7 @@ void HostInterface::FixIncompatibleSettings(bool display_osd_messages)
 {
   if (g_settings.gpu_pgxp_enable)
   {
-    if (g_settings.gpu_renderer == GPURenderer::Software)
+    if (g_settings.gpu_renderer == GPURenderer::Software && !g_settings.gpu_pgxp_keep_with_software)
     {
       g_settings.gpu_pgxp_enable = false;
     }
@@ -312,7 +312,7 @@ void HostInterface::CheckForSettingsChanges(const Settings& old_settings)
       PGXP::Shutdown();
 
     if (g_settings.gpu_pgxp_enable)
-      PGXP::Initialize();
+      PGXP::Initialize(false);
   }
 
     if (g_settings.cdrom_readahead_sectors != old_settings.cdrom_readahead_sectors)
