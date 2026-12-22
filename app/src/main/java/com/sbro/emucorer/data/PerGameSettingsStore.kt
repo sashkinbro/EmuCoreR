@@ -67,6 +67,7 @@ internal class PerGameSettingsStore(private val file: File, private val writer: 
         val copy = File(file.path + ".damaged")
         Log.e(TAG, "The settings of the games are damaged, a copy stays in ${copy.name}", error)
         runCatching { file.copyTo(copy, overwrite = true) }
+            .onFailure { Log.w(TAG, "Could not keep the damaged file", it) }
     }
 
     private fun write() {

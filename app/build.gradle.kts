@@ -204,6 +204,14 @@ android {
     }
 }
 
+// What Compose thinks of every composable and class: ./gradlew :app:compileReleaseKotlin -PcomposeReports
+if (providers.gradleProperty("composeReports").isPresent) {
+    composeCompiler {
+        reportsDestination = layout.buildDirectory.dir("compose-reports")
+        metricsDestination = layout.buildDirectory.dir("compose-reports")
+    }
+}
+
 // ECR bakes the host page size into its fastmem implementation and code cache,
 // so Android needs two native cores. AGP builds the normal 4 KiB core above; these tasks
 // build the 16 KiB core in an isolated CMake tree and expose it as generated jniLibs

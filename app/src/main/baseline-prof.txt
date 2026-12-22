@@ -1,0 +1,18 @@
+# Compiled when the app is installed, so the first start of a game and the first
+# opening of its menu don't have to be interpreted. The libraries bring their own.
+HSPLcom/sbro/emucorer/MainActivity;->**(**)**
+HSPLcom/sbro/emucorer/MainActivity$**;->**(**)**
+HSPLcom/sbro/emucorer/EmuCoreRApp;->**(**)**
+HSPLcom/sbro/emucorer/navigation/**;->**(**)**
+HSPLcom/sbro/emucorer/core/**;->**(**)**
+HSPLcom/sbro/emucorer/data/AppPreferences**;->**(**)**
+HSPLcom/sbro/emucorer/data/GameMenu**;->**(**)**
+HSPLcom/sbro/emucorer/data/PerGame**;->**(**)**
+HSPLcom/sbro/emucorer/data/SettingsSnapshot;->**(**)**
+HSPLcom/sbro/emucorer/ui/common/**;->**(**)**
+HSPLcom/sbro/emucorer/ui/emulation/**;->**(**)**
+HSPLcom/sbro/emucorer/ui/theme/**;->**(**)**
+Lcom/sbro/emucorer/core/**;
+Lcom/sbro/emucorer/ui/common/**;
+Lcom/sbro/emucorer/ui/emulation/**;
+Lcom/sbro/emucorer/ui/theme/**;

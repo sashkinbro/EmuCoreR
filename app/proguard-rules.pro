@@ -56,9 +56,10 @@
 # --- Persisted enums --------------------------------------------------------
 # Enum constant names are written to DataStore/JSON (drawer items, game menu
 # tabs/sections, texture download status) and matched by name on the next
-# launch, so they must not be renamed by R8.
+# launch. The name itself is a string that R8 leaves alone; the lookup needs these two.
 -keepclassmembers enum com.sbro.emucorer.** {
-    *;
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
 }
 
 # --- kotlinx.serialization --------------------------------------------------
