@@ -1,15 +1,13 @@
 package com.sbro.emucorer.ui.memorycards
 
+import com.sbro.emucorer.ui.common.formatBytes
 import com.sbro.emucorer.ui.common.safeLaunch
 import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
-import android.annotation.SuppressLint
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,16 +20,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -61,16 +54,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.sbro.emucorer.R
 import com.sbro.emucorer.core.EmulatorBridge
 import com.sbro.emucorer.data.AppPreferences
@@ -812,16 +800,6 @@ private fun MemoryCardNameDialog(
             }
         }
     )
-}
-
-@SuppressLint("DefaultLocale")
-private fun formatBytes(bytes: Long): String {
-    return when {
-        bytes >= 1_073_741_824L -> String.format("%.2f GB", bytes / 1_073_741_824.0)
-        bytes >= 1_048_576L -> String.format("%.1f MB", bytes / 1_048_576.0)
-        bytes >= 1024L -> String.format("%.0f KB", bytes / 1024.0)
-        else -> "$bytes B"
-    }
 }
 
 private fun memoryCardMessage(template: String, vararg args: Any): String =

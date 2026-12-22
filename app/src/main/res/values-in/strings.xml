@@ -25,9 +25,6 @@
     <string name="home_search">Cari game</string>
     <string name="home_game_count">Total game: %d</string>
     <string name="home_recent_title">Baru dibuka</string>
-    <string name="home_shelf_games_counter">%1$d dari %2$d</string>
-    <string name="home_shelf_enable_3d_title">Gunakan sampul 3D di korsel</string>
-    <string name="home_shelf_enable_3d_action">Aktifkan</string>
     <string name="home_choose_bios">Pilih BIOS</string>
     <string name="home_sort_title_asc">Judul A-Z</string>
     <string name="home_sort_title_desc">Judul Z-A</string>
@@ -246,10 +243,6 @@
     <string name="settings_about_app_source_desc">Buka repositori GitHub EmuCoreR untuk sumber aplikasi dan proyek.</string>
     <string name="settings_about_app_source_link">Buka EmuCoreR di GitHub</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">Inti Emulasi</string>
-    <string name="settings_about_core_source_desc">ECR, inti emulator PlayStation EmuCoreR yang diturunkan dari SwanStation.</string>
-    <string name="settings_about_core_source_link">Lihat sumber inti di GitHub</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_about_support_project">Dukung Proyek</string>
     <string name="settings_about_support_project_desc">Dukung pengembangan berkelanjutan dan pembaruan masa depan untuk EmuCoreR.</string>
     <string name="settings_about_support_project_link">Dukung proyek ini</string>
@@ -467,7 +460,6 @@
     <string name="emulation_cheat_packs_hint">Instal pak untuk game ini, lalu aktifkan cheat yang diinginkan di bawah.</string>
     <string name="emulation_cheat_packs_import">Impor file PNACH</string>
     <string name="emulation_cheat_packs_installing">Menginstal…</string>
-    <string name="emulation_cheat_packs_installed">Terinstal</string>
     <string name="emulation_cheat_packs_show">Tampilkan pak cheat</string>
     <string name="emulation_cheat_packs_hide">Sembunyikan pak cheat</string>
     <string name="settings_disabled_short">Nonaktif</string>
@@ -532,7 +524,6 @@
     <string name="onboarding_page_2_subtitle">Rasakan pengalaman game PS1 favorit Anda dengan opsi grafis canggih, kontrol yang dapat disesuaikan, dan pengoptimalan performa.</string>
     <string name="onboarding_page_3_title">Pustaka Game Anda</string>
     <string name="onboarding_page_3_subtitle">Bangun pustaka game pribadi Anda dengan sampul indah, informasi mendetail, dan akses cepat ke game favorit Anda.</string>
-    <string name="onboarding_page_4_title">Siap Bermain</string>
     <string name="onboarding_page_4_subtitle">Tambahkan file BIOS dan pilih folder game Anda untuk memulai.</string>
     <string name="settings_mediatek_notice_title">Kompatibilitas MediaTek</string>
     <string name="settings_mediatek_notice_message">Dukungan MediaTek masih bersifat eksperimental. Crash, artefak grafis, dan perilaku tidak stabil dapat terjadi sementara kami terus meningkatkan kompatibilitas dan performa.\n\nJika mengalami masalah grafis, coba OpenGL dengan ANGLE diaktifkan. Jika masalah berlanjut, gunakan perender Perangkat Lunak.</string>
@@ -577,13 +568,6 @@
     <string name="catalog_empty_title">Tidak ada kecocokan ditemukan</string>
     <string name="catalog_empty_body">Coba nama game lain atau frasa penelusuran yang lebih pendek.</string>
     <string name="formats_title">Format yang Didukung</string>
-    <string name="formats_converter_unavailable">Konversi ISO ke CHD tidak tersedia di build (versi) ini.</string>
-    <string name="formats_converter_success_title">Konversi Selesai</string>
-    <string name="formats_converter_failed_title">Konversi gagal</string>
-    <string name="formats_converter_invalid_iso_body">Pilihlah file `.iso` untuk memulai proses konversi.</string>
-    <string name="formats_converter_failed_body">Kami belum dapat mengonversinya saat ini. Coba gambar ISO yang lain atau silakan coba beberapa saat lagi.</string>
-    <string name="formats_converter_save_success">File ekstensi CHD ini sukses dan aman tersimpan.</string>
-    <string name="formats_converter_save_failed">File ubahan/konversi ekstensi CHD ini tidak bisa disimpan di lokasi direktori yang tadi kamu tetapkan.</string>
 
     <!-- Controls Layout Editor -->
     <string name="settings_edit_controls">Edit Tata Letak Sentuh</string>
@@ -946,7 +930,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">Sensitivitas stik kiri layar sentuh</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">Mengatur seberapa kuat jarak geser di layar mengendalikan stik kiri virtual. Ini tidak mengubah sensitivitas stik kiri yang terlihat.</string>
     <string name="shell_cheat_manager">Pengelola cheat</string>
-    <string name="content_select_game">Pilih game dari pustaka Anda</string>
     <string name="content_library_empty">Tidak ada game yang kompatibel di pustaka.</string>
     <string name="content_serial_unknown">Nomor seri tidak diketahui</string>
     <string name="content_catalog_loading">Memuat katalog daring…</string>
@@ -993,9 +976,6 @@
     <string name="cheat_manager_import_failed">File yang dipilih tidak berisi kode cheat yang didukung.</string>
     <string name="cheat_manager_download_success">Cheat terpasang. Pilih di bawah ini yang ingin diaktifkan.</string>
     <string name="cheat_manager_download_failed">File cheat tidak dapat diunduh atau tidak berisi blok PNACH yang didukung.</string>
-    <string name="cheat_catalog_install_failed">Paket cheat yang dipilih tidak dapat dipasang.</string>
-    <string name="cheat_catalog_install_success">Cheat terpasang. Aktifkan yang Anda inginkan di bawah.</string>
-    <string name="cheat_catalog_pack_meta">%1$d blok cheat • %2$s</string>
     <string name="cheat_catalog_no_packs">Belum ada paket cheat untuk game ini. Paket yang ditambahkan ke katalog EmuCoreR akan muncul di sini secara otomatis.</string>
     <string name="cheat_catalog_description">Unduh paket cheat terverifikasi untuk game yang dipilih dari katalog EmuCoreR. Paket yang dipasang digabungkan dengan cheat yang sudah tersimpan untuk game ini.</string>
     <string name="cheat_catalog_title">Cheat online</string>
@@ -1021,7 +1001,6 @@
     <string name="cheat_manager_category_stats">Statistik &amp; rekor</string>
     <string name="cheat_manager_category_hotkeys">Kombinasi tombol</string>
     <string name="cheat_manager_category_other">Lainnya</string>
-    <string name="content_select_game_named">Game terpilih: %1$s</string>
     <string name="settings_theme_manager">Manajer Tema</string>
     <string name="settings_theme_manager_desc">Buat dan pratinjau tema antarmuka kustom lengkap</string>
     <string name="theme_manager_title">Manajer Tema</string>
@@ -1255,7 +1234,6 @@
     <string name="hub_image_save_failed">Gambar tidak dapat disimpan.</string>
     <string name="hub_source_count">%1$d sumber</string>
     <string name="hub_image_counter">%1$d dari %2$d</string>
-    <string name="hub_sort_and_filter">Urutkan dan filter</string>
     <string name="hub_sort_by">Urutkan berdasarkan</string>
     <string name="hub_filter_by">Filter berdasarkan</string>
     <string name="hub_featured_only">Hanya unggulan</string>
@@ -2368,14 +2346,10 @@
     <string name="settings_customization_menu_sound_desc">Putar suara di menu dalam game</string>
     <string name="settings_customization_menu_sound_help">Memutar suara saat Anda membuka, menutup, dan menggunakan menu yang tampil di atas game yang sedang berjalan.</string>
     <string name="settings_customization_sound_file">File suara</string>
-    <string name="settings_customization_sound_default">Suara bawaan default</string>
     <string name="settings_customization_sound_file_help">Pilih file audio Anda sendiri. Salinannya disimpan secara privat di dalam aplikasi, sehingga tetap berfungsi setelah restart meskipun file asli dipindahkan atau dihapus. Efek pendek sebaiknya kurang dari 5 detik dan 2 MB.</string>
-    <string name="settings_customization_sound_use_default">Gunakan suara default</string>
-    <string name="settings_customization_sound_use_default_desc">Hapus file audio kustom</string>
     <string name="settings_customization_sound_volume">Volume</string>
     <string name="settings_customization_sound_applied">Suara kustom diterapkan</string>
     <string name="settings_customization_sound_failed">File audio ini tidak dapat digunakan</string>
-    <string name="settings_customization_sound_removed">Suara default dipulihkan</string>
     <string name="settings_customization_sound_custom_unnamed">Suara kustom</string>
     <string name="ui_sound_preset_default">Bawaan</string>
     <string name="ui_sound_preset_classic">Klasik</string>
@@ -2523,9 +2497,7 @@
     <string name="hub_mode_discover">Jelajahi</string>
     <string name="hub_see_all">Lihat semua</string>
     <string name="hub_new_in_store">Baru di Toko</string>
-    <string name="projects_subtitle">Lebih banyak emulator dan aplikasi dari keluarga EmuCore.</string>
     <string name="store_title">Toko</string>
-    <string name="store_subtitle">Tema, wallpaper, suara, dan kontrol</string>
     <string name="store_tab_themes">Tema</string>
     <string name="store_tab_wallpapers">Wallpaper</string>
     <string name="store_tab_sounds">Suara</string>
@@ -2550,8 +2522,6 @@
     <string name="store_preview_stop">Berhenti</string>
     <string name="store_msg_preview_failed">Pratinjau gagal. Periksa koneksi Anda.</string>
     <string name="store_font_sample">Sampel teks: rubah cokelat yang cepat melompati anjing yang malas. 0123456789</string>
-    <string name="store_search">Cari di Toko</string>
-    <string name="store_search_hint">Nama atau tag</string>
     <string name="store_featured">Unggulan</string>
     <string name="store_sort">Urutkan</string>
     <string name="store_shelf_for_games">Untuk game kamu</string>
@@ -2770,7 +2740,6 @@
     <string name="detail_comments_rating_5">Luar biasa</string>
     <string name="detail_comments_error">Komentar untuk sementara tidak tersedia.</string>
     <string name="detail_comments_load_more">Muat 3 lagi</string>
-    <string name="detail_comments_loading">Memuat komentar…</string>
     <string name="emulation_help_auto_save">Menyimpan status game saat ini ke slot simpan otomatis secara berkala saat Anda bermain. Ini melindungi progres di sesi panjang, tetapi setiap penyimpanan menulis ke penyimpanan dan bisa menyebabkan tersendat singkat di perangkat lambat. Aktifkan jika Anda tidak bisa sering menyimpan manual; biarkan nonaktif jika memakai save state biasa.</string>
     <string name="emulation_help_auto_save_interval">Mengatur seberapa sering simpan otomatis berjalan, dalam menit (1–999). Interval pendek melindungi lebih banyak progres tetapi lebih sering menulis ke penyimpanan dan bisa menimbulkan tersendat kecil; interval panjang lebih ringan untuk perangkat dan baterai, tetapi Anda bisa kehilangan lebih banyak jika aplikasi tertutup mendadak.</string>
     <string name="settings_gamepad_external_player_one">Prioritaskan Kontroler Eksternal untuk Pemain 1</string>

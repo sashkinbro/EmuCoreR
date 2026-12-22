@@ -192,7 +192,6 @@
     <string name="emulation_cheat_packs_hint">Installez un pack pour ce jeu, puis activez ci-dessous les cheats souhaités.</string>
     <string name="emulation_cheat_packs_import">Importer un fichier PNACH</string>
     <string name="emulation_cheat_packs_installing">Installation…</string>
-    <string name="emulation_cheat_packs_installed">Installé</string>
     <string name="emulation_cheat_packs_show">Afficher les packs de cheats</string>
     <string name="emulation_cheat_packs_hide">Masquer les packs de cheats</string>
     <string name="settings_disabled_short">Désactivé</string>
@@ -248,7 +247,6 @@
     <string name="onboarding_page_2_subtitle">Découvrez vos jeux PS1 préférés avec des options graphiques avancées, des contrôles personnalisables et des optimisations de performances.</string>
     <string name="onboarding_page_3_title">Votre bibliothèque de jeux</string>
     <string name="onboarding_page_3_subtitle">Créez votre bibliothèque de jeux personnelle avec de magnifiques jaquettes, des informations détaillées et un accès rapide à vos favoris.</string>
-    <string name="onboarding_page_4_title">Prêt à jouer</string>
     <string name="onboarding_page_4_subtitle">Ajoutez un fichier BIOS et choisissez votre dossier de jeux pour commencer.</string>
     <string name="onboarding_title">Préparez-vous à jouer</string>
     <string name="onboarding_subtitle">Ajoutez un fichier BIOS et choisissez votre dossier de jeux.</string>
@@ -286,13 +284,6 @@
     <string name="catalog_empty_title">Aucune correspondance trouvée</string>
     <string name="catalog_empty_body">Essayez un autre nom de jeu ou une phrase de recherche plus courte.</string>
     <string name="formats_title">Formats pris en charge</string>
-    <string name="formats_converter_unavailable">La conversion ISO vers CHD n\'est pas disponible dans cette version.</string>
-    <string name="formats_converter_success_title">Conversion terminée</string>
-    <string name="formats_converter_failed_title">Échec de la conversion</string>
-    <string name="formats_converter_invalid_iso_body">Veuillez choisir un fichier `.iso` pour la conversion.</string>
-    <string name="formats_converter_failed_body">Nous n\'avons pas pu convertir cette image pour le moment. Essayez un autre ISO ou réessayez dans un instant.</string>
-    <string name="formats_converter_save_success">Le fichier CHD a été enregistré avec succès.</string>
-    <string name="formats_converter_save_failed">Le CHD converti n\'a pas pu être enregistré à l\'emplacement sélectionné.</string>
 
     <string name="settings_edit_controls">Modifier la disposition tactile</string>
     <string name="settings_edit_controls_action">Modifier</string>
@@ -533,11 +524,8 @@
     <string name="home_game_menu_custom_cover">Choisir une jaquette</string>
     <string name="home_game_menu_custom_cover_applied">Jaquette personnalisée appliquée.</string>
     <string name="home_game_menu_custom_cover_failed">Échec de l\'application de la jaquette personnalisée.</string>
-    <string name="home_shelf_games_counter">%1$d sur %2$d</string>
     <string name="home_view_shelf">Afficher l\'étagère de jaquettes</string>
     <string name="home_exit_shelf">Quitter l\'étagère de jaquettes</string>
-    <string name="home_shelf_enable_3d_title">Utiliser des jaquettes 3D dans le carrousel</string>
-    <string name="home_shelf_enable_3d_action">Activer</string>
     <string name="settings_language_italian">Italien</string>
     <string name="settings_language_hindi">Hindi</string>
     <string name="settings_language_native_italian">Italiano</string>
@@ -691,10 +679,6 @@
     <string name="settings_about_app_source_desc">Ouvrir le dépôt GitHub d\'EmuCoreR pour l\'application et le code source du projet.</string>
     <string name="settings_about_app_source_link">Ouvrir EmuCoreR sur GitHub</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">Noyau d\'émulation</string>
-    <string name="settings_about_core_source_desc">ECR, le cœur d\'émulation PlayStation d\'EmuCoreR, dérivé de SwanStation.</string>
-    <string name="settings_about_core_source_link">Voir la source du noyau sur GitHub</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_touch_haptics_strength">Intensité du retour haptique</string>
     <string name="settings_touch_haptics_test">Tester le retour haptique</string>
     <string name="settings_touch_haptics_test_desc">Émet une brève vibration en utilisant l\'intensité du retour haptique actuelle.</string>
@@ -934,7 +918,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">Sensibilité tactile du stick gauche</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">Ajuste l’influence de la distance de glissement à l’écran sur le stick gauche virtuel. Cela ne modifie pas la sensibilité du stick gauche visible.</string>
     <string name="shell_cheat_manager">Gestionnaire de codes</string>
-    <string name="content_select_game">Sélectionnez un jeu de votre bibliothèque</string>
     <string name="content_library_empty">Aucun jeu compatible trouvé dans la bibliothèque.</string>
     <string name="content_serial_unknown">Numéro de série inconnu</string>
     <string name="content_catalog_loading">Chargement du catalogue en ligne…</string>
@@ -981,9 +964,6 @@
     <string name="cheat_manager_import_failed">Le fichier sélectionné ne contient aucun code de triche compatible.</string>
     <string name="cheat_manager_download_success">Codes installés. Choisissez ci-dessous ceux à activer.</string>
     <string name="cheat_manager_download_failed">Le fichier n’a pas pu être téléchargé ou ne contient aucun bloc PNACH compatible.</string>
-    <string name="cheat_catalog_install_failed">Impossible d’installer le pack de triche sélectionné.</string>
-    <string name="cheat_catalog_install_success">Codes de triche installés. Activez ci-dessous ceux que vous voulez.</string>
-    <string name="cheat_catalog_pack_meta">%1$d blocs de triche • %2$s</string>
     <string name="cheat_catalog_no_packs">Aucun pack de triche n’est encore disponible pour ce jeu. Les packs ajoutés au catalogue EmuCoreR apparaissent ici automatiquement.</string>
     <string name="cheat_catalog_description">Téléchargez des packs de triche vérifiés pour le jeu sélectionné depuis le catalogue EmuCoreR. Les packs installés sont fusionnés avec les codes déjà enregistrés pour ce jeu.</string>
     <string name="cheat_catalog_title">Codes de triche en ligne</string>
@@ -1009,7 +989,6 @@
     <string name="cheat_manager_category_stats">Statistiques et records</string>
     <string name="cheat_manager_category_hotkeys">Combinaisons de touches</string>
     <string name="cheat_manager_category_other">Autres</string>
-    <string name="content_select_game_named">Jeu sélectionné : %1$s</string>
     <string name="settings_theme_manager">Gestionnaire de thème</string>
     <string name="settings_theme_manager_desc">Créer et prévisualiser un thème d\'interface personnalisé complet</string>
     <string name="theme_manager_title">Gestionnaire de thème</string>
@@ -1243,7 +1222,6 @@
     <string name="hub_image_save_failed">L\'image n\'a pas pu être enregistrée.</string>
     <string name="hub_source_count">%1$d sources</string>
     <string name="hub_image_counter">%1$d sur %2$d</string>
-    <string name="hub_sort_and_filter">Trier et filtrer</string>
     <string name="hub_sort_by">Trier par</string>
     <string name="hub_filter_by">Filtrer par</string>
     <string name="hub_featured_only">Sélection uniquement</string>
@@ -2356,14 +2334,10 @@
     <string name="settings_customization_menu_sound_desc">Émettre des sons dans le menu de jeu</string>
     <string name="settings_customization_menu_sound_help">Émet des sons à l\'ouverture, à la fermeture et à l\'utilisation du menu affiché par-dessus un jeu en cours.</string>
     <string name="settings_customization_sound_file">Fichier audio</string>
-    <string name="settings_customization_sound_default">Son par défaut intégré</string>
     <string name="settings_customization_sound_file_help">Choisissez votre propre fichier audio. Une copie est stockée en privé dans l\'application, il continue donc de fonctionner après un redémarrage même si l\'original est déplacé ou supprimé. Les effets courts doivent durer moins de 5 secondes et peser moins de 2 Mo.</string>
-    <string name="settings_customization_sound_use_default">Utiliser le son par défaut</string>
-    <string name="settings_customization_sound_use_default_desc">Supprimer le fichier audio personnalisé</string>
     <string name="settings_customization_sound_volume">Volume</string>
     <string name="settings_customization_sound_applied">Son personnalisé appliqué</string>
     <string name="settings_customization_sound_failed">Ce fichier audio n\'a pas pu être utilisé</string>
-    <string name="settings_customization_sound_removed">Son par défaut restauré</string>
     <string name="settings_customization_sound_custom_unnamed">Son personnalisé</string>
     <string name="ui_sound_preset_default">Par défaut</string>
     <string name="ui_sound_preset_classic">Classique</string>
@@ -2511,9 +2485,7 @@
     <string name="hub_mode_discover">Découvrir</string>
     <string name="hub_see_all">Tout voir</string>
     <string name="hub_new_in_store">Nouveau dans la boutique</string>
-    <string name="projects_subtitle">Plus d’émulateurs et d’applications de la famille EmuCore.</string>
     <string name="store_title">Boutique</string>
-    <string name="store_subtitle">Thèmes, fonds d\'écran, sons et commandes</string>
     <string name="store_tab_themes">Thèmes</string>
     <string name="store_tab_wallpapers">Fonds</string>
     <string name="store_tab_sounds">Sons</string>
@@ -2538,8 +2510,6 @@
     <string name="store_preview_stop">Arrêter</string>
     <string name="store_msg_preview_failed">Échec de l\'aperçu. Vérifiez votre connexion.</string>
     <string name="store_font_sample">Portez ce vieux whisky au juge blond qui fume. 0123456789</string>
-    <string name="store_search">Rechercher dans la Boutique</string>
-    <string name="store_search_hint">Nom ou tag</string>
     <string name="store_featured">À la une</string>
     <string name="store_sort">Trier</string>
     <string name="store_shelf_for_games">Pour vos jeux</string>
@@ -2758,7 +2728,6 @@
     <string name="detail_comments_rating_5">Excellent</string>
     <string name="detail_comments_error">Les commentaires sont temporairement indisponibles.</string>
     <string name="detail_comments_load_more">Charger 3 de plus</string>
-    <string name="detail_comments_loading">Chargement des commentaires…</string>
     <string name="emulation_help_auto_save">Enregistre régulièrement l’état de la partie dans l’emplacement d’auto-sauvegarde pendant que vous jouez. Cela protège la progression lors de longues sessions, mais chaque sauvegarde écrit sur le stockage et peut provoquer un léger micro-freeze sur les appareils lents. Activez-le si vous ne pouvez pas sauvegarder souvent ; laissez-le désactivé si vous utilisez les sauvegardes classiques.</string>
     <string name="emulation_help_auto_save_interval">Définit la fréquence de l’auto-sauvegarde, en minutes (1–999). Des intervalles courts protègent davantage de progression, mais écrivent plus souvent sur le stockage et peuvent causer de légers micro-freezes ; des intervalles longs ménagent l’appareil et la batterie, mais vous pouvez perdre plus de progression si l’application se ferme.</string>
     <string name="settings_gamepad_external_player_one">Priorité à la manette externe pour le joueur 1</string>

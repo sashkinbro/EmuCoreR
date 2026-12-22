@@ -25,9 +25,6 @@
     <string name="home_search">جستجوی بازی‌ها</string>
     <string name="home_game_count">کل بازی‌ها: %d</string>
     <string name="home_recent_title">اخیراً باز شده</string>
-    <string name="home_shelf_games_counter">%1$d از %2$d</string>
-    <string name="home_shelf_enable_3d_title">استفاده از کاورهای سه‌بعدی در چرخ‌وفلک</string>
-    <string name="home_shelf_enable_3d_action">فعال کردن</string>
     <string name="home_choose_bios">انتخاب BIOS</string>
     <string name="home_sort_title_asc">عنوان الف-ی</string>
     <string name="home_sort_title_desc">عنوان ی-الف</string>
@@ -246,10 +243,6 @@
     <string name="settings_about_app_source_desc">مخزن GitHub برنامه‌ی EmuCoreR و کد منبع پروژه را باز کنید.</string>
     <string name="settings_about_app_source_link">باز کردن EmuCoreR در GitHub</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">هسته شبیه‌سازی</string>
-    <string name="settings_about_core_source_desc">هسته شبیه‌ساز PlayStation در EmuCoreR (ECR)، برگرفته از SwanStation.</string>
-    <string name="settings_about_core_source_link">مشاهده کد منبع هسته در GitHub</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_about_support_project">حمایت از پروژه</string>
     <string name="settings_about_support_project_desc">حمایت از توسعه مداوم و به‌روزرسانی‌های آینده برای EmuCoreR.</string>
     <string name="settings_about_support_project_link">حمایت از پروژه</string>
@@ -467,7 +460,6 @@
     <string name="emulation_cheat_packs_hint">برای این بازی یک بسته نصب کنید و سپس کدهای تقلب دلخواه را در پایین فعال کنید.</string>
     <string name="emulation_cheat_packs_import">ورود فایل PNACH</string>
     <string name="emulation_cheat_packs_installing">در حال نصب…</string>
-    <string name="emulation_cheat_packs_installed">نصب شد</string>
     <string name="emulation_cheat_packs_show">نمایش بسته‌های کد تقلب</string>
     <string name="emulation_cheat_packs_hide">پنهان کردن بسته‌های کد تقلب</string>
     <string name="settings_disabled_short">غیرفعال</string>
@@ -532,7 +524,6 @@
     <string name="onboarding_page_2_subtitle">بازی‌های PS1 مورد علاقه خود را با گزینه‌های گرافیکی پیشرفته، کنترل‌های قابل تنظیم و بهینه‌سازی‌های عملکرد تجربه کنید.</string>
     <string name="onboarding_page_3_title">کتابخانه بازی‌های شما</string>
     <string name="onboarding_page_3_subtitle">کتابخانه بازی شخصی خود را با کاورهای زیبا، اطلاعات دقیق و دسترسی سریع به موارد دلخواه خود بسازید.</string>
-    <string name="onboarding_page_4_title">آماده بازی</string>
     <string name="onboarding_page_4_subtitle">برای شروع یک فایل BIOS اضافه کرده و پوشه بازی‌های خود را انتخاب کنید.</string>
     <string name="settings_mediatek_notice_title">سازگاری MediaTek</string>
     <string name="settings_mediatek_notice_message">پشتیبانی از MediaTek هنوز آزمایشی است. تا زمانی که به بهبود سازگاری و عملکرد ادامه می‌دهیم، ممکن است خرابی، اشکالات گرافیکی و عملکرد ناپایدار رخ دهد.\n\nاگر با مشکل گرافیکی روبه‌رو شدید، OpenGL را با ANGLE فعال امتحان کنید. اگر مشکل ادامه داشت، از رندرکننده نرم‌افزاری استفاده کنید.</string>
@@ -577,13 +568,6 @@
     <string name="catalog_empty_title">هیچ مطابقتی یافت نشد</string>
     <string name="catalog_empty_body">یک نام بازی متفاوت یا یک عبارت جستجوی کوتاه‌تر را امتحان کنید.</string>
     <string name="formats_title">فرمت‌های پشتیبانی شده</string>
-    <string name="formats_converter_unavailable">تبدیل ISO به CHD در این نسخه در دسترس نیست.</string>
-    <string name="formats_converter_success_title">تبدیل کامل شد</string>
-    <string name="formats_converter_failed_title">تبدیل ناموفق بود</string>
-    <string name="formats_converter_invalid_iso_body">لطفاً یک فایل `.iso` برای تبدیل انتخاب کنید.</string>
-    <string name="formats_converter_failed_body">ما در حال حاضر نتوانستیم این تصویر را تبدیل کنیم. ISO دیگری را امتحان کنید یا لحظه‌ای دیگر دوباره تلاش کنید.</string>
-    <string name="formats_converter_save_success">فایل CHD با موفقیت ذخیره شد.</string>
-    <string name="formats_converter_save_failed">امکان ذخیره فایل CHD تبدیل شده در مکان انتخاب شده وجود نداشت.</string>
 
     <!-- Controls Layout Editor -->
     <string name="settings_edit_controls">ویرایش طرح‌بندی لمسی</string>
@@ -947,7 +931,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">حساسیت آنالوگ چپ روی صفحه لمسی</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">میزان تأثیر فاصله کشیدن روی صفحه بر استیک چپ مجازی را تنظیم می‌کند. این تنظیم حساسیت استیک چپ قابل مشاهده را تغییر نمی‌دهد.</string>
     <string name="shell_cheat_manager">مدیریت تقلب‌ها</string>
-    <string name="content_select_game">یک بازی از کتابخانه انتخاب کنید</string>
     <string name="content_library_empty">بازی سازگاری در کتابخانه پیدا نشد.</string>
     <string name="content_serial_unknown">شماره سریال نامشخص است</string>
     <string name="content_catalog_loading">در حال بارگیری فهرست آنلاین…</string>
@@ -994,9 +977,6 @@
     <string name="cheat_manager_import_failed">فایل انتخاب‌شده کد تقلب پشتیبانی‌شده ندارد.</string>
     <string name="cheat_manager_download_success">تقلب‌ها نصب شدند. موارد دلخواه را در پایین فعال کنید.</string>
     <string name="cheat_manager_download_failed">فایل تقلب بارگیری نشد یا بلوک PNACH پشتیبانی‌شده ندارد.</string>
-    <string name="cheat_catalog_install_failed">نصب بستهٔ تقلب انتخاب‌شده ممکن نشد.</string>
-    <string name="cheat_catalog_install_success">تقلب‌ها نصب شدند. موارد دلخواه را در پایین فعال کنید.</string>
-    <string name="cheat_catalog_pack_meta">%1$d بلوک تقلب • %2$s</string>
     <string name="cheat_catalog_no_packs">هنوز بستهٔ تقلبی برای این بازی موجود نیست. بسته‌هایی که به فهرست EmuCoreR افزوده شوند، به‌طور خودکار اینجا نمایش داده می‌شوند.</string>
     <string name="cheat_catalog_description">بسته‌های تقلب تأییدشده را برای بازی انتخاب‌شده از فهرست EmuCoreR دانلود کنید. بسته‌های نصب‌شده با تقلب‌های ذخیره‌شدهٔ این بازی ادغام می‌شوند.</string>
     <string name="cheat_catalog_title">تقلب‌های آنلاین</string>
@@ -1022,7 +1002,6 @@
     <string name="cheat_manager_category_stats">آمار و رکوردها</string>
     <string name="cheat_manager_category_hotkeys">ترکیب دکمه‌ها</string>
     <string name="cheat_manager_category_other">سایر</string>
-    <string name="content_select_game_named">بازی انتخاب‌شده: %1$s</string>
     <string name="settings_theme_manager">مدیریت تم</string>
     <string name="settings_theme_manager_desc">ایجاد و پیش‌نمایش یک تم رابط کاربری کاملاً سفارشی</string>
     <string name="theme_manager_title">مدیریت تم</string>
@@ -1256,7 +1235,6 @@
     <string name="hub_image_save_failed">تصویر ذخیره نشد.</string>
     <string name="hub_source_count">%1$d منبع</string>
     <string name="hub_image_counter">%1$d از %2$d</string>
-    <string name="hub_sort_and_filter">مرتب‌سازی و فیلتر</string>
     <string name="hub_sort_by">مرتب‌سازی بر اساس</string>
     <string name="hub_filter_by">فیلتر بر اساس</string>
     <string name="hub_featured_only">فقط برگزیده‌ها</string>
@@ -2369,14 +2347,10 @@
     <string name="settings_customization_menu_sound_desc">پخش صدا در منوی داخل بازی</string>
     <string name="settings_customization_menu_sound_help">هنگام باز کردن، بستن و استفاده از منویی که روی بازی در حال اجرا نمایش داده می‌شود صدا پخش می‌کند.</string>
     <string name="settings_customization_sound_file">فایل صدا</string>
-    <string name="settings_customization_sound_default">صدای پیش‌فرض داخلی</string>
     <string name="settings_customization_sound_file_help">فایل صوتی دلخواه خود را انتخاب کنید. یک نسخه به‌صورت خصوصی درون برنامه ذخیره می‌شود، بنابراین حتی اگر فایل اصلی جابه‌جا یا حذف شود، پس از راه‌اندازی مجدد هم کار می‌کند. افکت‌های کوتاه باید کمتر از ۵ ثانیه و ۲ مگابایت باشند.</string>
-    <string name="settings_customization_sound_use_default">استفاده از صدای پیش‌فرض</string>
-    <string name="settings_customization_sound_use_default_desc">حذف فایل صوتی سفارشی</string>
     <string name="settings_customization_sound_volume">بلندی صدا</string>
     <string name="settings_customization_sound_applied">صدای سفارشی اعمال شد</string>
     <string name="settings_customization_sound_failed">استفاده از این فایل صوتی ممکن نبود</string>
-    <string name="settings_customization_sound_removed">صدای پیش‌فرض بازیابی شد</string>
     <string name="settings_customization_sound_custom_unnamed">صدای سفارشی</string>
     <string name="ui_sound_preset_default">پیش‌فرض</string>
     <string name="ui_sound_preset_classic">کلاسیک</string>
@@ -2524,9 +2498,7 @@
     <string name="hub_mode_discover">کاوش</string>
     <string name="hub_see_all">مشاهده همه</string>
     <string name="hub_new_in_store">تازه در فروشگاه</string>
-    <string name="projects_subtitle">شبیه‌ساز و برنامه‌های بیشتر از خانواده EmuCore.</string>
     <string name="store_title">فروشگاه</string>
-    <string name="store_subtitle">تم‌ها، تصویر زمینه‌ها، صداها و کنترل‌ها</string>
     <string name="store_tab_themes">تم‌ها</string>
     <string name="store_tab_wallpapers">تصویر زمینه</string>
     <string name="store_tab_sounds">صداها</string>
@@ -2551,8 +2523,6 @@
     <string name="store_preview_stop">توقف</string>
     <string name="store_msg_preview_failed">پیش‌شنود ناموفق بود. اتصال خود را بررسی کنید.</string>
     <string name="store_font_sample">متن نمونه: روباه قهوه‌ای چابک از روی سگ تنبل می‌پرد. 0123456789</string>
-    <string name="store_search">جستجو در فروشگاه</string>
-    <string name="store_search_hint">نام یا برچسب</string>
     <string name="store_featured">ویژه</string>
     <string name="store_sort">مرتب‌سازی</string>
     <string name="store_shelf_for_games">برای بازی‌های شما</string>
@@ -2771,7 +2741,6 @@
     <string name="detail_comments_rating_5">عالی</string>
     <string name="detail_comments_error">نظرات موقتاً در دسترس نیستند.</string>
     <string name="detail_comments_load_more">بارگذاری ۳ مورد دیگر</string>
-    <string name="detail_comments_loading">در حال بارگذاری نظرات…</string>
     <string name="emulation_help_auto_save">در حین بازی، وضعیت فعلی بازی را با فاصله زمانی مشخص در جایگاه ذخیره خودکار ذخیره می‌کند. این کار پیشرفت را در نشست‌های طولانی حفظ می‌کند، اما هر ذخیره روی حافظه نوشته می‌شود و ممکن است روی دستگاه‌های کند وقفه کوتاهی ایجاد کند. اگر نمی‌توانید مرتب دستی ذخیره کنید آن را روشن کنید؛ اگر از ذخیره حالت معمول استفاده می‌کنید خاموش بگذارید.</string>
     <string name="emulation_help_auto_save_interval">تعیین می‌کند ذخیره خودکار هر چند دقیقه اجرا شود (۱ تا ۹۹۹). بازه‌های کوتاه‌تر پیشرفت بیشتری را حفظ می‌کنند اما بیشتر روی حافظه می‌نویسند و ممکن است وقفه‌های کوچک ایجاد کنند؛ بازه‌های بلندتر برای دستگاه و باتری سبک‌ترند، اما اگر برنامه ناگهانی بسته شود ممکن است بیشتر از دست بدهید.</string>
     <string name="settings_gamepad_external_player_one">اولویت کنترلر خارجی برای بازیکن ۱</string>

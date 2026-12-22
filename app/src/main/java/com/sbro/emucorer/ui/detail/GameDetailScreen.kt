@@ -45,8 +45,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Close
@@ -55,14 +53,11 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VideoLibrary
-import com.sbro.emucorer.ui.theme.style.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import com.sbro.emucorer.ui.theme.style.Surface
 import androidx.compose.material3.Text
-import com.sbro.emucorer.ui.theme.style.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -88,7 +83,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -108,7 +102,6 @@ import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTube
 import com.sbro.emucorer.R
 import com.sbro.emucorer.core.GamepadManager
 import com.sbro.emucorer.core.LocalTvUiEnvironment
-import com.sbro.emucorer.ui.common.BitmapPathImage
 import com.sbro.emucorer.ui.common.GameCoverArt
 import com.sbro.emucorer.ui.common.ScreenTopBar
 import com.sbro.emucorer.ui.common.RequestFocusOnResume
@@ -128,10 +121,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
-import android.text.format.DateFormat
-import com.sbro.emucorer.data.GameComment
-import com.sbro.emucorer.ui.theme.neon.neonButtonShape
-import java.util.Date
 import com.sbro.emucorer.ui.common.fadingVerticalScroll
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -203,7 +192,6 @@ fun GameDetailScreen(
 
         if (uiState.isLoading) {
             DetailSkeleton(
-                isInstalledGame = false,
                 horizontalInset = horizontalInset
             )
         } else if (catalog == null) {
@@ -436,7 +424,6 @@ fun GameDetailScreen(
 
 @Composable
 private fun DetailSkeleton(
-    isInstalledGame: Boolean,
     horizontalInset: Dp
 ) {
     Column(
@@ -477,40 +464,6 @@ private fun DetailSkeleton(
                 .height(58.dp)
                 .clip(neonShape(18.dp))
         )
-
-        if (isInstalledGame) {
-            repeat(2) {
-                SkeletonBlock(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = horizontalInset)
-                        .height(74.dp)
-                        .clip(neonShape(16.dp))
-                )
-            }
-            SkeletonBlock(
-                modifier = Modifier
-                    .padding(horizontal = horizontalInset)
-                    .width(128.dp)
-                    .height(24.dp)
-                    .clip(neonShape(10.dp))
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalInset),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                repeat(5) {
-                    SkeletonBlock(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(72.dp)
-                            .clip(neonShape(14.dp))
-                    )
-                }
-            }
-        }
 
         SkeletonBlock(
             modifier = Modifier
@@ -988,7 +941,6 @@ private fun ScreenshotViewerOverlay(
                 onDismiss = onDismiss,
                 compact = true,
                 respectStatusBar = false,
-                fillWidthBackground = true,
                 closeAtEnd = true,
                 extraTopPadding = 24.dp
             )
@@ -1099,8 +1051,7 @@ private fun VideoPlayerOverlay(
                     counter = "${pagerState.currentPage + 1}/${normalizedIds.size}",
                     onDismiss = onDismiss,
                     compact = false,
-                    respectStatusBar = true,
-                    fillWidthBackground = true
+                    respectStatusBar = true
                 )
             }
         }
@@ -1168,7 +1119,6 @@ private fun ViewerTopBar(
     onDismiss: () -> Unit,
     compact: Boolean = false,
     respectStatusBar: Boolean = true,
-    fillWidthBackground: Boolean = true,
     closeAtEnd: Boolean = false,
     extraTopPadding: Dp = 0.dp
 ) {
@@ -1184,24 +1134,17 @@ private fun ViewerTopBar(
     val horizontalPadding = if (compact) 12.dp else 8.dp
     val topPadding = topSafePadding + extraTopPadding + if (compact) 8.dp else 12.dp
     val bottomPadding = if (compact) 10.dp else 16.dp
-    val rowModifier = if (fillWidthBackground) {
-        Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Black.copy(alpha = 0.48f),
-                        Color.Black.copy(alpha = 0.18f),
-                        Color.Transparent
-                    )
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .background(
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.Black.copy(alpha = 0.48f),
+                    Color.Black.copy(alpha = 0.18f),
+                    Color.Transparent
                 )
             )
-    } else {
-        Modifier
-            .padding(top = 4.dp)
-            .clip(neonShape(22.dp))
-            .background(Color.Black.copy(alpha = 0.44f))
-    }
+        )
 
     Row(
         modifier = rowModifier
@@ -1236,14 +1179,12 @@ private fun ViewerTopBar(
 
         val textBlock: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier = modifier) {
-                if (!compact || fillWidthBackground) {
-                    Text(
-                        text = title,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1
+                )
                 Text(
                     text = counter,
                     color = Color.White.copy(alpha = 0.74f),

@@ -23,9 +23,6 @@
     <string name="home_search">गेम्स खोजें</string>
     <string name="home_game_count">कुल गेम्स: %d</string>
     <string name="home_recent_title">हाल ही में खोले गए</string>
-    <string name="home_shelf_games_counter">%2$d में से %1$d</string>
-    <string name="home_shelf_enable_3d_title">हिंडोला (carousel) में 3D कवर का उपयोग करें</string>
-    <string name="home_shelf_enable_3d_action">सक्षम करें</string>
     <string name="home_choose_bios">BIOS चुनें</string>
     <string name="home_sort_title_asc">शीर्षक A-Z</string>
     <string name="home_sort_title_desc">शीर्षक Z-A</string>
@@ -313,7 +310,6 @@
     <string name="emulation_cheat_packs_hint">इस गेम के लिए एक पैक इंस्टॉल करें, फिर नीचे मनचाही चीट चालू करें।</string>
     <string name="emulation_cheat_packs_import">PNACH फ़ाइल आयात करें</string>
     <string name="emulation_cheat_packs_installing">इंस्टॉल हो रहा है…</string>
-    <string name="emulation_cheat_packs_installed">इंस्टॉल हो गया</string>
     <string name="emulation_cheat_packs_show">चीट पैक दिखाएँ</string>
     <string name="emulation_cheat_packs_hide">चीट पैक छिपाएँ</string>
     <string name="settings_disabled_short">अक्षम</string>
@@ -376,7 +372,6 @@
     <string name="onboarding_page_2_subtitle">उन्नत ग्राफिक्स विकल्पों, अनुकूलन योग्य कंट्रोल्स और प्रदर्शन अनुकूलन (optimizations) के साथ अपने पसंदीदा PS1 गेम्स का अनुभव करें।</string>
     <string name="onboarding_page_3_title">आपकी गेम्स लाइब्रेरी</string>
     <string name="onboarding_page_3_subtitle">सुंदर कवर, विस्तृत जानकारी और अपने पसंदीदा गेम्स तक त्वरित पहुंच के साथ अपनी व्यक्तिगत गेम लाइब्रेरी बनाएं।</string>
-    <string name="onboarding_page_4_title">खेलने के लिए तैयार</string>
     <string name="onboarding_page_4_subtitle">शुरू करने के लिए एक BIOS फ़ाइल जोड़ें और अपना गेम्स फ़ोल्डर चुनें।</string>
     <string name="onboarding_title">खेलने के लिए तैयार हो जाएं</string>
     <string name="onboarding_subtitle">एक BIOS फ़ाइल जोड़ें और अपना गेम्स फ़ोल्डर चुनें।</string>
@@ -415,13 +410,6 @@
     <string name="catalog_empty_title">कोई मिलान नहीं मिला</string>
     <string name="catalog_empty_body">कोई भिन्न गेम नाम या छोटा खोज वाक्यांश आज़माएं।</string>
     <string name="formats_title">समर्थित फॉर्मेट</string>
-    <string name="formats_converter_unavailable">ISO से CHD रूपांतरण इस बिल्ड में उपलब्ध नहीं है।</string>
-    <string name="formats_converter_success_title">रूपांतरण पूर्ण</string>
-    <string name="formats_converter_failed_title">रूपांतरण विफल</string>
-    <string name="formats_converter_invalid_iso_body">कृपया रूपांतरण के लिए एक `.iso` फ़ाइल चुनें।</string>
-    <string name="formats_converter_failed_body">हम अभी इस इमेज को कनवर्ट नहीं कर सके। दूसरा ISO आज़माएं या कुछ देर बाद फिर से प्रयास करें।</string>
-    <string name="formats_converter_save_success">CHD फ़ाइल सफलतापूर्वक सेव हो गई।</string>
-    <string name="formats_converter_save_failed">कनवर्ट की गई CHD को चयनित स्थान पर सेव नहीं किया जा सका।</string>
 
     <string name="settings_edit_controls">टच लेआउट संपादित करें</string>
     <string name="settings_edit_controls_action">संपादित करें</string>
@@ -689,10 +677,6 @@
     <string name="settings_about_app_source_desc">ऐप और प्रोजेक्ट स्रोत के लिए EmuCoreR GitHub रिपॉजिटरी खोलें।</string>
     <string name="settings_about_app_source_link">GitHub पर EmuCoreR खोलें</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">एमुलेशन कोर</string>
-    <string name="settings_about_core_source_desc">ECR, EmuCoreR का PlayStation एमुलेटर कोर, जो SwanStation पर आधारित है।</string>
-    <string name="settings_about_core_source_link">GitHub पर कोर स्रोत देखें</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_touch_haptics_strength">टच हैप्टिक की शक्ति</string>
     <string name="settings_touch_haptics_test">टच हैप्टिक्स का परीक्षण करें</string>
     <string name="settings_touch_haptics_test_desc">वर्तमान टच हैप्टिक शक्ति का उपयोग करके एक छोटा टिक प्ले करता है।</string>
@@ -932,7 +916,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">टचस्क्रीन बाएँ स्टिक की संवेदनशीलता</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">समायोजित करता है कि स्क्रीन पर ड्रैग दूरी वर्चुअल बाएँ स्टिक को कितनी मजबूती से नियंत्रित करती है। यह दिखाई देने वाले बाएँ स्टिक की संवेदनशीलता नहीं बदलता।</string>
     <string name="shell_cheat_manager">चीट प्रबंधक</string>
-    <string name="content_select_game">अपनी लाइब्रेरी से गेम चुनें</string>
     <string name="content_library_empty">लाइब्रेरी में कोई संगत गेम नहीं मिला।</string>
     <string name="content_serial_unknown">सीरियल अज्ञात है</string>
     <string name="content_catalog_loading">ऑनलाइन कैटलॉग लोड हो रहा है…</string>
@@ -979,9 +962,6 @@
     <string name="cheat_manager_import_failed">चुनी गई फ़ाइल में समर्थित चीट कोड नहीं हैं।</string>
     <string name="cheat_manager_download_success">चीट इंस्टॉल हो गए। नीचे चुनें कि किन्हें चालू करना है।</string>
     <string name="cheat_manager_download_failed">चीट फ़ाइल डाउनलोड नहीं हुई या उसमें समर्थित PNACH ब्लॉक नहीं हैं।</string>
-    <string name="cheat_catalog_install_failed">चुना गया चीट पैक इंस्टॉल नहीं हो सका।</string>
-    <string name="cheat_catalog_install_success">चीट इंस्टॉल हो गए। नीचे अपने मनचाहे चीट चालू करें।</string>
-    <string name="cheat_catalog_pack_meta">%1$d चीट ब्लॉक • %2$s</string>
     <string name="cheat_catalog_no_packs">इस गेम के लिए अभी कोई चीट पैक उपलब्ध नहीं है। EmuCoreR कैटलॉग में जोड़े गए पैक यहाँ अपने आप दिखेंगे।</string>
     <string name="cheat_catalog_description">चुने गए गेम के लिए EmuCoreR कैटलॉग से सत्यापित चीट पैक डाउनलोड करें। इंस्टॉल किए गए पैक इस गेम के लिए पहले से सहेजे गए चीट के साथ जोड़ दिए जाते हैं।</string>
     <string name="cheat_catalog_title">ऑनलाइन चीट्स</string>
@@ -1007,7 +987,6 @@
     <string name="cheat_manager_category_stats">आँकड़े और रिकॉर्ड</string>
     <string name="cheat_manager_category_hotkeys">बटन संयोजन</string>
     <string name="cheat_manager_category_other">अन्य</string>
-    <string name="content_select_game_named">चुना गया गेम: %1$s</string>
     <string name="settings_theme_manager">थीम प्रबंधक</string>
     <string name="settings_theme_manager_desc">एक संपूर्ण कस्टम इंटरफ़ेस थीम बनाएं और उसका पूर्वावलोकन करें</string>
     <string name="theme_manager_title">थीम प्रबंधक</string>
@@ -1241,7 +1220,6 @@
     <string name="hub_image_save_failed">छवि सहेजी नहीं जा सकी।</string>
     <string name="hub_source_count">%1$d स्रोत</string>
     <string name="hub_image_counter">%2$d में से %1$d</string>
-    <string name="hub_sort_and_filter">क्रमबद्ध करें और फ़िल्टर करें</string>
     <string name="hub_sort_by">क्रमबद्ध करें</string>
     <string name="hub_filter_by">फ़िल्टर करें</string>
     <string name="hub_featured_only">केवल चुनिंदा</string>
@@ -2354,14 +2332,10 @@
     <string name="settings_customization_menu_sound_desc">इन-गेम मेनू में ध्वनियाँ चलाएँ</string>
     <string name="settings_customization_menu_sound_help">चल रहे गेम के ऊपर दिखने वाले मेनू को खोलने, बंद करने और उपयोग करने पर ध्वनियाँ चलाता है।</string>
     <string name="settings_customization_sound_file">ध्वनि फ़ाइल</string>
-    <string name="settings_customization_sound_default">अंतर्निहित डिफ़ॉल्ट ध्वनि</string>
     <string name="settings_customization_sound_file_help">अपनी ऑडियो फ़ाइल चुनें। एक प्रति ऐप के अंदर निजी रूप से सहेजी जाती है, इसलिए मूल फ़ाइल हटाने या स्थानांतरित करने पर भी रीस्टार्ट के बाद यह काम करती रहती है। छोटे इफ़ेक्ट 5 सेकंड और 2 MB से कम होने चाहिए।</string>
-    <string name="settings_customization_sound_use_default">डिफ़ॉल्ट ध्वनि उपयोग करें</string>
-    <string name="settings_customization_sound_use_default_desc">कस्टम ऑडियो फ़ाइल हटाएँ</string>
     <string name="settings_customization_sound_volume">वॉल्यूम</string>
     <string name="settings_customization_sound_applied">कस्टम ध्वनि लागू की गई</string>
     <string name="settings_customization_sound_failed">यह ऑडियो फ़ाइल उपयोग नहीं की जा सकी</string>
-    <string name="settings_customization_sound_removed">डिफ़ॉल्ट ध्वनि बहाल की गई</string>
     <string name="settings_customization_sound_custom_unnamed">कस्टम ध्वनि</string>
     <string name="ui_sound_preset_default">डिफ़ॉल्ट</string>
     <string name="ui_sound_preset_classic">क्लासिक</string>
@@ -2509,9 +2483,7 @@
     <string name="hub_mode_discover">खोजें</string>
     <string name="hub_see_all">सभी देखें</string>
     <string name="hub_new_in_store">स्टोर में नया</string>
-    <string name="projects_subtitle">EmuCore परिवार के और भी इमुलेटर और ऐप्स।</string>
     <string name="store_title">स्टोर</string>
-    <string name="store_subtitle">थीम, वॉलपेपर, ध्वनियाँ और कंट्रोल</string>
     <string name="store_tab_themes">थीम</string>
     <string name="store_tab_wallpapers">वॉलपेपर</string>
     <string name="store_tab_sounds">ध्वनियाँ</string>
@@ -2536,8 +2508,6 @@
     <string name="store_preview_stop">रोकें</string>
     <string name="store_msg_preview_failed">पूर्वावलोकन विफल रहा। अपना कनेक्शन जाँचें।</string>
     <string name="store_font_sample">नमूना पाठ: तेज़ भूरी लोमड़ी आलसी कुत्ते के ऊपर से कूदती है। 0123456789</string>
-    <string name="store_search">स्टोर में खोजें</string>
-    <string name="store_search_hint">नाम या टैग</string>
     <string name="store_featured">विशेष</string>
     <string name="store_sort">क्रमबद्ध करें</string>
     <string name="store_shelf_for_games">आपके गेम्स के लिए</string>
@@ -2756,7 +2726,6 @@
     <string name="detail_comments_rating_5">शानदार</string>
     <string name="detail_comments_error">टिप्पणियाँ अस्थायी रूप से अनुपलब्ध हैं।</string>
     <string name="detail_comments_load_more">3 और लोड करें</string>
-    <string name="detail_comments_loading">टिप्पणियाँ लोड हो रही हैं…</string>
     <string name="emulation_help_auto_save">खेलते समय निश्चित अंतराल पर मौजूदा गेम स्थिति को ऑटो-सेव स्लॉट में सहेजता है। यह लंबे सत्रों में प्रगति की रक्षा करता है, लेकिन हर सेव स्टोरेज पर लिखा जाता है और धीमे डिवाइस पर थोड़ी रुकावट दे सकता है। यदि आप बार-बार मैन्युअल सेव नहीं कर सकते तो इसे चालू करें; सामान्य सेव स्टेट उपयोग करते हों तो बंद रखें।</string>
     <string name="emulation_help_auto_save_interval">निर्धारित करता है कि ऑटो-सेव कितनी मिनट में चले (1–999)। छोटे अंतराल अधिक प्रगति सुरक्षित रखते हैं, लेकिन स्टोरेज पर अधिक बार लिखते हैं और छोटी रुकावटें दे सकते हैं; बड़े अंतराल डिवाइस और बैटरी के लिए हल्के होते हैं, पर ऐप अचानक बंद होने पर अधिक प्रगति खो सकते हैं।</string>
     <string name="settings_gamepad_external_player_one">खिलाड़ी 1 के लिए बाहरी कंट्रोलर को प्राथमिकता दें</string>

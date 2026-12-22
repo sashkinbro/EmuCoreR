@@ -145,19 +145,14 @@ private fun aaPressToSound(c: Canvas, w: Float, h: Float, t: Float, latency: Flo
 
 // ---- Drawers ------------------------------------------------------------------------------------
 
-/** Volume and fast-forward volume: the same music at a low and at a high level. */
-private fun aaVolumeDrawer(fastForward: Boolean) = PreviewDrawer { c, w, h, t, after, _, d ->
+/** Volume: the same music at a low and at a high level. */
+private val aaVolume = PreviewDrawer { c, w, h, t, after, _, d ->
     AudioAppKit.backdrop(c, w, h, d)
     val level = if (after) 1f else 0.3f
     val y = h * 0.4f
     aaLoudSpeaker(c, w * 0.13f, y, h * 0.22f, t, level)
-    if (fastForward) {
-        dot(c, w * 0.13f + h * 0.12f, y - h * 0.16f, h * 0.07f, AMBER)
-        AudioAppKit.fastForward(c, w * 0.13f + h * 0.12f, y - h * 0.16f, h * 0.09f, 0xFF231A08.toInt())
-    }
-    val speed = if (fastForward) 2.6f else 1f
-    aaScope(c, w * 0.28f, w * 0.78f, y, h * 0.24f * level, t, 0.8f, TEAL, h * 0.013f, speed)
-    aaMeter(c, w * 0.95f, y + h * 0.16f, h, t * speed, level)
+    aaScope(c, w * 0.28f, w * 0.78f, y, h * 0.24f * level, t, 0.8f, TEAL, h * 0.013f)
+    aaMeter(c, w * 0.95f, y + h * 0.16f, h, t, level)
     aaSlider(c, w * 0.1f, w * 0.78f, h * 0.8f, if (after) 1f else 0.3f, TEAL, if (after) "100%" else "30%", h)
 }
 
@@ -240,7 +235,7 @@ private val aaAudioOutputLatency = PreviewDrawer { c, w, h, t, after, _, d ->
 internal val audioAppAudioEntries: List<Pair<Int, CustomPreview>> by lazy {
     listOf(
         R.string.settings_help_audio_volume to CustomPreview(
-            aaVolumeDrawer(false), labels = R.string.help_preview_less to R.string.help_preview_more
+            aaVolume, labels = R.string.help_preview_less to R.string.help_preview_more
         ),
         R.string.settings_help_audio_mute to CustomPreview(
             aaAudioMute, labels = R.string.help_preview_off to R.string.help_preview_on

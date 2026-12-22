@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -33,6 +32,8 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import com.sbro.emucorer.ui.cheats.ContentCatalogSectionTitle
+import com.sbro.emucorer.ui.cheats.ContentCompatibilityBadge
 import com.sbro.emucorer.ui.theme.style.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -44,7 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -325,7 +325,7 @@ internal fun TextureOnlineCatalogSection(
                         TextureOnlinePhase.EMPTY -> TextureCatalogEmptyState()
                         TextureOnlinePhase.CONTENT -> {
                             if (state.compatiblePacks.isNotEmpty()) {
-                                TextureCatalogSectionTitle(
+                                ContentCatalogSectionTitle(
                                     text = stringResource(R.string.content_compatible_game_version_section)
                                 )
                                 state.compatiblePacks.forEach { pack ->
@@ -364,7 +364,7 @@ internal fun TextureOnlineCatalogSection(
                                 }
                             }
                             if (state.otherVersionPacks.isNotEmpty()) {
-                                TextureCatalogSectionTitle(
+                                ContentCatalogSectionTitle(
                                     text = stringResource(R.string.content_other_game_versions_section)
                                 )
                                 state.otherVersionPacks.forEach { pack ->
@@ -481,7 +481,7 @@ private fun TextureCatalogCard(
                     )
                 }
             }
-            TextureCompatibilityBadge(compatible = compatible)
+            ContentCompatibilityBadge(compatible = compatible)
             if (!compatible) {
                 Text(
                     text = stringResource(
@@ -782,44 +782,6 @@ private fun DownloadSecondaryAction(
         icon()
         Spacer(Modifier.width(7.dp))
         Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun TextureCatalogSectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold
-    )
-}
-
-@Composable
-private fun TextureCompatibilityBadge(compatible: Boolean) {
-    val background = if (compatible) {
-        Color(0xFF1B6B3A)
-    } else {
-        MaterialTheme.colorScheme.errorContainer
-    }
-    val foreground = if (compatible) {
-        Color.White
-    } else {
-        MaterialTheme.colorScheme.onErrorContainer
-    }
-    Surface(
-        shape = neonShape(10.dp),
-        color = background,
-        contentColor = foreground
-    ) {
-        Text(
-            text = stringResource(
-                if (compatible) R.string.content_compatible
-                else R.string.content_not_compatible
-            ),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold
-        )
     }
 }
 

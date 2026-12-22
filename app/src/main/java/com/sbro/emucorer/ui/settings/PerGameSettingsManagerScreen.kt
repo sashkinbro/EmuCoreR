@@ -1,13 +1,11 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.ui.common.fpsOverlayMetricOptions
+import com.sbro.emucorer.ui.common.gamepadPlayerLabel
+import com.sbro.emucorer.ui.common.gyroModeOptions
 import com.sbro.emucorer.ui.common.safeLaunch
 import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
 import com.sbro.emucorer.ui.common.FadingLazyRow
-import android.graphics.Color
-import android.os.Build
-import android.view.Gravity
-import android.view.View
-import android.view.WindowManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,7 +19,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.combinedClickable
@@ -30,19 +27,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -53,7 +43,6 @@ import androidx.compose.material.icons.rounded.Save
 import com.sbro.emucorer.core.AudioDefaults
 import com.sbro.emucorer.core.EmulatorBridge
 import com.sbro.emucorer.core.GamepadManager
-import com.sbro.emucorer.core.GpuHardwareProfiles
 import com.sbro.emucorer.core.RendererDefaults
 import com.sbro.emucorer.core.buildUpscaleOptions
 import com.sbro.emucorer.core.upscaleKeyToMultiplier
@@ -63,12 +52,11 @@ import com.sbro.emucorer.core.EcrCoreOptionStrings
 import com.sbro.emucorer.core.EcrOptions
 import androidx.compose.material.icons.rounded.Tune
 import com.sbro.emucorer.ui.common.AppAlertDialog as AlertDialog
+import com.sbro.emucorer.ui.common.touchHapticsPresetOptions
 import com.sbro.emucorer.ui.theme.style.Button
-import androidx.compose.material3.ButtonDefaults
 import com.sbro.emucorer.ui.theme.style.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.sbro.emucorer.ui.theme.style.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,7 +68,6 @@ import com.sbro.emucorer.ui.theme.style.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -93,34 +80,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.graphics.drawable.toDrawable
 import com.sbro.emucorer.R
 import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.DisplayCrop
 import com.sbro.emucorer.data.GameLibraryCacheRepository
 import com.sbro.emucorer.data.GameItem
 import com.sbro.emucorer.data.GamepadBindingRules
-import com.sbro.emucorer.data.GameRepository
 import com.sbro.emucorer.data.MemoryCardInfo
 import com.sbro.emucorer.data.MemoryCardRepository
 import com.sbro.emucorer.data.MEMORY_CARD_OPTION_CREATE
@@ -134,23 +111,19 @@ import com.sbro.emucorer.data.perGameCardBaseName
 import com.sbro.emucorer.data.PerGameInterfaceSettings
 import com.sbro.emucorer.data.PerGameSettings
 import com.sbro.emucorer.data.PerGameSettingsRepository
-import com.sbro.emucorer.data.PerformanceOverlayMetrics
 import com.sbro.emucorer.data.RetroArchShaderPreset
 import com.sbro.emucorer.data.RetroArchShaderRepository
 import com.sbro.emucorer.data.SettingsSnapshot
 import com.sbro.emucorer.data.TouchControlPressEffect
 import com.sbro.emucorer.data.TouchControlVisualStyle
-import com.sbro.emucorer.ui.common.GameCoverArt
 import com.sbro.emucorer.ui.emulation.globalInterfaceSettings
 import com.sbro.emucorer.ui.emulation.readInterfaceSettings
 import com.sbro.emucorer.ui.common.ManagerGameSelector
-import com.sbro.emucorer.ui.common.GameCoverAspectRatio
 import com.sbro.emucorer.ui.common.ScreenTopBar
 import com.sbro.emucorer.ui.common.SettingsStyledDialog
 import com.sbro.emucorer.ui.common.StickyTabHeader
 import com.sbro.emucorer.ui.common.appScreenTopPadding
 import com.sbro.emucorer.ui.common.TitleWithHelp
-import com.sbro.emucorer.ui.common.gameCoverContentScale
 import com.sbro.emucorer.ui.common.gamepadActionLabel
 import com.sbro.emucorer.ui.common.premiumFilterChipColors
 import com.sbro.emucorer.ui.common.rememberStickyTabHeaderPinned
@@ -163,7 +136,6 @@ import com.sbro.emucorer.ui.theme.ScreenHorizontalPadding
 import com.sbro.emucorer.ui.theme.neon.LocalNeonTheme
 import com.sbro.emucorer.ui.theme.neon.NeonSystemBanner
 import org.json.JSONObject
-import java.text.DateFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -574,7 +546,6 @@ fun PerGameSettingsManagerScreen(
                     }
 
                     GameSettingsManagerEditorPanel(
-                        game = game,
                         draft = draft,
                         defaultProfile = defaultProfile,
                         selectedTab = selectedTab,
@@ -742,88 +713,6 @@ fun PerGameSettingsManagerScreen(
 }
 
 @Composable
-private fun GamePickerCard(
-    game: GameItem,
-    selected: Boolean,
-    hasProfile: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .width(280.dp)
-            .height(96.dp),
-        shape = neonShape(22.dp),
-        color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-            }
-        ),
-        onClick = onClick
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                modifier = Modifier
-                    .height(72.dp)
-                    .aspectRatio(GameCoverAspectRatio),
-                shape = RectangleShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.26f)
-            ) {
-                GameCoverArt(
-                    coverPath = game.coverArtPath,
-                    fallbackTitle = game.title,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RectangleShape),
-                    contentScale = gameCoverContentScale(game.coverArtPath, ContentScale.Crop)
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = game.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                game.serial?.takeIf { it.isNotBlank() }?.let { serial ->
-                    Text(
-                        text = serial,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (hasProfile) {
-                    Text(
-                        text = stringResource(R.string.game_settings_manager_profile_active_short),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun GameSettingsManagerTabRow(
     selectedTab: GameSettingsManagerTab,
     onSelected: (GameSettingsManagerTab) -> Unit
@@ -869,7 +758,6 @@ private fun GameSettingsManagerTabRow(
 
 @Composable
 private fun GameSettingsManagerEditorPanel(
-    game: GameItem,
     draft: PerGameSettings,
     defaultProfile: PerGameSettings,
     selectedTab: GameSettingsManagerTab,
@@ -1848,7 +1736,7 @@ private fun PerGameInterfaceSettingsRows(
             )
             BitmaskSelectionRow(
                 title = stringResource(R.string.settings_fps_overlay_metrics),
-                options = managerFpsOverlayMetricOptions(),
+                options = fpsOverlayMetricOptions(),
                 selectedMask = current.fpsOverlayMetrics,
                 onToggle = { metric -> update(current.copy(fpsOverlayMetrics = current.fpsOverlayMetrics xor metric)) },
                 helpText = stringResource(R.string.settings_help_fps_overlay_metrics),
@@ -1887,18 +1775,6 @@ private fun PerGameInterfaceSettingsRows(
         }
     }
 }
-
-@Composable
-private fun managerFpsOverlayMetricOptions(): List<Pair<Int, String>> = listOf(
-    PerformanceOverlayMetrics.VERSION to stringResource(R.string.settings_fps_metric_version),
-    PerformanceOverlayMetrics.FPS to stringResource(R.string.settings_fps_metric_fps),
-    PerformanceOverlayMetrics.SPEED to stringResource(R.string.settings_fps_metric_speed),
-    PerformanceOverlayMetrics.RENDERER to stringResource(R.string.settings_fps_metric_renderer),
-    PerformanceOverlayMetrics.FRAME_TIME to stringResource(R.string.settings_fps_metric_frame_time),
-    PerformanceOverlayMetrics.RESOLUTION to stringResource(R.string.settings_fps_metric_resolution),
-    PerformanceOverlayMetrics.HOST_CPU to stringResource(R.string.settings_fps_metric_host_cpu),
-    PerformanceOverlayMetrics.AUDIO to stringResource(R.string.settings_fps_metric_audio)
-)
 
 @Composable
 private fun EditorSection(
@@ -2272,24 +2148,15 @@ private fun ManagerActionButton(
     modifier: Modifier = Modifier,
     icon: ImageVector,
     title: String,
-    onClick: () -> Unit,
-    destructive: Boolean = false
+    onClick: () -> Unit
 ) {
     Surface(
         modifier = modifier,
         shape = neonShape(16.dp),
-        color = if (destructive) {
-            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f)
-        } else {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-        },
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
         border = BorderStroke(
             width = 1.dp,
-            color = if (destructive) {
-                MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
-            } else {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-            }
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
         ),
         onClick = onClick
     ) {
@@ -2303,12 +2170,12 @@ private fun ManagerActionButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                tint = MaterialTheme.colorScheme.primary
             )
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
@@ -2584,13 +2451,6 @@ private fun ManagerGamepadBindingRow(
     }
 }
 
-@Composable
-private fun gamepadPlayerLabel(padIndex: Int): String {
-    return stringResource(
-        if (padIndex == 0) R.string.settings_gamepad_player_1 else R.string.settings_gamepad_player_2
-    )
-}
-
 private fun Modifier.gameManagerFullBleed(): Modifier {
     return layout { measurable, constraints ->
         val sidePadding = ScreenHorizontalPadding.roundToPx()
@@ -2627,21 +2487,6 @@ private fun GameSettingsManagerTab.title(): String = when (this) {
     GameSettingsManagerTab.Controls -> stringResource(R.string.settings_controls_tab)
     GameSettingsManagerTab.MemoryCards -> stringResource(R.string.game_settings_manager_tab_memory_cards)
 }
-
-@Composable
-private fun touchHapticsPresetOptions(): List<Pair<Int, String>> = listOf(
-    AppPreferences.TOUCH_HAPTICS_PRESET_SOFT to stringResource(R.string.settings_touch_haptics_preset_soft),
-    AppPreferences.TOUCH_HAPTICS_PRESET_BALANCED to stringResource(R.string.settings_touch_haptics_preset_balanced),
-    AppPreferences.TOUCH_HAPTICS_PRESET_CRISP to stringResource(R.string.settings_touch_haptics_preset_crisp),
-    AppPreferences.TOUCH_HAPTICS_PRESET_STRONG to stringResource(R.string.settings_touch_haptics_preset_strong)
-)
-
-@Composable
-private fun gyroModeOptions(): List<Pair<Int, String>> = listOf(
-    AppPreferences.GYRO_MODE_OFF to stringResource(R.string.settings_gyro_off),
-    AppPreferences.GYRO_MODE_AIM to stringResource(R.string.settings_gyro_aim),
-    AppPreferences.GYRO_MODE_STEERING to stringResource(R.string.settings_gyro_steering)
-)
 
 private fun normalizeManagerRenderer(renderer: Int): Int {
     return RendererDefaults.normalizeAndroidRenderer(renderer)

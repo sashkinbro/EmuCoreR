@@ -4,11 +4,11 @@ import android.app.Activity
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.sbro.emucorer.BuildConfig
 import com.sbro.emucorer.R
 import com.sbro.emucorer.core.ProPurchaseManager
 import com.sbro.emucorer.core.UiSoundManager
 import com.sbro.emucorer.data.store.StoreSoundPacks
+import com.sbro.emucorer.ui.common.normalizedSearchText
 import kotlinx.coroutines.Job
 import java.io.File
 import com.sbro.emucorer.data.AppFontChoice
@@ -46,8 +46,6 @@ import com.sbro.emucorer.data.ps1.Ps1CatalogRepository
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.text.Normalizer
-import java.util.Locale
 
 /** A Store tab and the item kinds it lists; the game-menu tab holds handle skins and menu animations together. */
 enum class StoreTab(val key: String, val kinds: Set<StoreKind>) {
@@ -80,7 +78,6 @@ data class SoundPreview(
     val itemId: String? = null,
     val part: String? = null,
     val loading: Boolean = false,
-    val playing: Boolean = false,
     val progress: Float = 0f
 )
 
@@ -100,11 +97,6 @@ internal fun StoreItem.statusFor(installed: InstalledStoreItem?, applied: Boolea
     else -> StoreItemStatus.INSTALLED
 }
 
-private fun String.normalizedStoreText(): String = Normalizer.normalize(this, Normalizer.Form.NFKC)
-    .lowercase(Locale.ROOT)
-    .replace(Regex("[\\p{Punct}\\s]+"), " ")
-    .trim()
-
 /** Applies tab kind, access filter, category, search and sort. */
 internal fun filterStoreItems(
     items: List<StoreItem>,
@@ -117,7 +109,7 @@ internal fun filterStoreItems(
     locale: String,
     languageScript: String? = null
 ): List<StoreItem> {
-    val normalizedQuery = query.normalizedStoreText()
+    val normalizedQuery = query.normalizedSearchText()
     val filtered = items.asSequence()
         .filter { it.kind in kinds }
         .filter {
@@ -135,7 +127,7 @@ internal fun filterStoreItems(
                 append(it.displayName(locale)); append(' ')
                 append(it.displayDescription(locale)); append(' ')
                 append(it.tags.joinToString(" "))
-            }.normalizedStoreText().contains(normalizedQuery)
+            }.normalizedSearchText().contains(normalizedQuery)
         }
         .toList()
     return when (sort) {
@@ -364,7 +356,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 post(R.string.store_msg_preview_failed)
                 return@launch
             }
-            _preview.value = SoundPreview(item.id, part, loading = false, playing = true)
+            _preview.value = SoundPreview(item.id, part, loading = false)
             UiSoundManager.setStorePreviewActive(true)
             previewPlayer.play(files, loop = part == "music", volume = if (part == "music") 0.6f else 0.9f)
         }

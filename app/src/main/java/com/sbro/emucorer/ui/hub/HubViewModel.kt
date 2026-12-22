@@ -8,7 +8,7 @@ import com.sbro.emucorer.data.hub.HubItem
 import com.sbro.emucorer.data.hub.HubKind
 import com.sbro.emucorer.data.hub.HubLocaleResolver
 import com.sbro.emucorer.data.hub.HubRepository
-import kotlinx.coroutines.flow.map
+import com.sbro.emucorer.ui.common.normalizedSearchText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.text.Normalizer
 import java.util.Locale
 
 /** Top-level mode of the Hub: the shelves feed or the Store. */
@@ -254,11 +253,6 @@ class HubViewModel(application: Application) : AndroidViewModel(application) {
         const val LOG_TAG = "EmuCoreRHub"
     }
 }
-
-private fun String.normalizedSearchText(): String = Normalizer.normalize(this, Normalizer.Form.NFKC)
-    .lowercase(Locale.ROOT)
-    .replace(Regex("[\\p{Punct}\\s]+"), " ")
-    .trim()
 
 private fun HubItem.matchesProductFilter(filter: HubProductFilter): Boolean {
     val products = relatedProductIds.mapTo(mutableSetOf()) { it.lowercase(Locale.ROOT) }

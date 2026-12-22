@@ -31,9 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
@@ -53,7 +51,6 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Refresh
-import com.sbro.emucorer.ui.common.AppAlertDialog as AlertDialog
 import com.sbro.emucorer.ui.theme.style.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
@@ -678,7 +675,6 @@ private fun ControlsEditorScreenContent(
     val selectedCustomControl = selectedCustomControlId?.let { id ->
         editorCustomControls.controls.firstOrNull { it.id == id }
     }
-    val selectedIsCustom = selectedCustomControl != null
     val selectedIsGroup = selectedControlId?.let { it in ControlGroupIds } == true
     val selectedIsStick = selectedControlId == "left_stick" || selectedControlId == "right_stick"
     val selectedStickSurfaceMode = selectedIsStick && (selectedLayout?.surfaceOnly == true)
@@ -2616,7 +2612,6 @@ private fun PreviewLayout(
                         shape = control.composeShape(),
                         alpha = if (control.enabled) control.opacity / 100f else 0.38f,
                         selected = selected,
-                        interactive = false,
                         visualStyle = state.touchControlVisualStyle,
                         pressEffect = state.touchControlPressEffect,
                         modifier = Modifier.testTag("controls_editor_custom_${control.id}")
@@ -2830,7 +2825,6 @@ private fun PreviewCanvasButton(
             shape = spec.shape,
             alpha = if (spec.visible) spec.opacity / 100f else 0.38f,
             selected = selected,
-            interactive = false,
             visualStyle = visualStyle,
             pressEffect = pressEffect
         )

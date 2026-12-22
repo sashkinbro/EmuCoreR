@@ -59,7 +59,6 @@ import com.sbro.emucorer.core.GameLaunchShortcut
 import com.sbro.emucorer.core.SetupValidator
 import com.sbro.emucorer.core.StorageAccess
 import com.sbro.emucorer.data.AppPreferences
-import com.sbro.emucorer.data.PerGameSettingsRepository
 import com.sbro.emucorer.data.SaveStateRepository
 import com.sbro.emucorer.ui.catalog.CatalogSearchScreen
 import com.sbro.emucorer.ui.achievements.AchievementsScreen
@@ -156,9 +155,6 @@ data class StoreItemRoute(val id: String)
 
 @Serializable
 object StoreInstalledRoute
-
-@Serializable
-data class HubDetailRoute(val contentId: String)
 
 @Serializable
 object SupportedFormatsRoute

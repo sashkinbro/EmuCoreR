@@ -5,7 +5,6 @@ import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.net.Uri
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,8 +46,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -56,14 +53,10 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Gamepad
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.RadioButtonChecked
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Star
-import com.sbro.emucorer.ui.common.AppAlertDialog as AlertDialog
 import com.sbro.emucorer.ui.theme.style.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -753,9 +746,7 @@ fun OnboardingScreen(
 @Composable
 private fun OnboardingHero(
     page: Int,
-    modifier: Modifier = Modifier,
-    showSubtitle: Boolean = true,
-    showTitle: Boolean = true
+    modifier: Modifier = Modifier
 ) {
     val (titleRes, subtitleRes, scene) = when (page) {
         0 -> Triple(R.string.onboarding_page_1_title, R.string.onboarding_page_1_subtitle, OnboardingScene.ConsoleWelcome)
@@ -768,7 +759,6 @@ private fun OnboardingHero(
         modifier = modifier.widthIn(max = onboardingContentMaxWidth())
     ) {
         OnboardingSceneCard(scene = scene, modifier = Modifier.fillMaxWidth())
-        if (showTitle) {
         Spacer(modifier = Modifier.height(28.dp))
         Text(
             text = stringResource(titleRes),
@@ -779,17 +769,14 @@ private fun OnboardingHero(
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center
         )
-        }
-        if (showSubtitle) {
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = stringResource(subtitleRes),
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = stringResource(subtitleRes),
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 8.dp)
+        )
     }
 }
 
@@ -919,8 +906,7 @@ private fun OnboardingProDetails(isProUnlocked: Boolean, proPrice: String?, isPr
 /** The Pro page's hero on tablets: the picture, title and subtitle, unchanged from before the phone layout. */
 @Composable
 private fun OnboardingHeroPro(
-    modifier: Modifier = Modifier,
-    showSubtitle: Boolean = true
+    modifier: Modifier = Modifier
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -934,16 +920,14 @@ private fun OnboardingHeroPro(
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center
         )
-        if (showSubtitle) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.onboarding_pro_subtitle),
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = stringResource(R.string.onboarding_pro_subtitle),
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 8.dp)
+        )
     }
 }
 

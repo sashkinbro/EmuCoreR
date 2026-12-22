@@ -193,7 +193,6 @@
     <string name="emulation_cheat_packs_hint">Установите пак для этой игры, затем включите нужные читы ниже.</string>
     <string name="emulation_cheat_packs_import">Импортировать файл PNACH</string>
     <string name="emulation_cheat_packs_installing">Установка…</string>
-    <string name="emulation_cheat_packs_installed">Установлено</string>
     <string name="emulation_cheat_packs_show">Показать паки читов</string>
     <string name="emulation_cheat_packs_hide">Скрыть паки читов</string>
     <string name="settings_disabled_short">Выкл.</string>
@@ -249,7 +248,6 @@
     <string name="onboarding_page_2_subtitle">Играйте в любимые игры PS1 с расширенными графическими опциями, настраиваемым управлением и оптимизацией производительности.</string>
     <string name="onboarding_page_3_title">Ваша библиотека игр</string>
     <string name="onboarding_page_3_subtitle">Создайте личную библиотеку игр с красивыми обложками, подробной информацией и быстрым доступом к любимым играм.</string>
-    <string name="onboarding_page_4_title">Готовы к игре</string>
     <string name="onboarding_page_4_subtitle">Добавьте файл BIOS и выберите папку с играми для начала.</string>
     <string name="onboarding_title">Подготовьтесь к игре</string>
     <string name="onboarding_subtitle">Добавьте файл BIOS и выберите папку с играми.</string>
@@ -288,13 +286,6 @@
     <string name="catalog_empty_title">Совпадений не найдено</string>
     <string name="catalog_empty_body">Попробуйте другое название игры или более короткую поисковую фразу.</string>
     <string name="formats_title">Поддерживаемые форматы</string>
-    <string name="formats_converter_unavailable">Конвертация ISO в CHD недоступна в этой сборке.</string>
-    <string name="formats_converter_success_title">Конвертация завершена</string>
-    <string name="formats_converter_failed_title">Ошибка конвертации</string>
-    <string name="formats_converter_invalid_iso_body">Для конвертации выберите файл `.iso`.</string>
-    <string name="formats_converter_failed_body">Сейчас не удалось конвертировать этот образ. Попробуйте другой ISO или повторите чуть позже.</string>
-    <string name="formats_converter_save_success">Файл CHD успешно сохранён.</string>
-    <string name="formats_converter_save_failed">Не удалось сохранить готовый CHD в выбранное место.</string>
 
     <string name="settings_edit_controls">Редактировать управление</string>
     <string name="settings_edit_controls_action">Изменить</string>
@@ -533,11 +524,8 @@
     <string name="home_game_menu_custom_cover">Выбрать обложку</string>
     <string name="home_game_menu_custom_cover_applied">Пользовательская обложка применена.</string>
     <string name="home_game_menu_custom_cover_failed">Не удалось применить пользовательскую обложку.</string>
-    <string name="home_shelf_games_counter">%1$d из %2$d</string>
     <string name="home_view_shelf">Показать полку с обложками</string>
     <string name="home_exit_shelf">Закрыть полку с обложками</string>
-    <string name="home_shelf_enable_3d_title">Использовать 3D-обложки в карусели</string>
-    <string name="home_shelf_enable_3d_action">Включить</string>
     <string name="settings_language_italian">Итальянский</string>
     <string name="settings_language_hindi">Хинди</string>
     <string name="settings_language_native_italian">Italiano</string>
@@ -691,10 +679,6 @@
     <string name="settings_about_app_source_desc">Открыть репозиторий EmuCoreR на GitHub с исходным кодом приложения и проекта.</string>
     <string name="settings_about_app_source_link">Открыть EmuCoreR на GitHub</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">Ядро эмуляции</string>
-    <string name="settings_about_core_source_desc">ECR — ядро эмулятора PlayStation в EmuCoreR, производное от SwanStation.</string>
-    <string name="settings_about_core_source_link">Посмотреть исходный код ядра на GitHub</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_touch_haptics_strength">Сила тактильной отдачи</string>
     <string name="settings_touch_haptics_test">Проверка тактильной отдачи</string>
     <string name="settings_touch_haptics_test_desc">Запускает короткую вибрацию с текущей силой тактильной отдачи.</string>
@@ -936,7 +920,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">Чувствительность левого стика на сенсорном экране</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">Регулирует, насколько сильно расстояние перетаскивания на экране управляет виртуальным левым стиком. Это не меняет чувствительность видимого левого стика.</string>
     <string name="shell_cheat_manager">Менеджер читов</string>
-    <string name="content_select_game">Выберите игру из библиотеки</string>
     <string name="content_library_empty">В библиотеке не найдены совместимые игры.</string>
     <string name="content_serial_unknown">Серийный номер неизвестен</string>
     <string name="content_catalog_loading">Загрузка онлайн-каталога…</string>
@@ -983,9 +966,6 @@
     <string name="cheat_manager_import_failed">Выбранный файл не содержит поддерживаемых читов.</string>
     <string name="cheat_manager_download_success">Читы установлены. Ниже выберите, какие из них включить.</string>
     <string name="cheat_manager_download_failed">Не удалось скачать файл читов или он не содержит поддерживаемых блоков PNACH.</string>
-    <string name="cheat_catalog_install_failed">Не удалось установить выбранный набор читов.</string>
-    <string name="cheat_catalog_install_success">Читы установлены. Ниже включите нужные.</string>
-    <string name="cheat_catalog_pack_meta">Блоков читов: %1$d • %2$s</string>
     <string name="cheat_catalog_no_packs">Для этой игры пока нет наборов читов. Наборы, добавленные в каталог EmuCoreR, появятся здесь автоматически.</string>
     <string name="cheat_catalog_description">Скачивайте проверенные наборы читов для выбранной игры из каталога EmuCoreR. Установленные наборы объединяются с читами, уже сохранёнными для этой игры.</string>
     <string name="cheat_catalog_title">Онлайн-читы</string>
@@ -1011,7 +991,6 @@
     <string name="cheat_manager_category_stats">Статистика и рекорды</string>
     <string name="cheat_manager_category_hotkeys">Комбинации кнопок</string>
     <string name="cheat_manager_category_other">Другое</string>
-    <string name="content_select_game_named">Выбрана игра: %1$s</string>
     <string name="settings_theme_manager">Менеджер тем</string>
     <string name="settings_theme_manager_desc">Создайте и просмотрите полностью настраиваемую тему интерфейса</string>
     <string name="theme_manager_title">Менеджер тем</string>
@@ -1245,7 +1224,6 @@
     <string name="hub_image_save_failed">Не удалось сохранить изображение.</string>
     <string name="hub_source_count">%1$d источников</string>
     <string name="hub_image_counter">%1$d из %2$d</string>
-    <string name="hub_sort_and_filter">Сортировка и фильтры</string>
     <string name="hub_sort_by">Сортировать по</string>
     <string name="hub_filter_by">Фильтровать по</string>
     <string name="hub_featured_only">Только рекомендуемое</string>
@@ -2358,14 +2336,10 @@
     <string name="settings_customization_menu_sound_desc">Воспроизводить звуки в игровом меню</string>
     <string name="settings_customization_menu_sound_help">Воспроизводит звуки при открытии, закрытии и использовании меню, которое показывается поверх запущенной игры.</string>
     <string name="settings_customization_sound_file">Звуковой файл</string>
-    <string name="settings_customization_sound_default">Встроенный звук по умолчанию</string>
     <string name="settings_customization_sound_file_help">Выберите свой аудиофайл. Копия сохраняется приватно внутри приложения, поэтому она продолжит работать после перезапуска, даже если оригинал будет перемещён или удалён. Короткие эффекты должны быть короче 5 секунд и меньше 2 МБ.</string>
-    <string name="settings_customization_sound_use_default">Использовать звук по умолчанию</string>
-    <string name="settings_customization_sound_use_default_desc">Удалить пользовательский аудиофайл</string>
     <string name="settings_customization_sound_volume">Громкость</string>
     <string name="settings_customization_sound_applied">Пользовательский звук применён</string>
     <string name="settings_customization_sound_failed">Не удалось использовать этот аудиофайл</string>
-    <string name="settings_customization_sound_removed">Звук по умолчанию восстановлен</string>
     <string name="settings_customization_sound_custom_unnamed">Пользовательский звук</string>
     <string name="ui_sound_preset_default">По умолчанию</string>
     <string name="ui_sound_preset_classic">Классический</string>
@@ -2513,9 +2487,7 @@
     <string name="hub_mode_discover">Обзор</string>
     <string name="hub_see_all">Все</string>
     <string name="hub_new_in_store">Новое в магазине</string>
-    <string name="projects_subtitle">Больше эмуляторов и приложений из семейства EmuCore.</string>
     <string name="store_title">Магазин</string>
-    <string name="store_subtitle">Темы, обои, звуки и управление</string>
     <string name="store_tab_themes">Темы</string>
     <string name="store_tab_wallpapers">Обои</string>
     <string name="store_tab_sounds">Звуки</string>
@@ -2540,8 +2512,6 @@
     <string name="store_preview_stop">Остановить</string>
     <string name="store_msg_preview_failed">Не удалось загрузить предпрослушивание. Проверьте соединение.</string>
     <string name="store_font_sample">Съешь же ещё этих мягких французских булок, да выпей чаю. 0123456789</string>
-    <string name="store_search">Поиск в Магазине</string>
-    <string name="store_search_hint">Название или тег</string>
     <string name="store_featured">Рекомендуемые</string>
     <string name="store_sort">Сортировка</string>
     <string name="store_shelf_for_games">Для ваших игр</string>
@@ -2760,7 +2730,6 @@
     <string name="detail_comments_rating_5">Отлично</string>
     <string name="detail_comments_error">Комментарии временно недоступны.</string>
     <string name="detail_comments_load_more">Загрузить еще 3</string>
-    <string name="detail_comments_loading">Загрузка комментариев…</string>
     <string name="emulation_help_auto_save">Периодически сохраняет текущее состояние игры в слот автосохранения во время игры. Это защищает прогресс в долгих сессиях, но каждая запись идёт на носитель и может вызвать короткий рывок на слабых устройствах. Включайте, если не можете часто сохраняться вручную; выключайте, если пользуетесь обычными сохранениями состояния.</string>
     <string name="emulation_help_auto_save_interval">Задаёт, как часто выполняется автосохранение, в минутах (1–999). Короткие интервалы сохраняют больше прогресса, но чаще пишут на носитель и могут добавлять мелкие рывки; длинные — легче для устройства и батареи, но при внезапном закрытии приложения вы можете потерять больше времени.</string>
     <string name="settings_gamepad_external_player_one">Внешний контроллер как Игрок 1</string>

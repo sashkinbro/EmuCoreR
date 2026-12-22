@@ -43,18 +43,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import com.sbro.emucorer.data.theme.ThemeShapeStyle
 import com.sbro.emucorer.ui.theme.LocalThemeExtras
@@ -161,19 +157,6 @@ fun neonShape(size: Dp): Shape {
     }
 }
 
-// Cuts on the right side only (topEnd + bottomEnd) — used by top app bars.
-@Composable
-fun neonShapeRight(size: Dp): Shape {
-    val extras = LocalThemeExtras.current
-    val scaled = size * extras.shapeScale
-    return when (extras.shapeStyle) {
-        ThemeShapeStyle.ROUNDED -> RoundedCornerShape(scaled)
-        ThemeShapeStyle.CUT -> CutCornerShape(scaled)
-        ThemeShapeStyle.CUT_DIAGONAL -> CutCornerShape(topEnd = scaled, bottomEnd = scaled)
-        ThemeShapeStyle.SQUARE -> RectangleShape
-    }
-}
-
 // Chip shape: the theme's corner style, stock M3 chip shape for the default rounded style.
 @Composable
 fun neonChipShape(): Shape = themedControlShape(FilterChipDefaults.shape)
@@ -254,10 +237,7 @@ fun NeonTypewriterText(
 // tick at the top, typed-out system label, glowing headline and optional body.
 @Composable
 fun NeonSystemBanner(
-    title: String? = null,
-    modifier: Modifier = Modifier,
-    body: String? = null,
-    label: String = "SYSTEM_NOTIFICATION // PRIORITY_1"
+    modifier: Modifier = Modifier
 ) {
     val transition = rememberInfiniteTransition(label = "neon_hero")
     val borderAlpha by transition.animateFloat(
@@ -291,34 +271,10 @@ fun NeonSystemBanner(
                 Box(modifier = Modifier.size(6.dp).background(alert))
                 Spacer(modifier = Modifier.width(8.dp))
                 NeonTypewriterText(
-                    text = label,
+                    text = "SYSTEM_NOTIFICATION // PRIORITY_1",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
                         color = alert
-                    )
-                )
-            }
-            if (!title.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = title.uppercase(),
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace,
-                        color = accent,
-                        letterSpacing = 1.sp,
-                        shadow = Shadow(color = accent.copy(alpha = 0.7f), blurRadius = 14f)
-                    )
-                )
-            }
-            if (!body.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = body,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        color = Color.White.copy(alpha = 0.8f),
-                        fontFamily = FontFamily.Monospace,
-                        lineHeight = 20.sp
                     )
                 )
             }

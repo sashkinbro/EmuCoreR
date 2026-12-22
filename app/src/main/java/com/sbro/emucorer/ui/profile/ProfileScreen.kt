@@ -2,10 +2,7 @@ package com.sbro.emucorer.ui.profile
 
 import com.sbro.emucorer.ui.common.dialogCutoutPadding
 import com.sbro.emucorer.ui.common.FadingLazyRow
-import android.app.Activity
 import android.Manifest
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
@@ -49,13 +46,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -80,6 +74,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import com.sbro.emucorer.ui.common.findHostActivity
 import com.sbro.emucorer.ui.theme.style.Button
 import androidx.compose.material3.CircularProgressIndicator
 import com.sbro.emucorer.ui.theme.style.DropdownMenu
@@ -319,7 +314,7 @@ fun ProfileScreen(
                 onCreateAccount = viewModel::createAccount,
                 onResetPassword = viewModel::sendPasswordReset,
                 onGoogleSignIn = {
-                    context.findActivity()?.let(viewModel::signInWithGoogle)
+                    context.findHostActivity()?.let(viewModel::signInWithGoogle)
                         ?: Toast.makeText(context, R.string.profile_google_failed, Toast.LENGTH_SHORT).show()
                 },
                 modifier = Modifier.weight(1f)
@@ -3495,12 +3490,6 @@ private fun profileMessageRes(key: String): Int = when (key) {
     "profile_player_blocked" -> R.string.profile_player_blocked
     "profile_player_unblocked" -> R.string.profile_player_unblocked
     else -> R.string.profile_done
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 private fun colorForRank(rank: Int) = when (rank) {

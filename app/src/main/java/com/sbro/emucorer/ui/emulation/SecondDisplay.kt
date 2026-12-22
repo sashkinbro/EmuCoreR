@@ -5,7 +5,6 @@ package com.sbro.emucorer.ui.emulation
 import android.app.Activity
 import android.app.Presentation
 import android.content.Context
-import android.content.ContextWrapper
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
@@ -82,6 +81,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableFloatStateOf
 import com.sbro.emucorer.ui.common.TitleWithHelp
+import com.sbro.emucorer.ui.common.findHostActivity
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.BuildConfig
 import com.sbro.emucorer.R
@@ -117,12 +117,6 @@ private val CompanionDisplayMode.description: Int
         CompanionDisplayMode.Ambient -> R.string.companion_mode_ambient_note
     }
 
-private tailrec fun Context.hostActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.hostActivity()
-    else -> null
-}
-
 @Suppress("DEPRECATION")
 private fun Activity.hostDisplayId(): Int =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display?.displayId ?: Display.DEFAULT_DISPLAY
@@ -131,7 +125,7 @@ private fun Activity.hostDisplayId(): Int =
 @Composable
 internal fun rememberSecondaryDisplay(): Display? {
     val context = LocalContext.current
-    val activity = remember(context) { context.hostActivity() }
+    val activity = remember(context) { context.findHostActivity() }
     val manager = remember(context) { context.getSystemService(DisplayManager::class.java) }
     val configuration = LocalConfiguration.current
     var displays by remember(manager, activity, configuration) {
@@ -418,7 +412,7 @@ internal fun SecondDisplayHost(
     gamepad: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val activity = remember(context) { context.hostActivity() } ?: return
+    val activity = remember(context) { context.findHostActivity() } ?: return
     val owner = LocalLifecycleOwner.current
     val display = rememberSecondaryDisplay()
     val preferences = remember(context) { AppPreferences(context) }

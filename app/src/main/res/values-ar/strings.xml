@@ -23,9 +23,6 @@
     <string name="home_search">البحث عن ألعاب</string>
     <string name="home_game_count">إجمالي الألعاب: %d</string>
     <string name="home_recent_title">تم فتحها مؤخرًا</string>
-    <string name="home_shelf_games_counter">%1$d من %2$d</string>
-    <string name="home_shelf_enable_3d_title">استخدام أغلفة ثلاثية الأبعاد 3D</string>
-    <string name="home_shelf_enable_3d_action">تفعيل</string>
     <string name="home_choose_bios">اختر BIOS</string>
     <string name="home_sort_title_asc">العنوان أ-ي</string>
     <string name="home_sort_title_desc">العنوان ي-أ</string>
@@ -352,7 +349,6 @@
     <string name="emulation_cheat_packs_hint">ثبّت حزمة لهذه اللعبة ثم فعّل الشفرات المطلوبة أدناه.</string>
     <string name="emulation_cheat_packs_import">استيراد ملف PNACH</string>
     <string name="emulation_cheat_packs_installing">جارٍ التثبيت…</string>
-    <string name="emulation_cheat_packs_installed">تم التثبيت</string>
     <string name="emulation_cheat_packs_show">إظهار حزم الشفرات</string>
     <string name="emulation_cheat_packs_hide">إخفاء حزم الشفرات</string>
     <string name="settings_disabled_short">معطل</string>
@@ -415,7 +411,6 @@
     <string name="onboarding_page_2_subtitle">جرب ألعاب PS1 المفضلة لديك مع خيارات رسومات متقدمة، وعناصر تحكم قابلة للتخصيص، وتحسينات في الأداء.</string>
     <string name="onboarding_page_3_title">مكتبة ألعابك</string>
     <string name="onboarding_page_3_subtitle">قم ببناء مكتبة ألعابك الشخصية مع أغلفة جميلة، ومعلومات مفصلة، ووصول سريع إلى ألعابك المفضلة.</string>
-    <string name="onboarding_page_4_title">جاهز للعب</string>
     <string name="onboarding_page_4_subtitle">أضف ملف BIOS واختر مجلد الألعاب للبدء.</string>
     <string name="onboarding_title">استعد للعب</string>
     <string name="onboarding_subtitle">أضف ملف BIOS، واختر مجلد ألعابك، وامنح وصولاً كاملاً للملفات.</string>
@@ -454,13 +449,6 @@
     <string name="catalog_empty_title">لم يتم العثور على تطابقات</string>
     <string name="catalog_empty_body">جرب اسم لعبة مختلفًا أو عبارة بحث أقصر.</string>
     <string name="formats_title">الصيغ المدعومة</string>
-    <string name="formats_converter_unavailable">تحويل ISO إلى CHD غير متوفر في هذا الإصدار.</string>
-    <string name="formats_converter_success_title">اكتمل التحويل</string>
-    <string name="formats_converter_failed_title">فشل التحويل</string>
-    <string name="formats_converter_invalid_iso_body">يرجى اختيار ملف `.iso` للتحويل.</string>
-    <string name="formats_converter_failed_body">لم نتمكن من تحويل هذه الصورة الآن. جرب ملف ISO آخر أو حاول مرة أخرى لاحقًا.</string>
-    <string name="formats_converter_save_success">تم حفظ ملف CHD بنجاح.</string>
-    <string name="formats_converter_save_failed">تعذر حفظ ملف CHD المحول في الموقع المحدد.</string>
 
     <string name="settings_edit_controls">تعديل تخطيط اللمس</string>
     <string name="settings_edit_controls_action">تعديل</string>
@@ -689,10 +677,6 @@
     <string name="settings_about_app_source_desc">افتح مستودع GitHub لـ EmuCoreR للحصول على التطبيق ومصدر المشروع.</string>
     <string name="settings_about_app_source_link">افتح EmuCoreR على GitHub</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">نواة المحاكية</string>
-    <string name="settings_about_core_source_desc">نواة محاكي PlayStation في EmuCoreR (ECR)، مشتقة من SwanStation.</string>
-    <string name="settings_about_core_source_link">عرض مصدر النواة على GitHub</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_touch_haptics_strength">قوة استجابة اللمس</string>
     <string name="settings_touch_haptics_test">اختبار استجابة اللمس</string>
     <string name="settings_touch_haptics_test_desc">يشغل نبضة قصيرة باستخدام قوة استجابة اللمس الحالية.</string>
@@ -936,7 +920,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">حساسية العصا اليسرى عبر شاشة اللمس</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">يضبط مدى قوة تأثير مسافة السحب على الشاشة في العصا اليسرى الافتراضية. لا يغيّر حساسية العصا اليسرى الظاهرة.</string>
     <string name="shell_cheat_manager">مدير الغش</string>
-    <string name="content_select_game">اختر لعبة من مكتبتك</string>
     <string name="content_library_empty">لم يتم العثور على ألعاب متوافقة في المكتبة.</string>
     <string name="content_serial_unknown">الرقم التسلسلي غير معروف</string>
     <string name="content_catalog_loading">جارٍ تحميل الكتالوج عبر الإنترنت…</string>
@@ -983,9 +966,6 @@
     <string name="cheat_manager_import_failed">الملف المحدد لا يحتوي على أكواد غش مدعومة.</string>
     <string name="cheat_manager_download_success">تم تثبيت رموز الغش. اختر أدناه ما تريد تفعيله.</string>
     <string name="cheat_manager_download_failed">تعذر تنزيل ملف الغش أو لا يحتوي على كتل PNACH مدعومة.</string>
-    <string name="cheat_catalog_install_failed">تعذّر تثبيت حزمة الرموز المحددة.</string>
-    <string name="cheat_catalog_install_success">تم تثبيت الرموز. فعّل ما تريده أدناه.</string>
-    <string name="cheat_catalog_pack_meta">%1$d كتل رموز • %2$s</string>
     <string name="cheat_catalog_no_packs">لا تتوفر حزم رموز غش لهذه اللعبة بعد. تظهر الحزم المُضافة إلى كتالوج EmuCoreR هنا تلقائيًا.</string>
     <string name="cheat_catalog_description">نزّل حزم رموز الغش الموثّقة للعبة المحددة من كتالوج EmuCoreR. تُدمج الحزم المثبّتة مع الرموز المحفوظة مسبقًا لهذه اللعبة.</string>
     <string name="cheat_catalog_title">رموز الغش عبر الإنترنت</string>
@@ -1011,7 +991,6 @@
     <string name="cheat_manager_category_stats">الإحصاءات والسجلات</string>
     <string name="cheat_manager_category_hotkeys">مجموعات الأزرار</string>
     <string name="cheat_manager_category_other">أخرى</string>
-    <string name="content_select_game_named">اللعبة المحددة: %1$s</string>
     <string name="settings_theme_manager">مدير السمات</string>
     <string name="settings_theme_manager_desc">إنشاء ومعاينة سمة واجهة مخصصة بالكامل</string>
     <string name="theme_manager_title">مدير السمات</string>
@@ -1245,7 +1224,6 @@
     <string name="hub_image_save_failed">تعذر حفظ الصورة.</string>
     <string name="hub_source_count">%1$d مصادر</string>
     <string name="hub_image_counter">%1$d من %2$d</string>
-    <string name="hub_sort_and_filter">الفرز والتصفية</string>
     <string name="hub_sort_by">الفرز حسب</string>
     <string name="hub_filter_by">التصفية حسب</string>
     <string name="hub_featured_only">المميز فقط</string>
@@ -2362,14 +2340,10 @@
     <string name="settings_customization_menu_sound_desc">تشغيل أصوات في قائمة اللعبة</string>
     <string name="settings_customization_menu_sound_help">يشغّل أصواتًا عند فتح القائمة المعروضة فوق اللعبة الجارية وإغلاقها واستخدامها.</string>
     <string name="settings_customization_sound_file">ملف الصوت</string>
-    <string name="settings_customization_sound_default">الصوت الافتراضي المدمج</string>
     <string name="settings_customization_sound_file_help">اختر ملفًا صوتيًا خاصًا بك. يتم حفظ نسخة منه داخل التطبيق بشكل خاص، لذا يستمر عمله بعد إعادة التشغيل حتى لو نُقل الأصل أو حُذف. يجب أن تكون المؤثرات القصيرة أقل من 5 ثوانٍ و2 ميغابايت.</string>
-    <string name="settings_customization_sound_use_default">استخدام الصوت الافتراضي</string>
-    <string name="settings_customization_sound_use_default_desc">إزالة الملف الصوتي المخصص</string>
     <string name="settings_customization_sound_volume">مستوى الصوت</string>
     <string name="settings_customization_sound_applied">تم تطبيق الصوت المخصص</string>
     <string name="settings_customization_sound_failed">تعذر استخدام هذا الملف الصوتي</string>
-    <string name="settings_customization_sound_removed">تمت استعادة الصوت الافتراضي</string>
     <string name="settings_customization_sound_custom_unnamed">صوت مخصص</string>
     <string name="ui_sound_preset_default">الافتراضي</string>
     <string name="ui_sound_preset_classic">كلاسيكي</string>
@@ -2517,9 +2491,7 @@
     <string name="hub_mode_discover">استكشاف</string>
     <string name="hub_see_all">عرض الكل</string>
     <string name="hub_new_in_store">جديد في المتجر</string>
-    <string name="projects_subtitle">المزيد من المحاكيات والتطبيقات من عائلة EmuCore.</string>
     <string name="store_title">المتجر</string>
-    <string name="store_subtitle">السمات والخلفيات والأصوات وأزرار التحكم</string>
     <string name="store_tab_themes">السمات</string>
     <string name="store_tab_wallpapers">الخلفيات</string>
     <string name="store_tab_sounds">الأصوات</string>
@@ -2544,8 +2516,6 @@
     <string name="store_preview_stop">إيقاف</string>
     <string name="store_msg_preview_failed">فشلت المعاينة. تحقق من اتصالك.</string>
     <string name="store_font_sample">نص تجريبي: أسرع ثعلب بني يقفز فوق الكلب الكسول. 0123456789</string>
-    <string name="store_search">ابحث في المتجر</string>
-    <string name="store_search_hint">الاسم أو الوسم</string>
     <string name="store_featured">مميزة</string>
     <string name="store_sort">ترتيب</string>
     <string name="store_shelf_for_games">لألعابك</string>
@@ -2764,7 +2734,6 @@
     <string name="detail_comments_rating_5">ممتاز</string>
     <string name="detail_comments_error">التعليقات غير متاحة مؤقتًا.</string>
     <string name="detail_comments_load_more">تحميل 3 إضافية</string>
-    <string name="detail_comments_loading">جاري تحميل التعليقات…</string>
     <string name="emulation_help_auto_save">يحفظ حالة اللعبة الحالية في خانة الحفظ التلقائي على فترات منتظمة أثناء اللعب. يحمي التقدم في الجلسات الطويلة، لكن كل حفظ يكتب على التخزين وقد يسبب تعليقًا قصيرًا على الأجهزة البطيئة. فعّله إذا لم تستطع الحفظ اليدوي كثيرًا؛ واتركه معطّلًا إذا كنت تعتمد على حفظ الحالة العادي.</string>
     <string name="emulation_help_auto_save_interval">يحدد عدد الدقائق بين كل حفظ تلقائي وآخر (1–999). الفترات القصيرة تحمي تقدمًا أكبر لكنها تكتب على التخزين أكثر وقد تسبب تعليقًا بسيطًا؛ الفترات الطويلة أخف على الجهاز والبطارية، لكنك قد تخسر تقدمًا أكبر إذا أُغلق التطبيق فجأة.</string>
     <string name="settings_gamepad_external_player_one">تفضيل وحدة التحكم الخارجية للاعب 1</string>

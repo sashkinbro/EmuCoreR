@@ -32,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -317,7 +316,7 @@ internal fun CheatOnlineCatalogSection(
                     }
                     CheatOnlinePhase.CONTENT -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         if (selection.compatible.isNotEmpty()) {
-                            CheatCatalogSectionTitle(
+                            ContentCatalogSectionTitle(
                                 text = stringResource(R.string.content_compatible_game_version_section)
                             )
                             selection.compatible.forEach { pack ->
@@ -386,7 +385,7 @@ internal fun CheatOnlineCatalogSection(
                             }
                         }
                         if (selection.otherVersions.isNotEmpty()) {
-                            CheatCatalogSectionTitle(
+                            ContentCatalogSectionTitle(
                                 text = stringResource(R.string.content_other_game_versions_section)
                             )
                             selection.otherVersions.forEach { pack ->
@@ -551,7 +550,7 @@ private fun CheatCatalogCard(
 }
 
 @Composable
-private fun CheatCatalogSectionTitle(text: String) {
+internal fun ContentCatalogSectionTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleMedium,

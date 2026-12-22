@@ -173,10 +173,6 @@ private val CUSTOM_PREVIEWS: List<Pair<Int, CustomPreview>> by lazy {
 /** Every registered custom preview, for checks that walk all of them. */
 internal val allCustomPreviews: List<Pair<Int, CustomPreview>> get() = CUSTOM_PREVIEWS
 
-/** Every built-in scene-effect preview with its labels, for checks that walk all of them. */
-internal val allKindPreviews: List<Pair<Int, HelpPreviewSpec>>
-    get() = PREVIEW_BY_HELP_TEXT.map { it.help to HelpPreviewSpec(it.kind, null, it.labels, it.labelText) }
-
 /** The preview for a help dialog, found by its (already localized) description text. */
 @Composable
 fun rememberHelpPreview(description: String): HelpPreviewSpec? {

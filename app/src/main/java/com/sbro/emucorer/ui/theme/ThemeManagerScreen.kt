@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
@@ -39,6 +38,8 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import com.sbro.emucorer.ui.common.AppAlertDialog as AlertDialog
+import com.sbro.emucorer.ui.common.parseRgbHex
+import com.sbro.emucorer.ui.common.toRgbHex
 import com.sbro.emucorer.ui.theme.style.Button
 import com.sbro.emucorer.ui.theme.style.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -1610,14 +1611,6 @@ private enum class ThemePreset(@StringRes val titleRes: Int) {
             outline = 0xFF525252.toInt()
         )
     }
-}
-
-private fun Int.toRgbHex(): String = "#%06X".format(this and 0x00FFFFFF)
-
-private fun String.parseRgbHex(): Int? {
-    val normalized = trim().removePrefix("#")
-    if (normalized.length != 6) return null
-    return normalized.toLongOrNull(16)?.let { (it or 0xFF000000L).toInt() }
 }
 
 private fun uniqueThemeName(base: String, existing: List<String>, fallback: String): String {

@@ -1,6 +1,8 @@
 
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.ui.common.fpsOverlayMetricOptions
+import com.sbro.emucorer.ui.common.gamepadPlayerLabel
 import com.sbro.emucorer.ui.common.safeLaunch
 import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
 import com.sbro.emucorer.ui.common.FadingLazyRow
@@ -62,7 +64,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
@@ -74,10 +75,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Gradient
 import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -86,7 +84,6 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SettingsSuggest
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import com.sbro.emucorer.ui.common.AppAlertDialog as AlertDialog
@@ -162,7 +159,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -209,7 +205,6 @@ import com.sbro.emucorer.data.gameMenuSectionsForTab
 import com.sbro.emucorer.ui.common.CustomControlVisual
 import com.sbro.emucorer.ui.common.actionDrawableRes
 import com.sbro.emucorer.ui.common.composeShape
-import com.sbro.emucorer.ui.common.BitmapPathImage
 import com.sbro.emucorer.ui.common.EmulationSideArtworkOverlay
 import com.sbro.emucorer.ui.common.GameCoverArt
 import com.sbro.emucorer.ui.common.gameCoverContentScale
@@ -236,7 +231,6 @@ import com.sbro.emucorer.core.EcrCoreOptionStrings
 import com.sbro.emucorer.data.AchievementItem
 import com.sbro.emucorer.data.RetroAchievementsEvent
 import com.sbro.emucorer.data.RetroAchievementsRepository
-import com.sbro.emucorer.data.RetroAchievementsState
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -350,18 +344,6 @@ private fun fpsOverlayCornerLiveOptions(): List<LiveSelectionOption> = listOf(
     LiveSelectionOption(AppPreferences.FPS_OVERLAY_CORNER_TOP_RIGHT, stringResource(R.string.settings_fps_overlay_corner_top_right)),
     LiveSelectionOption(AppPreferences.FPS_OVERLAY_CORNER_BOTTOM_LEFT, stringResource(R.string.settings_fps_overlay_corner_bottom_left)),
     LiveSelectionOption(AppPreferences.FPS_OVERLAY_CORNER_BOTTOM_RIGHT, stringResource(R.string.settings_fps_overlay_corner_bottom_right))
-)
-
-@Composable
-private fun fpsOverlayMetricLiveOptions(): List<Pair<Int, String>> = listOf(
-    PerformanceOverlayMetrics.VERSION to stringResource(R.string.settings_fps_metric_version),
-    PerformanceOverlayMetrics.FPS to stringResource(R.string.settings_fps_metric_fps),
-    PerformanceOverlayMetrics.SPEED to stringResource(R.string.settings_fps_metric_speed),
-    PerformanceOverlayMetrics.RENDERER to stringResource(R.string.settings_fps_metric_renderer),
-    PerformanceOverlayMetrics.FRAME_TIME to stringResource(R.string.settings_fps_metric_frame_time),
-    PerformanceOverlayMetrics.RESOLUTION to stringResource(R.string.settings_fps_metric_resolution),
-    PerformanceOverlayMetrics.HOST_CPU to stringResource(R.string.settings_fps_metric_host_cpu),
-    PerformanceOverlayMetrics.AUDIO to stringResource(R.string.settings_fps_metric_audio)
 )
 
 private fun Int.toOverlayAlignment(): Alignment = when (this) {
@@ -1221,24 +1203,21 @@ fun EmulationScreen(
                         if (gamepadConnected) {
                             ConnectedInputBadge(
                                 icon = Icons.Rounded.Gamepad,
-                                contentDescription = stringResource(R.string.gamepad_connected),
-                                active = true
+                                contentDescription = stringResource(R.string.gamepad_connected)
                             )
                         }
                         if (keyboardConnected) {
                             ConnectedInputBadge(
                                 icon = Icons.Rounded.Keyboard,
                                 contentDescription =
-                                    stringResource(R.string.settings_keyboard_connected),
-                                active = true
+                                    stringResource(R.string.settings_keyboard_connected)
                             )
                         }
                         if (mouseConnected) {
                             ConnectedInputBadge(
                                 icon = Icons.Rounded.Mouse,
                                 contentDescription =
-                                    stringResource(R.string.settings_mouse_connected),
-                                active = true
+                                    stringResource(R.string.settings_mouse_connected)
                             )
                         }
                     }
@@ -1975,7 +1954,6 @@ fun EmulationScreen(
                     secondDisplaySession = secondDisplaySession,
                     uiState = menuState,
                     gamepadConnected = gamepadConnected,
-                    currentGamePath = gamePath,
                     globalDefaults = globalDefaults,
                     overlayDefaults = overlayDefaults,
                     onClose = toggleMenuClick,
@@ -2034,7 +2012,6 @@ fun EmulationScreen(
                     onSetUpscale = { viewModel.setUpscale(it) },
                     onSetAspectRatio = { viewModel.setAspectRatio(it) },
                     onSetDisplayCrop = { viewModel.setDisplayCrop(it) },
-                    onSetLocalMultiplayerMode = viewModel::setLocalMultiplayerMode,
                     onSetEnableCheats = { viewModel.setEnableCheats(it) },
                     onSetWidescreenPatches = { viewModel.setEnableWidescreenPatches(it) },
                     onToggleCheat = { id, enabled -> viewModel.setCheatEnabled(id, enabled) },
@@ -3296,7 +3273,6 @@ internal fun TouchButtonGroup(
                     height = spec.height,
                     shape = spec.shape,
                     alpha = spec.opacity,
-                    interactive = false,
                     pressed = pressed,
                     visualStyle = visualStyle,
                     pressEffect = pressEffect,
@@ -3385,7 +3361,6 @@ private fun EmulationSidebarMenu(
     secondDisplaySession: SecondaryDisplaySession,
     uiState: EmulationUiState,
     gamepadConnected: Boolean,
-    currentGamePath: String?,
     globalDefaults: SettingsSnapshot,
     overlayDefaults: OverlayLayoutSnapshot,
     onClose: () -> Unit,
@@ -3443,7 +3418,6 @@ private fun EmulationSidebarMenu(
     onSetUpscale: (Float) -> Unit,
     onSetAspectRatio: (Int) -> Unit,
     onSetDisplayCrop: (DisplayCrop) -> Unit,
-    onSetLocalMultiplayerMode: (Int) -> Unit,
     onSetEnableCheats: (Boolean) -> Unit,
     onSetWidescreenPatches: (Boolean) -> Unit,
     onToggleCheat: (String, Boolean) -> Unit,
@@ -4398,7 +4372,7 @@ private fun EmulationSidebarMenu(
                         if (uiState.fpsOverlayMode == FPS_OVERLAY_MODE_DETAILED) {
                             LiveBitmaskChoiceRow(
                                 title = stringResource(R.string.settings_fps_overlay_metrics),
-                                options = fpsOverlayMetricLiveOptions(),
+                                options = fpsOverlayMetricOptions(),
                                 selectedMask = uiState.fpsOverlayMetrics,
                                 onToggle = { metric -> onSetFpsOverlayMetrics(uiState.fpsOverlayMetrics xor metric) },
                                 helpText = stringResource(R.string.settings_help_fps_overlay_metrics),
@@ -5278,30 +5252,22 @@ private fun EmulationGamepadBindingRow(
 }
 
 @Composable
-private fun gamepadPlayerLabel(padIndex: Int): String {
-    return stringResource(
-        if (padIndex == 0) R.string.settings_gamepad_player_1 else R.string.settings_gamepad_player_2
-    )
-}
-
-@Composable
 private fun ConnectedInputBadge(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    active: Boolean
+    contentDescription: String
 ) {
     val accent = Color(0xFF50D9A0)
     Box(
         modifier = Modifier
             .clip(neonShape(12.dp))
-            .background(accent.copy(alpha = if (active) 0.20f else 0.10f))
+            .background(accent.copy(alpha = 0.20f))
             .padding(horizontal = 9.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (active) accent else accent.copy(alpha = 0.45f),
+            tint = accent,
             modifier = Modifier.size(16.dp)
         )
     }
@@ -6277,11 +6243,9 @@ private fun MenuButton(
     text: String,
     onClick: () -> Unit,
     isDestructive: Boolean = false,
-    gradientColors: List<Color>? = null,
     enabled: Boolean = true,
     showProgress: Boolean = false,
-    containerColor: Color? = null,
-    border: BorderStroke? = null
+    containerColor: Color? = null
 ) {
     val shape = neonShape(16.dp)
     val interactionSource = remember { MutableInteractionSource() }
@@ -6302,23 +6266,14 @@ private fun MenuButton(
             ),
         shape = shape,
         color = when {
-            gradientColors != null -> Color.Transparent
             containerColor != null -> containerColor
             isDestructive -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
             else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
         },
-        border = border ?: if (gradientColors == null) BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)) else null
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
     ) {
         Row(
             modifier = Modifier
-                .then(
-                    if (gradientColors != null) {
-                        Modifier.background(
-                            Brush.horizontalGradient(gradientColors.map { it.copy(alpha = 0.22f) }),
-                            neonShape(16.dp)
-                        ).border(1.dp, gradientColors.first().copy(alpha = 0.3f), neonShape(16.dp))
-                    } else Modifier
-                )
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -6326,7 +6281,6 @@ private fun MenuButton(
                 imageVector = icon,
                 contentDescription = null,
                 tint = when {
-                    gradientColors != null -> gradientColors.first()
                     isDestructive -> MaterialTheme.colorScheme.error
                     else -> MaterialTheme.colorScheme.primary
                 },

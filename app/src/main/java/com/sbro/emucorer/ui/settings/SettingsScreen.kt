@@ -1,9 +1,13 @@
 package com.sbro.emucorer.ui.settings
 
 import com.sbro.emucorer.ui.common.dialogCutoutPadding
+import com.sbro.emucorer.ui.common.fpsOverlayMetricOptions
+import com.sbro.emucorer.ui.common.gamepadPlayerLabel
+import com.sbro.emucorer.ui.common.gyroModeOptions
 import com.sbro.emucorer.ui.common.safeLaunch
 import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
 import com.sbro.emucorer.ui.common.FadingLazyRow
+import com.sbro.emucorer.ui.common.touchHapticsPresetOptions
 import com.sbro.emucorer.ui.emulation.SecondaryDisplaySettingsRows
 import com.sbro.emucorer.ui.emulation.rememberSecondaryDisplay
 import android.view.Display
@@ -57,21 +61,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudSync
@@ -107,7 +105,6 @@ import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SaveAs
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SettingsSuggest
@@ -125,18 +122,8 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Waves
-import androidx.compose.material.icons.rounded.SyncAlt
-import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.FlashOn
-import androidx.compose.material.icons.rounded.Texture
-import androidx.compose.material.icons.rounded.ArrowLeft
-import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.OndemandVideo
-import androidx.compose.material.icons.rounded.ColorLens
-import androidx.compose.material.icons.rounded.ZoomOutMap
-import androidx.compose.material.icons.rounded.Timelapse
 import androidx.compose.material3.Checkbox
 import com.sbro.emucorer.ui.store.StoreEntryButton
 import com.sbro.emucorer.ui.theme.style.Button
@@ -258,7 +245,6 @@ import com.sbro.emucorer.data.ShaderPackInstallProgress
 import com.sbro.emucorer.data.ShaderPackInstallStage
 import com.sbro.emucorer.data.TouchControlPressEffect
 import com.sbro.emucorer.data.TouchControlVisualStyle
-import com.sbro.emucorer.data.formatDownloadBytes
 import com.sbro.emucorer.ui.common.EmulationSideArtworkOverlay
 import com.sbro.emucorer.ui.common.EmulationSideArtworkThumbnail
 import com.sbro.emucorer.ui.common.EmulatorDataLocationDialog
@@ -302,7 +288,6 @@ import com.sbro.emucorer.ui.theme.neon.neonChipShape
 import com.sbro.emucorer.ui.theme.neon.neonCornerAccent
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.ui.theme.neon.neonShapeCorners
-import java.util.Locale
 import com.sbro.emucorer.ui.common.FadingLazyColumn
 import com.sbro.emucorer.ui.common.fadingVerticalScroll
 
@@ -2770,7 +2755,7 @@ private fun SettingsContent(
                 SettingsTab.Updates -> {
                     AppUpdateTab(
                         state = uiState.appUpdate,
-                        onLoadReleaseHistory = { force -> viewModel.loadAppReleaseHistory(showErrors = true, force = force) }
+                        onLoadReleaseHistory = { force -> viewModel.loadAppReleaseHistory(force = force) }
                     )
                 }
 
@@ -3349,8 +3334,7 @@ private fun CustomizationSettingsTab(
                         width = 44.dp,
                         height = 44.dp,
                         visualStyle = uiState.touchControlVisualStyle,
-                        pressEffect = uiState.touchControlPressEffect,
-                        interactive = false
+                        pressEffect = uiState.touchControlPressEffect
                     )
                     VectorOverlayButton(
                         drawableRes = R.drawable.ic_controller_cross_button,
@@ -3358,8 +3342,7 @@ private fun CustomizationSettingsTab(
                         height = 44.dp,
                         visualStyle = uiState.touchControlVisualStyle,
                         pressEffect = uiState.touchControlPressEffect,
-                        pressed = true,
-                        interactive = false
+                        pressed = true
                     )
                 }
             }
@@ -6526,46 +6509,12 @@ internal fun SettingsInlineNote(text: String) {
 }
 
 @Composable
-private fun touchHapticsPresetOptions(): List<Pair<Int, String>> = listOf(
-    AppPreferences.TOUCH_HAPTICS_PRESET_SOFT to stringResource(R.string.settings_touch_haptics_preset_soft),
-    AppPreferences.TOUCH_HAPTICS_PRESET_BALANCED to stringResource(R.string.settings_touch_haptics_preset_balanced),
-    AppPreferences.TOUCH_HAPTICS_PRESET_CRISP to stringResource(R.string.settings_touch_haptics_preset_crisp),
-    AppPreferences.TOUCH_HAPTICS_PRESET_STRONG to stringResource(R.string.settings_touch_haptics_preset_strong)
-)
-
-@Composable
-private fun gyroModeOptions(): List<Pair<Int, String>> = listOf(
-    AppPreferences.GYRO_MODE_OFF to stringResource(R.string.settings_gyro_off),
-    AppPreferences.GYRO_MODE_AIM to stringResource(R.string.settings_gyro_aim),
-    AppPreferences.GYRO_MODE_STEERING to stringResource(R.string.settings_gyro_steering)
-)
-
-@Composable
 private fun fpsOverlayCornerOptions(): List<Pair<Int, String>> = listOf(
     AppPreferences.FPS_OVERLAY_CORNER_TOP_LEFT to stringResource(R.string.settings_fps_overlay_corner_top_left),
     AppPreferences.FPS_OVERLAY_CORNER_TOP_RIGHT to stringResource(R.string.settings_fps_overlay_corner_top_right),
     AppPreferences.FPS_OVERLAY_CORNER_BOTTOM_LEFT to stringResource(R.string.settings_fps_overlay_corner_bottom_left),
     AppPreferences.FPS_OVERLAY_CORNER_BOTTOM_RIGHT to stringResource(R.string.settings_fps_overlay_corner_bottom_right)
 )
-
-@Composable
-private fun fpsOverlayMetricOptions(): List<Pair<Int, String>> = listOf(
-    PerformanceOverlayMetrics.VERSION to stringResource(R.string.settings_fps_metric_version),
-    PerformanceOverlayMetrics.FPS to stringResource(R.string.settings_fps_metric_fps),
-    PerformanceOverlayMetrics.SPEED to stringResource(R.string.settings_fps_metric_speed),
-    PerformanceOverlayMetrics.RENDERER to stringResource(R.string.settings_fps_metric_renderer),
-    PerformanceOverlayMetrics.FRAME_TIME to stringResource(R.string.settings_fps_metric_frame_time),
-    PerformanceOverlayMetrics.RESOLUTION to stringResource(R.string.settings_fps_metric_resolution),
-    PerformanceOverlayMetrics.HOST_CPU to stringResource(R.string.settings_fps_metric_host_cpu),
-    PerformanceOverlayMetrics.AUDIO to stringResource(R.string.settings_fps_metric_audio)
-)
-
-@Composable
-private fun gamepadPlayerLabel(padIndex: Int): String {
-    return stringResource(
-        if (padIndex == 0) R.string.settings_gamepad_player_1 else R.string.settings_gamepad_player_2
-    )
-}
 
 @Composable
 private fun GamepadAssignmentDialog(

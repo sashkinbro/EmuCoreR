@@ -189,7 +189,6 @@
     <string name="emulation_cheat_packs_hint">Встановіть пак для цієї гри, а потім увімкніть потрібні чіти нижче.</string>
     <string name="emulation_cheat_packs_import">Імпортувати файл PNACH</string>
     <string name="emulation_cheat_packs_installing">Встановлення…</string>
-    <string name="emulation_cheat_packs_installed">Встановлено</string>
     <string name="emulation_cheat_packs_show">Показати паки читів</string>
     <string name="emulation_cheat_packs_hide">Сховати паки читів</string>
     <string name="settings_disabled_short">Вимк.</string>
@@ -245,7 +244,6 @@
     <string name="onboarding_page_2_subtitle">Грайте в улюблені ігри PS1 з розширеними графічними опціями, налаштовуваним керуванням та оптимізацією продуктивності.</string>
     <string name="onboarding_page_3_title">Ваша бібліотека ігор</string>
     <string name="onboarding_page_3_subtitle">Створіть особисту бібліотеку ігор з гарними обкладинками, детальною інформацією та швидким доступом до улюблених ігор.</string>
-    <string name="onboarding_page_4_title">Готові до гри</string>
     <string name="onboarding_page_4_subtitle">Додайте файл BIOS та виберіть папку з іграми для початку.</string>
     <string name="onboarding_title">Готуйтеся до гри</string>
     <string name="onboarding_subtitle">Додайте файл BIOS та виберіть папку з іграми.</string>
@@ -290,13 +288,6 @@
     <string name="formats_ps1_recommended_body">Якщо є CUE-файл, відкривайте саме його — так доріжки даних і аудіо зберігають правильний порядок. Окремий BIN підтримується для однодоріжкових дампів.</string>
     <string name="formats_ps1_planned_title">Плейлисти з кількох дисків</string>
     <string name="formats_ps1_planned_body">Вбудоване ядро читає плейлисти M3U. Бібліотека індексує лише образи дисків, тож відкривайте M3U напряму з вибору диска.</string>
-    <string name="formats_converter_unavailable">Конвертація ISO в CHD недоступна в цій збірці.</string>
-    <string name="formats_converter_success_title">Конвертацію завершено</string>
-    <string name="formats_converter_failed_title">Помилка конвертації</string>
-    <string name="formats_converter_invalid_iso_body">Для конвертації виберіть файл `.iso`.</string>
-    <string name="formats_converter_failed_body">Зараз не вдалося конвертувати цей образ. Спробуйте інший ISO або повторіть трохи пізніше.</string>
-    <string name="formats_converter_save_success">Файл CHD успішно збережено.</string>
-    <string name="formats_converter_save_failed">Не вдалося зберегти готовий CHD у вибране місце.</string>
 
     <string name="settings_edit_controls">Редагувати керування</string>
     <string name="settings_edit_controls_action">Змінити</string>
@@ -550,9 +541,6 @@
     <string name="home_game_menu_custom_cover">Вибрати обкладинку</string>
     <string name="home_game_menu_custom_cover_applied">Власну обкладинку застосовано.</string>
     <string name="home_game_menu_custom_cover_failed">Не вдалося застосувати власну обкладинку.</string>
-    <string name="home_shelf_games_counter">%1$d з %2$d</string>
-    <string name="home_shelf_enable_3d_title">3D-обкладинки для каруселі</string>
-    <string name="home_shelf_enable_3d_action">Увімкнути</string>
     <string name="home_view_shelf">Показати полицю з обкладинками</string>
     <string name="home_exit_shelf">Закрити полицю з обкладинками</string>
     <string name="settings_language_italian">Італійська</string>
@@ -708,10 +696,6 @@
     <string name="settings_about_app_source_desc">Відкрити репозиторій EmuCoreR на GitHub із вихідним кодом додатка та проєкту.</string>
     <string name="settings_about_app_source_link">Відкрити EmuCoreR на GitHub</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">Ядро емуляції</string>
-    <string name="settings_about_core_source_desc">ECR — ядро емулятора PlayStation в EmuCoreR, похідне від SwanStation.</string>
-    <string name="settings_about_core_source_link">Переглянути код ядра на GitHub</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_touch_haptics_strength">Сила тактильної віддачі</string>
     <string name="settings_touch_haptics_test">Перевірка тактильної віддачі</string>
     <string name="settings_touch_haptics_test_desc">Запускає коротку вібрацію з поточною силою тактильної віддачі.</string>
@@ -953,7 +937,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">Чутливість лівого стіка на сенсорному екрані</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">Регулює, наскільки сильно відстань протягування на екрані керує віртуальним лівим стіком. Це не змінює чутливість видимого лівого стіка.</string>
     <string name="shell_cheat_manager">Менеджер чітів</string>
-    <string name="content_select_game">Виберіть гру з бібліотеки</string>
     <string name="content_library_empty">У бібліотеці не знайдено сумісних ігор.</string>
     <string name="content_serial_unknown">Серійник невідомий</string>
     <string name="content_catalog_loading">Завантаження онлайн-каталогу…</string>
@@ -1003,9 +986,6 @@
     <string name="cheat_catalog_title">Онлайн-чіти</string>
     <string name="cheat_catalog_description">Завантажуйте перевірені набори чітів для вибраної гри з каталогу EmuCoreR. Встановлені набори об\'єднуються з чітами, вже збереженими для цієї гри.</string>
     <string name="cheat_catalog_no_packs">Для цієї гри поки що немає наборів чітів. Набори, додані до каталогу EmuCoreR, з\'являться тут автоматично.</string>
-    <string name="cheat_catalog_pack_meta">Блоків чітів: %1$d • %2$s</string>
-    <string name="cheat_catalog_install_success">Чіти встановлено. Нижче увімкніть потрібні.</string>
-    <string name="cheat_catalog_install_failed">Не вдалося встановити вибраний набір чітів.</string>
     <string name="cheat_manager_installed">Встановлені чіти</string>
     <string name="cheat_manager_installed_packs">Встановлені паки</string>
     <string name="cheat_manager_pack_meta">CRC %1$s • блоків чітів: %2$d</string>
@@ -1028,7 +1008,6 @@
     <string name="cheat_manager_category_stats">Статистика та рекорди</string>
     <string name="cheat_manager_category_hotkeys">Комбінації кнопок</string>
     <string name="cheat_manager_category_other">Інше</string>
-    <string name="content_select_game_named">Вибрана гра: %1$s</string>
     <string name="game_picker_search_hint">Пошук ігор…</string>
     <string name="game_picker_no_results">Ігор не знайдено за вашим запитом</string>
     <string name="game_picker_tap_to_select">Натисніть, щоб вибрати гру</string>
@@ -1268,7 +1247,6 @@
     <string name="hub_image_save_failed">Не вдалося зберегти зображення.</string>
     <string name="hub_source_count">%1$d джерел(а)</string>
     <string name="hub_image_counter">%1$d з %2$d</string>
-    <string name="hub_sort_and_filter">Сортування й фільтри</string>
     <string name="hub_sort_by">Сортувати за</string>
     <string name="hub_filter_by">Фільтрувати за</string>
     <string name="hub_featured_only">Лише рекомендоване</string>
@@ -2360,14 +2338,10 @@
     <string name="settings_customization_menu_sound_desc">Відтворювати звуки в ігровому меню</string>
     <string name="settings_customization_menu_sound_help">Відтворює звуки під час відкриття, закриття та використання меню, яке показується поверх запущеної гри.</string>
     <string name="settings_customization_sound_file">Звуковий файл</string>
-    <string name="settings_customization_sound_default">Вбудований звук за замовчуванням</string>
     <string name="settings_customization_sound_file_help">Виберіть власний аудіофайл. Копія зберігається приватно всередині застосунку, тож вона працюватиме після перезапуску, навіть якщо оригінал буде переміщено або видалено. Короткі ефекти мають бути коротшими за 5 секунд і меншими за 2 МБ.</string>
-    <string name="settings_customization_sound_use_default">Використовувати звук за замовчуванням</string>
-    <string name="settings_customization_sound_use_default_desc">Видалити власний аудіофайл</string>
     <string name="settings_customization_sound_volume">Гучність</string>
     <string name="settings_customization_sound_applied">Власний звук застосовано</string>
     <string name="settings_customization_sound_failed">Не вдалося використати цей аудіофайл</string>
-    <string name="settings_customization_sound_removed">Звук за замовчуванням відновлено</string>
     <string name="settings_customization_sound_custom_unnamed">Власний звук</string>
     <string name="ui_sound_preset_default">За замовчуванням</string>
     <string name="ui_sound_preset_classic">Класичний</string>
@@ -2515,9 +2489,7 @@
     <string name="hub_mode_discover">Огляд</string>
     <string name="hub_see_all">Усі</string>
     <string name="hub_new_in_store">Нове в магазині</string>
-    <string name="projects_subtitle">Більше емуляторів і застосунків від родини EmuCore.</string>
     <string name="store_title">Магазин</string>
-    <string name="store_subtitle">Теми, шпалери, звуки та керування</string>
     <string name="store_tab_themes">Теми</string>
     <string name="store_tab_wallpapers">Шпалери</string>
     <string name="store_tab_sounds">Звуки</string>
@@ -2542,8 +2514,6 @@
     <string name="store_preview_stop">Зупинити</string>
     <string name="store_msg_preview_failed">Не вдалося завантажити попередній перегляд. Перевірте з\'єднання.</string>
     <string name="store_font_sample">Чуєш їх, доцю, га? Кумедна ж ти, прощайся без ґольфів! 0123456789</string>
-    <string name="store_search">Пошук у Магазині</string>
-    <string name="store_search_hint">Назва або тег</string>
     <string name="store_featured">Рекомендовані</string>
     <string name="store_sort">Сортування</string>
     <string name="store_shelf_for_games">Для ваших ігор</string>
@@ -2762,7 +2732,6 @@
     <string name="detail_comments_rating_5">Чудово</string>
     <string name="detail_comments_error">Коментарі тимчасово недоступні.</string>
     <string name="detail_comments_load_more">Завантажити ще 3</string>
-    <string name="detail_comments_loading">Завантаження коментарів…</string>
     <string name="emulation_help_auto_save">Періодично зберігає поточний стан гри у слот автозбереження під час гри. Це захищає прогрес у довгих сесіях, але кожне збереження пише на носій і може спричинити короткий ривок на повільніших пристроях. Увімкніть, якщо не можете часто зберігатися вручну; вимкніть, якщо користуєтесь звичайними збереженнями стану.</string>
     <string name="emulation_help_auto_save_interval">Задає, як часто виконується автозбереження, у хвилинах (1–999). Коротші інтервали зберігають більше прогресу, але частіше пишуть на носій і можуть додавати дрібні ривки; довші — легші для пристрою та батареї, але в разі раптового закриття додатка ви можете втратити більше часу.</string>
     <string name="settings_gamepad_external_player_one">Зовнішній контролер як Гравець 1</string>

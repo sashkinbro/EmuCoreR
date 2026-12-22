@@ -391,7 +391,7 @@ private fun pushSystemSnapshotToNative(snap: Ps1SystemSnapshot) {
     )
 }
 
-private fun pushMemoryCardsToNative(context: Context, bundle: Ps1MemoryCardBundle) {
+private fun pushMemoryCardsToNative(bundle: Ps1MemoryCardBundle) {
     val cardDateFmt = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
     Ps1ShellNative.nativeSetMemoryCards(
         slot1Name = bundle.slot1Name,
@@ -702,7 +702,7 @@ fun Ps1ShellScreen(
                     Ps1ShellNative.nativeSetRecentGames(currentRecentPaths.value.toTypedArray())
                     pushGamesToNative(gamesSnap)
                     pushSavesToNative(context, savesSnap)
-                    pushMemoryCardsToNative(context, currentCardBundle.value)
+                    pushMemoryCardsToNative(currentCardBundle.value)
 
                     Ps1ShellNative.nativeSetState(
                         shellPrefs.getInt("screen", 0),
@@ -1004,7 +1004,7 @@ fun Ps1ShellScreen(
         surface.queueEvent {
             pushStringsToNative(context)
             pushSavesToNative(context, saves)
-            pushMemoryCardsToNative(context, cards)
+            pushMemoryCardsToNative(cards)
         }
     }
 
@@ -1037,7 +1037,7 @@ fun Ps1ShellScreen(
     LaunchedEffect(memoryCardBundle) {
         val bundle = memoryCardBundle
         surface.queueEvent {
-            pushMemoryCardsToNative(context, bundle)
+            pushMemoryCardsToNative(bundle)
         }
     }
 

@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Rect
-import android.view.MotionEvent
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
@@ -15,10 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -34,7 +30,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,15 +86,13 @@ private val OverlayPreviewStroke = Color.White.copy(alpha = 0.18f)
 @Composable
 private fun animatedPressScale(
     pressed: Boolean,
-    effect: TouchControlPressEffect,
-    growScale: Float,
-    label: String
+    effect: TouchControlPressEffect
 ): Float {
     val target = if (!pressed) {
         1f
     } else {
         when (effect) {
-            TouchControlPressEffect.GROW -> growScale.coerceAtLeast(1f)
+            TouchControlPressEffect.GROW -> 1.3f
             TouchControlPressEffect.SHRINK -> 0.88f
             TouchControlPressEffect.SPRING -> 1.16f
             TouchControlPressEffect.GLOW -> 1.06f
@@ -115,7 +108,7 @@ private fun animatedPressScale(
         } else {
             tween(durationMillis = if (effect == TouchControlPressEffect.SHRINK) 70 else 90)
         },
-        label = label
+        label = "vector_overlay_button_scale"
     ).value
 }
 
@@ -347,52 +340,26 @@ fun VectorOverlayButton(
     alpha: Float = 1f,
     selected: Boolean = false,
     pressed: Boolean = false,
-    interactive: Boolean = true,
-    pressedScale: Float = 1.3f,
     visualStyle: TouchControlVisualStyle = TouchControlVisualStyle.CLASSIC,
-    pressEffect: TouchControlPressEffect = TouchControlPressEffect.GROW,
-    onClick: (() -> Unit)? = null,
-    onPressChange: ((Boolean) -> Unit)? = null
+    pressEffect: TouchControlPressEffect = TouchControlPressEffect.GROW
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val isActivelyPressed = pressed || (interactive && isPressed)
     val skin = LocalControlSkin.current
     val skinControlId = if (skin != null) drawableControlIds[drawableRes] else null
     val skinImage = skinControlId?.let { skin?.images?.get(it) }
     val skinPressedImage = skinControlId?.let { skin?.pressed?.get(it) }
-    val skinShown = if (isActivelyPressed && skinPressedImage != null) skinPressedImage else skinImage
+    val skinShown = if (pressed && skinPressedImage != null) skinPressedImage else skinImage
     val effectivePressEffect = if (skinImage != null) skin?.pressEffect ?: pressEffect else pressEffect
     val scale = animatedPressScale(
-        pressed = isActivelyPressed && !(skinImage != null && skinPressedImage != null),
-        effect = effectivePressEffect,
-        growScale = pressedScale,
-        label = "vector_overlay_button_scale"
+        pressed = pressed && !(skinImage != null && skinPressedImage != null),
+        effect = effectivePressEffect
     )
     val glowProgress by animateFloatAsState(
-        targetValue = if (isActivelyPressed && effectivePressEffect == TouchControlPressEffect.GLOW &&
+        targetValue = if (pressed && effectivePressEffect == TouchControlPressEffect.GLOW &&
             !(skinImage != null && skinPressedImage != null)
         ) 1f else 0f,
         animationSpec = tween(durationMillis = 110),
         label = "vector_overlay_button_glow"
     )
-
-    LaunchedEffect(isPressed, onPressChange) {
-        onPressChange?.invoke(interactive && isPressed)
-    }
-
-    val clickableModifier = if (interactive && (onPressChange != null || onClick != null)) {
-        Modifier.clickable(
-            interactionSource = interactionSource,
-            indication = null
-        ) {
-            onClick?.invoke()
-        }
-    } else if (onClick != null) {
-        Modifier.clickable(onClick = onClick)
-    } else {
-        Modifier
-    }
 
     val isFaceButton = drawableRes == R.drawable.ic_controller_triangle_button ||
         drawableRes == R.drawable.ic_controller_cross_button ||
@@ -417,36 +384,36 @@ fun VectorOverlayButton(
         TouchControlVisualStyle.CLASSIC -> null
         TouchControlVisualStyle.LEGACY -> Brush.verticalGradient(
             listOf(
-                Color(0xFF626A77).copy(alpha = if (isActivelyPressed) 0.78f else 0.88f),
+                Color(0xFF626A77).copy(alpha = if (pressed) 0.78f else 0.88f),
                 Color(0xFF171A21).copy(alpha = 0.94f)
             )
         )
         TouchControlVisualStyle.MODERN -> Brush.linearGradient(
             listOf(
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isActivelyPressed) 0.92f else 0.76f),
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (pressed) 0.92f else 0.76f),
                 Color(0xFF090D16).copy(alpha = 0.92f)
             )
         )
         TouchControlVisualStyle.ARCADE -> Brush.radialGradient(
             listOf(
-                Color(0xFFFFD166).copy(alpha = if (isActivelyPressed) 0.96f else 0.84f),
+                Color(0xFFFFD166).copy(alpha = if (pressed) 0.96f else 0.84f),
                 Color(0xFFD94C78).copy(alpha = 0.92f),
                 Color(0xFF281126).copy(alpha = 0.98f)
             )
         )
         TouchControlVisualStyle.MINIMAL -> Brush.verticalGradient(
             listOf(
-                MaterialTheme.colorScheme.surface.copy(alpha = if (isActivelyPressed) 0.5f else 0.28f),
+                MaterialTheme.colorScheme.surface.copy(alpha = if (pressed) 0.5f else 0.28f),
                 MaterialTheme.colorScheme.surface.copy(alpha = 0.12f)
             )
         )
     }
     val styleBorder = if (skinImage != null) null else when (visualStyle) {
         TouchControlVisualStyle.CLASSIC -> null
-        TouchControlVisualStyle.LEGACY -> Color.White.copy(alpha = if (isActivelyPressed) 0.48f else 0.34f)
-        TouchControlVisualStyle.MODERN -> MaterialTheme.colorScheme.primary.copy(alpha = if (isActivelyPressed) 0.96f else 0.72f)
-        TouchControlVisualStyle.ARCADE -> Color(0xFFFFE29A).copy(alpha = if (isActivelyPressed) 1f else 0.9f)
-        TouchControlVisualStyle.MINIMAL -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (isActivelyPressed) 0.88f else 0.52f)
+        TouchControlVisualStyle.LEGACY -> Color.White.copy(alpha = if (pressed) 0.48f else 0.34f)
+        TouchControlVisualStyle.MODERN -> MaterialTheme.colorScheme.primary.copy(alpha = if (pressed) 0.96f else 0.72f)
+        TouchControlVisualStyle.ARCADE -> Color(0xFFFFE29A).copy(alpha = if (pressed) 1f else 0.9f)
+        TouchControlVisualStyle.MINIMAL -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (pressed) 0.88f else 0.52f)
     }
 
     Box(
@@ -491,8 +458,7 @@ fun VectorOverlayButton(
                 } else {
                     Modifier
                 }
-            )
-            .then(clickableModifier),
+            ),
         contentAlignment = Alignment.Center
     ) {
         when (if (skinImage != null) null else visualStyle) {
@@ -503,7 +469,7 @@ fun VectorOverlayButton(
                     .border(0.75.dp, Color.White.copy(alpha = 0.13f), styleShape)
             )
             TouchControlVisualStyle.MODERN -> {
-                val accent = MaterialTheme.colorScheme.primary.copy(alpha = if (isActivelyPressed) 0.95f else 0.55f)
+                val accent = MaterialTheme.colorScheme.primary.copy(alpha = if (pressed) 0.95f else 0.55f)
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val inset = size.minDimension * 0.14f
                     val segment = size.minDimension * 0.18f
@@ -517,7 +483,7 @@ fun VectorOverlayButton(
             TouchControlVisualStyle.ARCADE -> Canvas(modifier = Modifier.fillMaxSize()) {
                 val inset = size.minDimension * 0.12f
                 drawArc(
-                    color = Color.White.copy(alpha = if (isActivelyPressed) 0.42f else 0.28f),
+                    color = Color.White.copy(alpha = if (pressed) 0.42f else 0.28f),
                     startAngle = 205f,
                     sweepAngle = 130f,
                     useCenter = false,
@@ -696,7 +662,6 @@ fun VectorDpadCluster(
 
     val density = LocalDensity.current
     val arrowSize = size * OverlayDpadClusterArrowScale
-    val arrowSizePx = with(density) { arrowSize.toPx() }
     val surfaceOffsetXPx = with(density) { surface.offset.x.toPx() }
     val surfaceOffsetYPx = with(density) { surface.offset.y.toPx() }
     // Direction zones follow the real arrow anchors so arrows moved by the layout
@@ -821,7 +786,6 @@ fun VectorDpadCluster(
                     height = arrowSize,
                     shape = neonShape(8.dp),
                     pressed = activeDirections.contains(OverlayDpadDirection.Up),
-                    interactive = false,
                     visualStyle = visualStyle,
                     pressEffect = pressEffect,
                     modifier = Modifier
@@ -834,7 +798,6 @@ fun VectorDpadCluster(
                     height = arrowSize,
                     shape = neonShape(8.dp),
                     pressed = activeDirections.contains(OverlayDpadDirection.Down),
-                    interactive = false,
                     visualStyle = visualStyle,
                     pressEffect = pressEffect,
                     modifier = Modifier
@@ -847,7 +810,6 @@ fun VectorDpadCluster(
                     height = arrowSize,
                     shape = neonShape(8.dp),
                     pressed = activeDirections.contains(OverlayDpadDirection.Left),
-                    interactive = false,
                     visualStyle = visualStyle,
                     pressEffect = pressEffect,
                     modifier = Modifier
@@ -860,7 +822,6 @@ fun VectorDpadCluster(
                     height = arrowSize,
                     shape = neonShape(8.dp),
                     pressed = activeDirections.contains(OverlayDpadDirection.Right),
-                    interactive = false,
                     visualStyle = visualStyle,
                     pressEffect = pressEffect,
                     modifier = Modifier
@@ -886,14 +847,11 @@ fun VectorAnalogStick(
     alpha: Float = 1f,
     selected: Boolean = false,
     surfaceOnly: Boolean = false,
-    visualX: Float = 0f,
     visualY: Float = 0f,
     interactive: Boolean = true,
     visualStyle: TouchControlVisualStyle = TouchControlVisualStyle.CLASSIC,
     pressEffect: TouchControlPressEffect = TouchControlPressEffect.GROW,
     pressed: Boolean = false,
-    onClick: (() -> Unit)? = null,
-    onTouchStart: (() -> Unit)? = null,
     /** Per-axis dead zone as a fraction of full tilt. */
     deadZone: Float = 0.12f,
     /** The stick centres itself where the finger lands inside its panel instead of at the panel centre. */
@@ -917,8 +875,6 @@ fun VectorAnalogStick(
     /** The thumb keeps its size; it already inherits stickVisualScale from the drawing. */
     val thumbScale = if (surfaceOnly) 1f else STICK_THUMB_SCALE / STICK_VISUAL_SCALE
 
-    val currentOnValueChange by rememberUpdatedState(onValueChange)
-    val currentOnTouchStart by rememberUpdatedState(onTouchStart)
     val skin = LocalControlSkin.current
     val analogSkinBase = skin?.images?.get("analog_base")
     val analogSkinStick = skin?.images?.get("analog_stick")
@@ -977,7 +933,6 @@ fun VectorAnalogStick(
                             if (down != null) {
                                 pointerId = down.id.value
                                 activePointerId = pointerId
-                                onTouchStart?.invoke()
                                 if (currentFloating) floatingCenter = down.position
                                 updateStickFromPosition(down.position)
                                 down.consume()
@@ -1017,18 +972,10 @@ fun VectorAnalogStick(
 
     val visualMaxDistance = minOf(size.width, size.height) * 0.5f * stickVisualScale
     val visualThumbOffset = if (visualMaxDistance > 0f) {
-        Offset(
-            x = visualX.coerceIn(-1f, 1f) * visualMaxDistance,
-            y = visualY.coerceIn(-1f, 1f) * visualMaxDistance
-        )
+        Offset(x = 0f, y = visualY.coerceIn(-1f, 1f) * visualMaxDistance)
     } else {
         Offset.Zero
     }
-    val animatedVisualThumbX by animateFloatAsState(
-        targetValue = visualThumbOffset.x,
-        animationSpec = tween(durationMillis = 90),
-        label = "vector_analog_stick_visual_x"
-    )
     val animatedVisualThumbY by animateFloatAsState(
         targetValue = visualThumbOffset.y,
         animationSpec = tween(durationMillis = 90),
@@ -1039,7 +986,7 @@ fun VectorAnalogStick(
     val displayedThumbOffset = if (activePointerId != null) {
         thumbOffset
     } else {
-        Offset(animatedVisualThumbX, animatedVisualThumbY)
+        Offset(0f, animatedVisualThumbY)
     } / stickVisualScale
     val selectionShape = if (!surfaceOnly) {
         CircleShape
@@ -1053,10 +1000,6 @@ fun VectorAnalogStick(
         }
     }
     val isActivelyPressed = pressed || activePointerId != null
-    // Analog sticks keep a fixed footprint while in use: the thumb travels under
-    // the finger, so scaling the whole stick makes the control look like it is
-    // jumping and shifts its visual center while dragging.
-    val pressScale = 1f
     val glowProgress by animateFloatAsState(
         targetValue = if (isActivelyPressed && pressEffect == TouchControlPressEffect.GLOW) 1f else 0f,
         animationSpec = tween(durationMillis = 110),
@@ -1066,7 +1009,9 @@ fun VectorAnalogStick(
     Box(
         modifier = modifier
             .size(width = analogWidth, height = analogHeight)
-            .graphicsLayer(alpha = alpha, scaleX = pressScale, scaleY = pressScale)
+            // No press scaling here: the thumb travels under the finger, so scaling the whole stick
+            // makes the control look like it is jumping and shifts its visual center while dragging.
+            .graphicsLayer(alpha = alpha)
             .then(
                 if (glowProgress > 0.01f) {
                     Modifier.border(
@@ -1094,9 +1039,6 @@ fun VectorAnalogStick(
                 } else {
                     Modifier
                 }
-            )
-            .then(
-                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
             )
             .onSizeChanged { size = androidx.compose.ui.geometry.Size(it.width.toFloat(), it.height.toFloat()) }
             .then(pointerModifier)

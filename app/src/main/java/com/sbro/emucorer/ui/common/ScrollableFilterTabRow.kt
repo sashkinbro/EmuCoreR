@@ -5,13 +5,11 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import com.sbro.emucorer.ui.theme.style.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,7 +46,6 @@ fun <T> ScrollableFilterTabRow(
     selectedTabFocusRequester: FocusRequester? = null,
     horizontalContentPadding: Dp = ScreenHorizontalPadding,
     verticalPadding: Dp = 6.dp,
-    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -81,7 +78,7 @@ fun <T> ScrollableFilterTabRow(
             )
             .tvFocusGroup(),
         contentPadding = PaddingValues(horizontal = horizontalContentPadding),
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(items = tabs, key = key) { tab ->
             val interactionSource = remember { MutableInteractionSource() }
@@ -92,7 +89,6 @@ fun <T> ScrollableFilterTabRow(
             }
             FilterChip(
                 modifier = focusModifier
-                    .then(if (compact) Modifier.heightIn(min = 34.dp) else Modifier)
                     .tvGamepadFocusableCard(
                         shape = neonShape(16.dp),
                         interactionSource = interactionSource,
@@ -105,7 +101,7 @@ fun <T> ScrollableFilterTabRow(
                 label = {
                     Text(
                         label(tab),
-                        style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
+                        style = MaterialTheme.typography.labelLarge
                     )
                 },
                 leadingIcon = {

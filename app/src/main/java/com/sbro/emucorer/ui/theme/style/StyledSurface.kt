@@ -52,10 +52,9 @@ internal fun panelLook(
     color: Color,
     border: BorderStroke?,
     tonalElevation: Dp,
-    shadowElevation: Dp,
-    pressed: Boolean = false
+    shadowElevation: Dp
 ): PanelLook {
-    val base = stylePanelLook(shape, color, border, tonalElevation, shadowElevation, pressed)
+    val base = stylePanelLook(shape, color, border, tonalElevation, shadowElevation)
     // Full-bleed rectangular containers stay undecorated by the structural variants too.
     val look = if (shape == androidx.compose.ui.graphics.RectangleShape && LocalThemeExtras.current.uiStyle != UiStyle.CLASSIC) {
         base
@@ -106,8 +105,7 @@ private fun stylePanelLook(
     color: Color,
     border: BorderStroke?,
     tonalElevation: Dp,
-    shadowElevation: Dp,
-    pressed: Boolean
+    shadowElevation: Dp
 ): PanelLook {
     val extras = LocalThemeExtras.current
     val scheme = MaterialTheme.colorScheme
@@ -122,7 +120,7 @@ private fun stylePanelLook(
         UiStyle.STANDARD, UiStyle.NEON -> PanelLook(Modifier, color, border, shadowElevation, tonalElevation)
         UiStyle.CLASSIC -> PanelLook(
             modifier = if (visible) Modifier.overlayInShape(shape) {
-                drawBevel(light = Color.White.copy(alpha = 0.95f), dark = Color(0xFF404040), shade = Color(0xFF808080), sunken = pressed)
+                drawBevel(light = Color.White.copy(alpha = 0.95f), dark = Color(0xFF404040), shade = Color(0xFF808080), sunken = false)
             } else Modifier,
             color = color, border = null, shadowElevation = 0.dp, tonalElevation = 0.dp
         )
@@ -159,7 +157,7 @@ private fun stylePanelLook(
         )
         UiStyle.PIXEL -> PanelLook(
             modifier = if (visible) Modifier.overlayInShape(shape) {
-                drawPixelFrame(if (pressed) scheme.primary else scheme.outline)
+                drawPixelFrame(scheme.outline)
             } else Modifier,
             color = color, border = null, shadowElevation = 0.dp, tonalElevation = 0.dp
         )
@@ -299,42 +297,3 @@ fun Surface(
         content = content
     ) }
 }
-
-@Composable
-@NonRestartableComposable
-fun Surface(
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    shape: Shape = androidx.compose.ui.graphics.RectangleShape,
-    color: Color = MaterialTheme.colorScheme.surface,
-    contentColor: Color = contentColorFor(color),
-    tonalElevation: Dp = 0.dp,
-    shadowElevation: Dp = 0.dp,
-    border: BorderStroke? = null,
-    interactionSource: MutableInteractionSource? = null,
-    content: @Composable () -> Unit
-) {
-    val look = panelLook(shape, color, border, tonalElevation, shadowElevation, pressed = selected)
-    StyledTouchTarget(LocalThemeExtras.current.uiStyle.decorates()) { M3Surface(
-        selected = selected,
-        onClick = onClick,
-        modifier = modifier.then(look.modifier),
-        enabled = enabled,
-        shape = shape,
-        color = look.color,
-        contentColor = contentColor,
-        tonalElevation = look.tonalElevation,
-        shadowElevation = look.shadowElevation,
-        border = look.border,
-        interactionSource = interactionSource,
-        content = content
-    ) }
-}
-
-/** Shared painters for headers/other files (DrawScope extension helpers are internal). */
-fun drawBevelPublic(scope: DrawScope, sunken: Boolean) =
-    scope.drawBevel(Color.White.copy(alpha = 0.95f), Color(0xFF404040), Color(0xFF808080), sunken)
-
-fun drawPixelFramePublic(scope: DrawScope, color: Color) = scope.drawPixelFrame(color)

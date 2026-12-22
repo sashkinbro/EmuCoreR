@@ -1,19 +1,13 @@
 package com.sbro.emucorer.ui.profile
 
 import com.sbro.emucorer.ui.common.fadingHorizontalScroll
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.text.format.Formatter
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -52,6 +46,7 @@ import com.sbro.emucorer.data.ProfileDeviceInfoProvider
 import com.sbro.emucorer.data.drive.DriveBackupArchive
 import com.sbro.emucorer.data.drive.DriveBackupEntry
 import com.sbro.emucorer.data.drive.DriveOperation
+import com.sbro.emucorer.ui.common.findHostActivity
 import com.sbro.emucorer.ui.common.premiumFilterChipColors
 import coil3.compose.AsyncImage
 import java.text.DateFormat
@@ -94,7 +89,7 @@ internal fun DriveBackupPanel(viewModel: DriveBackupViewModel = sharedDriveViewM
         }
         if (!settings.connected || settings.needsAuthorization) {
             Button(
-                shape = neonButtonShape(),onClick = { context.activity()?.let(viewModel::connect) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                shape = neonButtonShape(),onClick = { context.findHostActivity()?.let(viewModel::connect) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(if (settings.needsAuthorization) R.string.drive_reconnect else R.string.drive_connect))
             }
         }
@@ -129,14 +124,14 @@ internal fun DriveBackupPanel(viewModel: DriveBackupViewModel = sharedDriveViewM
                                 Text(stringResource(R.string.drive_disconnect))
                             }
                             OutlinedButton(
-                                shape = neonButtonShape(),onClick = { context.activity()?.let(viewModel::connect) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                                shape = neonButtonShape(),onClick = { context.findHostActivity()?.let(viewModel::connect) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
                                 Text(stringResource(R.string.drive_reconnect), textAlign = TextAlign.Center)
                             }
                         }
                     } else {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             OutlinedButton(
-                                shape = neonButtonShape(),onClick = { context.activity()?.let(viewModel::connect) }, enabled = !state.busy, modifier = Modifier.weight(1f)) {
+                                shape = neonButtonShape(),onClick = { context.findHostActivity()?.let(viewModel::connect) }, enabled = !state.busy, modifier = Modifier.weight(1f)) {
                                 Text(stringResource(R.string.drive_reconnect))
                             }
                             TextButton(onClick = { disconnect = true }, enabled = !state.busy) { Text(stringResource(R.string.drive_disconnect)) }
@@ -362,10 +357,9 @@ private fun DriveSection(content: @Composable ColumnScope.() -> Unit) {
 private fun date(timestamp: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(timestamp))
 @Composable
 private fun sharedDriveViewModel(): DriveBackupViewModel {
-    val owner = LocalContext.current.activity() as? ViewModelStoreOwner ?: checkNotNull(LocalViewModelStoreOwner.current)
+    val owner = LocalContext.current.findHostActivity() as? ViewModelStoreOwner ?: checkNotNull(LocalViewModelStoreOwner.current)
     return viewModel(viewModelStoreOwner = owner, key = "drive-backup")
 }
-private tailrec fun Context.activity(): Activity? = when (this) { is Activity -> this; is ContextWrapper -> baseContext.activity(); else -> null }
 private fun errorString(reason: String) = when (reason) {
     "auth", "permission" -> R.string.drive_error_auth
     "configuration" -> R.string.drive_error_configuration

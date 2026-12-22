@@ -25,9 +25,6 @@
     <string name="home_search">Hledat hry</string>
     <string name="home_game_count">Celkem her: %d</string>
     <string name="home_recent_title">Nedávno spuštěné</string>
-    <string name="home_shelf_games_counter">%1$d z %2$d</string>
-    <string name="home_shelf_enable_3d_title">Použít 3D přebaly v karuselu</string>
-    <string name="home_shelf_enable_3d_action">Povolit</string>
     <string name="home_choose_bios">Vybrat BIOS</string>
     <string name="home_sort_title_asc">Název A-Z</string>
     <string name="home_sort_title_desc">Název Z-A</string>
@@ -255,10 +252,6 @@
     <string name="settings_about_app_source_desc">Otevřít repozitář EmuCoreR na GitHubu pro zdrojové kódy aplikace a projektu.</string>
     <string name="settings_about_app_source_link">Otevřít EmuCoreR na GitHubu</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">Emulační jádro</string>
-    <string name="settings_about_core_source_desc">ECR — jádro emulátoru PlayStation v EmuCoreR, odvozené od SwanStation.</string>
-    <string name="settings_about_core_source_link">Zobrazit zdroj jádra na GitHub</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_about_support_project">Podpořit projekt</string>
     <string name="settings_about_support_project_desc">Podpořte probíhající vývoj a budoucí aktualizace EmuCoreR.</string>
     <string name="settings_about_support_project_link">Podpořit projekt</string>
@@ -489,7 +482,6 @@
     <string name="emulation_cheat_packs_hint">Nainstalujte balíček pro tuto hru a níže zapněte požadované cheaty.</string>
     <string name="emulation_cheat_packs_import">Importovat soubor PNACH</string>
     <string name="emulation_cheat_packs_installing">Instalace…</string>
-    <string name="emulation_cheat_packs_installed">Nainstalováno</string>
     <string name="emulation_cheat_packs_show">Zobrazit balíčky cheatů</string>
     <string name="emulation_cheat_packs_hide">Skrýt balíčky cheatů</string>
     <string name="settings_disabled_short">Zakázáno</string>
@@ -555,7 +547,6 @@
     <string name="onboarding_page_2_subtitle">Zažijte své oblíbené hry pro PS1 s pokročilými možnostmi grafiky, přizpůsobitelným ovládáním a optimalizací výkonu.</string>
     <string name="onboarding_page_3_title">Vaše Herní Knihovna</string>
     <string name="onboarding_page_3_subtitle">Sestavte si svou osobní herní knihovnu s krásnými přebaly, podrobnými informacemi a rychlým přístupem k oblíbeným titulům.</string>
-    <string name="onboarding_page_4_title">Připraveno ke Hraní (Ready to Play)</string>
     <string name="onboarding_page_4_subtitle">Nadefinujte a vložte váš BIOS image soubor k tomu si navolte jednu/několik herních složek pro začátek k odstartování (get started).</string>
 
 
@@ -603,13 +594,6 @@
     <string name="catalog_empty_title">Nebyly nalezeny žádné shody</string>
     <string name="catalog_empty_body">Zkuste jiný název hry nebo kratší hledanou frázi.</string>
     <string name="formats_title">Podporované formáty</string>
-    <string name="formats_converter_unavailable">Převod ISO na CHD není v tomto sestavení k dispozici.</string>
-    <string name="formats_converter_success_title">Převod dokončen</string>
-    <string name="formats_converter_failed_title">Převod selhal</string>
-    <string name="formats_converter_invalid_iso_body">K převodu prosím vyberte soubor `.iso`.</string>
-    <string name="formats_converter_failed_body">Nyní se nepodařilo tento obraz převést. Zkuste jiné ISO nebo to zkuste znovu za chvíli.</string>
-    <string name="formats_converter_save_success">Soubor CHD byl úspěšně uložen.</string>
-    <string name="formats_converter_save_failed">Převedené CHD nebylo možné uložit do vybraného umístění.</string>
 
     <!-- Controls Layout Editor -->
     <string name="settings_edit_controls">Upravit dotykové rozložení</string>
@@ -955,7 +939,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">Citlivost levé páčky na dotykové obrazovce</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">Nastavuje, jak silně vzdálenost tažení na obrazovce ovládá virtuální levou páčku. Nemění citlivost viditelné levé páčky.</string>
     <string name="shell_cheat_manager">Správce cheatů</string>
-    <string name="content_select_game">Vyberte hru z vaší knihovny</string>
     <string name="content_library_empty">V knihovně nebyly nalezeny žádné kompatibilní hry.</string>
     <string name="content_serial_unknown">Neznámé sériové číslo</string>
     <string name="content_catalog_loading">Načítání online katalogu…</string>
@@ -1002,9 +985,6 @@
     <string name="cheat_manager_import_failed">Vybraný soubor neobsahuje podporované cheaty.</string>
     <string name="cheat_manager_download_success">Cheaty byly nainstalovány. Níže vyberte, které z nich chcete povolit.</string>
     <string name="cheat_manager_download_failed">Soubor s cheaty se nepodařilo stáhnout nebo neobsahoval podporované PNACH bloky.</string>
-    <string name="cheat_catalog_install_failed">Vybranou sadu cheatů se nepodařilo nainstalovat.</string>
-    <string name="cheat_catalog_install_success">Cheaty nainstalovány. Níže povolte ty, které chcete.</string>
-    <string name="cheat_catalog_pack_meta">%1$d bloků cheatů • %2$s</string>
     <string name="cheat_catalog_no_packs">Pro tuto hru zatím nejsou k dispozici žádné sady cheatů. Sady přidané do katalogu EmuCoreR se zde zobrazí automaticky.</string>
     <string name="cheat_catalog_description">Stáhněte si ověřené sady cheatů pro vybranou hru z katalogu EmuCoreR. Nainstalované sady se sloučí s cheaty již uloženými pro tuto hru.</string>
     <string name="cheat_catalog_title">Online cheaty</string>
@@ -1030,7 +1010,6 @@
     <string name="cheat_manager_category_stats">Statistiky &amp; rekordy</string>
     <string name="cheat_manager_category_hotkeys">Kombinace tlačítek</string>
     <string name="cheat_manager_category_other">Ostatní</string>
-    <string name="content_select_game_named">Vybraná hra: %1$s</string>
     <string name="settings_theme_manager">Správce motivů</string>
     <string name="settings_theme_manager_desc">Vytvořte si a prohlédněte kompletní vlastní motiv rozhraní</string>
 
@@ -1264,7 +1243,6 @@
     <string name="hub_image_save_failed">Obrázek se nepodařilo uložit.</string>
     <string name="hub_source_count">%1$d zdroje(ů)</string>
     <string name="hub_image_counter">%1$d z %2$d</string>
-    <string name="hub_sort_and_filter">Řazení a filtry</string>
     <string name="hub_sort_by">Seřadit podle</string>
     <string name="hub_filter_by">Filtrovat podle</string>
     <string name="hub_featured_only">Pouze doporučené</string>
@@ -2377,14 +2355,10 @@
     <string name="settings_customization_menu_sound_desc">Přehrávat zvuky v herní nabídce</string>
     <string name="settings_customization_menu_sound_help">Přehrává zvuky při otevření, zavření a používání nabídky zobrazené nad běžící hrou.</string>
     <string name="settings_customization_sound_file">Zvukový soubor</string>
-    <string name="settings_customization_sound_default">Vestavěný výchozí zvuk</string>
     <string name="settings_customization_sound_file_help">Vyberte vlastní zvukový soubor. Kopie se uloží soukromě v aplikaci, takže bude fungovat i po restartu, i když se originál přesune nebo smaže. Krátké efekty by měly být kratší než 5 sekund a menší než 2 MB.</string>
-    <string name="settings_customization_sound_use_default">Použít výchozí zvuk</string>
-    <string name="settings_customization_sound_use_default_desc">Odebrat vlastní zvukový soubor</string>
     <string name="settings_customization_sound_volume">Hlasitost</string>
     <string name="settings_customization_sound_applied">Vlastní zvuk byl použit</string>
     <string name="settings_customization_sound_failed">Tento zvukový soubor nelze použít</string>
-    <string name="settings_customization_sound_removed">Výchozí zvuk byl obnoven</string>
     <string name="settings_customization_sound_custom_unnamed">Vlastní zvuk</string>
     <string name="ui_sound_preset_default">Výchozí</string>
     <string name="ui_sound_preset_classic">Klasický</string>
@@ -2532,9 +2506,7 @@
     <string name="hub_mode_discover">Objevovat</string>
     <string name="hub_see_all">Zobrazit vše</string>
     <string name="hub_new_in_store">Novinky v obchodě</string>
-    <string name="projects_subtitle">Další emulátory a aplikace z rodiny EmuCore.</string>
     <string name="store_title">Obchod</string>
-    <string name="store_subtitle">Motivy, tapety, zvuky a ovládání</string>
     <string name="store_tab_themes">Motivy</string>
     <string name="store_tab_wallpapers">Tapety</string>
     <string name="store_tab_sounds">Zvuky</string>
@@ -2559,8 +2531,6 @@
     <string name="store_preview_stop">Zastavit</string>
     <string name="store_msg_preview_failed">Náhled se nezdařil. Zkontrolujte připojení.</string>
     <string name="store_font_sample">Příliš žluťoučký kůň úpěl ďábelské ódy. 0123456789</string>
-    <string name="store_search">Hledat v Obchodě</string>
-    <string name="store_search_hint">Název nebo štítek</string>
     <string name="store_featured">Doporučené</string>
     <string name="store_sort">Řadit</string>
     <string name="store_shelf_for_games">Pro tvé hry</string>
@@ -2779,7 +2749,6 @@
     <string name="detail_comments_rating_5">Výborné</string>
     <string name="detail_comments_error">Komentáře jsou dočasně nedostupné.</string>
     <string name="detail_comments_load_more">Načíst další 3</string>
-    <string name="detail_comments_loading">Načítání komentářů…</string>
     <string name="emulation_help_auto_save">V pravidelných intervalech ukládá aktuální stav hry do slotu automatického ukládání. Chrání postup v dlouhých sezeních, ale každé uložení zapisuje na úložiště a na pomalejších zařízeních může krátce škubnout. Zapněte, pokud nemůžete často ukládat ručně; ponechte vypnuté, pokud používáte běžné uložené pozice.</string>
     <string name="emulation_help_auto_save_interval">Určuje, jak často se automatické ukládání spouští, v minutách (1–999). Kratší intervaly chrání více postupu, ale častěji zapisují na úložiště a mohou způsobit drobné škubání; delší šetří zařízení i baterii, ale při neočekávaném zavření aplikace můžete ztratit více.</string>
     <string name="settings_gamepad_external_player_one">Upřednostnit externí ovladač pro hráče 1</string>

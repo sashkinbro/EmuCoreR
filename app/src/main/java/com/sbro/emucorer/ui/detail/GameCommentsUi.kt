@@ -1,8 +1,6 @@
 package com.sbro.emucorer.ui.detail
 
 import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -76,6 +74,7 @@ import com.sbro.emucorer.data.GameComment
 import com.sbro.emucorer.ui.common.BitmapPathImage
 import com.sbro.emucorer.ui.common.SettingsStyledDialog
 import com.sbro.emucorer.ui.common.SyncedOutlinedSecureTextField
+import com.sbro.emucorer.ui.common.findHostActivity
 import com.sbro.emucorer.ui.theme.neon.neonButtonShape
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.ui.theme.style.Button
@@ -682,10 +681,4 @@ internal fun CommentSignInDialog(
             Text(stringResource(R.string.close))
         }
     }
-}
-
-private fun Context.findHostActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findHostActivity()
-    else -> null
 }

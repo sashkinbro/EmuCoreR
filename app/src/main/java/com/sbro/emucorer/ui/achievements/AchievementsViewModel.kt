@@ -4,18 +4,14 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sbro.emucorer.data.AchievementItem
-import com.sbro.emucorer.data.RetroAchievementsEvent
 import com.sbro.emucorer.data.RetroAchievementsGameData
 import com.sbro.emucorer.data.RetroAchievementsLibraryGame
 import com.sbro.emucorer.data.RetroAchievementsRepository
 import com.sbro.emucorer.data.RetroAchievementsState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -28,7 +24,6 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
     val state: StateFlow<RetroAchievementsState> = _state.asStateFlow()
 
     private val _achievements = MutableStateFlow<List<AchievementItem>>(emptyList())
-    val achievements: StateFlow<List<AchievementItem>> = _achievements.asStateFlow()
 
     private val _ready = MutableStateFlow(false)
     val ready: StateFlow<Boolean> = _ready.asStateFlow()
@@ -47,9 +42,6 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
 
     private val _gameDataLoading = MutableStateFlow(false)
     val gameDataLoading: StateFlow<Boolean> = _gameDataLoading.asStateFlow()
-
-    private val _events = MutableSharedFlow<RetroAchievementsEvent>(extraBufferCapacity = 16)
-    val events: SharedFlow<RetroAchievementsEvent> = _events.asSharedFlow()
 
     init {
         repository.ensureInitialized()
@@ -87,7 +79,8 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
             while (isActive) {
                 _state.value = withContext(Dispatchers.IO) { repository.state() }
                 _achievements.value = withContext(Dispatchers.IO) { repository.achievements() }
-                withContext(Dispatchers.IO) { repository.pollEvents() }.forEach { _events.tryEmit(it) }
+                // Drains the native queue; the repository stores the token on a login event.
+                withContext(Dispatchers.IO) { repository.pollEvents() }
 
                 if (_state.value.loggedIn && !wasLoggedIn) {
                     refreshLibrary()

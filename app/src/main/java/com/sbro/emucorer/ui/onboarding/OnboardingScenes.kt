@@ -12,7 +12,6 @@ import android.graphics.Typeface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -37,7 +36,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
@@ -65,7 +63,6 @@ internal fun onboardingContentMaxWidth(): Dp {
 internal fun OnboardingSceneCard(
     scene: OnboardingScene,
     modifier: Modifier = Modifier,
-    compact: Boolean = false,
     /** A size worked out by the caller (the landscape column); skips the screen-share cap. */
     exactWidth: Dp? = null
 ) {
@@ -80,17 +77,11 @@ internal fun OnboardingSceneCard(
     val tertiary = MaterialTheme.colorScheme.tertiary.toArgb()
     val renderer = remember(scene) { OnboardingSceneRenderer(scene) }
     val configuration = LocalConfiguration.current
-    val aspect = if (compact) 2f else 16f / 10f
+    val aspect = 16f / 10f
     // Keep the picture inside a share of the screen height, so a short landscape window never loses the title.
-    // In landscape the full-size picture has the left column to itself (the title sits on the right), while
-    // a compact one shares it with the title.
+    // In landscape the picture has the left column to itself (the title sits on the right).
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
-    val share = when {
-        landscape && compact -> 0.52f
-        landscape -> 0.62f
-        compact -> 0.2f
-        else -> 0.3f
-    }
+    val share = if (landscape) 0.62f else 0.3f
     // No fixed size: the picture follows the screen, so a tablet gets a big picture, not a phone-sized one.
     val cap = if (landscape) configuration.screenWidthDp * 0.45f else configuration.screenWidthDp - 48f
     val maxWidth: Dp = min(cap, configuration.screenHeightDp * share * aspect).dp
@@ -176,19 +167,6 @@ private class OnboardingSceneRenderer(private val scene: OnboardingScene) {
         // A white sparkle would vanish on the light stage; it becomes a slate one with the same alpha.
         fill.color = if (light && (color and 0xFFFFFF) == 0xFFFFFF) ink(((color ushr 24) and 0xFF) / 255f) else color
         c.drawPath(path2, fill)
-    }
-
-    private fun heart(c: Canvas, x: Float, y: Float, s: Float, color: Int) {
-        path.reset()
-        path.moveTo(x, y + s * 0.9f)
-        path.cubicTo(x - s * 1.4f, y - s * 0.1f, x - s * 0.6f, y - s * 1.1f, x, y - s * 0.35f)
-        path.cubicTo(x + s * 0.6f, y - s * 1.1f, x + s * 1.4f, y - s * 0.1f, x, y + s * 0.9f)
-        path.close()
-        fill.color = color
-        c.drawPath(path, fill)
-        stroke.color = 0xFFFFFFFF.toInt()
-        stroke.strokeWidth = 1.4f * d
-        c.drawPath(path, stroke)
     }
 
     /** A flat disc seen face-on: silver with a turning highlight, a dark hub ring and an accent edge. */

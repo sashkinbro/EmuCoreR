@@ -23,9 +23,6 @@
     <string name="home_search">Oyun ara</string>
     <string name="home_game_count">Toplam oyun: %d</string>
     <string name="home_recent_title">Son açılanlar</string>
-    <string name="home_shelf_games_counter">%1$d / %2$d</string>
-    <string name="home_shelf_enable_3d_title">Karuselde 3D kapakları kullan</string>
-    <string name="home_shelf_enable_3d_action">Etkinleştir</string>
     <string name="home_choose_bios">BIOS Seç</string>
     <string name="home_sort_title_asc">İsim A-Z</string>
     <string name="home_sort_title_desc">İsim Z-A</string>
@@ -352,7 +349,6 @@
     <string name="emulation_cheat_packs_hint">Bu oyun için bir paket kurun, ardından aşağıdan istediğiniz hileleri etkinleştirin.</string>
     <string name="emulation_cheat_packs_import">PNACH dosyası içe aktar</string>
     <string name="emulation_cheat_packs_installing">Kuruluyor…</string>
-    <string name="emulation_cheat_packs_installed">Kuruldu</string>
     <string name="emulation_cheat_packs_show">Hile paketlerini göster</string>
     <string name="emulation_cheat_packs_hide">Hile paketlerini gizle</string>
     <string name="settings_disabled_short">Devre Dışı</string>
@@ -415,7 +411,6 @@
     <string name="onboarding_page_2_subtitle">Gelişmiş grafik seçenekleri, özelleştirilebilir kontroller ve performans optimizasyonlarıyla favori PS1 oyunlarınızı deneyimleyin.</string>
     <string name="onboarding_page_3_title">Oyun Kütüphaneniz</string>
     <string name="onboarding_page_3_subtitle">Güzel kapaklar, detaylı bilgiler ve favorilerinize hızlı erişim ile kişisel oyun kütüphanenizi oluşturun.</string>
-    <string name="onboarding_page_4_title">Oynamaya Hazır</string>
     <string name="onboarding_page_4_subtitle">Başlamak için bir BIOS dosyası ekleyin ve oyun klasörünüzü seçin.</string>
     <string name="onboarding_title">Oynamak için hazırlanın</string>
     <string name="onboarding_subtitle">Bir BIOS dosyası ekleyin, oyun klasörünüzü seçin ve tam dosya erişimi verin.</string>
@@ -454,13 +449,6 @@
     <string name="catalog_empty_title">Eşleşme bulunamadı</string>
     <string name="catalog_empty_body">Farklı bir oyun ismi veya daha kısa bir arama ifadesi deneyin.</string>
     <string name="formats_title">Desteklenen Formatlar</string>
-    <string name="formats_converter_unavailable">ISO\'dan CHD\'ye dönüştürme bu sürümde mevcut değil.</string>
-    <string name="formats_converter_success_title">Dönüştürme tamamlandı</string>
-    <string name="formats_converter_failed_title">Dönüştürme başarısız oldu</string>
-    <string name="formats_converter_invalid_iso_body">Lütfen dönüştürme için bir `.iso` dosyası seçin.</string>
-    <string name="formats_converter_failed_body">Bu imajı şu anda dönüştüremedik. Başka bir ISO deneyin veya birazdan tekrar deneyin.</string>
-    <string name="formats_converter_save_success">CHD dosyası başarıyla kaydedildi.</string>
-    <string name="formats_converter_save_failed">Dönüştürülen CHD seçilen konuma kaydedilemedi.</string>
 
     <string name="settings_edit_controls">Dokunmatik Düzeni Düzenle</string>
     <string name="settings_edit_controls_action">Düzenle</string>
@@ -689,10 +677,6 @@
     <string name="settings_about_app_source_desc">Uygulama ve proje kaynağı için EmuCoreR GitHub deposunu açın.</string>
     <string name="settings_about_app_source_link">GitHub\'da EmuCoreR\'i açın</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">Emülasyon çekirdeği</string>
-    <string name="settings_about_core_source_desc">ECR, SwanStation\'dan türetilmiş EmuCoreR PlayStation emülatör çekirdeğidir.</string>
-    <string name="settings_about_core_source_link">Çekirdek kaynağını GitHub\'da görüntüle</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_touch_haptics_strength">Dokunmatik titreşim gücü</string>
     <string name="settings_touch_haptics_test">Dokunmatik titreşimi test et</string>
     <string name="settings_touch_haptics_test_desc">Geçerli dokunmatik titreşim gücünü kullanarak kısa bir titreşim oynatır.</string>
@@ -932,7 +916,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">Dokunmatik sol çubuk hassasiyeti</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">Ekrandaki sürükleme mesafesinin sanal sol çubuğu ne kadar güçlü kontrol ettiğini ayarlar. Görünür sol çubuğun hassasiyetini değiştirmez.</string>
     <string name="shell_cheat_manager">Hile yöneticisi</string>
-    <string name="content_select_game">Kütüphanenizden bir oyun seçin</string>
     <string name="content_library_empty">Kütüphanede uyumlu oyun bulunamadı.</string>
     <string name="content_serial_unknown">Seri numarası bilinmiyor</string>
     <string name="content_catalog_loading">Çevrimiçi katalog yükleniyor…</string>
@@ -979,9 +962,6 @@
     <string name="cheat_manager_import_failed">Seçilen dosyada desteklenen hile kodları yok.</string>
     <string name="cheat_manager_download_success">Hileler yüklendi. Aşağıdan etkinleştirmek istediklerinizi seçin.</string>
     <string name="cheat_manager_download_failed">Hile dosyası indirilemedi veya desteklenen PNACH blokları içermiyor.</string>
-    <string name="cheat_catalog_install_failed">Seçilen hile paketi yüklenemedi.</string>
-    <string name="cheat_catalog_install_success">Hileler yüklendi. Aşağıdan istediklerinizi etkinleştirin.</string>
-    <string name="cheat_catalog_pack_meta">%1$d hile bloğu • %2$s</string>
     <string name="cheat_catalog_no_packs">Bu oyun için henüz hile paketi yok. EmuCoreR kataloğuna eklenen paketler burada otomatik olarak görünür.</string>
     <string name="cheat_catalog_description">Seçili oyun için EmuCoreR kataloğundan doğrulanmış hile paketleri indirin. Yüklenen paketler, bu oyun için zaten kayıtlı hilelerle birleştirilir.</string>
     <string name="cheat_catalog_title">Çevrimiçi hileler</string>
@@ -1007,7 +987,6 @@
     <string name="cheat_manager_category_stats">İstatistikler ve rekorlar</string>
     <string name="cheat_manager_category_hotkeys">Tuş kombinasyonları</string>
     <string name="cheat_manager_category_other">Diğer</string>
-    <string name="content_select_game_named">Seçili oyun: %1$s</string>
     <string name="settings_theme_manager">Tema Yöneticisi</string>
     <string name="settings_theme_manager_desc">Eksiksiz ve özel bir arayüz teması oluşturun ve önizleyin</string>
     <string name="theme_manager_title">Tema Yöneticisi</string>
@@ -1241,7 +1220,6 @@
     <string name="hub_image_save_failed">Resim kaydedilemedi.</string>
     <string name="hub_source_count">%1$d kaynak</string>
     <string name="hub_image_counter">%1$d / %2$d</string>
-    <string name="hub_sort_and_filter">Sırala ve filtrele</string>
     <string name="hub_sort_by">Sıralama ölçütü</string>
     <string name="hub_filter_by">Filtreleme ölçütü</string>
     <string name="hub_featured_only">Yalnızca öne çıkanlar</string>
@@ -2354,14 +2332,10 @@
     <string name="settings_customization_menu_sound_desc">Oyun içi menüde sesler çal</string>
     <string name="settings_customization_menu_sound_help">Çalışan oyunun üzerinde gösterilen menüyü açarken, kapatırken ve kullanırken sesler çalar.</string>
     <string name="settings_customization_sound_file">Ses dosyası</string>
-    <string name="settings_customization_sound_default">Yerleşik varsayılan ses</string>
     <string name="settings_customization_sound_file_help">Kendi ses dosyanızı seçin. Bir kopyası uygulama içinde özel olarak saklanır; bu nedenle orijinal dosya taşınsa veya silinse bile yeniden başlatmadan sonra çalışmaya devam eder. Kısa efektler 5 saniyenin ve 2 MB\'ın altında olmalıdır.</string>
-    <string name="settings_customization_sound_use_default">Varsayılan sesi kullan</string>
-    <string name="settings_customization_sound_use_default_desc">Özel ses dosyasını kaldır</string>
     <string name="settings_customization_sound_volume">Ses düzeyi</string>
     <string name="settings_customization_sound_applied">Özel ses uygulandı</string>
     <string name="settings_customization_sound_failed">Bu ses dosyası kullanılamadı</string>
-    <string name="settings_customization_sound_removed">Varsayılan ses geri yüklendi</string>
     <string name="settings_customization_sound_custom_unnamed">Özel ses</string>
     <string name="ui_sound_preset_default">Varsayılan</string>
     <string name="ui_sound_preset_classic">Klasik</string>
@@ -2509,9 +2483,7 @@
     <string name="hub_mode_discover">Keşfet</string>
     <string name="hub_see_all">Tümünü gör</string>
     <string name="hub_new_in_store">Mağazada yeni</string>
-    <string name="projects_subtitle">EmuCore ailesinden daha fazla emülatör ve uygulama.</string>
     <string name="store_title">Mağaza</string>
-    <string name="store_subtitle">Temalar, duvar kağıtları, sesler ve kontroller</string>
     <string name="store_tab_themes">Temalar</string>
     <string name="store_tab_wallpapers">Duvar kağıdı</string>
     <string name="store_tab_sounds">Sesler</string>
@@ -2536,8 +2508,6 @@
     <string name="store_preview_stop">Durdur</string>
     <string name="store_msg_preview_failed">Önizleme başarısız oldu. Bağlantınızı kontrol edin.</string>
     <string name="store_font_sample">Pijamalı hasta yağız şoföre çabucak güvendi. 0123456789</string>
-    <string name="store_search">Mağazada ara</string>
-    <string name="store_search_hint">Ad veya etiket</string>
     <string name="store_featured">Öne çıkanlar</string>
     <string name="store_sort">Sırala</string>
     <string name="store_shelf_for_games">Oyunların için</string>
@@ -2756,7 +2726,6 @@
     <string name="detail_comments_rating_5">Mükemmel</string>
     <string name="detail_comments_error">Yorumlar geçici olarak kullanılamıyor.</string>
     <string name="detail_comments_load_more">3 tane daha yükle</string>
-    <string name="detail_comments_loading">Yorumlar yükleniyor…</string>
     <string name="emulation_help_auto_save">Oynarken mevcut oyun durumunu belirli aralıklarla otomatik kayıt yuvasına kaydeder. Uzun oturumlarda ilerlemeyi korur, ancak her kayıt depolamaya yazılır ve yavaş cihazlarda kısa bir takılmaya neden olabilir. Sık manuel kayıt yapamıyorsanız açın; normal kayıt durumlarını kullanıyorsanız kapalı bırakın.</string>
     <string name="emulation_help_auto_save_interval">Otomatik kaydın ne sıklıkla çalışacağını dakika cinsinden ayarlar (1–999). Kısa aralıklar daha çok ilerlemeyi korur ama depolamaya daha sık yazar ve küçük takılmalara yol açabilir; uzun aralıklar cihazı ve pili daha az yorar, ancak uygulama beklenmedik şekilde kapanırsa daha fazla ilerleme kaybedebilirsiniz.</string>
     <string name="settings_gamepad_external_player_one">Oyuncu 1 için Harici Kumandaya Öncelik Ver</string>

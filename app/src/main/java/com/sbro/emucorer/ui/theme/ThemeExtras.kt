@@ -35,8 +35,6 @@ data class ThemeExtras(
     val accent2: Color = Color.Unspecified,
     val accent3: Color = Color.Unspecified,
     val success: Color = DefaultSuccess,
-    val warning: Color = DefaultWarning,
-    val info: Color = DefaultInfo,
     val gold: Color = DefaultGold,
     val scanlines: Boolean = false,
     val backgroundFile: File? = null,
@@ -71,8 +69,6 @@ data class ThemeExtras(
 
     companion object {
         val DefaultSuccess = Color(0xFF4CAF50)
-        val DefaultWarning = Color(0xFFFFB300)
-        val DefaultInfo = Color(0xFF42A5F5)
         val DefaultGold = Color(0xFFE9B949)
     }
 }
@@ -93,8 +89,6 @@ internal fun ThemeStyleSpec.toThemeExtras(
     accent2 = accents.getOrNull(1)?.let(::Color) ?: tertiary,
     accent3 = accents.getOrNull(2)?.let(::Color) ?: secondary,
     success = success?.let(::Color) ?: ThemeExtras.DefaultSuccess,
-    warning = warning?.let(::Color) ?: ThemeExtras.DefaultWarning,
-    info = info?.let(::Color) ?: ThemeExtras.DefaultInfo,
     gold = gold?.let(::Color) ?: ThemeExtras.DefaultGold,
     scanlines = scanlines,
     backgroundFile = backgroundFile,

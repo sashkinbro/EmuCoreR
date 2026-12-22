@@ -32,11 +32,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 data class PlayTimeGameEntry(
     val gameKey: String,
     val title: String,
-    val serial: String?,
     val coverArtPath: String?,
     val totalMs: Long,
-    val sessionCount: Int,
-    val lastPlayedAtMs: Long?
+    val sessionCount: Int
 )
 
 data class PlayTimeDayEntry(val dayStartMs: Long, val totalMs: Long)
@@ -50,8 +48,7 @@ data class PlayTimeUiState(
     val sessions: List<PlayTimeSession> = emptyList(),
     /** True when the log includes sessions kept in the profile, not only this device's. */
     val hasProfileSessions: Boolean = false,
-    val selectedGameKey: String? = null,
-    val focusedGameKey: String? = null
+    val selectedGameKey: String? = null
 ) {
     val selectedGame: PlayTimeGameEntry?
         get() = selectedGameKey?.let { key -> games.firstOrNull { it.gameKey == key } }
@@ -135,8 +132,7 @@ class PlayTimeViewModel(application: Application) : AndroidViewModel(application
                 days = dayStarts.mapIndexed { index, start -> PlayTimeDayEntry(start, dayTotals.getOrElse(index) { 0L }) },
                 sessions = sessions,
                 hasProfileSessions = cloud?.sessions?.isNotEmpty() == true,
-                selectedGameKey = selected,
-                focusedGameKey = focusKey
+                selectedGameKey = selected
             )
         }
     }
@@ -151,11 +147,9 @@ class PlayTimeViewModel(application: Application) : AndroidViewModel(application
             PlayTimeGameEntry(
                 gameKey = total.gameKey,
                 title = installed?.title?.takeIf { it.isNotBlank() } ?: total.title,
-                serial = total.serial ?: installed?.serial,
                 coverArtPath = installed?.coverArtPath ?: total.coverArtPath,
                 totalMs = total.totalMs,
-                sessionCount = total.sessionCount,
-                lastPlayedAtMs = total.lastPlayedAtMs
+                sessionCount = total.sessionCount
             )
         }
         if (focusKey == null || entries.any { it.gameKey == focusKey }) return entries
@@ -166,11 +160,9 @@ class PlayTimeViewModel(application: Application) : AndroidViewModel(application
             gameKey = focusKey,
             title = installed?.title ?: focused.title?.takeIf { it.isNotBlank() }
                 ?: focused.gamePath.substringAfterLast('/').substringBeforeLast('.'),
-            serial = installed?.serial ?: focused.serial,
             coverArtPath = installed?.coverArtPath,
             totalMs = 0L,
-            sessionCount = 0,
-            lastPlayedAtMs = null
+            sessionCount = 0
         )
     }
 

@@ -1,10 +1,8 @@
 package com.sbro.emucorer.ui.hub
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
-import android.content.ContextWrapper
 import android.os.Build
 import android.provider.MediaStore
 import android.view.ViewGroup
@@ -47,7 +45,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -61,6 +58,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import com.sbro.emucorer.ui.common.findHostActivity
 import com.sbro.emucorer.ui.theme.style.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,7 +73,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -372,7 +369,7 @@ fun HubVideoPlayer(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val layoutDirection = LocalLayoutDirection.current
-    val activity = remember(context) { context.findActivity() }
+    val activity = remember(context) { context.findHostActivity() }
     val isLandscape = configuration.screenWidthDp > configuration.screenHeightDp
     val topInset = appScreenTopPadding()
     val cutoutPadding = WindowInsets.displayCutout.asPaddingValues()
@@ -510,12 +507,6 @@ fun HubVideoPlayer(
             if (player == null) CircularProgressIndicator(color = Color.White)
         }
     }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 private suspend fun saveHubImage(context: Context, source: File, title: String): Boolean = withContext(Dispatchers.IO) {

@@ -12,19 +12,6 @@ import kotlin.math.sin
  * trigger on the left, what the game receives on the right.
  */
 
-/** The output square on the right: a dark card with a centre cross and the full-tilt circle. */
-private fun outputField(c: Canvas, fx: Float, fy: Float, half: Float) {
-    Ck.card(c, fx - half, fy - half, fx + half, fy + half, half * 0.14f)
-    Ck.stroke.color = 0x1AFFFFFF
-    Ck.stroke.strokeWidth = 1f * Ck.d
-    c.drawLine(fx - half * 0.9f, fy, fx + half * 0.9f, fy, Ck.stroke)
-    c.drawLine(fx, fy - half * 0.9f, fx, fy + half * 0.9f, Ck.stroke)
-    Ck.stroke.pathEffect = Ck.dashed()
-    Ck.stroke.color = 0x33FFFFFF
-    c.drawCircle(fx, fy, half * 0.82f, Ck.stroke)
-    Ck.stroke.pathEffect = null
-}
-
 /** What moves in the game: a reticle for camera / aim, a glowing orb for movement. */
 private fun marker(c: Canvas, x: Float, y: Float, s: Float, aim: Boolean, color: Int) {
     if (aim) {
@@ -72,7 +59,7 @@ internal class SensitivityDrawer(
         val fx = w * 0.71f
         val half = h * 0.37f
         Ck.arrow(c, sx + r + 8f * Ck.d, sy, fx - half - 8f * Ck.d, sy, 0x88FFFFFF.toInt(), 2.4f * Ck.d)
-        outputField(c, fx, sy, half)
+        Xi.field(c, fx, sy, half)
         val ro = out * half * 0.82f
         // A fading arc behind the marker shows its path.
         Ck.rect.set(fx - ro, sy - ro, fx + ro, sy + ro)
@@ -112,7 +99,7 @@ internal class InvertDrawer(private val vertical: Boolean, private val aim: Bool
         inputStick(c, sx, sy, r, kx, ky, physical = false, name = name)
         val ay = sy + (if (vertical) 0f else r * 0.62f)
         Ck.arrow(c, sx + r * 1.08f, ay, fx - half - 8f * Ck.d, ay, 0x66FFFFFF, 2f * Ck.d)
-        outputField(c, fx, sy, half)
+        Xi.field(c, fx, sy, half)
         if (strength > 0.15f) {
             val olen = half * 0.92f
             Ck.arrow(
@@ -173,7 +160,7 @@ internal class DeadzoneDrawer(
         val fx = w * 0.71f
         val half = h * 0.37f
         Ck.arrow(c, sx + r + 8f * Ck.d, sy, fx - half - 8f * Ck.d, sy, 0x66FFFFFF, 2f * Ck.d)
-        outputField(c, fx, sy, half)
+        Xi.field(c, fx, sy, half)
         // Trail of recent output, then the marker. Small outputs are magnified so drift is easy to see.
         Ck.path.reset()
         var mx = 0f
@@ -385,29 +372,6 @@ private fun trigger(c: Canvas, x: Float, y: Float, s: Float, travel: Float, name
     c.restore()
 }
 
-/** A vertical travel gauge with an optional dead band at the bottom. */
-private fun gauge(c: Canvas, cx: Float, top: Float, bottom: Float, width: Float, value: Float, dead: Float, color: Int) {
-    Ck.rect.set(cx - width / 2f, top, cx + width / 2f, bottom)
-    Ck.fill.color = 0x22FFFFFF
-    c.drawRoundRect(Ck.rect, width / 2f, width / 2f, Ck.fill)
-    if (dead > 0f) {
-        Ck.rect.set(cx - width / 2f, bottom - (bottom - top) * dead, cx + width / 2f, bottom)
-        Ck.fill.color = Ck.alpha(Ck.AMBER, 0.3f)
-        c.drawRoundRect(Ck.rect, width / 2f, width / 2f, Ck.fill)
-        Ck.stroke.pathEffect = Ck.dashed()
-        Ck.stroke.color = Ck.AMBER
-        Ck.stroke.strokeWidth = 1.6f * Ck.d
-        val dy = bottom - (bottom - top) * dead
-        c.drawLine(cx - width, dy, cx + width, dy, Ck.stroke)
-        Ck.stroke.pathEffect = null
-    }
-    if (value > 0.005f) {
-        Ck.rect.set(cx - width * 0.32f, bottom - (bottom - top) * value, cx + width * 0.32f, bottom - width * 0.18f)
-        Ck.fill.color = color
-        if (Ck.rect.height() > 0f) c.drawRoundRect(Ck.rect, width * 0.32f, width * 0.32f, Ck.fill)
-    }
-}
-
 /** Trigger dead zone: light, accidental travel lights the output with a small zone, but not with a larger one. */
 internal val triggerDeadzoneDrawer = PreviewDrawer { c, w, h, t, after, _, density ->
     Ck.begin(c, w, h, density, panel = true)
@@ -417,7 +381,7 @@ internal val triggerDeadzoneDrawer = PreviewDrawer { c, w, h, t, after, _, densi
     val travel = Ck.lerp(light, 1f, Ck.window(p, 2f, 3.5f, 0.4f))
     val out = dz(travel, zone)
     trigger(c, w * 0.21f, h * 0.24f, h * 0.5f, travel, "R2")
-    gauge(c, w * 0.42f, h * 0.14f, h * 0.8f, h * 0.075f, travel, zone, Ck.TEAL)
+    Xi.gauge(c, w * 0.42f, h * 0.14f, h * 0.8f, h * 0.075f, travel, zone, Ck.TEAL)
     Ck.tag(c, if (after) "20%" else "3%", w * 0.42f, h * 0.9f, h * 0.06f, Ck.AMBER)
     Ck.arrow(c, w * 0.5f, h * 0.47f, w * 0.62f, h * 0.47f, 0x66FFFFFF, 2f * Ck.d)
     // What the game gets: a brake light.
@@ -477,7 +441,7 @@ internal class DpadStickDrawer : PreviewDrawer {
         val half = h * 0.37f
         Ck.arrow(c, sx + r * 1.08f, sy, fx - half - 8f * Ck.d, sy, 0x66FFFFFF, 2f * Ck.d)
         if (!after) {
-            outputField(c, fx, sy, half)
+            Xi.field(c, fx, sy, half)
             marker(c, fx + kx * half * 0.8f, sy + ky * half * 0.8f, h * 0.075f, aim = false, color = Ck.TEAL)
             return
         }
@@ -529,7 +493,7 @@ internal class MouseAimDrawer : PreviewDrawer {
         val fx = w * 0.71f
         val half = h * 0.37f
         Ck.arrow(c, px + pr + 6f * Ck.d, py, fx - half - 8f * Ck.d, py, 0x66FFFFFF, 2f * Ck.d)
-        outputField(c, fx, py, half)
+        Xi.field(c, fx, py, half)
         if (after) {
             marker(c, fx + mx * half * 0.8f, py + my * half * 0.8f, h * 0.075f, aim = true, color = Ck.AMBER)
         } else {

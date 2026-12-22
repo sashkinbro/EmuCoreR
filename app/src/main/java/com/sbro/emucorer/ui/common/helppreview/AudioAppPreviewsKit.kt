@@ -49,7 +49,6 @@ internal object AudioAppKit {
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     val path = Path()
-    val path2 = Path()
     val clip = Path()
     val rect = RectF()
     val rect2 = RectF()
@@ -361,19 +360,6 @@ internal object AudioAppKit {
         path.close()
         fill.color = color
         c.drawPath(path, fill)
-    }
-
-    fun fastForward(c: Canvas, x: Float, y: Float, s: Float, color: Int) {
-        fill.color = color
-        for (k in 0 until 2) {
-            val ox = x - s * 0.36f + k * s * 0.36f
-            path.reset()
-            path.moveTo(ox, y - s * 0.3f)
-            path.lineTo(ox + s * 0.36f, y)
-            path.lineTo(ox, y + s * 0.3f)
-            path.close()
-            c.drawPath(path, fill)
-        }
     }
 
     /** A tray with an arrow: down into it for save, up out of it for load. */
@@ -767,12 +753,10 @@ internal object AudioAppKit {
         check(c, rx, by, bh * 0.6f, alpha(0xFF08201D.toInt(), appear))
         buttonY = by
         confirmX = rx
-        cancelX = lx
     }
 
     var buttonY = 0f
     var confirmX = 0f
-    var cancelX = 0f
 
     /** Draws a TV set on a stand centred at (cx, cy); sets [screen] to its picture area. */
     fun tv(c: Canvas, cx: Float, cy: Float, width: Float) {

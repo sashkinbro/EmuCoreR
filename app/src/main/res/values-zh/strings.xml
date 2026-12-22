@@ -192,7 +192,6 @@
     <string name="emulation_cheat_packs_hint">安装此游戏的金手指包，然后在下方启用你想要的金手指。</string>
     <string name="emulation_cheat_packs_import">导入 PNACH 文件</string>
     <string name="emulation_cheat_packs_installing">正在安装…</string>
-    <string name="emulation_cheat_packs_installed">已安装</string>
     <string name="emulation_cheat_packs_show">显示金手指包</string>
     <string name="emulation_cheat_packs_hide">隐藏金手指包</string>
     <string name="settings_disabled_short">停用</string>
@@ -248,7 +247,6 @@
     <string name="onboarding_page_2_subtitle">通过高端图形选项、可自定义的控制项和性能优化，体验您最喜爱的 PS1 游戏。</string>
     <string name="onboarding_page_3_title">您的游戏库</string>
     <string name="onboarding_page_3_subtitle">创建您的个人游戏库，拥有精美的封面、详细的信息，并能快速访问您的最爱。</string>
-    <string name="onboarding_page_4_title">准备游玩</string>
     <string name="onboarding_page_4_subtitle">添加 BIOS 文件并选择您的游戏文件夹以开始。</string>
     <string name="onboarding_title">准备开始游玩</string>
     <string name="onboarding_subtitle">添加 BIOS 文件并选择您的游戏文件夹。</string>
@@ -286,13 +284,6 @@
     <string name="catalog_empty_title">找不到符合的结果</string>
     <string name="catalog_empty_body">请尝试其他游戏名称或较短的搜索关键字。</string>
     <string name="formats_title">支援的格式</string>
-    <string name="formats_converter_unavailable">此版本不支持 ISO 转 CHD 功能。</string>
-    <string name="formats_converter_success_title">转换完成</string>
-    <string name="formats_converter_failed_title">转换失败</string>
-    <string name="formats_converter_invalid_iso_body">请选择一个 `.iso` 文件进行转换。</string>
-    <string name="formats_converter_failed_body">我们目前无法转换此镜像文件。请尝试其他 ISO 文件或稍后再试。</string>
-    <string name="formats_converter_save_success">CHD 文件已成功保存。</string>
-    <string name="formats_converter_save_failed">无法将转换后的 CHD 保存到选取的位置。</string>
 
     <string name="settings_edit_controls">编辑触摸版面</string>
     <string name="settings_edit_controls_action">编辑</string>
@@ -533,11 +524,8 @@
     <string name="home_game_menu_custom_cover">选择封面</string>
     <string name="home_game_menu_custom_cover_applied">已应用自定义封面。</string>
     <string name="home_game_menu_custom_cover_failed">无法应用自定义封面。</string>
-    <string name="home_shelf_games_counter">%1$d / %2$d</string>
     <string name="home_view_shelf">显示封面书架</string>
     <string name="home_exit_shelf">退出封面书架</string>
-    <string name="home_shelf_enable_3d_title">在轮播中使用 3D 封面</string>
-    <string name="home_shelf_enable_3d_action">启用</string>
     <string name="settings_language_italian">意大利语</string>
     <string name="settings_language_hindi">印地语</string>
     <string name="settings_language_native_italian">Italiano</string>
@@ -691,10 +679,6 @@
     <string name="settings_about_app_source_desc">打开 EmuCoreR 的 GitHub 代码库以查看应用和项目源码。</string>
     <string name="settings_about_app_source_link">在 GitHub 上打开 EmuCoreR</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">模拟内核</string>
-    <string name="settings_about_core_source_desc">ECR（衍生自 SwanStation 的 EmuCoreR PlayStation 模拟器核心）。</string>
-    <string name="settings_about_core_source_link">在 GitHub 上查看内核原代码</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_touch_haptics_strength">触摸震动强度</string>
     <string name="settings_touch_haptics_test">测试触摸震动</string>
     <string name="settings_touch_haptics_test_desc">使用当前的触摸震动强度播放短促的震动。</string>
@@ -933,7 +917,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">触屏左摇杆灵敏度</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">调整屏幕拖动距离对虚拟左摇杆的驱动强度。不会改变可见左摇杆的灵敏度。</string>
     <string name="shell_cheat_manager">作弊管理器</string>
-    <string name="content_select_game">从游戏库中选择游戏</string>
     <string name="content_library_empty">游戏库中没有找到兼容的游戏。</string>
     <string name="content_serial_unknown">序列号未知</string>
     <string name="content_catalog_loading">正在加载在线目录…</string>
@@ -980,9 +963,6 @@
     <string name="cheat_manager_import_failed">所选文件中没有受支持的作弊码。</string>
     <string name="cheat_manager_download_success">作弊码已安装。请在下方选择要启用的项目。</string>
     <string name="cheat_manager_download_failed">无法下载作弊文件，或文件中没有受支持的 PNACH 代码块。</string>
-    <string name="cheat_catalog_install_failed">无法安装所选的金手指包。</string>
-    <string name="cheat_catalog_install_success">金手指已安装。请在下方启用需要的项目。</string>
-    <string name="cheat_catalog_pack_meta">金手指代码块：%1$d • %2$s</string>
     <string name="cheat_catalog_no_packs">该游戏暂无金手指包。添加到 EmuCoreR 目录的金手指包会自动显示在这里。</string>
     <string name="cheat_catalog_description">从 EmuCoreR 目录为所选游戏下载经过验证的金手指包。已安装的金手指包会与该游戏已保存的金手指合并。</string>
     <string name="cheat_catalog_title">在线金手指</string>
@@ -1008,7 +988,6 @@
     <string name="cheat_manager_category_stats">统计与记录</string>
     <string name="cheat_manager_category_hotkeys">按键组合</string>
     <string name="cheat_manager_category_other">其他</string>
-    <string name="content_select_game_named">已选游戏：%1$s</string>
     <string name="settings_theme_manager">主题管理器</string>
     <string name="settings_theme_manager_desc">创建并预览完整的自定义界面主题</string>
     <string name="theme_manager_title">主题管理器</string>
@@ -1242,7 +1221,6 @@
     <string name="hub_image_save_failed">无法保存图片。</string>
     <string name="hub_source_count">%1$d 个来源</string>
     <string name="hub_image_counter">第 %1$d 张，共 %2$d 张</string>
-    <string name="hub_sort_and_filter">排序和筛选</string>
     <string name="hub_sort_by">排序方式</string>
     <string name="hub_filter_by">筛选方式</string>
     <string name="hub_featured_only">仅显示精选</string>
@@ -2355,14 +2333,10 @@
     <string name="settings_customization_menu_sound_desc">在游戏内菜单中播放音效</string>
     <string name="settings_customization_menu_sound_help">在运行中的游戏上方打开、关闭和使用菜单时播放音效。</string>
     <string name="settings_customization_sound_file">音频文件</string>
-    <string name="settings_customization_sound_default">内置默认音效</string>
     <string name="settings_customization_sound_file_help">选择你自己的音频文件。副本会私密保存在应用内，因此即使原文件被移动或删除，重启后仍可继续使用。短音效应小于 5 秒且小于 2 MB。</string>
-    <string name="settings_customization_sound_use_default">使用默认音效</string>
-    <string name="settings_customization_sound_use_default_desc">移除自定义音频文件</string>
     <string name="settings_customization_sound_volume">音量</string>
     <string name="settings_customization_sound_applied">已应用自定义音效</string>
     <string name="settings_customization_sound_failed">无法使用此音频文件</string>
-    <string name="settings_customization_sound_removed">已恢复默认音效</string>
     <string name="settings_customization_sound_custom_unnamed">自定义音效</string>
     <string name="ui_sound_preset_default">默认</string>
     <string name="ui_sound_preset_classic">经典</string>
@@ -2510,9 +2484,7 @@
     <string name="hub_mode_discover">发现</string>
     <string name="hub_see_all">查看全部</string>
     <string name="hub_new_in_store">商店新品</string>
-    <string name="projects_subtitle">来自 EmuCore 家族的更多模拟器和应用。</string>
     <string name="store_title">商店</string>
-    <string name="store_subtitle">主题、壁纸、音效和控制</string>
     <string name="store_tab_themes">主题</string>
     <string name="store_tab_wallpapers">壁纸</string>
     <string name="store_tab_sounds">音效</string>
@@ -2537,8 +2509,6 @@
     <string name="store_preview_stop">停止</string>
     <string name="store_msg_preview_failed">预览失败。请检查网络连接。</string>
     <string name="store_font_sample">敏捷的棕色狐狸跳过了懒惰的狗。 0123456789</string>
-    <string name="store_search">搜索商店</string>
-    <string name="store_search_hint">名称或标签</string>
     <string name="store_featured">精选</string>
     <string name="store_sort">排序</string>
     <string name="store_shelf_for_games">适合你的游戏</string>
@@ -2757,7 +2727,6 @@
     <string name="detail_comments_rating_5">非常棒</string>
     <string name="detail_comments_error">评论暂时不可用。</string>
     <string name="detail_comments_load_more">再加载 3 条</string>
-    <string name="detail_comments_loading">正在加载评论…</string>
     <string name="emulation_help_auto_save">游玩时每隔一段时间将目前游戏状态存入自动存档栏位。这能在长时间游玩中保护进度，但每次存档都会写入保存空间，较慢的设备可能出现短暂卡顿。若无法经常手动存档可打开；若使用一般存档状态则保持关闭。</string>
     <string name="emulation_help_auto_save_interval">设置自动存档的运行间隔（分钟，1–999）。间隔越短越能保护进度，但写入保存空间越频繁，可能造成短暂卡顿；间隔越长对设备与电池越友善，但应用程序突然关闭时可能损失更多进度。</string>
     <string name="settings_gamepad_external_player_one">优先将外接手柄设为玩家 1</string>

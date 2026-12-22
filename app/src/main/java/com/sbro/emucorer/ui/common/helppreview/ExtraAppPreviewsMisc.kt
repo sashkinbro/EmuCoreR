@@ -19,7 +19,6 @@ import com.sbro.emucorer.ui.common.helppreview.AudioAppKit.line
 import com.sbro.emucorer.ui.common.helppreview.AudioAppKit.path
 import com.sbro.emucorer.ui.common.helppreview.AudioAppKit.rr
 import com.sbro.emucorer.ui.common.helppreview.AudioAppKit.smooth
-import kotlin.math.min
 
 private fun xmBegin(c: Canvas, w: Float, h: Float, d: Float) {
     Ck.begin(c, w, h, d, panel = true)

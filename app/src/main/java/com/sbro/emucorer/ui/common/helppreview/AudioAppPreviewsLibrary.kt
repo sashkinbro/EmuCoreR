@@ -585,22 +585,8 @@ private val aaCoverStyle = PreviewDrawer { c, w, h, t, after, _, d ->
     }
 }
 
-/** An arcade aaCabinet tile: marquee, screen and control deck. */
-private fun aaCabinet(c: Canvas, l: Float, t: Float, r: Float, b: Float, i: Int, a: Float) {
-    val w = r - l
-    val h = b - t
-    val col = AudioAppKit.coverColor(i)
-    rr(c, l, t, r, b, w * 0.1f, alpha(mix(col, BLACK, 0.55f), a))
-    rr(c, l + w * 0.08f, t + h * 0.05f, r - w * 0.08f, t + h * 0.2f, w * 0.05f, alpha(col, a))
-    rr(c, l + w * 0.14f, t + h * 0.26f, r - w * 0.14f, t + h * 0.6f, w * 0.05f, alpha(0xFF0A1018.toInt(), a))
-    dot(c, l + w * 0.5f, t + h * 0.43f, w * 0.12f, alpha(mix(col, WHITE, 0.4f), a))
-    rr(c, l + w * 0.04f, t + h * 0.66f, r - w * 0.04f, t + h * 0.76f, w * 0.04f, alpha(mix(col, WHITE, 0.15f), a))
-    dot(c, l + w * 0.3f, t + h * 0.71f, w * 0.05f, alpha(RED, a))
-    dot(c, l + w * 0.6f, t + h * 0.71f, w * 0.04f, alpha(AMBER, a))
-}
-
 /** Cover source: covers stream in from the built-in source, or from the user's own server. */
-private fun aaCoverSourceDrawer(arcade: Boolean) = PreviewDrawer { c, w, h, t, after, _, d ->
+private val aaCoverSource = PreviewDrawer { c, w, h, t, after, _, d ->
     AudioAppKit.backdrop(c, w, h, d)
     val p = frac(t / 5f)
     val sx = w * 0.15f
@@ -618,7 +604,7 @@ private fun aaCoverSourceDrawer(arcade: Boolean) = PreviewDrawer { c, w, h, t, a
     val cols = 4
     val gx = w * 0.33f
     val tw = w * 0.13f
-    val th = if (arcade) tw * 1.5f else tw * 1.38f
+    val th = tw * 1.38f
     for (i in 0 until 8) {
         val col = i % cols
         val row = i / cols
@@ -635,8 +621,7 @@ private fun aaCoverSourceDrawer(arcade: Boolean) = PreviewDrawer { c, w, h, t, a
             dot(c, x, y, h * 0.014f, WHITE)
         }
         if (arrived > 0f) {
-            if (arcade) aaCabinet(c, l, top, l + tw, top + th, i * 3 + 1, arrived)
-            else AudioAppKit.cover(c, l, top, l + tw, top + th, i * 2 + 1, tw * 0.1f, 1f - arrived)
+            AudioAppKit.cover(c, l, top, l + tw, top + th, i * 2 + 1, tw * 0.1f, 1f - arrived)
         }
     }
 }
@@ -671,18 +656,6 @@ private val aaPerGameCards = PreviewDrawer { c, w, h, t, after, _, d ->
         glow(c, ownX, cardY, h * 0.18f, AMBER, 0.7f)
         AudioAppKit.memoryCard(c, ownX, cardY, h * 0.24f, 0xFFB07A28.toInt())
     }
-}
-
-private fun aaSparkle(c: Canvas, x: Float, y: Float, s: Float, color: Int, t: Float) {
-    glow(c, x, y, s * 0.9f, color, 0.8f + 0.3f * sin(t * 3f))
-    path.reset()
-    path.moveTo(x, y - s * 0.5f)
-    path.quadTo(x, y, x + s * 0.5f, y)
-    path.quadTo(x, y, x, y + s * 0.5f)
-    path.quadTo(x, y, x - s * 0.5f, y)
-    path.quadTo(x, y, x, y - s * 0.5f)
-    fill.color = color
-    c.drawPath(path, fill)
 }
 
 /** TV interface: a touch layout on the phone, or the big-screen TV layout driven by a moving focus. */
@@ -743,7 +716,7 @@ private fun aaChain(c: Canvas, x: Float, y: Float, s: Float, color: Int) {
 private val aaACCENTS = intArrayOf(TEAL, AMBER, ORANGE, BLUE, GREEN)
 
 /** A public profile card: avatar with an accent frame, badge, name bars, highlight bars and showcase. */
-private fun aaProfileCard(c: Canvas, w: Float, h: Float, t: Float, accent: Int, showcase: Int, showcaseK: Float) {
+private fun aaProfileCard(c: Canvas, w: Float, h: Float, accent: Int, showcase: Int, showcaseK: Float) {
     rr(c, w * 0.1f, h * 0.08f, w * 0.9f, h * 0.92f, h * 0.07f, 0xEE141C27.toInt())
     rr(c, w * 0.1f, h * 0.08f, w * 0.9f, h * 0.28f, h * 0.07f, alpha(accent, 0.22f))
     val ax = w * 0.22f
@@ -791,7 +764,7 @@ private val aaProAccent = PreviewDrawer { c, w, h, t, after, _, d ->
     } else MUTED
     c.save()
     c.translate(-w * 0.06f, 0f)
-    aaProfileCard(c, w, h, t, accent, 3, 1f)
+    aaProfileCard(c, w, h, accent, 3, 1f)
     c.restore()
     if (after) {
         val idx = (t / 1.8f + 0.15f).toInt() % aaACCENTS.size
@@ -807,7 +780,7 @@ private val aaProAccent = PreviewDrawer { c, w, h, t, after, _, d ->
 /** Pro games: the chosen games appear in the public profile showcase. */
 private val aaProGames = PreviewDrawer { c, w, h, t, after, _, d ->
     AudioAppKit.backdrop(c, w, h, d)
-    aaProfileCard(c, w, h, t, TEAL, if (after) 3 else 0, smooth(0.05f, 0.5f, frac(t / 5f)) * (1f - smooth(0.92f, 1f, frac(t / 5f))))
+    aaProfileCard(c, w, h, TEAL, if (after) 3 else 0, smooth(0.05f, 0.5f, frac(t / 5f)) * (1f - smooth(0.92f, 1f, frac(t / 5f))))
 }
 
 internal val audioAppLibraryEntries: List<Pair<Int, CustomPreview>> by lazy {
@@ -823,7 +796,7 @@ internal val audioAppLibraryEntries: List<Pair<Int, CustomPreview>> by lazy {
             aaCoverStyle, layout = PreviewLayout.SideBySide,
             labels = R.string.settings_cover_art_style_flat to R.string.settings_cover_art_style_3d
         ),
-        R.string.settings_help_cover_download_url to CustomPreview(aaCoverSourceDrawer(arcade = false), labels = coverSource),
+        R.string.settings_help_cover_download_url to CustomPreview(aaCoverSource, labels = coverSource),
         R.string.settings_help_per_game_memory_cards to CustomPreview(aaPerGameCards, labels = R.string.settings_use_global to R.string.per_game_memory_card_create),
         R.string.settings_help_tv_interface to CustomPreview(
             aaTvInterface, layout = PreviewLayout.SideBySide,

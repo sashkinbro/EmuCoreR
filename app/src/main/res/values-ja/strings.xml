@@ -23,9 +23,6 @@
     <string name="home_search">ゲームを検索</string>
     <string name="home_game_count">合計ゲーム数: %d</string>
     <string name="home_recent_title">最近開いたゲーム</string>
-    <string name="home_shelf_games_counter">%1$d / %2$d</string>
-    <string name="home_shelf_enable_3d_title">カルーセルで3Dカバーを使用</string>
-    <string name="home_shelf_enable_3d_action">有効にする</string>
     <string name="home_choose_bios">BIOSを選択</string>
     <string name="home_sort_title_asc">タイトル昇順 (A-Z)</string>
     <string name="home_sort_title_desc">タイトル降順 (Z-A)</string>
@@ -352,7 +349,6 @@
     <string name="emulation_cheat_packs_hint">このゲーム用のパックをインストールし、下で使いたいチートを有効にしてください。</string>
     <string name="emulation_cheat_packs_import">PNACHファイルをインポート</string>
     <string name="emulation_cheat_packs_installing">インストール中…</string>
-    <string name="emulation_cheat_packs_installed">インストール済み</string>
     <string name="emulation_cheat_packs_show">チートパックを表示</string>
     <string name="emulation_cheat_packs_hide">チートパックを非表示</string>
     <string name="settings_disabled_short">無効</string>
@@ -415,7 +411,6 @@
     <string name="onboarding_page_2_subtitle">高度なグラフィックスオプション、カスタマイズ可能なコントロール、およびパフォーマンスの最適化により、お気に入りのPS1ゲームを体験してください。</string>
     <string name="onboarding_page_3_title">あなたのゲームライブラリ</string>
     <string name="onboarding_page_3_subtitle">美しいカバー、詳細な情報、お気に入りへの素早いアクセスを備えた個人的なゲームライブラリを構築します。</string>
-    <string name="onboarding_page_4_title">プレイの準備</string>
     <string name="onboarding_page_4_subtitle">開始するには、BIOSファイルを追加し、ゲームフォルダを選択してください。</string>
     <string name="onboarding_title">プレイの準備をしましょう</string>
     <string name="onboarding_subtitle">BIOSファイルを追加し、ゲームフォルダを選択し、すべてのファイルへのアクセスを許可します。</string>
@@ -454,13 +449,6 @@
     <string name="catalog_empty_title">一致する結果が見つかりません</string>
     <string name="catalog_empty_body">別のゲーム名を試すか、検索語句を短くしてください。</string>
     <string name="formats_title">対応フォーマット</string>
-    <string name="formats_converter_unavailable">このビルドではISOからCHDへの変換は利用できません。</string>
-    <string name="formats_converter_success_title">変換完了</string>
-    <string name="formats_converter_failed_title">変換失敗</string>
-    <string name="formats_converter_invalid_iso_body">変換する `.iso` ファイルを選択してください。</string>
-    <string name="formats_converter_failed_body">現在、このイメージを変換できませんでした。別のISOを試すか、しばらくしてからもう一度お試しください。</string>
-    <string name="formats_converter_save_success">CHDファイルが正常に保存されました。</string>
-    <string name="formats_converter_save_failed">変換されたCHDを選択した場所に保存できませんでした。</string>
 
     <string name="settings_edit_controls">タッチレイアウトを編集</string>
     <string name="settings_edit_controls_action">編集</string>
@@ -689,10 +677,6 @@
     <string name="settings_about_app_source_desc">アプリとプロジェクトのソースについては、EmuCoreRのGitHubリポジトリを開いてください。</string>
     <string name="settings_about_app_source_link">GitHubでEmuCoreRを開く</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">エミュレーションコア</string>
-    <string name="settings_about_core_source_desc">ECR（SwanStationから派生したEmuCoreRのPlayStationエミュレーターコア）。</string>
-    <string name="settings_about_core_source_link">GitHubでコアのソースを表示</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_touch_haptics_strength">タッチハプティクスの強度</string>
     <string name="settings_touch_haptics_test">タッチハプティクスをテスト</string>
     <string name="settings_touch_haptics_test_desc">現在のタッチハプティクスの強度を使用して短い振動を再生します。</string>
@@ -931,7 +915,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">タッチスクリーン左スティック感度</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">画面のドラッグ距離が仮想左スティックをどれだけ強く操作するかを調整します。表示される左スティックの感度は変わりません。</string>
     <string name="shell_cheat_manager">チートマネージャー</string>
-    <string name="content_select_game">ライブラリからゲームを選択</string>
     <string name="content_library_empty">ライブラリに対応ゲームがありません。</string>
     <string name="content_serial_unknown">シリアル不明</string>
     <string name="content_catalog_loading">オンラインカタログを読み込み中…</string>
@@ -978,9 +961,6 @@
     <string name="cheat_manager_import_failed">選択したファイルに対応するチートコードが含まれていません。</string>
     <string name="cheat_manager_download_success">チートをインストールしました。下で有効にする項目を選択してください。</string>
     <string name="cheat_manager_download_failed">チートファイルを取得できないか、対応 PNACH ブロックが含まれていません。</string>
-    <string name="cheat_catalog_install_failed">選択したチートパックをインストールできませんでした。</string>
-    <string name="cheat_catalog_install_success">チートをインストールしました。下で有効にするものを選んでください。</string>
-    <string name="cheat_catalog_pack_meta">%1$d 個のチートブロック • %2$s</string>
     <string name="cheat_catalog_no_packs">このゲームで利用できるチートパックはまだありません。EmuCoreR カタログに追加されたパックはここに自動的に表示されます。</string>
     <string name="cheat_catalog_description">EmuCoreR カタログから、選択したゲームの検証済みチートパックをダウンロードします。インストール済みのパックは、このゲームに保存されているチートと統合されます。</string>
     <string name="cheat_catalog_title">オンラインチート</string>
@@ -1006,7 +986,6 @@
     <string name="cheat_manager_category_stats">統計と記録</string>
     <string name="cheat_manager_category_hotkeys">ボタンの組み合わせ</string>
     <string name="cheat_manager_category_other">その他</string>
-    <string name="content_select_game_named">選択中のゲーム：%1$s</string>
     <string name="settings_theme_manager">テーママネージャー</string>
     <string name="settings_theme_manager_desc">完全なカスタムインターフェーステーマを作成およびプレビューします</string>
     <string name="theme_manager_title">テーママネージャー</string>
@@ -1240,7 +1219,6 @@
     <string name="hub_image_save_failed">画像を保存できませんでした。</string>
     <string name="hub_source_count">%1$d 個のソース</string>
     <string name="hub_image_counter">%2$d 件中 %1$d 件目</string>
-    <string name="hub_sort_and_filter">並べ替えとフィルター</string>
     <string name="hub_sort_by">並べ替え</string>
     <string name="hub_filter_by">フィルター</string>
     <string name="hub_featured_only">おすすめのみ</string>
@@ -2353,14 +2331,10 @@
     <string name="settings_customization_menu_sound_desc">ゲーム中メニューで効果音を再生します</string>
     <string name="settings_customization_menu_sound_help">実行中のゲームの上に表示されるメニューを開く、閉じる、操作するときに効果音を再生します。</string>
     <string name="settings_customization_sound_file">サウンドファイル</string>
-    <string name="settings_customization_sound_default">内蔵のデフォルト音</string>
     <string name="settings_customization_sound_file_help">お好みの音声ファイルを選択します。コピーがアプリ内に非公開で保存されるため、元のファイルが移動・削除されても再起動後に使い続けられます。短い効果音は5秒以内、2MB以下にしてください。</string>
-    <string name="settings_customization_sound_use_default">デフォルト音を使用</string>
-    <string name="settings_customization_sound_use_default_desc">カスタム音声ファイルを削除します</string>
     <string name="settings_customization_sound_volume">音量</string>
     <string name="settings_customization_sound_applied">カスタムサウンドを適用しました</string>
     <string name="settings_customization_sound_failed">この音声ファイルは使用できませんでした</string>
-    <string name="settings_customization_sound_removed">デフォルト音に戻しました</string>
     <string name="settings_customization_sound_custom_unnamed">カスタムサウンド</string>
     <string name="ui_sound_preset_default">デフォルト</string>
     <string name="ui_sound_preset_classic">クラシック</string>
@@ -2508,9 +2482,7 @@
     <string name="hub_mode_discover">見つける</string>
     <string name="hub_see_all">すべて表示</string>
     <string name="hub_new_in_store">ストアの新着</string>
-    <string name="projects_subtitle">EmuCoreファミリーのエミュレーターとアプリをご紹介します。</string>
     <string name="store_title">ストア</string>
-    <string name="store_subtitle">テーマ、壁紙、サウンド、コントロール</string>
     <string name="store_tab_themes">テーマ</string>
     <string name="store_tab_wallpapers">壁紙</string>
     <string name="store_tab_sounds">サウンド</string>
@@ -2535,8 +2507,6 @@
     <string name="store_preview_stop">停止</string>
     <string name="store_msg_preview_failed">プレビューに失敗しました。接続を確認してください。</string>
     <string name="store_font_sample">いろはにほへと ちりぬるを わかよたれそ つねならむ 0123456789</string>
-    <string name="store_search">ストアを検索</string>
-    <string name="store_search_hint">名前またはタグ</string>
     <string name="store_featured">おすすめ</string>
     <string name="store_sort">並べ替え</string>
     <string name="store_shelf_for_games">あなたのゲーム向け</string>
@@ -2755,7 +2725,6 @@
     <string name="detail_comments_rating_5">最高</string>
     <string name="detail_comments_error">コメントは一時的に利用できません。</string>
     <string name="detail_comments_load_more">さらに3件読み込む</string>
-    <string name="detail_comments_loading">コメントを読み込み中…</string>
     <string name="emulation_help_auto_save">プレイ中に一定間隔で現在のゲーム状態を自動セーブスロットに保存します。長時間のプレイで進行を守れますが、保存のたびにストレージへ書き込むため、低速な端末では一瞬引っかかることがあります。こまめに手動保存できないときに有効にし、通常のセーブステートを使う場合はオフのままにしてください。</string>
     <string name="emulation_help_auto_save_interval">自動セーブを実行する間隔を分単位で設定します（1〜999）。短いほど進行を細かく守れますが、ストレージへの書き込みが増え、小さな引っかかりが起きることがあります。長いほど端末とバッテリーに優しい一方、アプリが突然終了すると失う進行が大きくなります。</string>
     <string name="settings_gamepad_external_player_one">プレイヤー1に外部コントローラーを優先</string>

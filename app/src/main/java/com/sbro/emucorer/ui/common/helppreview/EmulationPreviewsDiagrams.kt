@@ -16,7 +16,6 @@ import kotlin.math.sqrt
 
 // Side-by-side diagrams: each picture is a whole little machine, so before and after are drawn in full.
 
-private val tokX = FloatArray(3)
 private val route = FloatArray(12)
 private val segLen = FloatArray(5)
 private val point = FloatArray(2)

@@ -2,7 +2,6 @@ package com.sbro.emucorer.ui.common.helppreview
 
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Shader
 import com.sbro.emucorer.ui.common.helppreview.GfxKit.AMBER
 import com.sbro.emucorer.ui.common.helppreview.GfxKit.GREEN
 import com.sbro.emucorer.ui.common.helppreview.GfxKit.PLAIN
@@ -64,7 +63,7 @@ private fun drawCrtPreset(c: Canvas, scene: MiniScene, w: Float, h: Float, t: Fl
 }
 
 /** A handheld LCD preset: chunky pixels with a visible pixel grid and a cool, flat tint. */
-private fun drawLcdPreset(c: Canvas, scene: MiniScene, w: Float, h: Float, t: Float, d: Float) {
+private fun drawLcdPreset(c: Canvas, scene: MiniScene, w: Float, h: Float, t: Float) {
     GfxKit.nearest.colorFilter = lcdTint
     GfxShots.small.draw(c, scene, w, h, t, PLAIN, GfxKit.nearest)
     GfxKit.nearest.colorFilter = null
@@ -132,7 +131,7 @@ internal val gfxRetroArch = PreviewDrawer { c, w, h, t, after, scene, d ->
 
 private fun drawPreset(c: Canvas, scene: MiniScene, w: Float, h: Float, t: Float, d: Float, idx: Int) = when (idx) {
     0 -> drawCrtPreset(c, scene, w, h, t, d)
-    1 -> drawLcdPreset(c, scene, w, h, t, d)
+    1 -> drawLcdPreset(c, scene, w, h, t)
     else -> drawVhsPreset(c, scene, w, h, t, d)
 }
 
@@ -224,7 +223,6 @@ private fun drawPresetGlyph(c: Canvas, i: Int, x: Float, y: Float, s: Float, d: 
     }
 }
 
-private val washed = GfxKit.combined(GfxKit.contrast(0.8f, 12f), GfxKit.saturation(0.65f))
 /**
  * Display crop: the source has unstable garbage lines along its edges; cropping trims them and the clean
  * picture is scaled to fill (crop marks show the trimmed border).

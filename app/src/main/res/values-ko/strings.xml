@@ -23,9 +23,6 @@
     <string name="home_search">게임 검색</string>
     <string name="home_game_count">총 게임 수: %d</string>
     <string name="home_recent_title">최근 실행함</string>
-    <string name="home_shelf_games_counter">%2$d개 중 %1$d개</string>
-    <string name="home_shelf_enable_3d_title">캐러셀에서 3D 커버 사용</string>
-    <string name="home_shelf_enable_3d_action">활성화</string>
     <string name="home_choose_bios">BIOS 선택</string>
     <string name="home_sort_title_asc">제목순 (A-Z)</string>
     <string name="home_sort_title_desc">제목순 (Z-A)</string>
@@ -352,7 +349,6 @@
     <string name="emulation_cheat_packs_hint">이 게임용 팩을 설치한 다음 아래에서 원하는 치트를 활성화하세요.</string>
     <string name="emulation_cheat_packs_import">PNACH 파일 가져오기</string>
     <string name="emulation_cheat_packs_installing">설치 중…</string>
-    <string name="emulation_cheat_packs_installed">설치됨</string>
     <string name="emulation_cheat_packs_show">치트 팩 표시</string>
     <string name="emulation_cheat_packs_hide">치트 팩 숨기기</string>
     <string name="settings_disabled_short">비활성화됨</string>
@@ -415,7 +411,6 @@
     <string name="onboarding_page_2_subtitle">고급 그래픽 옵션, 사용자 지정 가능한 컨트롤, 성능 최적화로 좋아하는 PS1 게임을 경험하세요.</string>
     <string name="onboarding_page_3_title">나만의 게임 라이브러리</string>
     <string name="onboarding_page_3_subtitle">아름다운 커버, 상세 정보 및 즐겨찾기 빠른 액세스로 개인 게임 라이브러리를 구축하세요.</string>
-    <string name="onboarding_page_4_title">플레이 준비 완료</string>
     <string name="onboarding_page_4_subtitle">시작하려면 BIOS 파일을 추가하고 게임 폴더를 선택하세요.</string>
     <string name="onboarding_title">플레이할 준비를 하세요</string>
     <string name="onboarding_subtitle">BIOS 파일을 추가하고, 게임 폴더를 선택하고, 전체 파일 액세스 권한을 부여하세요.</string>
@@ -454,13 +449,6 @@
     <string name="catalog_empty_title">일치하는 항목을 찾을 수 없음</string>
     <string name="catalog_empty_body">다른 게임 이름이나 더 짧은 검색어를 시도해 보세요.</string>
     <string name="formats_title">지원되는 형식</string>
-    <string name="formats_converter_unavailable">이 빌드에서는 ISO를 CHD로 변환하는 기능을 사용할 수 없습니다.</string>
-    <string name="formats_converter_success_title">변환 완료</string>
-    <string name="formats_converter_failed_title">변환 실패</string>
-    <string name="formats_converter_invalid_iso_body">변환할 `.iso` 파일을 선택해 주세요.</string>
-    <string name="formats_converter_failed_body">지금은 이 이미지를 변환할 수 없습니다. 다른 ISO를 시도하거나 잠시 후 다시 시도해 보세요.</string>
-    <string name="formats_converter_save_success">CHD 파일이 성공적으로 저장되었습니다.</string>
-    <string name="formats_converter_save_failed">변환된 CHD를 선택한 위치에 저장할 수 없습니다.</string>
 
     <string name="settings_edit_controls">터치 레이아웃 편집</string>
     <string name="settings_edit_controls_action">편집</string>
@@ -689,10 +677,6 @@
     <string name="settings_about_app_source_desc">앱 및 프로젝트 소스에 대한 EmuCoreR GitHub 저장소를 엽니다.</string>
     <string name="settings_about_app_source_link">GitHub에서 EmuCoreR 열기</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">에뮬레이션 코어</string>
-    <string name="settings_about_core_source_desc">ECR(SwanStation에서 파생된 EmuCoreR PlayStation 에뮬레이터 코어).</string>
-    <string name="settings_about_core_source_link">GitHub에서 코어 소스 보기</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_touch_haptics_strength">터치 햅틱 강도</string>
     <string name="settings_touch_haptics_test">터치 햅틱 테스트</string>
     <string name="settings_touch_haptics_test_desc">현재 터치 햅틱 강도를 사용하여 짧은 진동을 재생합니다.</string>
@@ -931,7 +915,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">터치스크린 왼쪽 스틱 감도</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">화면의 드래그 거리가 가상 왼쪽 스틱을 얼마나 강하게 조작하는지 조정합니다. 보이는 왼쪽 스틱의 감도는 바뀌지 않습니다.</string>
     <string name="shell_cheat_manager">치트 관리자</string>
-    <string name="content_select_game">라이브러리에서 게임 선택</string>
     <string name="content_library_empty">라이브러리에 호환 게임이 없습니다.</string>
     <string name="content_serial_unknown">시리얼 알 수 없음</string>
     <string name="content_catalog_loading">온라인 카탈로그 불러오는 중…</string>
@@ -978,9 +961,6 @@
     <string name="cheat_manager_import_failed">선택한 파일에 지원되는 치트 코드가 없습니다.</string>
     <string name="cheat_manager_download_success">치트를 설치했습니다. 아래에서 활성화할 항목을 선택하세요.</string>
     <string name="cheat_manager_download_failed">치트 파일을 받지 못했거나 지원되는 PNACH 블록이 없습니다.</string>
-    <string name="cheat_catalog_install_failed">선택한 치트 팩을 설치할 수 없습니다.</string>
-    <string name="cheat_catalog_install_success">치트를 설치했습니다. 아래에서 원하는 치트를 활성화하세요.</string>
-    <string name="cheat_catalog_pack_meta">치트 블록 %1$d개 • %2$s</string>
     <string name="cheat_catalog_no_packs">이 게임에 사용할 수 있는 치트 팩이 아직 없습니다. EmuCoreR 카탈로그에 추가된 팩은 여기에 자동으로 표시됩니다.</string>
     <string name="cheat_catalog_description">EmuCoreR 카탈로그에서 선택한 게임의 검증된 치트 팩을 다운로드하세요. 설치된 팩은 이 게임에 이미 저장된 치트와 병합됩니다.</string>
     <string name="cheat_catalog_title">온라인 치트</string>
@@ -1006,7 +986,6 @@
     <string name="cheat_manager_category_stats">통계 및 기록</string>
     <string name="cheat_manager_category_hotkeys">버튼 조합</string>
     <string name="cheat_manager_category_other">기타</string>
-    <string name="content_select_game_named">선택한 게임: %1$s</string>
     <string name="settings_theme_manager">테마 관리자</string>
     <string name="settings_theme_manager_desc">완벽한 사용자 지정 인터페이스 테마 생성 및 미리보기</string>
     <string name="theme_manager_title">테마 관리자</string>
@@ -1240,7 +1219,6 @@
     <string name="hub_image_save_failed">이미지를 저장할 수 없습니다.</string>
     <string name="hub_source_count">출처 %1$d개</string>
     <string name="hub_image_counter">%2$d개 중 %1$d개</string>
-    <string name="hub_sort_and_filter">정렬 및 필터</string>
     <string name="hub_sort_by">정렬 기준</string>
     <string name="hub_filter_by">필터 기준</string>
     <string name="hub_featured_only">추천 항목만</string>
@@ -2353,14 +2331,10 @@
     <string name="settings_customization_menu_sound_desc">게임 중 메뉴에서 소리 재생</string>
     <string name="settings_customization_menu_sound_help">실행 중인 게임 위에 표시되는 메뉴를 열고, 닫고, 사용할 때 소리를 재생합니다.</string>
     <string name="settings_customization_sound_file">사운드 파일</string>
-    <string name="settings_customization_sound_default">내장 기본 사운드</string>
     <string name="settings_customization_sound_file_help">원하는 오디오 파일을 선택하세요. 사본이 앱 내부에 비공개로 저장되므로 원본이 이동되거나 삭제되어도 재시작 후에 계속 작동합니다. 짧은 효과음은 5초 이하, 2MB 이하여야 합니다.</string>
-    <string name="settings_customization_sound_use_default">기본 사운드 사용</string>
-    <string name="settings_customization_sound_use_default_desc">사용자 지정 오디오 파일 제거</string>
     <string name="settings_customization_sound_volume">볼륨</string>
     <string name="settings_customization_sound_applied">사용자 지정 사운드가 적용되었습니다</string>
     <string name="settings_customization_sound_failed">이 오디오 파일을 사용할 수 없습니다</string>
-    <string name="settings_customization_sound_removed">기본 사운드로 복원되었습니다</string>
     <string name="settings_customization_sound_custom_unnamed">사용자 지정 사운드</string>
     <string name="ui_sound_preset_default">기본</string>
     <string name="ui_sound_preset_classic">클래식</string>
@@ -2508,9 +2482,7 @@
     <string name="hub_mode_discover">둘러보기</string>
     <string name="hub_see_all">모두 보기</string>
     <string name="hub_new_in_store">스토어 신규</string>
-    <string name="projects_subtitle">EmuCore 패밀리의 다른 에뮬레이터와 앱을 만나 보세요.</string>
     <string name="store_title">스토어</string>
-    <string name="store_subtitle">테마, 배경화면, 사운드, 컨트롤</string>
     <string name="store_tab_themes">테마</string>
     <string name="store_tab_wallpapers">배경화면</string>
     <string name="store_tab_sounds">사운드</string>
@@ -2535,8 +2507,6 @@
     <string name="store_preview_stop">정지</string>
     <string name="store_msg_preview_failed">미리듣기에 실패했습니다. 연결을 확인하세요.</string>
     <string name="store_font_sample">다람쥐 헌 쳇바퀴에 타고파 0123456789</string>
-    <string name="store_search">스토어 검색</string>
-    <string name="store_search_hint">이름 또는 태그</string>
     <string name="store_featured">추천</string>
     <string name="store_sort">정렬</string>
     <string name="store_shelf_for_games">내 게임에 어울리는</string>
@@ -2755,7 +2725,6 @@
     <string name="detail_comments_rating_5">최고예요</string>
     <string name="detail_comments_error">댓글을 일시적으로 사용할 수 없습니다.</string>
     <string name="detail_comments_load_more">3개 더 보기</string>
-    <string name="detail_comments_loading">댓글 불러오는 중…</string>
     <string name="emulation_help_auto_save">플레이 중 일정 간격으로 현재 게임 상태를 자동 저장 슬롯에 저장합니다. 긴 세션에서 진행을 보호하지만 저장할 때마다 저장소에 기록되어 느린 기기에서는 잠깐 끊길 수 있습니다. 자주 수동 저장을 할 수 없을 때 켜고, 일반 저장 상태를 사용한다면 꺼 두세요.</string>
     <string name="emulation_help_auto_save_interval">자동 저장이 실행되는 간격을 분 단위로 설정합니다(1–999). 짧을수록 진행을 더 자주 보호하지만 저장소 쓰기가 늘어나 작은 끊김이 생길 수 있습니다. 길수록 기기와 배터리에 부담이 적지만 앱이 갑자기 종료되면 더 많은 진행을 잃을 수 있습니다.</string>
     <string name="settings_gamepad_external_player_one">플레이어 1에 외부 컨트롤러 우선</string>

@@ -1,7 +1,6 @@
 package com.sbro.emucorer.ui.common.helppreview
 
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.RectF
 import com.sbro.emucorer.ui.common.helppreview.AudioAppKit.AMBER
 import com.sbro.emucorer.ui.common.helppreview.AudioAppKit.BLACK
@@ -23,7 +22,6 @@ import com.sbro.emucorer.ui.common.helppreview.AudioAppKit.ring
 import com.sbro.emucorer.ui.common.helppreview.AudioAppKit.rr
 import com.sbro.emucorer.ui.common.helppreview.AudioAppKit.rrStroke
 import com.sbro.emucorer.ui.common.helppreview.AudioAppKit.text
-import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -102,7 +100,7 @@ internal object XaKit {
      * The library home screen of the app drawn in palette [p] inside the phone display [s]: top bar, filter
      * chips, a "continue playing" card and the cover grid. Text is drawn as bars, never words.
      */
-    fun themedHome(c: Canvas, s: RectF, t: Float, p: XaPalette) {
+    fun themedHome(c: Canvas, s: RectF, p: XaPalette) {
         val u = s.width() / 20f
         fill.color = p.bg
         c.drawRect(s, fill)
@@ -251,40 +249,6 @@ internal object XaKit {
         if (kind == TOAST_ACHIEVEMENT && k < 0.98f) {
             glow(c, cx, cy, bs * 1.2f, accent, (1f - k) * 1.5f)
         }
-    }
-
-    /** A small rounded token pill ("DHCP", "?", "IP") travelling along a wire. */
-    fun packet(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, a: Float = 1f) {
-        if (a <= 0.01f) return
-        text.textSize = size
-        val tw = text.measureText(s)
-        val pw = size * 0.5f
-        glow(c, x, y, size * 1.6f, color, 0.6f * a)
-        rr(c, x - tw / 2f - pw, y - size * 0.75f, x + tw / 2f + pw, y + size * 0.75f, size * 0.75f, alpha(mix(color, BLACK, 0.6f), a))
-        rrStroke(c, x - tw / 2f - pw, y - size * 0.75f, x + tw / 2f + pw, y + size * 0.75f, size * 0.75f, alpha(color, a), AudioAppKit.dp)
-        label(c, s, x, y, size, alpha(color, a))
-    }
-
-    /** A dashed wire between two nodes. */
-    fun wire(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, color: Int) {
-        val s = AudioAppKit.stroke
-        s.pathEffect = Ck.dashed()
-        s.color = color
-        s.strokeWidth = AudioAppKit.dp * 1.4f
-        c.drawLine(x0, y0, x1, y1, s)
-        s.pathEffect = null
-    }
-
-    /** A value tag aligned [align] at (x, y). */
-    fun tagAt(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align) {
-        text.textSize = size
-        val tw = text.measureText(s)
-        val cx = when (align) {
-            Paint.Align.LEFT -> x + tw / 2f + size * 0.55f
-            Paint.Align.RIGHT -> x - tw / 2f - size * 0.55f
-            else -> x
-        }
-        Ck.tag(c, s, cx, y, size, color)
     }
 
     /** Ripple-free amber burst lines around (x, y) while [k] goes 0..1. */

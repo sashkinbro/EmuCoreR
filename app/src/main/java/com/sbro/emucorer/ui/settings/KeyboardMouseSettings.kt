@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -67,7 +66,7 @@ private enum class KeyboardMouseMappingSource {
 }
 
 @Composable
-fun GlobalKeyboardMouseSettingsSection(showTitle: Boolean = true) {
+fun GlobalKeyboardMouseSettingsSection() {
     val context = LocalContext.current
     val preferences = remember(context) { AppPreferences(context.applicationContext) }
     val scope = rememberCoroutineScope()
@@ -80,7 +79,7 @@ fun GlobalKeyboardMouseSettingsSection(showTitle: Boolean = true) {
             scope.launch { preferences.setKeyboardMouseSettings(updated) }
         },
         connection = connection,
-        showTitle = showTitle,
+        showTitle = true,
         contextNote = stringResource(R.string.settings_keyboard_mouse_global_note)
     )
 }
@@ -89,15 +88,14 @@ fun GlobalKeyboardMouseSettingsSection(showTitle: Boolean = true) {
 fun PerGameKeyboardMouseSettingsSection(
     override: KeyboardMouseSettings?,
     globalSettings: KeyboardMouseSettings,
-    onOverrideChange: (KeyboardMouseSettings?) -> Unit,
-    showTitle: Boolean = true
+    onOverrideChange: (KeyboardMouseSettings?) -> Unit
 ) {
     val connection by KeyboardMouseManager.connection.collectAsState()
     KeyboardMouseSettingsContent(
         settings = override ?: globalSettings,
         onSettingsChange = onOverrideChange,
         connection = connection,
-        showTitle = showTitle,
+        showTitle = true,
         contextNote = stringResource(
             if (override == null) {
                 R.string.settings_keyboard_mouse_global_note

@@ -2,7 +2,6 @@ package com.sbro.emucorer.ui.common.helppreview
 
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Shader
 import com.sbro.emucorer.ui.common.helppreview.EmuKit.AMBER
 import com.sbro.emucorer.ui.common.helppreview.EmuKit.BLUE
 import com.sbro.emucorer.ui.common.helppreview.EmuKit.GREEN
@@ -13,13 +12,11 @@ import com.sbro.emucorer.ui.common.helppreview.EmuKit.alpha
 import com.sbro.emucorer.ui.common.helppreview.EmuKit.ease
 import com.sbro.emucorer.ui.common.helppreview.EmuKit.fill
 import com.sbro.emucorer.ui.common.helppreview.EmuKit.frac
-import com.sbro.emucorer.ui.common.helppreview.EmuKit.hash
 import com.sbro.emucorer.ui.common.helppreview.EmuKit.rect
 import com.sbro.emucorer.ui.common.helppreview.EmuKit.sideX
 import com.sbro.emucorer.ui.common.helppreview.EmuKit.stroke
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -173,5 +170,3 @@ internal val fastCdvdPreview = CustomPreview(
     },
     usesScene = true
 )
-
-private var scanShader: Shader? = null

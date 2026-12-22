@@ -10,10 +10,7 @@ import com.sbro.emucorer.ui.common.helppreview.EmuKit.INK
 import com.sbro.emucorer.ui.common.helppreview.EmuKit.MUTED
 import com.sbro.emucorer.ui.common.helppreview.EmuKit.alpha
 import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.sin
 
 /**
  * Shared drawing for the PlayStation previews: the grey console, a disc, the DualShock pad, file and memory
@@ -308,10 +305,4 @@ internal object Ps1Kit {
         c.drawRoundRect(rect, u * 1.6f, u * 1.6f, stroke)
         rect.set(l, t, r, b)
     }
-
-    /** Points on a ring, for little packets that travel around a centre. */
-    fun orbitX(cx: Float, r: Float, a: Float) = cx + cos(a) * r
-    fun orbitY(cy: Float, r: Float, a: Float) = cy + sin(a) * r
-
-    fun clamp01(v: Float) = min(1f, max(0f, v))
 }

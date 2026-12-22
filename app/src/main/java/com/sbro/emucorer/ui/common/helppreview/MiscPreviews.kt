@@ -7,7 +7,6 @@ import com.sbro.emucorer.R
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -71,132 +70,6 @@ internal object MiscKit {
     /** Eased 0 → 1 while [p] goes from [a] to [b]. */
     fun span(p: Float, a: Float, b: Float) = Ck.ease((p - a) / (b - a))
 
-    /** A connection: lit and solid when [on], a grey dashed line when off. */
-    fun link(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, on: Boolean, color: Int = Ck.TEAL, a: Float = 1f) {
-        if (on) {
-            line(c, x0, y0, x1, y1, Ck.alpha(color, 0.18f * a), 7f * Ck.d)
-            line(c, x0, y0, x1, y1, Ck.alpha(color, 0.8f * a), 2f * Ck.d)
-        } else {
-            Ck.stroke.pathEffect = Ck.dashed()
-            line(c, x0, y0, x1, y1, Ck.alpha(Ck.MUTED, 0.55f * a), 1.6f * Ck.d)
-            Ck.stroke.pathEffect = null
-        }
-    }
-
-    /** One data packet [k] (0..1) of the way from (x0, y0) to (x1, y1). */
-    fun packet(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, k: Float, s: Float, color: Int, a: Float = 1f) {
-        if (a <= 0.02f) return
-        val x = Ck.lerp(x0, x1, k)
-        val y = Ck.lerp(y0, y1, k)
-        Ck.glow(c, x, y, s, color, a)
-        rr(c, x - s * 0.62f, y - s * 0.62f, x + s * 0.62f, y + s * 0.62f, s * 0.26f, Ck.alpha(color, a))
-        rr(c, x - s * 0.3f, y - s * 0.3f, x + s * 0.3f, y + s * 0.3f, s * 0.12f, Ck.alpha(Ck.WHITE, 0.55f * a))
-    }
-
-    /** A steady stream of [n] packets along a link, fading in and out at its ends. */
-    fun stream(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, t: Float, s: Float, color: Int, n: Int = 3, speed: Float = 0.6f, a: Float = 1f) {
-        for (i in 0 until n) {
-            val k = Ck.frac(t * speed + i / n.toFloat())
-            packet(c, x0, y0, x1, y1, k, s, color, a * min(1f, sin(k * PIF) * 2.2f))
-        }
-    }
-
-    /** A labelled packet: a pill with a short token ("?", "IP", "DNS") travelling along a line. */
-    fun note(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, k: Float, s: String, size: Float, color: Int, a: Float) {
-        if (a <= 0.02f) return
-        val x = Ck.lerp(x0, x1, k)
-        val y = Ck.lerp(y0, y1, k)
-        Ck.glow(c, x, y, size, color, a * 0.8f)
-        Ck.text.textSize = size
-        val tw = Ck.text.measureText(s)
-        rr(c, x - tw / 2f - size * 0.5f, y - size * 0.78f, x + tw / 2f + size * 0.5f, y + size * 0.78f, size * 0.5f, Ck.alpha(color, a))
-        Ck.label(c, s, x, y, size, Ck.alpha(0xFF0B1118.toInt(), a))
-    }
-
-    /** A globe: the internet. */
-    fun globe(c: Canvas, cx: Float, cy: Float, r: Float, color: Int, a: Float = 1f) {
-        dot(c, cx, cy, r, Ck.alpha(0xFF0E151F.toInt(), 0.9f * a))
-        val sw = max(1.2f * Ck.d, r * 0.07f)
-        ring(c, cx, cy, r, Ck.alpha(color, a), sw)
-        Ck.stroke.strokeWidth = sw * 0.75f
-        Ck.stroke.color = Ck.alpha(color, 0.6f * a)
-        box.set(cx - r * 0.45f, cy - r, cx + r * 0.45f, cy + r)
-        c.drawOval(box, Ck.stroke)
-        c.drawLine(cx, cy - r, cx, cy + r, Ck.stroke)
-        c.drawLine(cx - r, cy, cx + r, cy, Ck.stroke)
-        val k = r * 0.5f
-        val half = r * 0.866f
-        c.drawLine(cx - half, cy - k, cx + half, cy - k, Ck.stroke)
-        c.drawLine(cx - half, cy + k, cx + half, cy + k, Ck.stroke)
-    }
-
-    /** Wi-Fi: a dot under three arcs; [s] is about its height. */
-    fun wifi(c: Canvas, cx: Float, cy: Float, s: Float, color: Int, a: Float = 1f) {
-        val bx = cx
-        val by = cy + s * 0.42f
-        dot(c, bx, by, s * 0.09f, Ck.alpha(color, a))
-        Ck.stroke.color = Ck.alpha(color, a)
-        Ck.stroke.strokeWidth = max(1.3f * Ck.d, s * 0.1f)
-        for (i in 1..3) {
-            val r = s * 0.28f * i
-            box.set(bx - r, by - r, bx + r, by + r)
-            c.drawArc(box, -135f, 90f, false, Ck.stroke)
-        }
-    }
-
-    /** Mobile data: four signal bars. */
-    fun cellBars(c: Canvas, cx: Float, cy: Float, s: Float, color: Int, a: Float = 1f) {
-        val bw = s * 0.17f
-        val gap = s * 0.08f
-        val left = cx - (bw * 4f + gap * 3f) / 2f
-        for (i in 0 until 4) {
-            val x = left + i * (bw + gap)
-            val top = cy + s * 0.45f - s * (0.3f + 0.22f * i)
-            rr(c, x, top, x + bw, cy + s * 0.45f, bw * 0.3f, Ck.alpha(color, a))
-        }
-    }
-
-    /** VPN: a shield with a keyhole. */
-    fun shield(c: Canvas, cx: Float, cy: Float, s: Float, color: Int, a: Float = 1f) {
-        val p = Ck.path
-        p.reset()
-        p.moveTo(cx, cy - s * 0.55f)
-        p.lineTo(cx + s * 0.45f, cy - s * 0.38f)
-        p.cubicTo(cx + s * 0.45f, cy + s * 0.05f, cx + s * 0.3f, cy + s * 0.38f, cx, cy + s * 0.56f)
-        p.cubicTo(cx - s * 0.3f, cy + s * 0.38f, cx - s * 0.45f, cy + s * 0.05f, cx - s * 0.45f, cy - s * 0.38f)
-        p.close()
-        Ck.fill.color = Ck.alpha(color, 0.2f * a)
-        c.drawPath(p, Ck.fill)
-        Ck.stroke.color = Ck.alpha(color, a)
-        Ck.stroke.strokeWidth = max(1.3f * Ck.d, s * 0.09f)
-        c.drawPath(p, Ck.stroke)
-        dot(c, cx, cy - s * 0.04f, s * 0.1f, Ck.alpha(color, a))
-        line(c, cx, cy - s * 0.04f, cx, cy + s * 0.18f, Ck.alpha(color, a), s * 0.08f)
-    }
-
-    /** A rack server; [alive] blinks its lights, a dead one stays dark. */
-    fun server(c: Canvas, cx: Float, cy: Float, s: Float, color: Int, alive: Boolean, t: Float, a: Float = 1f) {
-        for (i in 0 until 3) {
-            val top = cy - s * 0.5f + i * s * 0.35f
-            rr(c, cx - s * 0.6f, top, cx + s * 0.6f, top + s * 0.29f, s * 0.07f, Ck.alpha(0xFF1A2230.toInt(), a))
-            rrStroke(c, cx - s * 0.6f, top, cx + s * 0.6f, top + s * 0.29f, s * 0.07f, Ck.alpha(color, 0.7f * a), max(1f, s * 0.035f))
-            val on = alive && sin(t * 6f + i * 2.1f) > -0.3f
-            dot(c, cx - s * 0.42f, top + s * 0.145f, s * 0.05f, Ck.alpha(if (on) color else 0xFF3A4452.toInt(), a))
-            line(c, cx - s * 0.2f, top + s * 0.145f, cx + s * 0.45f, top + s * 0.145f, Ck.alpha(Ck.WHITE, 0.12f * a), s * 0.05f)
-        }
-    }
-
-    /** A portrait phone; leaves its display in [Ck.screen]. [ph] is its height. */
-    fun phone(c: Canvas, cx: Float, cy: Float, ph: Float, a: Float = 1f, rim: Int = Ck.BODY_RIM) {
-        val pw = ph * 0.52f
-        rr(c, cx - pw / 2f, cy - ph / 2f + ph * 0.03f, cx + pw / 2f, cy + ph / 2f + ph * 0.03f, pw * 0.16f, Ck.alpha(Ck.BLACK, 0.35f * a))
-        rr(c, cx - pw / 2f, cy - ph / 2f, cx + pw / 2f, cy + ph / 2f, pw * 0.16f, Ck.alpha(Ck.BODY, a))
-        rrStroke(c, cx - pw / 2f, cy - ph / 2f, cx + pw / 2f, cy + ph / 2f, pw * 0.16f, Ck.alpha(rim, a), 1.4f * Ck.d)
-        Ck.screen.set(cx - pw / 2f + pw * 0.07f, cy - ph / 2f + ph * 0.06f, cx + pw / 2f - pw * 0.07f, cy + ph / 2f - ph * 0.06f)
-        Ck.fill.color = Ck.alpha(Ck.SCREEN, a)
-        c.drawRoundRect(Ck.screen, pw * 0.08f, pw * 0.08f, Ck.fill)
-    }
-
     /** The miniature game picture in [r] (rounded), with a hopping hero; [t] < 0 freezes it. */
     fun game(c: Canvas, r: RectF, t: Float, a: Float, rad: Float = 0f) {
         if (a <= 0.01f) return
@@ -232,32 +105,6 @@ internal object MiscKit {
         rr(c, cx - hw, cy - hh + s * 0.14f, cx + hw, cy + hh, s * 0.08f, Ck.alpha(Ck.mixColor(color, Ck.WHITE, 0.15f), a))
     }
 
-    /** A chip (a BIOS image) with pins and a short token on it. */
-    fun chip(c: Canvas, cx: Float, cy: Float, s: Float, color: Int, token: String, a: Float = 1f) {
-        val hw = s * 0.5f
-        val hh = s * 0.38f
-        for (i in 0 until 4) {
-            val y = cy - hh * 0.75f + i * hh * 0.5f
-            line(c, cx - hw - s * 0.1f, y, cx + hw + s * 0.1f, y, Ck.alpha(0xFFB8C0CC.toInt(), 0.8f * a), max(1f, s * 0.05f))
-        }
-        rr(c, cx - hw, cy - hh, cx + hw, cy + hh, s * 0.08f, Ck.alpha(Ck.mixColor(color, Ck.BLACK, 0.55f), a))
-        rrStroke(c, cx - hw, cy - hh, cx + hw, cy + hh, s * 0.08f, Ck.alpha(color, a), max(1.2f * Ck.d, s * 0.05f))
-        Ck.label(c, token, cx, cy, s * 0.3f, Ck.alpha(Ck.mixColor(color, Ck.WHITE, 0.5f), a))
-    }
-
-    /** A game disc spinning at [t]. */
-    fun disc(c: Canvas, cx: Float, cy: Float, r: Float, t: Float, tint: Int, a: Float = 1f) {
-        dot(c, cx, cy, r, Ck.alpha(0xFFB7C3D3.toInt(), a))
-        Ck.fill.color = Ck.alpha(tint, 0.55f * a)
-        box.set(cx - r, cy - r, cx + r, cy + r)
-        val ang = t * 140f
-        c.drawArc(box, ang, 70f, true, Ck.fill)
-        c.drawArc(box, ang + 180f, 70f, true, Ck.fill)
-        ring(c, cx, cy, r, Ck.alpha(Ck.WHITE, 0.5f * a), max(1f, r * 0.05f))
-        dot(c, cx, cy, r * 0.3f, Ck.alpha(0xFF6E7A8A.toInt(), a))
-        dot(c, cx, cy, r * 0.12f, Ck.alpha(0xFF0B1118.toInt(), a))
-    }
-
     /** A memory card. */
     fun memoryCard(c: Canvas, cx: Float, cy: Float, s: Float, color: Int, a: Float = 1f) {
         val hw = s * 0.34f
@@ -269,68 +116,6 @@ internal object MiscKit {
             val x = cx - hw * 0.6f + i * hw * 0.4f
             line(c, x, cy + hh * 0.55f, x, cy + hh * 0.85f, Ck.alpha(Ck.GOLD, a), max(1f, s * 0.05f))
         }
-    }
-
-    /** A trophy cup. */
-    fun trophy(c: Canvas, cx: Float, cy: Float, s: Float, color: Int, a: Float = 1f) {
-        val p = Ck.path
-        p.reset()
-        p.moveTo(cx - s * 0.36f, cy - s * 0.45f)
-        p.lineTo(cx + s * 0.36f, cy - s * 0.45f)
-        p.cubicTo(cx + s * 0.36f, cy + s * 0.05f, cx + s * 0.15f, cy + s * 0.18f, cx, cy + s * 0.18f)
-        p.cubicTo(cx - s * 0.15f, cy + s * 0.18f, cx - s * 0.36f, cy + s * 0.05f, cx - s * 0.36f, cy - s * 0.45f)
-        p.close()
-        Ck.fill.color = Ck.alpha(color, a)
-        c.drawPath(p, Ck.fill)
-        Ck.stroke.color = Ck.alpha(color, a)
-        Ck.stroke.strokeWidth = max(1.2f * Ck.d, s * 0.07f)
-        box.set(cx - s * 0.55f, cy - s * 0.4f, cx - s * 0.2f, cy - s * 0.05f)
-        c.drawArc(box, 90f, 180f, false, Ck.stroke)
-        box.set(cx + s * 0.2f, cy - s * 0.4f, cx + s * 0.55f, cy - s * 0.05f)
-        c.drawArc(box, -90f, 180f, false, Ck.stroke)
-        rr(c, cx - s * 0.06f, cy + s * 0.15f, cx + s * 0.06f, cy + s * 0.36f, 0f, Ck.alpha(color, a))
-        rr(c, cx - s * 0.28f, cy + s * 0.34f, cx + s * 0.28f, cy + s * 0.46f, s * 0.04f, Ck.alpha(color, a))
-    }
-
-    /** An hourglass whose sand runs with [t]. */
-    fun hourglass(c: Canvas, cx: Float, cy: Float, s: Float, color: Int, t: Float, a: Float = 1f) {
-        val k = Ck.frac(t * 0.5f)
-        val p = Ck.path
-        Ck.stroke.color = Ck.alpha(color, a)
-        Ck.stroke.strokeWidth = max(1.2f * Ck.d, s * 0.08f)
-        p.reset()
-        p.moveTo(cx - s * 0.32f, cy - s * 0.45f)
-        p.lineTo(cx + s * 0.32f, cy - s * 0.45f)
-        p.lineTo(cx - s * 0.32f, cy + s * 0.45f)
-        p.lineTo(cx + s * 0.32f, cy + s * 0.45f)
-        p.close()
-        c.drawPath(p, Ck.stroke)
-        // Sand: shrinking on top, growing below.
-        val top = 0.38f * (1f - k)
-        p.reset()
-        p.moveTo(cx - s * 0.32f * top / 0.45f * 0.9f, cy - s * top)
-        p.lineTo(cx + s * 0.32f * top / 0.45f * 0.9f, cy - s * top)
-        p.lineTo(cx, cy)
-        p.close()
-        Ck.fill.color = Ck.alpha(color, 0.8f * a)
-        c.drawPath(p, Ck.fill)
-        val bot = 0.38f * k
-        p.reset()
-        p.moveTo(cx - s * 0.28f, cy + s * 0.43f)
-        p.lineTo(cx + s * 0.28f, cy + s * 0.43f)
-        p.lineTo(cx + s * 0.28f * (1f - bot), cy + s * (0.43f - bot))
-        p.lineTo(cx - s * 0.28f * (1f - bot), cy + s * (0.43f - bot))
-        p.close()
-        c.drawPath(p, Ck.fill)
-    }
-
-    /** A toggle switch; [on] 0..1 slides the knob and lights the track. */
-    fun switch(c: Canvas, cx: Float, cy: Float, s: Float, on: Float, color: Int, a: Float = 1f) {
-        val hw = s * 0.5f
-        val hh = s * 0.27f
-        rr(c, cx - hw, cy - hh, cx + hw, cy + hh, hh, Ck.alpha(Ck.mixColor(0xFF2A3341.toInt(), color, on), a))
-        val kx = Ck.lerp(cx - hw + hh, cx + hw - hh, on)
-        dot(c, kx, cy, hh * 0.78f, Ck.alpha(Ck.WHITE, a))
     }
 
     /** An arrow head of a dashed hint arrow; draws the whole arrow dimmed or lit. */
@@ -527,31 +312,6 @@ private val autoLoadOnStartDrawer = PreviewDrawer { c, w, h, t, after, _, d ->
 // ---- Per-game screen tuning section ----------------------------------------------------------------------
 
 // ---- BIOS folder ----------------------------------------------------------------------------------------
-
-/** A Namco-style arcade cabinet; [s] is its height. [on] lights the marquee and the screen. */
-private fun cabinet(c: Canvas, cx: Float, cy: Float, s: Float, on: Float, t: Float) {
-    val hw = s * 0.28f
-    val top = cy - s / 2f
-    val bottom = cy + s / 2f
-    MiscKit.rr(c, cx - hw, top, cx + hw, bottom, s * 0.03f, 0xFF232A37.toInt())
-    MiscKit.rrStroke(c, cx - hw, top, cx + hw, bottom, s * 0.03f, Ck.BODY_RIM, 1.3f * Ck.d)
-    // Marquee.
-    MiscKit.rr(c, cx - hw * 0.86f, top + s * 0.03f, cx + hw * 0.86f, top + s * 0.12f, s * 0.02f, Ck.mixColor(0xFF4A3A22.toInt(), Ck.AMBER, on))
-    if (on > 0f) Ck.glow(c, cx, top + s * 0.075f, hw * 0.7f, Ck.AMBER, on * 0.6f)
-    // Screen.
-    MiscKit.box2.set(cx - hw * 0.8f, top + s * 0.16f, cx + hw * 0.8f, top + s * 0.48f)
-    MiscKit.rr(c, MiscKit.box2.left, MiscKit.box2.top, MiscKit.box2.right, MiscKit.box2.bottom, s * 0.015f, Ck.SCREEN)
-    MiscKit.game(c, MiscKit.box2, t, on, s * 0.015f)
-    // Control panel: a stick and buttons.
-    val py = top + s * 0.58f
-    MiscKit.rr(c, cx - hw * 1.08f, py - s * 0.05f, cx + hw * 1.08f, py + s * 0.05f, s * 0.02f, 0xFF2E3644.toInt())
-    MiscKit.line(c, cx - hw * 0.5f, py, cx - hw * 0.5f, py - s * 0.06f, Ck.INK, s * 0.012f)
-    MiscKit.dot(c, cx - hw * 0.5f, py - s * 0.07f, s * 0.022f, Ck.RED)
-    for (i in 0 until 3) MiscKit.dot(c, cx + hw * (0.1f + i * 0.28f), py, s * 0.02f, Ck.GLYPH[i])
-    // Coin door.
-    MiscKit.rr(c, cx - hw * 0.25f, top + s * 0.75f, cx + hw * 0.25f, top + s * 0.88f, s * 0.01f, 0xFF161B24.toInt())
-    MiscKit.line(c, cx, top + s * 0.78f, cx, top + s * 0.84f, Ck.alpha(Ck.AMBER, 0.4f + 0.6f * on), s * 0.012f)
-}
 
 // ---- Emulator data location -----------------------------------------------------------------------------
 

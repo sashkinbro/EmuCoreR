@@ -28,7 +28,6 @@ internal object EmuKit {
     const val GOLD = 0xFFFFD36B.toInt()
     const val INK = 0xFFEAF0F7.toInt()
     const val MUTED = 0xFF7D8B9D.toInt()
-    const val SURFACE = 0xFF152131.toInt()
     const val SURFACE_HI = 0xFF22334A.toInt()
     private const val BG_TOP = 0xFF121D2B.toInt()
     private const val BG_BOTTOM = 0xFF070B11.toInt()
@@ -88,8 +87,6 @@ internal object EmuKit {
 
     fun alpha(color: Int, a: Float): Int =
         ((((color ushr 24) and 0xFF) * a.coerceIn(0f, 1f)).toInt() shl 24) or (color and 0xFFFFFF)
-
-    fun mix(a: Int, b: Int, f: Float): Int = MiniScene.mix(a, b, f)
 
     fun hash(i: Int): Float = frac(sin(i * 12.9898f + 1.7f) * 43758.547f)
 
@@ -246,43 +243,6 @@ internal object EmuKit {
             c.drawLine(cx - k, cy - k, cx + k, cy + k, stroke)
             c.drawLine(cx - k, cy + k, cx + k, cy - k, stroke)
         }
-    }
-
-    /** Two right-pointing triangles: fast-forward. */
-    fun fastForward(c: Canvas, cx: Float, cy: Float, s: Float, color: Int) {
-        fill.style = Paint.Style.FILL
-        fill.color = color
-        for (k in 0..1) {
-            val x0 = cx - s + k * s
-            path.reset()
-            path.moveTo(x0, cy - s * 0.6f)
-            path.lineTo(x0 + s, cy)
-            path.lineTo(x0, cy + s * 0.6f)
-            path.close()
-            c.drawPath(path, fill)
-        }
-    }
-
-    /** A circular arrow, the "spinning in a loop" sign; [turn] rotates it. */
-    fun loopArrow(c: Canvas, cx: Float, cy: Float, r: Float, color: Int, turn: Float, u: Float) {
-        rect.set(cx - r, cy - r, cx + r, cy + r)
-        stroke.color = color
-        stroke.strokeWidth = max(u * 0.5f, r * 0.24f)
-        val start = turn * 360f
-        c.drawArc(rect, start, 290f, false, stroke)
-        val a = (start + 290f) * (PI.toFloat() / 180f)
-        val ex = cx + cos(a) * r
-        val ey = cy + sin(a) * r
-        val tx = -sin(a)
-        val ty = cos(a)
-        fill.style = Paint.Style.FILL
-        fill.color = color
-        path.reset()
-        path.moveTo(ex + tx * r * 0.55f, ey + ty * r * 0.55f)
-        path.lineTo(ex + cos(a) * r * 0.42f, ey + sin(a) * r * 0.42f)
-        path.lineTo(ex - cos(a) * r * 0.42f, ey - sin(a) * r * 0.42f)
-        path.close()
-        c.drawPath(path, fill)
     }
 
     /** A gear, for "compiling" or "handled in software". */

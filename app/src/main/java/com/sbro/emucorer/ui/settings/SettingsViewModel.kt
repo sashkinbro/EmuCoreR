@@ -1,7 +1,6 @@
 package com.sbro.emucorer.ui.settings
 
 import kotlinx.coroutines.flow.Flow
-import androidx.compose.runtime.Immutable
 import android.app.Activity
 import android.app.Application
 import android.net.Uri
@@ -12,8 +11,6 @@ import com.sbro.emucorer.core.AndroidTouchHaptics
 import com.sbro.emucorer.core.AudioDefaults
 import com.sbro.emucorer.core.AppUpdateRelease
 import com.sbro.emucorer.core.AppUpdateRepository
-import com.sbro.emucorer.core.BiosValidator
-import com.sbro.emucorer.core.DocumentPathResolver
 import com.sbro.emucorer.core.EmulatorBridge
 import com.sbro.emucorer.core.EmulatorDataLocation
 import com.sbro.emucorer.core.EmulatorStorage
@@ -25,7 +22,6 @@ import com.sbro.emucorer.core.ProPurchaseManager
 import com.sbro.emucorer.core.ProPurchaseState
 import com.sbro.emucorer.core.ProPurchaseTier
 import com.sbro.emucorer.core.NativeApp
-import com.sbro.emucorer.core.SetupValidator
 import com.sbro.emucorer.core.StorageAccess
 import com.sbro.emucorer.core.TvInterfaceMode
 import com.sbro.emucorer.core.normalizeUpscale
@@ -75,7 +71,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
@@ -93,7 +88,6 @@ data class SettingsUiState(
     val appFontChoice: AppFontChoice = AppFontChoice.SYSTEM,
     val appFontScale: Float = AppPreferences.DEFAULT_APP_FONT_SCALE,
     val customFontName: String? = null,
-    val customFontRevision: Int = 0,
     val uiSounds: UiSoundSettings = UiSoundSettings(),
     val homeGridScale: Float = AppPreferences.DEFAULT_HOME_GRID_SCALE,
     val homeBackgroundType: HomeBackgroundType = HomeBackgroundType.NONE,
@@ -135,7 +129,6 @@ data class SettingsUiState(
     val renderer: Int = RendererDefaults.defaultForHardware(),
     val upscaleMultiplier: Float = 1f,
     val aspectRatio: Int = 1,
-    val localMultiplayerMode: Int = AppPreferences.LOCAL_MULTIPLAYER_OFF,
     val displayCrop: DisplayCrop = DisplayCrop.None,
     val audioVolume: Int = AudioDefaults.VOLUME_DEFAULT,
     val audioMuted: Boolean = false,
@@ -151,34 +144,27 @@ data class SettingsUiState(
     val fpsOverlayMetrics: Int = PerformanceOverlayMetrics.DEFAULT,
     val confirmSaveLoadActions: Boolean = true,
     val backButtonExitsGame: Boolean = false,
-    val compactControls: Boolean = true,
     val keepScreenOn: Boolean = true,
     val respectDisplayCutout: Boolean = false,
     val showRecentGames: Boolean = true,
     val showHomeSearch: Boolean = false,
-    val showDebugOptions: Boolean = false,
     val preferEnglishGameTitles: Boolean = false,
     val biosPath: String? = null,
-    val gamePath: String? = null,
     val gamePaths: List<String> = emptyList(),
     val emulatorDataPath: String? = null,
     val sdCardDataPath: String? = null,
     val coverDownloadBaseUrl: String? = null,
     val coverArtStyle: Int = AppPreferences.COVER_ART_STYLE_DEFAULT,
-    val biosValid: Boolean = false,
-    val setupComplete: Boolean = false,
     val appVersion: String = BuildConfig.VERSION_NAME,
     val coreName: String = "unknown",
     val coreVersion: String = "unknown",
     val enableFastBoot: Boolean = true,
-    val enableCheats: Boolean = false,
     val frameSkip: Int = 0,
     val textureFiltering: Int = 0,
     val enableWidescreenPatches: Boolean = false,
     // Overlay
     val overlayScale: Int = 100,
     val overlayOpacity: Int = AppPreferences.DEFAULT_OVERLAY_OPACITY,
-    val overlayShow: Boolean = true,
     val racingMode: Boolean = false,
     val stickyButtons: Set<String> = emptySet(),
     val touchscreenRightStick: Boolean = AppPreferences.DEFAULT_TOUCHSCREEN_RIGHT_STICK,
@@ -207,7 +193,6 @@ data class SettingsUiState(
     val gamepadRightStickUpToR2: Boolean = false,
     val gamepadRightStickDownToL2: Boolean = false,
     val gamepadButtonHaptics: Boolean = false,
-    val gamepadBindings: Map<String, Int> = emptyMap(),
     val gamepadBindingsByPad: Map<Int, Map<String, Int>> = emptyMap(),
     val appUpdate: AppUpdateUiState = AppUpdateUiState(),
     val frameLimitEnabled: Boolean = true,
@@ -234,7 +219,6 @@ data class SettingsUiState(
     val ownedProProductIds: Set<String> get() = proState.ownedProductIds
     val isProPurchaseStatusVerified: Boolean get() = proState.isPurchaseStatusVerified
     val isProProductLoading: Boolean get() = proState.isProductLoading
-    val isProProductAvailable: Boolean get() = proState.isProductAvailable
     val isProPurchaseInProgress: Boolean get() = proState.isPurchaseInProgress
     val proPurchaseMessageResId: Int? get() = proState.messageResId
 }
@@ -279,14 +263,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 applySettingsSnapshot(snapshot)
             }
         }
-        viewModelScope.launch {
-            preferences.biosPath.distinctUntilChanged().collect { path ->
-                val biosValid = withContext(Dispatchers.IO) {
-                    BiosValidator.hasUsableBiosFiles(getApplication(), path)
-                }
-                _uiState.update { currentUiState -> currentUiState.copy(biosValid = biosValid) }
-            }
-        }
         refreshEmulatorDataLocations()
         viewModelScope.launch {
             proPurchaseManager.state.collect { proState ->
@@ -317,7 +293,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             appFontChoice = snapshot.appFontChoice,
             appFontScale = snapshot.appFontScale,
             customFontName = snapshot.customFontName,
-            customFontRevision = snapshot.customFontRevision,
             uiSounds = snapshot.uiSounds,
             homeGridScale = snapshot.homeGridScale,
             homeBackgroundType = snapshot.homeBackgroundType,
@@ -343,7 +318,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             renderer = snapshot.renderer,
             upscaleMultiplier = snapshot.upscaleMultiplier,
             aspectRatio = snapshot.aspectRatio,
-            localMultiplayerMode = snapshot.localMultiplayerMode,
             displayCrop = snapshot.displayCrop,
             audioVolume = snapshot.audioVolume,
             audioMuted = snapshot.audioMuted,
@@ -359,22 +333,17 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             fpsOverlayMetrics = snapshot.fpsOverlayMetrics,
             confirmSaveLoadActions = snapshot.confirmSaveLoadActions,
             backButtonExitsGame = snapshot.backButtonExitsGame,
-            compactControls = snapshot.compactControls,
             keepScreenOn = snapshot.keepScreenOn,
             respectDisplayCutout = snapshot.respectDisplayCutout,
             showRecentGames = snapshot.showRecentGames,
             showHomeSearch = snapshot.showHomeSearch,
-            showDebugOptions = snapshot.showDebugOptions,
             preferEnglishGameTitles = snapshot.preferEnglishGameTitles,
             biosPath = snapshot.biosPath,
-            gamePath = snapshot.gamePath,
             gamePaths = snapshot.gamePaths,
             emulatorDataPath = snapshot.emulatorDataPath,
             coverDownloadBaseUrl = snapshot.coverDownloadBaseUrl,
             coverArtStyle = snapshot.coverArtStyle,
-            setupComplete = snapshot.setupComplete,
             enableFastBoot = snapshot.enableFastBoot,
-            enableCheats = snapshot.enableCheats,
             frameSkip = snapshot.frameSkip,
             textureFiltering = snapshot.textureFiltering,
             enableWidescreenPatches = snapshot.enableWidescreenPatches,
@@ -382,7 +351,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             patchDatabaseCustomUrl = snapshot.patchDatabaseCustomUrl,
             overlayScale = snapshot.overlayScale,
             overlayOpacity = snapshot.overlayOpacity,
-            overlayShow = snapshot.overlayShow,
             racingMode = snapshot.racingMode,
             stickyButtons = snapshot.stickyButtons,
             touchscreenRightStick = snapshot.touchscreenRightStick,
@@ -420,7 +388,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             gamepadRightStickUpToR2 = snapshot.gamepadRightStickUpToR2,
             gamepadRightStickDownToL2 = snapshot.gamepadRightStickDownToL2,
             gamepadButtonHaptics = snapshot.gamepadButtonHaptics,
-            gamepadBindings = snapshot.gamepadBindings,
             gamepadBindingsByPad = snapshot.gamepadBindingsByPad,
             frameLimitEnabled = snapshot.frameLimitEnabled,
             targetFps = snapshot.targetFps,
@@ -486,10 +453,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         preferences.applyThemePackage(id, requiresPro)
     }
 
-    fun saveCustomTheme(config: CustomThemeConfig, activate: Boolean) = viewModelScope.launch {
-        if (!_uiState.value.isProUnlocked) return@launch
-        if (activate) preferences.applyCustomTheme(config) else preferences.setCustomTheme(config)
-    }
     fun saveCustomThemeLibrary(library: CustomThemeLibrary, activate: Boolean) {
         if (!_uiState.value.isProUnlocked) return
 
@@ -566,14 +529,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             } else {
                 com.sbro.emucorer.R.string.settings_customization_sound_failed
             }
-        ) }
-    }
-
-    fun clearUiSoundCustom(kind: UiSoundKind) = viewModelScope.launch(Dispatchers.IO) {
-        uiSoundRepository.clear(kind)
-        preferences.clearUiSoundCustom(kind)
-        _uiState.update { it.copy(
-            customizationMessageResId = com.sbro.emucorer.R.string.settings_customization_sound_removed
         ) }
     }
 
@@ -950,7 +905,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun loadAppReleaseHistory(showErrors: Boolean = true, force: Boolean = false) {
+    fun loadAppReleaseHistory(force: Boolean) {
         if (_uiState.value.appUpdate.historyLoading) return
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { currentUiState -> currentUiState.copy(
@@ -970,14 +925,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     )
                 ) }
             }.onFailure { error ->
-                val errorMsg = if (showErrors) {
-                    if (error is com.sbro.emucorer.core.RateLimitException) {
-                        val minutes = ((error.resetTimestampMs - System.currentTimeMillis()) / 60000).coerceAtLeast(1)
-                        getApplication<Application>().getString(com.sbro.emucorer.R.string.settings_updates_rate_limit_error, minutes)
-                    } else {
-                        error.message ?: "Could not load release history"
-                    }
-                } else null
+                val errorMsg = if (error is com.sbro.emucorer.core.RateLimitException) {
+                    val minutes = ((error.resetTimestampMs - System.currentTimeMillis()) / 60000).coerceAtLeast(1)
+                    getApplication<Application>().getString(com.sbro.emucorer.R.string.settings_updates_rate_limit_error, minutes)
+                } else {
+                    error.message ?: "Could not load release history"
+                }
 
                 _uiState.update { currentUiState -> currentUiState.copy(
                     appUpdate = currentUiState.appUpdate.copy(
@@ -1075,16 +1028,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun resetAllSettings() {
         viewModelScope.launch {
             preferences.resetAllSettings()
-        }
-    }
-
-    fun setEnableCheats(enabled: Boolean) {
-        viewModelScope.launch {
-            preferences.setEnableCheats(enabled)
-            EmulatorBridge.setSetting("EmuCore", "EnableCheats", "bool", enabled.toString())
-            if (enabled) {
-                EmulatorBridge.reloadPatches()
-            }
         }
     }
 
@@ -1197,7 +1140,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
     fun setShowRecentGames(enabled: Boolean) { viewModelScope.launch { preferences.setShowRecentGames(enabled) } }
     fun setShowHomeSearch(enabled: Boolean) { viewModelScope.launch { preferences.setShowHomeSearch(enabled) } }
-    fun setShowDebugOptions(enabled: Boolean) { viewModelScope.launch { preferences.setShowDebugOptions(enabled) } }
     fun setPreferEnglishGameTitles(enabled: Boolean) {
         viewModelScope.launch {
             EmulatorBridge.setSetting("UI", "PreferEnglishGameTitles", "bool", enabled.toString())
@@ -1233,13 +1175,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setTextureFiltering(value: Int) {
-        viewModelScope.launch {
-            preferences.setTextureFiltering(value)
-            EmulatorBridge.setSetting("EmuCore/GS", "filter", "int", value.toString())
-        }
-    }
-
     fun setEnableWidescreenPatches(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setEnableWidescreenPatches(enabled)
@@ -1263,12 +1198,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setMultitapMode(value: Int) {
         viewModelScope.launch {
             preferences.setMultitapMode(value)
-        }
-    }
-
-    fun setCdReadAhead(value: Int) {
-        viewModelScope.launch {
-            preferences.setCdReadAhead(value)
         }
     }
 

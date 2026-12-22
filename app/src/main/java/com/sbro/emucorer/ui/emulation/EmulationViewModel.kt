@@ -218,7 +218,6 @@ data class EmulationUiState(
     val gamepadRightStickDownToL2: Boolean = false,
     val gamepadButtonHaptics: Boolean = false,
     val gamepadBindingsByPad: Map<Int, Map<String, Int>> = emptyMap(),
-    val stickSurfaceMode: Boolean = false,
     val controlLayouts: Map<String, OverlayControlLayout> = AppPreferences.defaultOverlayControlLayouts(),
     val fps: String = "0.0",
     val fpsOverlayMode: Int = FPS_OVERLAY_MODE_DETAILED,
@@ -1022,15 +1021,15 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private suspend fun syncPendingPlayTime(forceCloud: Boolean = true) {
+    private suspend fun syncPendingPlayTime() {
         cachePendingPlayTime()
-        flushCachedPlayTimeIfDue(force = forceCloud)
+        flushCachedPlayTimeIfDue(force = false)
     }
 
-    private fun syncCachedPlayTimeInBackground(forceCloud: Boolean = true) {
+    private fun syncCachedPlayTimeInBackground() {
         val app = getApplication<Application>() as EmuCoreRApp
         app.applicationScope.launch {
-            flushCachedPlayTimeIfDue(force = forceCloud)
+            flushCachedPlayTimeIfDue(force = true)
         }
     }
 
@@ -1836,13 +1835,6 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun setCompactControls(enabled: Boolean) {
-        viewModelScope.launch {
-            preferences.setCompactControls(enabled)
-            _uiState.value = _uiState.value.copy(compactControls = enabled)
-        }
-    }
-
     fun setKeepScreenOn(enabled: Boolean) {
         viewModelScope.launch {
             persistInterfaceSetting("keepScreenOn", { it.copy(keepScreenOn = enabled) }) {
@@ -2332,19 +2324,6 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun setLocalMultiplayerMode(value: Int) {
-        viewModelScope.launch {
-            val normalized = value.coerceIn(
-                AppPreferences.LOCAL_MULTIPLAYER_OFF,
-                AppPreferences.LOCAL_MULTIPLAYER_HORIZONTAL_CROP_SWAPPED
-            )
-            persistRuntimeState(_uiState.value.copy(localMultiplayerMode = normalized)) {
-                preferences.setLocalMultiplayerMode(normalized)
-            }
-            updateCrashContext()
-        }
-    }
-
     fun setDisplayCrop(value: DisplayCrop) {
         viewModelScope.launch {
             val crop = value.sanitized()
@@ -2732,17 +2711,6 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun setTextureFiltering(value: Int) {
-        viewModelScope.launch {
-            val newState = _uiState.value.copy(textureFiltering = value)
-            persistRuntimeState(newState) {
-                preferences.setTextureFiltering(value)
-            }
-            EmulatorBridge.setSetting("EmuCore/GS", "filter", "int", value.toString())
-            updateCrashContext()
-        }
-    }
-
     fun setEnableWidescreenPatches(enabled: Boolean) {
         viewModelScope.launch {
             val newState = _uiState.value.copy(widescreenPatches = enabled)
@@ -2751,40 +2719,6 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
             }
             EmulatorBridge.setSetting("EmuCore", "EnableWideScreenPatches", "bool", enabled.toString())
             withContext(Dispatchers.IO) { syncCheatsForCurrentGame() }
-            updateCrashContext()
-        }
-    }
-
-    fun setEnableIcacheEmulation(enabled: Boolean) {
-        viewModelScope.launch {
-            val newState = _uiState.value.copy(enableIcacheEmulation = enabled)
-            persistRuntimeState(newState) {
-                preferences.setEnableIcacheEmulation(enabled)
-            }
-            EmulatorBridge.setSetting("EmuCoreR/CPU", "enableIcacheEmulation", "bool", enabled.toString())
-            updateCrashContext()
-        }
-    }
-
-    fun setCdReadAhead(value: Int) {
-        viewModelScope.launch {
-            val clamped = value.coerceIn(0, 333000)
-            val newState = _uiState.value.copy(cdReadAhead = clamped)
-            persistRuntimeState(newState) {
-                preferences.setCdReadAhead(clamped)
-            }
-            EmulatorBridge.setSetting("EmuCoreR/CPU", "cdReadAhead", "int", clamped.toString())
-            updateCrashContext()
-        }
-    }
-
-    fun setEnableCddaAudio(enabled: Boolean) {
-        viewModelScope.launch {
-            val newState = _uiState.value.copy(enableCddaAudio = enabled)
-            persistRuntimeState(newState) {
-                preferences.setEnableCddaAudio(enabled)
-            }
-            EmulatorBridge.setSetting("EmuCoreR/Audio", "enableCddaAudio", "bool", enabled.toString())
             updateCrashContext()
         }
     }
@@ -2808,18 +2742,6 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
                 preferences.setAudioMuted(muted)
             }
             EmulatorBridge.setSetting("Audio/Output", "Mute", "bool", muted.toString())
-            updateCrashContext()
-        }
-    }
-
-    fun setMultitapMode(value: Int) {
-        viewModelScope.launch {
-            val clamped = value.coerceIn(0, 3)
-            val newState = _uiState.value.copy(multitapMode = clamped)
-            persistRuntimeState(newState) {
-                preferences.setMultitapMode(clamped)
-            }
-            EmulatorBridge.setSetting("EmuCoreR/Input", "multitapMode", "int", clamped.toString())
             updateCrashContext()
         }
     }
@@ -2851,7 +2773,6 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
             invertRightStick = snapshot.invertRightStick,
             invertLeftStickHorizontal = snapshot.invertLeftStickHorizontal,
             invertRightStickHorizontal = snapshot.invertRightStickHorizontal,
-            stickSurfaceMode = snapshot.stickSurfaceMode,
             controlLayouts = snapshot.controlLayouts
         )
     }
@@ -4065,7 +3986,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
                     pausedForBackground = true
                     _uiState.value = state.copy(isPaused = true)
                     DiscordIntegration.setPaused(true)
-                    syncPendingPlayTime(forceCloud = false)
+                    syncPendingPlayTime()
                     updateCrashContext(launchState = "paused")
                 } catch (_: Exception) { }
             }

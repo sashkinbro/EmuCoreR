@@ -20,9 +20,6 @@
     <string name="home_search">Search games</string>
     <string name="home_game_count">Total games: %d</string>
     <string name="home_recent_title">Recently opened</string>
-    <string name="home_shelf_games_counter">%1$d of %2$d</string>
-    <string name="home_shelf_enable_3d_title">Use 3D covers in carousel</string>
-    <string name="home_shelf_enable_3d_action">Enable</string>
     <string name="home_choose_bios">Choose BIOS</string>
     <string name="home_sort_title_asc">Title A-Z</string>
     <string name="home_sort_title_desc">Title Z-A</string>
@@ -253,10 +250,6 @@
     <string name="settings_about_app_source_desc">Open the EmuCoreR GitHub repository for the app and project source.</string>
     <string name="settings_about_app_source_link">Open EmuCoreR on GitHub</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">Emulation Core</string>
-    <string name="settings_about_core_source_desc">ECR (EmuCoreR PlayStation emulator core, derived from SwanStation).</string>
-    <string name="settings_about_core_source_link">View core source on GitHub</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_about_support_project">Support The Project</string>
     <string name="settings_about_support_project_desc">Support ongoing development and future updates for EmuCoreR.</string>
     <string name="settings_about_support_project_link">Support the project</string>
@@ -491,7 +484,6 @@
     <string name="emulation_cheat_packs_hint">Install a pack for this game, then enable the cheats you want below.</string>
     <string name="emulation_cheat_packs_import">Import PNACH file</string>
     <string name="emulation_cheat_packs_installing">Installing…</string>
-    <string name="emulation_cheat_packs_installed">Installed</string>
     <string name="emulation_cheat_packs_show">Show cheat packs</string>
     <string name="emulation_cheat_packs_hide">Hide cheat packs</string>
 
@@ -559,7 +551,6 @@
     <string name="onboarding_page_2_subtitle">Experience your favorite PS1 games with advanced graphics options, customizable controls, and performance optimizations.</string>
     <string name="onboarding_page_3_title">Your Games Library</string>
     <string name="onboarding_page_3_subtitle">Build your personal game library with beautiful covers, detailed information, and quick access to your favorites.</string>
-    <string name="onboarding_page_4_title">Ready to Play</string>
     <string name="onboarding_page_4_subtitle">Add a BIOS file and choose one or more game folders to get started.</string>
 
     <string name="settings_mediatek_notice_title">MediaTek compatibility</string>
@@ -612,13 +603,6 @@
     <string name="formats_ps1_recommended_body">Open the CUE file when it is present so data and audio tracks keep their correct order. A standalone BIN is supported for single-track dumps.</string>
     <string name="formats_ps1_planned_title">Multi-disc playlists</string>
     <string name="formats_ps1_planned_body">M3U playlists are read by the bundled core. The library indexes disc images only, so open an M3U directly from the disc picker.</string>
-    <string name="formats_converter_unavailable">ISO to CHD conversion is not available in this build.</string>
-    <string name="formats_converter_success_title">Conversion complete</string>
-    <string name="formats_converter_failed_title">Conversion failed</string>
-    <string name="formats_converter_invalid_iso_body">Please choose an `.iso` file for conversion.</string>
-    <string name="formats_converter_failed_body">We could not convert this image right now. Try another ISO or try again in a moment.</string>
-    <string name="formats_converter_save_success">The CHD file was saved successfully.</string>
-    <string name="formats_converter_save_failed">The converted CHD could not be saved to the selected location.</string>
 
     <!-- Controls Layout Editor -->
     <string name="settings_edit_controls">Edit Touch Layout</string>
@@ -978,7 +962,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">Touchscreen left-stick sensitivity</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">Adjusts how strongly drag distance on the screen drives the virtual left stick. This does not change the sensitivity of the visible left stick.</string>
     <string name="shell_cheat_manager">Cheat manager</string>
-    <string name="content_select_game">Select a game from your library</string>
     <string name="content_library_empty">No compatible games were found in the library.</string>
     <string name="content_serial_unknown">Serial unknown</string>
     <string name="content_catalog_loading">Loading online catalog…</string>
@@ -1028,9 +1011,6 @@
     <string name="cheat_catalog_title">Online cheats</string>
     <string name="cheat_catalog_description">Download verified cheat packs for the selected game from the EmuCoreR catalog. Installed packs are merged with the cheats already stored for this game.</string>
     <string name="cheat_catalog_no_packs">No cheat packs are available for this game yet. Packs added to the EmuCoreR catalog appear here automatically.</string>
-    <string name="cheat_catalog_pack_meta">%1$d cheat blocks • %2$s</string>
-    <string name="cheat_catalog_install_success">Cheats installed. Enable the ones you want below.</string>
-    <string name="cheat_catalog_install_failed">Unable to install the selected cheat pack.</string>
     <string name="cheat_manager_installed">Installed cheats</string>
     <string name="cheat_manager_installed_packs">Installed packs</string>
     <string name="cheat_manager_pack_meta">CRC %1$s • %2$d cheat blocks</string>
@@ -1053,7 +1033,6 @@
     <string name="cheat_manager_category_stats">Stats &amp; records</string>
     <string name="cheat_manager_category_hotkeys">Button combinations</string>
     <string name="cheat_manager_category_other">Other</string>
-    <string name="content_select_game_named">Selected game: %1$s</string>
     <string name="game_picker_search_hint">Search games…</string>
     <string name="game_picker_no_results">No games match your search</string>
     <string name="game_picker_tap_to_select">Tap to select a game</string>
@@ -1291,7 +1270,6 @@
     <string name="hub_image_save_failed">The image could not be saved.</string>
     <string name="hub_source_count">%1$d sources</string>
     <string name="hub_image_counter">%1$d of %2$d</string>
-    <string name="hub_sort_and_filter">Sort &amp; filter</string>
     <string name="hub_sort_by">Sort by</string>
     <string name="hub_filter_by">Filter by</string>
     <string name="hub_featured_only">Featured only</string>
@@ -2387,14 +2365,10 @@
     <string name="settings_customization_menu_sound_desc">Play sounds in the in-game menu</string>
     <string name="settings_customization_menu_sound_help">Plays sounds when you open, close and use the menu shown over a running game.</string>
     <string name="settings_customization_sound_file">Sound file</string>
-    <string name="settings_customization_sound_default">Built-in default sound</string>
     <string name="settings_customization_sound_file_help">Choose your own audio file. A copy is stored privately inside the app, so it keeps working after a restart even if the original is moved or deleted. Short effects should be under 5 seconds and 2 MB.</string>
-    <string name="settings_customization_sound_use_default">Use default sound</string>
-    <string name="settings_customization_sound_use_default_desc">Remove the custom audio file</string>
     <string name="settings_customization_sound_volume">Volume</string>
     <string name="settings_customization_sound_applied">Custom sound applied</string>
     <string name="settings_customization_sound_failed">This audio file could not be used</string>
-    <string name="settings_customization_sound_removed">Default sound restored</string>
     <string name="settings_customization_sound_custom_unnamed">Custom sound</string>
     <string name="ui_sound_preset_default">Default</string>
     <string name="ui_sound_preset_classic">Classic</string>
@@ -2542,9 +2516,7 @@
     <string name="hub_mode_discover">Discover</string>
     <string name="hub_see_all">See all</string>
     <string name="hub_new_in_store">New in Store</string>
-    <string name="projects_subtitle">More emulators and apps from the EmuCore family.</string>
     <string name="store_title">Store</string>
-    <string name="store_subtitle">Themes, wallpapers, sounds and controls</string>
     <string name="store_tab_themes">Themes</string>
     <string name="store_tab_wallpapers">Wallpapers</string>
     <string name="store_tab_sounds">Sounds</string>
@@ -2569,8 +2541,6 @@
     <string name="store_preview_stop">Stop</string>
     <string name="store_msg_preview_failed">Preview failed. Check your connection.</string>
     <string name="store_font_sample">The quick brown fox jumps over the lazy dog. 0123456789</string>
-    <string name="store_search">Search the Store</string>
-    <string name="store_search_hint">Name or tag</string>
     <string name="store_featured">Featured</string>
     <string name="store_sort">Sort</string>
     <string name="store_shelf_for_games">For your games</string>
@@ -2789,7 +2759,6 @@
     <string name="detail_comments_rating_5">Excellent</string>
     <string name="detail_comments_error">Comments are temporarily unavailable.</string>
     <string name="detail_comments_load_more">Load 3 more</string>
-    <string name="detail_comments_loading">Loading comments…</string>
     <string name="emulation_help_auto_save">Periodically saves the current game state to the auto-save slot while you play. It protects progress during long sessions, but each save writes to storage and may cause a brief hitch on slower devices. Enable it when you cannot save manually often; leave it off if you rely on regular save states.</string>
     <string name="emulation_help_auto_save_interval">Sets how often the auto-save runs, in minutes (1-999). Shorter intervals protect more progress but write to storage more often and can add small hitches; longer intervals are lighter on the device and battery, but you may lose more play time if the app closes unexpectedly.</string>
     <string name="settings_gamepad_external_player_one">Prefer External Controller for Player 1</string>

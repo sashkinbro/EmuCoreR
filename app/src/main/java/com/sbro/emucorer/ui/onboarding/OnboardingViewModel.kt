@@ -10,7 +10,6 @@ import com.sbro.emucorer.core.BiosValidator
 import com.sbro.emucorer.core.EmulatorBridge
 import com.sbro.emucorer.core.EmulatorDataLocation
 import com.sbro.emucorer.core.EmulatorStorage
-import com.sbro.emucorer.core.GpuHardwareProfiles
 import com.sbro.emucorer.core.NativeApp
 import com.sbro.emucorer.core.ProProductOffer
 import com.sbro.emucorer.core.ProPurchaseManager

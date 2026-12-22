@@ -25,9 +25,6 @@
     <string name="home_search">Szukaj gier</string>
     <string name="home_game_count">Suma gier: %d</string>
     <string name="home_recent_title">Ostatnio otwierane</string>
-    <string name="home_shelf_games_counter">%1$d z %2$d</string>
-    <string name="home_shelf_enable_3d_title">Użyj okładek 3D w karuzeli</string>
-    <string name="home_shelf_enable_3d_action">Włącz</string>
     <string name="home_choose_bios">Wybierz BIOS</string>
     <string name="home_sort_title_asc">Tytuł A-Z</string>
     <string name="home_sort_title_desc">Tytuł Z-A</string>
@@ -252,10 +249,6 @@
     <string name="settings_about_app_source_desc">Otwórz repozytorium GitHub EmuCoreR, aby uzyskać dostęp do kodów źródłowych aplikacji i projektu.</string>
     <string name="settings_about_app_source_link">Otwórz EmuCoreR na GitHubie</string>
     <string name="settings_about_app_source_url">https://github.com/sashkinbro/EmuCoreR</string>
-    <string name="settings_about_core_source">Jądro emulacji</string>
-    <string name="settings_about_core_source_desc">ECR — rdzeń emulatora PlayStation dla EmuCoreR, wywodzący się ze SwanStation.</string>
-    <string name="settings_about_core_source_link">Zobacz źródło jądra na GitHub</string>
-    <string name="settings_about_core_source_url">https://github.com/libretro/swanstation</string>
     <string name="settings_about_support_project">Wesprzyj projekt</string>
     <string name="settings_about_support_project_desc">Wesprzyj ciągły rozwój i przyszłe aktualizacje dla EmuCoreR.</string>
     <string name="settings_about_support_project_link">Wesprzyj projekt</string>
@@ -486,7 +479,6 @@
     <string name="emulation_cheat_packs_hint">Zainstaluj pakiet dla tej gry, a następnie włącz poniżej wybrane kody.</string>
     <string name="emulation_cheat_packs_import">Importuj plik PNACH</string>
     <string name="emulation_cheat_packs_installing">Instalowanie…</string>
-    <string name="emulation_cheat_packs_installed">Zainstalowano</string>
     <string name="emulation_cheat_packs_show">Pokaż paki kodów</string>
     <string name="emulation_cheat_packs_hide">Ukryj paki kodów</string>
     <string name="settings_disabled_short">Wył.</string>
@@ -552,7 +544,6 @@
     <string name="onboarding_page_2_subtitle">Spróbuj pograć i włączyć tytuły gier Twojego dzieciństwa wykorzystując olbrzymie zasoby renderowania, modyfikowania rozdzielczości wspieranej wybitną jakością pracy JIT w połączeniu ze wsparciem silnika kontrolera zewnętrznego załączającego grę.</string>
     <string name="onboarding_page_3_title">Buduj okładki i Twoją Bibliotekę Gier (Biblioteka)</string>
     <string name="onboarding_page_3_subtitle">Uporządkuj listę. Stwórz, pobierz i wyświetl listę gier przypisanych w bazie PCSX. Wspierane szybkie ustawienie ze specjalnie dodanym narzędziem w menu z urozmaiconymi okładkami, danymi opisu czy szybkiego dostępu.</string>
-    <string name="onboarding_page_4_title">Gotowy?</string>
     <string name="onboarding_page_4_subtitle">Brakujące: wskaż poprawne miejsce rozruchu używając własnego wyciągniętego BIOSu z PS1 oraz wgraj pierwszy lub więcej własnych folderów aby uzyskać listę startową wspieranych obrazów dla konsoli, żeby wypróbować moc dla mobilnej wersji w emulatorze.</string>
     <string name="settings_mediatek_notice_title">Adnotacja do układów po stronie wspierania we wstecznym emulowaniu platform opartych sprzętowo z procesorem dla smartfona w obrębie u MediaTeka (Ostrzeżenie przy urządzeniach SoC / MediaTek w EmuCoreR) na ten czas kompatybilności urządzeń z renderowania.</string>
     <string name="settings_mediatek_notice_message">Zaznaczamy że wspieranie i ułatwienia renderowania urządzeń pod układ procesora mobilnego w systemie ze sprzętem SoC na MediaTek (wraz układem z akceleratorem z Mali u Android czy opcją platform z PowerVR pod środowiskiem u MediaTek po SoC platform graficznych renderu) jest ciągle objęte u EmuCoreR na status w obszarze wspierania jedynie u wariantu dla spraw technicznych do próbnej gałęzi eksperymentalnej z rozwojem w PCSX i we wdrożeniu do użycia mobilnego. \n\nWięc nadal wystąpić przez powody niedopracowań u sterowników od producentów: mogą u Państwa bez przyczyny wyskakiwać znane u wszystkich błędy / ubytki lub awarie silnika z wygaszeniem ekranu i wyrzuceniem do systemowego launchera z powodu zawieszania u sterownika od strony smartfona u GPU, a także mogą pojawić błędy na siatce przy klatkach grafiki czy niestabilności ze słabszym bądź bardzo niepewnym renderem w klatkach podczas trwania nieprzerwanej sesji emulacji u gier pomimo tego że nadal powoli ciągle skupiamy proces do usprawnienia zgodności u wsparcia by zminimalizować na platformie pod MediaTek wszelkie niedogodności związane u tego procesora z brakiem użycia natywnego stabilnego działania bez łatek. \n\nJeśli więc na ten czas doświadczysz ciągle ze strony problemów pod procesami przy renderingu na gałęzi w MediaTek we wdrożeniach u wybranego sprzętu z używanego standardowego trybu na gałęzi GPU pod Vulkan - Zmień pod menu u renderer i sprawdź jak chodzi po przełączeniu natywnie do u użycia u OpenGL z ręcznym załączaniem (albo bez i włączenie domyślnym w MediaTek bez łatki) trybu ANGLE dla bibliotek na wspieraniu (Spróbuj w przypadku OpenGL i braku pożądanej jakości renderu, do włączenia u kompatybilności opartą specjalnie dla tego u opcji funkcję: bibliotek od środowiska ANGLE z renderu użytego wraz pod tryb u OpenGL w opcjach grafiki). Jeśli po problemach na grafice oraz próbach zmiany nadal wszystko to nie pomoże u Ciebie i po włączeniu gry ciągle jest ten u ciebie problem na telefonie, dla stabilnego pod proces u renderu, użyj i pozostań z domyślnego najstarszego renderingu w Software (Tylko proces po procesorze) pomimo znaczącego drastycznego spowolnienia na CPU przez użycie Software Renderer przy wsparciu kompatybilności.</string>
@@ -599,13 +590,6 @@
     <string name="catalog_empty_title">Brak pasujących wyników</string>
     <string name="catalog_empty_body">Spróbuj wpisać inną nazwę gry lub krótszą frazę wyszukiwania.</string>
     <string name="formats_title">Obsługiwane formaty</string>
-    <string name="formats_converter_unavailable">Konwersja ISO do CHD nie jest dostępna w tej kompilacji.</string>
-    <string name="formats_converter_success_title">Konwersja zakończona</string>
-    <string name="formats_converter_failed_title">Konwersja nie powiodła się</string>
-    <string name="formats_converter_invalid_iso_body">Wybierz plik `.iso` do konwersji.</string>
-    <string name="formats_converter_failed_body">Nie możemy w tej chwili przekonwertować tego obrazu. Spróbuj użyć innego pliku ISO lub spróbuj ponownie za chwilę.</string>
-    <string name="formats_converter_save_success">Plik CHD został pomyślnie zapisany.</string>
-    <string name="formats_converter_save_failed">Przekonwertowany plik CHD nie mógł zostać zapisany w wybranej lokalizacji.</string>
 
     <!-- Controls Layout Editor -->
     <string name="settings_edit_controls">Edytuj układ dotykowy</string>
@@ -951,7 +935,6 @@
     <string name="settings_touchscreen_left_stick_sensitivity">Czułość lewej gałki na ekranie dotykowym</string>
     <string name="settings_help_touchscreen_left_stick_sensitivity">Określa, jak mocno odległość przeciągania na ekranie steruje wirtualnym lewym drążkiem. Nie zmienia czułości widocznego lewego drążka.</string>
     <string name="shell_cheat_manager">Menedżer kodów</string>
-    <string name="content_select_game">Wybierz grę ze swojej biblioteki</string>
     <string name="content_library_empty">Nie znaleziono kompatybilnych gier w bibliotece.</string>
     <string name="content_serial_unknown">Nieznany numer seryjny</string>
     <string name="content_catalog_loading">Ładowanie katalogu online…</string>
@@ -998,9 +981,6 @@
     <string name="cheat_manager_import_failed">Wybrany plik nie zawiera obsługiwanych kodów cheatów.</string>
     <string name="cheat_manager_download_success">Zainstalowano kody. Zdecyduj i zaznacz te które wejdą w użytek.</string>
     <string name="cheat_manager_download_failed">Kody nie zostały sprowadzone lub instalator nie posiadał powiązanych formacji PNACH.</string>
-    <string name="cheat_catalog_install_failed">Nie udało się zainstalować wybranej paczki cheatów.</string>
-    <string name="cheat_catalog_install_success">Cheaty zainstalowane. Włącz poniżej te, których chcesz użyć.</string>
-    <string name="cheat_catalog_pack_meta">Bloki cheatów: %1$d • %2$s</string>
     <string name="cheat_catalog_no_packs">Dla tej gry nie ma jeszcze żadnych paczek cheatów. Paczki dodane do katalogu EmuCoreR pojawią się tutaj automatycznie.</string>
     <string name="cheat_catalog_description">Pobierz zweryfikowane paczki cheatów dla wybranej gry z katalogu EmuCoreR. Zainstalowane paczki są łączone z cheatami już zapisanymi dla tej gry.</string>
     <string name="cheat_catalog_title">Cheaty online</string>
@@ -1026,7 +1006,6 @@
     <string name="cheat_manager_category_stats">Punkty doświadczeń i rekordy</string>
     <string name="cheat_manager_category_hotkeys">Makra przypisywane pod sterownik</string>
     <string name="cheat_manager_category_other">Opcje pozostałe</string>
-    <string name="content_select_game_named">Wybrana gra: %1$s</string>
     <string name="settings_theme_manager">Menedżer motywów</string>
     <string name="settings_theme_manager_desc">Buduj i sprawdzaj w pełni niestandardowe motywy interfejsu</string>
 
@@ -1262,7 +1241,6 @@
     <string name="hub_image_save_failed">Nie udało się zapisać obrazu.</string>
     <string name="hub_source_count">%1$d źródeł</string>
     <string name="hub_image_counter">%1$d z %2$d</string>
-    <string name="hub_sort_and_filter">Sortowanie i filtry</string>
     <string name="hub_sort_by">Sortuj według</string>
     <string name="hub_filter_by">Filtruj według</string>
     <string name="hub_featured_only">Tylko polecane</string>
@@ -2375,14 +2353,10 @@
     <string name="settings_customization_menu_sound_desc">Odtwarzaj dźwięki w menu w grze</string>
     <string name="settings_customization_menu_sound_help">Odtwarza dźwięki podczas otwierania, zamykania i używania menu wyświetlanego nad uruchomioną grą.</string>
     <string name="settings_customization_sound_file">Plik dźwiękowy</string>
-    <string name="settings_customization_sound_default">Wbudowany dźwięk domyślny</string>
     <string name="settings_customization_sound_file_help">Wybierz własny plik audio. Kopia jest zapisywana prywatnie w aplikacji, więc działa po ponownym uruchomieniu, nawet jeśli oryginał zostanie przeniesiony lub usunięty. Krótkie efekty powinny trwać poniżej 5 sekund i mieć mniej niż 2 MB.</string>
-    <string name="settings_customization_sound_use_default">Użyj dźwięku domyślnego</string>
-    <string name="settings_customization_sound_use_default_desc">Usuń własny plik audio</string>
     <string name="settings_customization_sound_volume">Głośność</string>
     <string name="settings_customization_sound_applied">Zastosowano własny dźwięk</string>
     <string name="settings_customization_sound_failed">Nie można użyć tego pliku audio</string>
-    <string name="settings_customization_sound_removed">Przywrócono dźwięk domyślny</string>
     <string name="settings_customization_sound_custom_unnamed">Własny dźwięk</string>
     <string name="ui_sound_preset_default">Domyślny</string>
     <string name="ui_sound_preset_classic">Klasyczny</string>
@@ -2530,9 +2504,7 @@
     <string name="hub_mode_discover">Odkrywaj</string>
     <string name="hub_see_all">Zobacz wszystko</string>
     <string name="hub_new_in_store">Nowości w sklepie</string>
-    <string name="projects_subtitle">Więcej emulatorów i aplikacji z rodziny EmuCore.</string>
     <string name="store_title">Sklep</string>
-    <string name="store_subtitle">Motywy, tapety, dźwięki i sterowanie</string>
     <string name="store_tab_themes">Motywy</string>
     <string name="store_tab_wallpapers">Tapety</string>
     <string name="store_tab_sounds">Dźwięki</string>
@@ -2557,8 +2529,6 @@
     <string name="store_preview_stop">Zatrzymaj</string>
     <string name="store_msg_preview_failed">Podgląd nie powiódł się. Sprawdź połączenie.</string>
     <string name="store_font_sample">Zażółć gęślą jaźń. 0123456789</string>
-    <string name="store_search">Szukaj w Sklepie</string>
-    <string name="store_search_hint">Nazwa lub tag</string>
     <string name="store_featured">Polecane</string>
     <string name="store_sort">Sortuj</string>
     <string name="store_shelf_for_games">Do twoich gier</string>
@@ -2777,7 +2747,6 @@
     <string name="detail_comments_rating_5">Świetnie</string>
     <string name="detail_comments_error">Komentarze są tymczasowo niedostępne.</string>
     <string name="detail_comments_load_more">Wczytaj 3 kolejne</string>
-    <string name="detail_comments_loading">Wczytywanie komentarzy…</string>
     <string name="emulation_help_auto_save">Co pewien czas zapisuje bieżący stan gry w slocie autozapisu. Chroni to postępy w długich sesjach, ale każdy zapis trafia na pamięć i może powodować krótkie przycięcie na słabszych urządzeniach. Włącz, jeśli nie możesz często zapisywać ręcznie; pozostaw wyłączone, jeśli używasz zwykłych zapisów stanu.</string>
     <string name="emulation_help_auto_save_interval">Określa, jak często działa autozapis, w minutach (1–999). Krótsze odstępy chronią więcej postępów, ale częściej zapisują na pamięć i mogą powodować drobne przycięcia; dłuższe oszczędzają urządzenie i baterię, ale przy nagłym zamknięciu aplikacji możesz stracić więcej.</string>
     <string name="settings_gamepad_external_player_one">Preferuj zewnętrzny kontroler dla gracza 1</string>
