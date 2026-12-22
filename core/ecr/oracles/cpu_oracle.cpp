@@ -14,6 +14,7 @@
 //     - Recompiler_*_RW     (same, with FastmemRewrite=true)
 //
 // Also supports:
+//   PGXP modes also have their precise values compared, with the same PGXP mode in the cached interpreter.
 //   --bios <path> [--frames N]
 //   --game <path> [--game-frames N]
 //   --fuzz <seed>:<count>    random programs to run, 1:8 by default
@@ -88,6 +89,7 @@ bool EnvironmentCallback(unsigned command, void* data) {
       else if (key == "ecr_CPU_FastmemMode") val = g_env->target.fastmem_mode;
       else if (key == "ecr_CPU_FastmemRewrite") val = g_env->target.fastmem_rewrite ? "true" : "false";
       else if (key == "ecr_GPU_PGXPEnable") val = g_env->target.pgxp_enable ? "true" : "false";
+      else if (key == "ecr_GPU_PGXPKeepWithSoftware") val = "true";  // PGXP is off in the software renderer otherwise
       else if (key == "ecr_GPU_PGXPCPU") val = g_env->target.pgxp_cpu ? "true" : "false";
       else if (key == "ecr_GPU_PGXPCulling") val = "true";
       else if (key == "ecr_GPU_PGXPTextureCorrection") val = "true";
@@ -100,6 +102,7 @@ bool EnvironmentCallback(unsigned command, void* data) {
       else if (key == "ecr_BIOS_PatchFastBoot") val = "false";
       else if (key == "ecr_MemoryCards_Card1Type" || key == "ecr_MemoryCards_Card2Type") val = "None";
       else if (key == "ecr_Main_ApplyGameSettings") val = "false";
+      else if (key == "ecr_Main_SaveStateCompression") val = "Uncompressed";
       else if (key == "ecr_CDROM_ReadThread") val = "false";
       else if (key == "ecr_Audio_FastHook") val = "false";
       var->value = val;
@@ -152,7 +155,74 @@ struct CpuCapture {
   size_t ram_bytes = 0;
   std::vector<uint8_t> ram;            // 2 MiB at the end of the run
   std::vector<uint64_t> frame_hashes;  // RAM hash after each frame, real content only
+  std::vector<uint8_t> pgxp;           // precise values: registers, then one per word of RAM and scratchpad
 };
+
+// One precise value of the core's PGXP, as its save states hold it.
+struct PreciseValue {
+  float x, y, z;
+  uint8_t valid_x, valid_y, valid_z, tainted_z;
+  uint32_t value;
+
+  bool operator==(const PreciseValue& rhs) const {
+    if (valid_x != rhs.valid_x || valid_y != rhs.valid_y || valid_z != rhs.valid_z || tainted_z != rhs.tainted_z) return false;
+    if (!valid_x && !valid_y && !valid_z) return true;  // what is left in an invalid value doesn't matter
+    return value == rhs.value && (!valid_x || std::memcmp(&x, &rhs.x, 4) == 0) &&
+           (!valid_y || std::memcmp(&y, &rhs.y, 4) == 0) && (!valid_z || std::memcmp(&z, &rhs.z, 4) == 0);
+  }
+};
+static_assert(sizeof(PreciseValue) == 20);
+constexpr size_t kPreciseRegisters = 34 + 32 + 32 + 32;
+constexpr size_t kPreciseValues = kPreciseRegisters + (2u * 1024u * 1024u + 1024u) / 4u;
+
+// Takes the precise values out of a save state. They follow the bus, which starts with the size of the RAM, 15 access
+// times and the RAM itself.
+bool ReadPreciseValues(EcrApi& api, const std::vector<uint8_t>& ram, std::vector<uint8_t>* out) {
+  const auto serialize_size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "retro_serialize_size"));
+  const auto serialize = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "retro_serialize"));
+  if (!serialize_size || !serialize) return false;
+  std::vector<uint8_t> state(serialize_size());
+  if (!serialize(state.data(), state.size())) return false;
+  static const char kMarker[] = "\x03\0\0\0Bus";
+  const auto* bus = static_cast<const uint8_t*>(memmem(state.data(), state.size(), kMarker, 7));
+  if (!bus) return false;
+  size_t pos = static_cast<size_t>(bus - state.data()) + 7 + 4 + 15 * 4;
+  if (pos + ram.size() > state.size() || std::memcmp(&state[pos], ram.data(), ram.size()) != 0) return false;
+  pos += ram.size() + 512u * 1024u + 9 * 4 + 4;
+  uint32_t text_length;
+  if (pos + 4 > state.size()) return false;
+  std::memcpy(&text_length, &state[pos], 4);
+  pos += 4 + static_cast<size_t>(text_length);
+  if (pos + 1 + kPreciseValues * sizeof(PreciseValue) > state.size() || state[pos] != 1) return false;
+  out->assign(state.begin() + static_cast<ptrdiff_t>(pos + 1),
+              state.begin() + static_cast<ptrdiff_t>(pos + 1 + kPreciseValues * sizeof(PreciseValue)));
+  return true;
+}
+
+// Returns the number of precise values that differ; valid is how many the reference has.
+size_t ComparePreciseValues(const CpuCapture& ref, const CpuCapture& cand, size_t* valid, std::string* text) {
+  if (ref.pgxp.empty() || ref.pgxp.size() != cand.pgxp.size()) {
+    *text = " no data";
+    return 1;
+  }
+  size_t count = 0;
+  *valid = 0;
+  // Starts at 1: the core sets the value of r0 anew before each use, so what is in it here says nothing.
+  for (size_t i = 1; i < kPreciseValues; i++) {
+    PreciseValue a, b;
+    std::memcpy(&a, &ref.pgxp[i * sizeof(a)], sizeof(a));
+    std::memcpy(&b, &cand.pgxp[i * sizeof(b)], sizeof(b));
+    if (a.valid_x || a.valid_y || a.valid_z) ++*valid;
+    if (a == b || count++ >= 4) continue;
+    char line[160];
+    const bool reg = i < kPreciseRegisters;
+    std::snprintf(line, sizeof(line), " %s%zX:%d%d%d%d,%g,%g,%g,%08X/%d%d%d%d,%g,%g,%g,%08X", reg ? "r" : "",
+                  reg ? i : (i - kPreciseRegisters) * 4, a.valid_x, a.valid_y, a.valid_z, a.tainted_z, a.x, a.y, a.z, a.value,
+                  b.valid_x, b.valid_y, b.valid_z, b.tainted_z, b.x, b.y, b.z, b.value);
+    *text += line;
+  }
+  return count;
+}
 
 // Where a lockstep run left the reference: the first frame whose RAM differs, and the words that differ at the end.
 void PrintDivergence(const CpuCapture& ref, const CpuCapture& cand) {
@@ -306,7 +376,7 @@ void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic, bool interr
   static const uint32_t kReadOnly[] = {A0, A1, A2, A3};
   static const uint32_t kGte[] = {0x0180001u, 0x1400006u, 0x0C, 0x0780010u, 0x0980011u, 0x0480012u, 0x0E80413u,
                                   0x0F80416u, 0x108041Bu, 0x0A00428u, 0x158002Du, 0x168002Eu, 0x0280030u, 0x190003Du};
-  const auto any = [&] { return kPool[rnd(12)]; };
+  const auto any = [&] { return rnd(16) == 0 ? static_cast<uint32_t>(ZERO) : kPool[rnd(12)]; };
 
   EmitCommonPrologue(b);
 
@@ -417,7 +487,15 @@ void BuildFuzzProgram(BiosBuilder& b, uint32_t seed, uint32_t magic, bool interr
           case 12: b.Srav(rd, rt, rs); break;
           case 13: b.Addiu(rd, rs, static_cast<int32_t>(rnd(0x10000)) - 0x8000); break;
           case 14: b.Andi(rd, rs, rnd(0x10000)); break;
-          default: b.Lui(rd, rnd(0x10000)); break;
+          default:
+            // Plain copies, and the operands that turn other instructions into one.
+            switch (rnd(4)) {
+              case 0: b.Lui(rd, rnd(0x10000)); break;
+              case 1: b.Addu(rd, rs, ZERO); break;
+              case 2: b.Addiu(rd, ZERO, 0); break;
+              default: b.Addiu(rd, ZERO, -1); break;
+            }
+            break;
         }
       } else if (kind < 40) {
         switch (rnd(4)) {
@@ -811,6 +889,21 @@ std::vector<SyntheticTest> BuildSuite() {
     b.Nop();
     Out(A1);
     Out(A0);
+
+    // Case 6: COP0 registers that ignore writes, or some bits of them
+    b.Li32(T4, 0x00030002u);
+    for (const uint32_t reg : {6u, 8u, 14u, 15u, 13u}) {
+      b.Mtc0(T4, reg);
+      b.Nop();
+      b.Mfc0(A0, reg);
+      b.Nop();
+      b.Sw(A0, 256 + static_cast<int>(reg) * 4, S6);
+      b.Mtc0(ZERO, reg);
+      b.Nop();
+      b.Mfc0(A0, reg);
+      b.Nop();
+      b.Sw(A0, 320 + static_cast<int>(reg) * 4, S6);
+    }
 
     EmitDoneMagic(b, kMagicBase + 4u);
   }});
@@ -1655,6 +1748,8 @@ bool RunInstance(EcrApi& api, const std::string& sys_dir, const std::string& bio
   out->ram.assign(static_cast<const uint8_t*>(ram), static_cast<const uint8_t*>(ram) + 2u * 1024u * 1024u);
   out->ram_hash = Fnv1a64(ram, 2u * 1024u * 1024u);
   out->kernel_vectors_hash = Fnv1a64(ram, 0x100u);
+  if (target.pgxp_enable && !ReadPreciseValues(api, out->ram, &out->pgxp))
+    std::fprintf(stderr, "Cannot read the PGXP values of target=%s\n", target.name);
   out->frame_hash = cfg.last_frame.empty() ? 0ULL : Fnv1a64(cfg.last_frame.data(), cfg.last_frame.size());
   out->results.resize(kResultWords);
   std::memcpy(out->results.data(), static_cast<const uint8_t*>(ram) + kResultRamOffset,
@@ -1763,6 +1858,28 @@ int main(int argc, char** argv) {
   int total_checks = 0;
   int total_failures = 0;
 
+  // The precise values of a PGXP mode against the same PGXP mode in an interpreter.
+  using RunFunction = std::function<bool(const CpuTargetConfig&, CpuCapture*)>;
+  const auto pgxp_reference = [](const CpuTargetConfig& mode, CpuCapture (&refs)[2], const RunFunction& run) -> const CpuCapture& {
+    CpuCapture& ref = refs[mode.pgxp_cpu ? 1 : 0];
+    if (ref.pgxp.empty()) {
+      const CpuTargetConfig cfg = {"Interpreter_PGXP", "CachedInterpreter", "Disabled", true, true, false, true, mode.pgxp_cpu, false};
+      if (!run(cfg, &ref)) ref.pgxp.clear();
+    }
+    return ref;
+  };
+  const auto check_pgxp = [&](const char* test, const CpuTargetConfig& mode, const CpuCapture& cand, CpuCapture (&refs)[2],
+                              const RunFunction& run) {
+    const CpuCapture& ref = pgxp_reference(mode, refs, run);
+    total_checks++;
+    size_t valid = 0;
+    std::string text;
+    const size_t differ = ComparePreciseValues(ref, cand, &valid, &text);
+    std::printf("%s %-25s mode=%-18s %zu precise values, %zu differ%s\n", differ ? "FAIL" : "PASS",
+                (std::string(test) + "+pgxp").c_str(), mode.name, valid, differ, text.c_str());
+    if (differ) total_failures++;
+  };
+
   std::printf("=== EmuCoreR ECR Expanded CPU Accuracy Oracle (Golden: Interpreter) ===\n");
   for (const auto& t : suite) {
     BiosBuilder builder;
@@ -1805,6 +1922,7 @@ int main(int argc, char** argv) {
       }
     }
 
+    CpuCapture golden_pgxp[2];
     CpuCapture golden_icache;
     bool have_icache_golden = false;
 
@@ -1852,6 +1970,11 @@ int main(int argc, char** argv) {
         PrintDivergence(*ref, cand);
         total_failures++;
       }
+      if (mode.pgxp_enable) {
+        check_pgxp(t.name, mode, cand, golden_pgxp, [&](const CpuTargetConfig& cfg, CpuCapture* out) {
+          return RunInstance(api, sys_dir, bios_file, cfg, t.frames, "", out);
+        });
+      }
     }
   }
 
@@ -1881,6 +2004,7 @@ int main(int argc, char** argv) {
           const auto& mode = targets[idx];
           if (idx % shard_count != shard_index) continue;
           if (mode.icache) continue;  // ICache timing differs from non-icache CachedInterpreter
+          if (mode.pgxp_enable && !game_path.empty()) continue;  // the game's run starts with the same BIOS, and has its own reference
           total_checks++;
           CpuCapture cand;
           if (!RunInstance(api, sys_dir, "real_bios.bin", mode, real_bios_frames, "", &cand)) {
@@ -1910,6 +2034,7 @@ int main(int argc, char** argv) {
         } else {
           // Index 0 is the reference mode again: a second run in the same process has to give the same result, or something
           // is left over from the first one.
+          CpuCapture game_pgxp[2];
           for (size_t idx = 0; idx < targets.size(); idx++) {
             const auto& mode = targets[idx];
             if (idx % shard_count != shard_index) continue;
@@ -1921,20 +2046,25 @@ int main(int argc, char** argv) {
               total_failures++;
               continue;
             }
-            const bool lockstep_ok = (game_cached.ram_hash == cand.ram_hash) &&
-                                     (game_cached.frame_hash == cand.frame_hash) &&
-                                     (cand.frame_hash != 0ULL);
+            // PGXP culls with its precise values, so a game sees other results from the GTE with it than without.
+            const RunFunction run = [&](const CpuTargetConfig& cfg, CpuCapture* out) {
+              return RunInstance(api, sys_dir, "real_bios.bin", cfg, game_frames, game_path, out);
+            };
+            const CpuCapture& ref = mode.pgxp_enable ? pgxp_reference(mode, game_pgxp, run) : game_cached;
+            const bool lockstep_ok = (ref.ram_hash == cand.ram_hash) && (ref.frame_hash == cand.frame_hash) &&
+                                     (ref.frame_hashes == cand.frame_hashes) && (cand.frame_hash != 0ULL);
             std::printf("%s %-25s mode=%-18s frames=%u ram=0x%016llX fb=0x%016llX (cached ram=0x%016llX fb=0x%016llX)\n",
                         lockstep_ok ? "PASS" : "FAIL",
                         "real_game_lockstep", mode.name, game_frames,
                         static_cast<unsigned long long>(cand.ram_hash),
                         static_cast<unsigned long long>(cand.frame_hash),
-                        static_cast<unsigned long long>(game_cached.ram_hash),
-                        static_cast<unsigned long long>(game_cached.frame_hash));
+                        static_cast<unsigned long long>(ref.ram_hash),
+                        static_cast<unsigned long long>(ref.frame_hash));
             if (!lockstep_ok) {
-              PrintDivergence(game_cached, cand);
+              PrintDivergence(ref, cand);
               total_failures++;
             }
+            if (mode.pgxp_enable) check_pgxp("real_game_lockstep", mode, cand, game_pgxp, run);
           }
         }
       }

@@ -49,6 +49,9 @@ const Target* g_target = nullptr;
 std::string g_sys_dir;
 std::string g_bios_file;
 uint64_t g_frame_hash = 0;
+const char* g_runahead = "0";
+bool g_synthetic = false;
+int16_t g_buttons = 0;
 
 bool EnvironmentCallback(unsigned command, void* data) {
   switch (command) {
@@ -69,7 +72,9 @@ bool EnvironmentCallback(unsigned command, void* data) {
       else if (key == "ecr_CPU_FastmemMode") val = g_target->fastmem_mode;
       else if (key == "ecr_CPU_FastmemRewrite") val = g_target->rewrite ? "true" : "false";
       else if (key == "ecr_GPU_PGXPEnable") val = g_target->pgxp ? "true" : "false";
+      else if (key == "ecr_GPU_PGXPKeepWithSoftware") val = "true";  // PGXP is off in the software renderer otherwise
       else if (key == "ecr_GPU_PGXPCPU") val = g_target->pgxp ? "true" : "false";
+      else if (key == "ecr_Main_RunaheadFrameCount") val = g_runahead;
       else if (key == "ecr_Console_Region") val = "NTSC-U";
       else if (key == "ecr_Console_Enable8MBRAM") val = "false";
       else if (key == "ecr_BIOS_PathNTSCU") val = g_bios_file.c_str();
@@ -247,7 +252,9 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
   api.retro_set_audio_sample([](int16_t, int16_t) {});
   api.retro_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
   api.retro_set_input_poll([]() {});
-  api.retro_set_input_state([](unsigned, unsigned, unsigned, unsigned) { return int16_t(0); });
+  api.retro_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
+    return static_cast<int16_t>((port == 0 && device == RETRO_DEVICE_JOYPAD && id < 16) ? ((g_buttons >> id) & 1) : 0);
+  });
   api.retro_init();
   retro_game_info gi{};
   gi.path = game.empty() ? nullptr : game.c_str();
@@ -317,6 +324,43 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
       const std::string left = DescribeSections(first, second, FindSections(first, data_start, first.size()));
       if (!left.empty()) fail("state_clean_start", std::string(how) + ": " + left);
       else std::printf("PASS %-22s mode=%-18s %s\n", "state_clean_start", g_target->name, how);
+    }
+
+    // Every input change loads an earlier state and runs the frames again; the recompiler keeps its code over that.
+    {
+      const Target* const target = g_target;
+      constexpr uint32_t kRunaheadFrames = 400;
+      std::vector<uint64_t> hashes[2], plain;
+      // The core reads its options when it is initialised.
+      const auto start = [&](const Target* cpu, const char* runahead) {
+        api.retro_unload_game();
+        api.retro_deinit();
+        g_target = cpu;
+        g_runahead = runahead;
+        g_buttons = 0;
+        api.retro_init();
+        return api.retro_load_game(game.empty() ? nullptr : &gi);
+      };
+      const auto run = [&](const Target* cpu, const char* runahead, std::vector<uint64_t>& out) {
+        if (!start(cpu, runahead)) return false;
+        Rng rng{seed};
+        for (uint32_t f = 0; f < std::max(boot_frames, kRunaheadFrames); f++) {
+          if (rng.Below(4) == 0) g_buttons = static_cast<int16_t>(rng.Next() & 0xFFFF);
+          api.retro_run();
+          out.push_back(core.RamHash());
+        }
+        return true;
+      };
+      if (!run(&kTargets[0], "0", plain) || !run(&kTargets[0], "2", hashes[0]) || !run(target, "2", hashes[1])) return 3;
+      if (plain == hashes[0]) fail("state_runahead", "runahead does nothing here");
+      // The cached interpreter keeps blocks too, so it can be as stale as the recompiler. The synthetic program never
+      // looks at the buttons: with run-ahead it is simply two frames further than without.
+      if (g_synthetic) hashes[0].assign(plain.begin() + 2, plain.end());
+      const auto diff = std::mismatch(hashes[0].begin(), hashes[0].end(), hashes[1].begin());
+      if (diff.first != hashes[0].end())
+        fail("state_runahead", "frame " + std::to_string(diff.first - hashes[0].begin()) + (g_synthetic ? " differs from the run without run-ahead" : " differs from the interpreter"));
+      else std::printf("PASS %-22s mode=%-18s %zu frames\n", "state_runahead", target->name, hashes[0].size());
+      if (!start(target, "0")) return 3;
     }
     sh->setup_done = 1;
   }
@@ -389,7 +433,12 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
   return 0;
 }
 
+// Fills memory with values that depend on all before them. Eight functions, each in a page of its own, take part; every
+// few frames one is rewritten just after it was called, so that going back in time needs the code it had then. (A block
+// rewritten 20 times in 100 frames is left to the interpreter and would hide a stale one.)
 void BuildSyntheticBios(BiosBuilder& b) {
+  constexpr uint32_t kFunctions = 0x80030000u;
+  const uint32_t add_v0 = BiosBuilder::I(0x09u, V0, V0, 0);
   b.Seek(0x180u);
   b.HaltLoop();
   b.Seek(0x0u);
@@ -400,8 +449,39 @@ void BuildSyntheticBios(BiosBuilder& b) {
   b.Mtc0(T0, 12u);
   b.Li32(S0, 0x80010000u);
   b.Li32(T1, 0x13579BDFu);
-  BiosBuilder::Label loop;
+  b.Li32(S1, 0);
+  for (uint32_t i = 0; i < 8; i++) {
+    b.Li32(T5, kFunctions + i * 0x8000u);
+    b.Li32(T6, add_v0 + i + 1);
+    b.Sw(T6, 0, T5);
+    b.Li32(T6, BiosBuilder::R(RA, 0, 0, 0, 0x08u));  // jr ra
+    b.Sw(T6, 4, T5);
+    b.Sw(ZERO, 8, T5);
+  }
+  BiosBuilder::Label loop, no_patch;
   b.Bind(loop);
+  b.Andi(T5, S1, 7);
+  b.Emit(BiosBuilder::R(0, T5, T5, 15, 0x00u));  // sll t5, t5, 15
+  b.Li32(T6, kFunctions);
+  b.Addu(T5, T5, T6);
+  b.Addu(V0, T1, ZERO);
+  b.Emit(BiosBuilder::R(T5, 0, RA, 0, 0x09u));  // jalr t5
+  b.Nop();
+  b.Addu(T1, V0, ZERO);
+  b.Andi(T6, S1, 0x7FFF);
+  b.Addiu(S1, S1, 1);
+  b.Bne(T6, ZERO, no_patch);
+  b.Nop();
+  b.Emit(BiosBuilder::R(0, S1, T6, 15, 0x02u));  // srl t6, s1, 15
+  b.Andi(T5, T6, 7);
+  b.Emit(BiosBuilder::R(0, T5, T5, 15, 0x00u));
+  b.Li32(T7, kFunctions);
+  b.Addu(T5, T5, T7);
+  b.Andi(T6, T6, 0xFFF);
+  b.Li32(T7, add_v0 + 16);
+  b.Addu(T6, T6, T7);
+  b.Sw(T6, 0, T5);
+  b.Bind(no_patch);
   b.Andi(T2, T1, 0x3FFCu);
   b.Addu(T3, S0, T2);
   b.Lw(T4, 0, T3);
@@ -444,6 +524,7 @@ int main(int argc, char** argv) {
   g_sys_dir = tmp_template;
   g_bios_file = "bios.bin";
   const std::string bios_full = g_sys_dir + "/" + g_bios_file;
+  g_synthetic = bios.empty() && game.empty();
   if (bios.empty()) {
     BiosBuilder b;
     BuildSyntheticBios(b);

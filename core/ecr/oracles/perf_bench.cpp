@@ -371,6 +371,7 @@ bool EnvironmentCallback(unsigned command, void* data) {
       else if (key == "ecr_GPU_TextureFilter") val = "Nearest";
       else if (key == "ecr_GPU_MSAA") val = "1";
       else if (key == "ecr_GPU_PGXPEnable") val = g_env->cfg.pgxp_enable ? "true" : "false";
+      else if (key == "ecr_GPU_PGXPKeepWithSoftware") val = "true";  // PGXP is off in the software renderer otherwise
       else if (key == "ecr_GPU_PGXPCPU") val = g_env->cfg.pgxp_cpu ? "true" : "false";
       else if (key == "ecr_GPU_PGXPCulling") val = "true";
       else if (key == "ecr_GPU_PGXPTextureCorrection") val = "true";
