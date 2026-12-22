@@ -7,6 +7,15 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# A third of the processor compiles, the rest stays for whoever works on the computer: a full
+# build of both cores with everything at once has frozen it. Other counts: EMUCORER_NATIVE_JOBS.
+cmake_host_system_information(RESULT EMUCORER_HOST_CORES QUERY NUMBER_OF_LOGICAL_CORES)
+math(EXPR EMUCORER_DEFAULT_JOBS "(${EMUCORER_HOST_CORES} + 2) / 3")
+set(EMUCORER_NATIVE_JOBS "${EMUCORER_DEFAULT_JOBS}" CACHE STRING "How many files are compiled at the same time")
+set_property(GLOBAL PROPERTY JOB_POOLS emucorer_compile=${EMUCORER_NATIVE_JOBS} emucorer_link=1)
+set(CMAKE_JOB_POOL_COMPILE emucorer_compile)
+set(CMAKE_JOB_POOL_LINK emucorer_link)
+
 # Android ships devices with 4 KiB and 16 KiB host pages. The host page size is baked
 # into the ECR fastmem and code cache, so the whole core is compiled twice and
 # the app loads the variant matching the runtime page size.
@@ -28,7 +37,7 @@ add_link_options("-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
 option(EMUCORER_ENABLE_LTO "Enable ThinLTO for Android native targets" ON)
 if(EMUCORER_ENABLE_LTO AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_compile_options("-flto=thin")
-    add_link_options("-flto=thin")
+    add_link_options("-flto=thin" "-Wl,--thinlto-jobs=${EMUCORER_NATIVE_JOBS}")
 endif()
 
 # Discord Social SDK is an optional local build input used by the isolated
