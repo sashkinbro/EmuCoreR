@@ -1,0 +1,1073 @@
+// SPDX-FileCopyrightText: 2026 SBRO
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// EmuCoreR ECR System Oracle: what a player could lose or never see working.
+//   memory cards : writes reach the file, also after a state is loaded, when the storage was full, with run-ahead,
+//                  and a file that can't be read is kept.
+//   controllers  : the mode that a game has set comes back with a state, and the ports of a multitap.
+//   disc images  : the same disc as BIN, ISO, CUE, PBP, ECM, M3U and PPF, and damaged ones.
+//   the rest     : cheats with conditions, PSF files, a stopped transfer to SPU RAM.
+//
+// Usage: system_oracle <libecr_android.so> [--test <name>] [--list]
+// The guest is a small program that sends to a controller port what the test writes to its memory. Each test runs in a
+// child process with a folder of its own.
+#include "mips_emitter.h"
+
+#include <algorithm>
+#include <csignal>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <string>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
+using namespace ecr_oracle;
+
+namespace {
+
+using Bytes = std::vector<uint8_t>;
+
+EcrApi g_api;
+std::string g_dir;
+std::map<std::string, std::string> g_options;
+std::map<unsigned, uint16_t> g_buttons;
+std::map<unsigned, unsigned> g_controllers;  // the port and its device; the core has digital ones by default
+uint32_t g_card_saves = 0;
+retro_disk_control_ext_callback g_disk = {};
+int g_failures = 0;
+
+void Check(bool ok, const char* format, ...) {
+  if (ok) return;
+  char text[400];
+  va_list args;
+  va_start(args, format);
+  std::vsnprintf(text, sizeof(text), format, args);
+  va_end(args);
+  std::printf("  %s\n", text);
+  g_failures++;
+}
+
+bool EnvironmentCallback(unsigned command, void* data) {
+  switch (command) {
+    case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+    case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+      *static_cast<const char**>(data) = g_dir.c_str();
+      return true;
+    case RETRO_ENVIRONMENT_GET_VARIABLE: {
+      auto* var = static_cast<retro_variable*>(data);
+      const auto option = g_options.find(var->key ? var->key : "");
+      var->value = option != g_options.end() ? option->second.c_str() : nullptr;
+      return var->value != nullptr;
+    }
+    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+      *static_cast<bool*>(data) = false;
+      return true;
+    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+      *static_cast<bool*>(data) = true;
+      return true;
+    case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+      *static_cast<int*>(data) = 3;
+      return true;
+    case RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION:
+      *static_cast<unsigned*>(data) = 1;
+      return true;
+    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
+      g_disk = *static_cast<const retro_disk_control_ext_callback*>(data);
+      return true;
+    case EMUCORER_ENVIRONMENT_MEMORY_CARD_SAVED:
+      g_card_saves++;
+      return true;
+    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+    case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+    case RETRO_ENVIRONMENT_SET_GEOMETRY:
+    case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+    case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+    case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
+    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+void Put32(Bytes& d, size_t at, uint32_t v) { if (d.size() < at + 4) d.resize(at + 4); std::memcpy(&d[at], &v, 4); }
+void Append(Bytes& d, const void* p, size_t n) { d.insert(d.end(), static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n); }
+void Append(Bytes& d, const Bytes& more) { d.insert(d.end(), more.begin(), more.end()); }
+
+bool WriteFile(const std::string& path, const void* data, size_t size) {
+  FILE* f = std::fopen(path.c_str(), "wb");
+  if (!f) return false;
+  const bool ok = std::fwrite(data, 1, size, f) == size;
+  return std::fclose(f) == 0 && ok;
+}
+bool WriteFile(const std::string& path, const Bytes& d) { return WriteFile(path, d.data(), d.size()); }
+bool WriteFile(const std::string& path, const std::string& d) { return WriteFile(path, d.data(), d.size()); }
+
+Bytes ReadFile(const std::string& path) {
+  Bytes d;
+  if (FILE* f = std::fopen(path.c_str(), "rb")) {
+    uint8_t part[4096];
+    for (size_t n; (n = std::fread(part, 1, sizeof(part), f)) > 0;) Append(d, part, n);
+    std::fclose(f);
+  }
+  return d;
+}
+
+// ---- The guest: fills SPU RAM a little, then exchanges bytes with a port whenever it is asked to.
+constexpr uint32_t kMail = 0x10000, kSend = 0x10100, kReceived = 0x10800;
+constexpr uint32_t kException = 0x10020;  // CAUSE and EPC
+constexpr uint32_t kCode = 0x20000;       // what a test wants to run
+constexpr uint32_t kSpuPattern = 0x5AC30000u;
+
+void BuildGuest(BiosBuilder& b) {
+  b.Seek(0x180u);  // an exception in the code of a test ends it
+  b.Li32(T9, 0x80000000u + kException);
+  b.Mfc0(K0, 13u);
+  b.Mfc0(K1, 14u);
+  b.Sw(K0, 0, T9);
+  b.Sw(K1, 4, T9);
+  b.Jr(S7);
+  b.Rfe();
+  b.Seek(0x0u);
+  b.J(0xBFC00400u);
+  b.Nop();
+  b.Seek(0x400u);
+  b.Li32(T0, 0x00400000u);
+  b.Mtc0(T0, 12u);
+
+  // Eight halfwords are in the queue of the SPU when the transfer is stopped.
+  b.Li32(S0, 0xBF801C00u);
+  const auto spu = [&](int32_t reg, uint32_t value) { b.Li32(T1, value); b.Sh(T1, reg, S0); };
+  spu(0x1AA, 0x8000u);
+  spu(0x1AC, 0x0004u);
+  spu(0x1A6, 0x4000u / 8u);
+  spu(0x1AA, 0x8020u);
+  for (uint32_t i = 0; i < 8; i++) spu(0x1A8, (kSpuPattern >> 16) + i * 0x1111u);
+  spu(0x1AA, 0x8000u);
+
+  b.Li32(S0, 0xBF801040u);
+  b.Li32(S1, 0x80000000u + kMail);
+  b.Li32(S2, 0x80000000u + kSend);
+  b.Li32(S3, 0x80000000u + kReceived);
+  b.Li32(T0, 0x0Du);
+  b.Sh(T0, 8, S0);
+  b.Li32(T0, 0x88u);
+  b.Sh(T0, 14, S0);
+  b.Sw(ZERO, 0, S1);
+
+  BiosBuilder::Label idle, exchange, next, wait_byte, wait_ack, acked, done, delay;
+  b.Bind(idle);
+  b.Lw(S4, 0, S1);  // number of bytes, the port in bit 16
+  b.Nop();
+  b.Beq(S4, ZERO, idle);
+  b.Nop();
+  b.Bgez(S4, exchange);
+  b.Nop();
+  b.Li32(S7, b.CurrentAddr() + 4 * 4);
+  b.Jalr(RA, S4);
+  b.Nop();
+  b.Beq(ZERO, ZERO, idle);
+  b.Sw(ZERO, 0, S1);
+  b.Bind(exchange);
+  b.Srl(T1, S4, 16);
+  b.Sll(T1, T1, 13);
+  b.Ori(S5, T1, 0x1003u);
+  b.Andi(S4, S4, 0xFFFFu);
+  b.Sh(S5, 10, S0);
+  b.Li32(T2, 200u);
+  b.Bind(delay);
+  b.Addiu(T2, T2, -1);
+  b.Bne(T2, ZERO, delay);
+  b.Nop();
+  b.Addu(S6, ZERO, ZERO);
+  b.Bind(next);
+  b.Addu(T1, S2, S6);
+  b.Lbu(T1, 0, T1);
+  b.Nop();
+  b.Sb(T1, 0, S0);
+  b.Bind(wait_byte);
+  b.Lw(T2, 4, S0);
+  b.Nop();
+  b.Andi(T2, T2, 2u);
+  b.Beq(T2, ZERO, wait_byte);
+  b.Nop();
+  b.Lbu(T2, 0, S0);
+  b.Addu(T1, S3, S6);
+  b.Sb(T2, 0, T1);
+  b.Addiu(S6, S6, 1);
+  b.Beq(S6, S4, done);
+  b.Nop();
+  b.Li32(T3, 200u);
+  b.Bind(wait_ack);
+  b.Lw(T2, 4, S0);
+  b.Addiu(T3, T3, -1);
+  b.Andi(T2, T2, 0x200u);
+  b.Bne(T2, ZERO, acked);
+  b.Nop();
+  b.Bne(T3, ZERO, wait_ack);
+  b.Nop();
+  b.Beq(ZERO, ZERO, done);
+  b.Nop();
+  b.Bind(acked);
+  b.Ori(T1, S5, 0x10u);
+  b.Sh(T1, 10, S0);
+  b.Beq(ZERO, ZERO, next);
+  b.Nop();
+  b.Bind(done);
+  b.Sh(ZERO, 10, S0);
+  b.Sw(S6, 4, S1);
+  b.Sw(ZERO, 0, S1);
+  b.Beq(ZERO, ZERO, idle);
+  b.Nop();
+}
+
+template <typename T>
+T Symbol(const char* name) {
+  return reinterpret_cast<T>(dlsym(g_api.handle, name));
+}
+
+uint8_t* Ram() { return static_cast<uint8_t*>(g_api.retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM)); }
+uint32_t Read32(uint32_t address) { uint32_t v; std::memcpy(&v, Ram() + address, 4); return v; }
+void Write32(uint32_t address, uint32_t v) { std::memcpy(Ram() + address, &v, 4); }
+void Run(uint32_t frames) { for (uint32_t i = 0; i < frames; i++) g_api.retro_run(); }
+
+Bytes Save() {
+  Bytes state(Symbol<size_t (*)()>("retro_serialize_size")());
+  if (!Symbol<bool (*)(void*, size_t)>("retro_serialize")(state.data(), state.size())) state.clear();
+  return state;
+}
+bool Load(const Bytes& state) { return Symbol<bool (*)(const void*, size_t)>("retro_unserialize")(state.data(), state.size()); }
+
+std::string GameCode() {
+  const Bytes state = Save();
+  return state.empty() ? "no state" : std::string(reinterpret_cast<const char*>(&state[4 + 4 + 128]));
+}
+
+bool Start(const std::string& game = {}) {
+  g_api.retro_set_environment(EnvironmentCallback);
+  g_api.retro_set_video_refresh([](const void*, unsigned, unsigned, size_t) {});
+  g_api.retro_set_audio_sample([](int16_t, int16_t) {});
+  g_api.retro_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
+  g_api.retro_set_input_poll([]() {});
+  g_api.retro_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
+    return static_cast<int16_t>(((device & RETRO_DEVICE_MASK) == RETRO_DEVICE_JOYPAD && id < 16) ? ((g_buttons[port] >> id) & 1) : 0);
+  });
+  g_api.retro_init();
+  for (const auto& [port, device] : g_controllers) Symbol<void (*)(unsigned, unsigned)>("retro_set_controller_port_device")(port, device);
+  retro_game_info info{};
+  info.path = game.c_str();
+  return g_api.retro_load_game(game.empty() ? nullptr : &info);
+}
+
+void MustStart(const std::string& game = {}) {
+  if (Start(game)) return;
+  std::printf("  the core doesn't start\n");
+  std::fflush(stdout);
+  _exit(1);
+}
+
+void Stop() {
+  g_api.retro_unload_game();
+  g_api.retro_deinit();
+}
+
+// Sends the bytes and gives the answers, which end where the device stopped.
+Bytes Exchange(uint32_t port, const Bytes& bytes) {
+  std::memcpy(Ram() + kSend, bytes.data(), bytes.size());
+  Write32(kMail, static_cast<uint32_t>(bytes.size()) | (port << 16));
+  uint32_t frames = 0;
+  while (Read32(kMail) != 0 && frames++ < 20) Run(1);
+  if (Read32(kMail) != 0) return {};
+  return Bytes(Ram() + kReceived, Ram() + kReceived + Read32(kMail + 4));
+}
+
+// Runs the code, which gives its results in the words from kReceived.
+void RunCode(const std::function<void(BiosBuilder&)>& emit) {
+  BiosBuilder b;
+  b.Li32(A0, 0x80000000u + kReceived);
+  emit(b);
+  b.Jr(RA);
+  b.Nop();
+  std::memset(Ram() + kReceived, 0xEE, 64);
+  Write32(kException, 0);
+  std::memcpy(Ram() + kCode, b.words.data(), b.CurrentWord() * 4);
+  Write32(kMail, 0xA0000000u + kCode);  // not cached
+  for (uint32_t i = 0; i < 20 && Read32(kMail) != 0; i++) Run(1);
+  Check(Read32(kMail) == 0, "the code doesn't end");
+}
+uint32_t Result(uint32_t index) { return Read32(kReceived + index * 4); }
+
+bool WriteSector(uint16_t sector, uint8_t value) {
+  Bytes send = {0x81, 0x57, 0, 0, static_cast<uint8_t>(sector >> 8), static_cast<uint8_t>(sector)};
+  send.insert(send.end(), 128, value);
+  send.push_back(static_cast<uint8_t>((sector >> 8) ^ sector));  // the same byte an even number of times
+  send.insert(send.end(), 3, 0);
+  const Bytes got = Exchange(0, send);
+  return got.size() == send.size() && got.back() == 0x47;
+}
+
+// -1 when there is no card, -2 when the sector is not filled with one value.
+int ReadSector(uint16_t sector) {
+  Bytes send = {0x81, 0x52, 0, 0, static_cast<uint8_t>(sector >> 8), static_cast<uint8_t>(sector)};
+  send.insert(send.end(), 134, 0);
+  const Bytes got = Exchange(0, send);
+  if (got.size() != send.size() || got.back() != 0x47) return -1;
+  for (size_t i = 11; i < 10 + 128; i++) if (got[i] != got[10]) return -2;
+  return got[10];
+}
+
+std::string CardPath() { return g_dir + "/duckstation_shared_card_1.mcd"; }
+int FileSector(uint16_t sector) {
+  const Bytes card = ReadFile(CardPath());
+  return card.size() == 128 * 1024 ? card[sector * 128u] : -1;
+}
+constexpr uint32_t kSaveFrames = 330;  // the card is written five seconds after the last change
+
+// ---- Memory cards
+void CardWrite() {
+  MustStart();
+  Run(5);
+  g_card_saves = 0;
+  Check(ReadSector(70) == 0xFF, "the new card isn't empty");
+  Check(WriteSector(70, 0xA1), "write");
+  Check(ReadSector(70) == 0xA1, "read back");
+  Run(kSaveFrames);
+  Check(FileSector(70) == 0xA1, "the file has %d", FileSector(70));
+  Check(g_card_saves == 1, "%u saves", g_card_saves);
+  Stop();
+}
+
+void CardKeepsNewerSaves() {
+  MustStart();
+  Run(5);
+  WriteSector(70, 0xA1);
+  Run(kSaveFrames);
+  const Bytes state = Save();
+  WriteSector(70, 0xB2);
+  Run(kSaveFrames);
+  Check(FileSector(70) == 0xB2, "the file has %d", FileSector(70));
+  Check(Load(state), "the state is refused");
+  Run(2);
+  Check(ReadSector(70) == -1, "the game isn't told that the card is another one");
+  Run(90);
+  Check(ReadSector(70) == 0xB2, "the card went back to %d", ReadSector(70));
+  Check(WriteSector(71, 0xC3), "write");
+  Run(kSaveFrames);
+  Check(FileSector(70) == 0xB2 && FileSector(71) == 0xC3, "the file has %d and %d", FileSector(70), FileSector(71));
+
+  // Nothing changed since this one, so the card stays in.
+  const Bytes same = Save();
+  Run(10);
+  Check(Load(same), "the state is refused");
+  Run(2);
+  Check(ReadSector(71) == 0xC3, "a card with the same contents was taken out");
+  Stop();
+}
+
+void CardPendingWriteAndState() {
+  MustStart();
+  Run(5);
+  const Bytes state = Save();
+  WriteSector(70, 0xD4);
+  Run(3);
+  Check(Load(state), "the state is refused");
+  Run(kSaveFrames);
+  Check(FileSector(70) == 0xD4, "the file has %d", FileSector(70));
+  Stop();
+}
+
+void CardSurvivesOtherSettings() {
+  g_options["ecr_MemoryCards_Card1Type"] = "None";
+  MustStart();
+  Run(5);
+  const Bytes state = Save();
+  Stop();
+  g_options["ecr_MemoryCards_Card1Type"] = "Shared";
+  MustStart();
+  Run(5);
+  WriteSector(70, 0xE5);
+  Check(Load(state), "the state is refused");
+  Run(90);
+  Check(ReadSector(70) == 0xE5, "the state without a card took this one out");
+  Stop();
+}
+
+void CardUnreadableIsKept() {
+  const Bytes damaged(100000, 0x77);
+  WriteFile(CardPath(), damaged);
+  MustStart();
+  Run(5);
+  WriteSector(70, 0xA1);
+  Run(kSaveFrames);
+  Stop();
+  bool kept = false;
+  for (const auto& file : std::filesystem::directory_iterator(g_dir))
+    if (file.is_regular_file() && ReadFile(file.path()) == damaged) kept = true;
+  Check(kept, "the file was replaced");
+}
+
+void CardStorageComesBack() {
+  MustStart();
+  Run(5);
+  WriteSector(70, 0xA1);
+  chmod(g_dir.c_str(), 0555);
+  Run(kSaveFrames);
+  const bool refused = FileSector(70) != 0xA1;
+  chmod(g_dir.c_str(), 0755);
+  Check(refused, "this user writes to a read-only folder, so nothing is tested");
+  Run(kSaveFrames);
+  Check(FileSector(70) == 0xA1, "the file has %d", FileSector(70));
+  Stop();
+}
+
+void CardWithRunahead() {
+  g_options["ecr_Main_RunaheadFrameCount"] = "2";
+  MustStart();
+  Run(5);
+  g_card_saves = 0;
+  WriteSector(70, 0xA1);
+  Run(4);  // past what a change of the buttons takes back: the state from then doesn't have what this test has asked for
+  for (uint32_t i = 0; i < 160; i++) {
+    g_buttons[0] ^= 1u << (i % 4u);
+    Run(3);
+  }
+  Check(FileSector(70) == 0xA1, "the file has %d", FileSector(70));
+  Check(g_card_saves == 1, "%u saves of one change", g_card_saves);
+  Check(ReadSector(70) == 0xA1, "the card has %d", ReadSector(70));
+  Stop();
+}
+
+// ---- Controllers
+Bytes ReadPad(uint32_t port) { return Exchange(port, {0x01, 0x42, 0, 0, 0}); }
+
+void PadModeInState() {
+  g_controllers[0] = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 0);
+  MustStart();
+  Run(5);
+  Bytes pad = ReadPad(0);
+  Check(pad.size() == 5 && pad[1] == 0x41, "it starts as %02X", pad.size() > 1 ? pad[1] : 0);
+  Exchange(0, {0x01, 0x43, 0, 1, 0});
+  Exchange(0, {0x01, 0x44, 0, 1, 3, 0, 0, 0, 0});
+  Exchange(0, {0x01, 0x43, 0, 0, 0, 0, 0, 0, 0});
+  pad = ReadPad(0);
+  Check(pad.size() == 5 && pad[1] == 0x73, "after the switch it is %02X", pad.size() > 1 ? pad[1] : 0);
+  const Bytes state = Save();
+  Symbol<void (*)()>("retro_reset")();
+  Run(5);
+  pad = ReadPad(0);
+  Check(pad.size() == 5 && pad[1] == 0x41, "after a reset it is %02X", pad.size() > 1 ? pad[1] : 0);
+  Check(Load(state), "the state is refused");
+  pad = ReadPad(0);
+  Check(pad.size() == 5 && pad[1] == 0x73, "after the state it is %02X", pad.size() > 1 ? pad[1] : 0);
+  Stop();
+}
+
+void MultitapSecondPort() {
+  for (unsigned i = 0; i < 5; i++) g_controllers[i] = RETRO_DEVICE_JOYPAD;
+  g_options["ecr_ControllerPorts_MultitapMode"] = "Port1Only";
+  MustStart();
+  Run(5);
+  const auto pressed = [](unsigned player) {
+    g_buttons.clear();
+    g_buttons[player] = 1u << RETRO_DEVICE_ID_JOYPAD_START;
+    Run(2);
+    const Bytes pad = ReadPad(1);
+    return pad.size() == 5 && (pad[3] != 0xFF || pad[4] != 0xFF);
+  };
+  Check(!pressed(1), "the second port has the second player");
+  Check(pressed(4), "the second port doesn't have the fifth player");
+  Stop();
+}
+
+// ---- Disc images
+constexpr uint32_t kDiscSectors = 48;
+constexpr size_t kRaw = 2352;
+
+Bytes MakeDiscData(const char* code) {  // 2048 bytes per sector
+  Bytes d(kDiscSectors * 2048u);
+  const auto both = [&](size_t at, uint32_t v) {
+    for (int i = 0; i < 4; i++) { d[at + i] = static_cast<uint8_t>(v >> (i * 8)); d[at + 4 + i] = static_cast<uint8_t>(v >> (24 - i * 8)); }
+  };
+  const auto entry = [&](size_t at, const std::string& name, uint32_t sector, uint32_t size, bool directory) {
+    const size_t length = (33 + name.size() + 1) & ~size_t(1);
+    d[at] = static_cast<uint8_t>(length);
+    both(at + 2, sector);
+    both(at + 10, size);
+    d[at + 25] = directory ? 2 : 0;
+    d[at + 32] = static_cast<uint8_t>(name.size());
+    std::memcpy(&d[at + 33], name.data(), name.size());
+    return at + length;
+  };
+  uint8_t* pvd = &d[16 * 2048];
+  pvd[0] = 1;
+  std::memcpy(pvd + 1, "CD001", 5);
+  pvd[6] = 1;
+  entry(16 * 2048 + 156, std::string(1, '\0'), 18, 2048, true);
+  d[17 * 2048] = 255;
+  std::memcpy(&d[17 * 2048 + 1], "CD001", 5);
+  size_t at = 18 * 2048;
+  at = entry(at, std::string(1, '\0'), 18, 2048, true);
+  at = entry(at, std::string(1, '\1'), 18, 2048, true);
+  const std::string config = std::string("BOOT = cdrom:\\") + code + ";1\r\n";
+  at = entry(at, "SYSTEM.CNF;1", 19, static_cast<uint32_t>(config.size()), false);
+  at = entry(at, std::string(code) + ";1", 20, 2048 * 2, false);
+  std::memcpy(&d[19 * 2048], config.data(), config.size());
+  std::memcpy(&d[20 * 2048], "PS-X EXE", 8);
+  return d;
+}
+
+Bytes MakeRaw(const Bytes& data) {
+  Bytes d(kDiscSectors * kRaw);
+  for (uint32_t i = 0; i < kDiscSectors; i++) {
+    uint8_t* s = &d[i * kRaw];
+    std::memset(s + 1, 0xFF, 10);
+    const uint32_t lba = i + 150;
+    const auto bcd = [](uint32_t v) { return static_cast<uint8_t>((v / 10 << 4) | (v % 10)); };
+    s[12] = bcd(lba / 75 / 60); s[13] = bcd(lba / 75 % 60); s[14] = bcd(lba % 75); s[15] = 2;
+    s[18] = s[22] = 8;
+    std::memcpy(s + 24, &data[i * 2048u], 2048);
+  }
+  return d;
+}
+
+Bytes MakePbp(const std::vector<Bytes>& discs) {
+  Bytes d(0x28);
+  std::memcpy(&d[0], "\0PBP", 4);
+  const uint32_t sfo = 0x28, psar = 0x1000;
+  Put32(d, 8, sfo);
+  for (int i = 1; i < 8; i++) Put32(d, 8 + i * 4, psar);
+  Bytes table(0x14), keys, values;
+  std::memcpy(&table[0], "\0PSF", 4);
+  Put32(table, 4, 0x101);
+  uint32_t count = 0;
+  const auto add = [&](const char* key, uint16_t type, const Bytes& value) {
+    const uint32_t key_and_type = static_cast<uint32_t>(keys.size()) | (static_cast<uint32_t>(type) << 16);
+    const uint32_t entry[4] = {key_and_type, static_cast<uint32_t>(value.size()), static_cast<uint32_t>(value.size()), static_cast<uint32_t>(values.size())};
+    Append(table, entry, sizeof(entry));
+    Append(keys, key, std::strlen(key) + 1);
+    Append(values, value);
+    count++;
+  };
+  add("BOOTABLE", 0x0404, {1, 0, 0, 0});
+  add("CATEGORY", 0x0204, {'M', 'E', 0, 0});
+  add("TITLE", 0x0204, {'T', 'e', 's', 't', 0, 0, 0, 0});
+  while (keys.size() % 4) keys.push_back(0);
+  Put32(table, 8, static_cast<uint32_t>(table.size()));
+  Put32(table, 12, static_cast<uint32_t>(table.size() + keys.size()));
+  Put32(table, 16, count);
+  Append(d, table); Append(d, keys); Append(d, values);
+  d.resize(psar);
+
+  const size_t first = discs.size() > 1 ? psar + 0x8000 : psar;
+  if (discs.size() > 1) { d.resize(first); std::memcpy(&d[psar], "PSTITLEIMG000000", 16); }
+  for (size_t n = 0; n < discs.size(); n++) {
+    const size_t start = d.size();
+    if (discs.size() > 1) Put32(d, psar + 0x200 + n * 4, static_cast<uint32_t>(start - psar));
+    d.resize(start + 0x100000);
+    std::memcpy(&d[start], "PSISOIMG0000", 12);
+    const auto bcd = [](uint32_t v) { return static_cast<uint8_t>((v / 10 << 4) | (v % 10)); };
+    const auto toc = [&](size_t i, uint8_t type, uint8_t point, uint32_t pregap, uint8_t m, uint8_t s, uint8_t f) {
+      const uint8_t e[10] = {type, 0, point, 0, bcd(pregap / 75), bcd(pregap % 75), 0, m, s, f};
+      std::memcpy(&d[start + 0x800 + i * 10], e, 10);
+    };
+    toc(0, 0x41, 0xA0, 0, 0x01, 0x20, 0);
+    toc(1, 0x41, 0xA1, 0, 0x01, 0, 0);
+    toc(2, 0x41, 0xA2, 0, 0, bcd(kDiscSectors / 75), bcd(kDiscSectors % 75));
+    toc(3, 0x41, 0x01, 0, 0, 2, 0);
+    Put32(d, start + 0xBFC, 0x100000);
+    const uint32_t block = 37632;
+    for (uint32_t i = 0; i * block < discs[n].size(); i++) {
+      Put32(d, start + 0x4000 + i * 32, i * block);
+      Put32(d, start + 0x4000 + i * 32 + 4, block);
+    }
+    Append(d, discs[n]);
+    while (d.size() % 16) d.push_back(0);
+  }
+  return d;
+}
+
+void EcmCount(Bytes& d, uint32_t type, uint32_t count) {  // count - 1
+  d.push_back(static_cast<uint8_t>(type | ((count & 31) << 2) | (count > 31 ? 0x80 : 0)));
+  for (count >>= 5; count != 0; count >>= 7) d.push_back(static_cast<uint8_t>((count & 127) | (count > 127 ? 0x80 : 0)));
+}
+
+Bytes MakeEcm(const Bytes& raw, bool finish = true) {
+  Bytes d = {'E', 'C', 'M', 0};
+  for (uint32_t i = 0; i < kDiscSectors; i++) {
+    const uint8_t* s = &raw[i * kRaw];
+    EcmCount(d, 0, 15);
+    Append(d, s, 16);
+    EcmCount(d, 2, 0);
+    Append(d, s + 20, 0x804);
+  }
+  if (finish) { EcmCount(d, 0, 0xFFFFFFFFu); Put32(d, d.size(), 0); }
+  return d;
+}
+
+// The core finds the code of the game in the files of the disc.
+std::string CodeOf(const std::string& path) {
+  if (!Start(path)) { g_api.retro_deinit(); return "refused"; }
+  const std::string code = GameCode();
+  Run(3);
+  Stop();
+  return code;
+}
+
+void DiscFormats() {
+  const Bytes data = MakeDiscData("SLUS_123.45"), raw = MakeRaw(data);
+  Bytes with_subheader;
+  for (uint32_t i = 0; i < kDiscSectors; i++) Append(with_subheader, &raw[i * kRaw + 16], 2336);
+  WriteFile(g_dir + "/raw.bin", raw);
+  WriteFile(g_dir + "/data.iso", data);
+  WriteFile(g_dir + "/data2336.bin", with_subheader);
+  WriteFile(g_dir + "/raw.cue", std::string("FILE \"raw.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"));
+  WriteFile(g_dir + "/data.cue", std::string("FILE \"data.iso\" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n"));
+  WriteFile(g_dir + "/data2336.cue", std::string("FILE \"data2336.bin\" BINARY\n  TRACK 01 MODE2/2336\n    INDEX 01 00:00:00\n"));
+  WriteFile(g_dir + "/one.pbp", MakePbp({raw}));
+  WriteFile(g_dir + "/raw.ecm", MakeEcm(raw));
+  WriteFile(g_dir + "/list.m3u", std::string("\xEF\xBB\xBF# a list\r\nraw.bin\r\n"));
+  for (const char* name : {"raw.bin", "raw.cue", "data.iso", "data.cue", "data2336.cue", "one.pbp", "raw.ecm", "list.m3u"}) {
+    const std::string code = CodeOf(g_dir + "/" + name);
+    Check(code == "SLUS-12345", "%s: %s", name, code.c_str());
+  }
+}
+
+// The code of the game stays that of the first disc, and with it the memory card of its own.
+void DiscOfSeveral() {
+  Bytes pbp = MakePbp({MakeRaw(MakeDiscData("SLUS_111.11")), MakeRaw(MakeDiscData("SLUS_222.22"))});
+  const std::string path = g_dir + "/two.pbp";
+  WriteFile(path, pbp);
+  const auto change = [](unsigned index) {
+    g_disk.set_eject_state(true);
+    return g_disk.set_image_index(index) && g_disk.set_eject_state(false);
+  };
+  MustStart(path);
+  Check(GameCode() == "SLUS-11111", "the game is %s", GameCode().c_str());
+  Check(g_disk.get_num_images() == 2, "%u discs", g_disk.get_num_images());
+  Check(change(1), "the second disc is refused");
+  Run(3);
+  const Bytes state = Save();
+  Check(change(0), "the first disc is refused");
+  Run(3);
+  Check(Load(state), "the state with the second disc is refused");
+  Run(3);
+  Stop();
+
+  // The table of tracks of the second disc is damaged.
+  uint32_t second;
+  std::memcpy(&second, &pbp[0x1000 + 0x204], 4);
+  pbp[0x1000 + second + 0x800 + 2] = 0;
+  WriteFile(path, pbp);
+  MustStart(path);
+  Check(!change(1), "a damaged second disc is accepted");
+  Check(!Load(state), "a state with a damaged disc is accepted");
+  Run(3);
+  Check(!g_disk.get_eject_state(), "there is no disc after a refused state");
+  Stop();
+}
+
+// Each of these is refused or plays without what is damaged, and does not stop the process or take long.
+void DiscDamaged() {
+  const Bytes raw = MakeRaw(MakeDiscData("SLUS_123.45")), pbp = MakePbp({raw});
+  const auto check = [](const char* what, const std::string& name, const Bytes& file) {
+    WriteFile(g_dir + "/" + name, file);
+    std::printf("  - %s\n", what);
+    std::fflush(stdout);
+    alarm(10);
+    CodeOf(g_dir + "/" + name);
+    alarm(0);
+  };
+  Bytes d = pbp;
+  Put32(d, 0x28 + 16, 0x7FFFFFFFu);
+  check("pbp: number of fields", "a.pbp", d);
+  d = pbp;
+  Put32(d, 0x28 + 0x14 + 16 + 4, 0xFFFFFFF0u);
+  check("pbp: size of a field", "b.pbp", d);
+  d = pbp;
+  std::memcpy(&d[0x1000 + 0x400], "\0PGD", 4);
+  check("pbp: encrypted", "c.pbp", d);
+  d = pbp;
+  d[0x1000 + 0x800 + 10 + 7] = 0xFF;
+  check("pbp: number of tracks", "d.pbp", d);
+  d = pbp;
+  for (int i = 0; i < 3; i++) d[0x1000 + 0x800 + 20 + 7 + i] = 0x99;
+  d[0x1000 + 0x800 + 30 + 4] = 0x40;
+  d[0x1000 + 0x800 + 30 + 7] = 0x98;
+  check("pbp: track past the end of the table", "e.pbp", d);
+  for (const size_t size : {size_t(6), size_t(0x30), size_t(0x90), size_t(0x1008), size_t(0x1900), size_t(0x20000)})
+    check("pbp: cut", "f" + std::to_string(size) + ".pbp", Bytes(pbp.begin(), pbp.begin() + static_cast<ptrdiff_t>(size)));
+
+  d = MakeEcm(raw, false);
+  EcmCount(d, 2, 0x7FFFFFF0u);
+  Append(d, Bytes(64, 1));
+  check("ecm: sectors past the end", "a.ecm", d);
+  d = MakeEcm(raw, false);
+  EcmCount(d, 0, 0x7FFFFFF0u);
+  check("ecm: bytes past the end", "b.ecm", d);
+  d = {'E', 'C', 'M', 0};
+  d.insert(d.end(), 100000, 0xFF);
+  check("ecm: endless number", "c.ecm", d);
+
+  const std::string own_list = "self.m3u\n";
+  check("m3u: a list of itself", "self.m3u", Bytes(own_list.begin(), own_list.end()));
+  const std::string mds_signature = "MEDIA DESCRIPTOR";
+  d = Bytes(0x80);
+  std::memcpy(&d[0], mds_signature.data(), 16);
+  Put32(d, 0x50, 0xFFFFFFF0u);
+  WriteFile(g_dir + "/a.mdf", raw);
+  check("mds: session past the end", "a.mds", d);
+
+  Bytes files = MakeDiscData("SLUS_123.45");
+  for (size_t at = 18 * 2048; at < 19 * 2048 && files[at] != 0; at += files[at])
+    if (files[at + 33] == 'S') { files[at + 10] = files[at + 11] = files[at + 12] = files[at + 13] = 0xFF; }
+  check("iso: size of a file", "a.bin", MakeRaw(files));
+  files = MakeDiscData("SLUS_123.45");
+  Bytes last(2048, 0);
+  size_t at = 0;
+  while (at + 80 < 2048) { last[at] = 80; last[at + 32] = 40; at += 80; }
+  last[at] = static_cast<uint8_t>(2048 - at);
+  last[at + 32] = static_cast<uint8_t>(2048 - at);
+  std::memset(&last[at + 33], 'S', 2048 - at - 33);
+  std::memcpy(&files[18 * 2048], last.data(), 2048);
+  check("iso: name past the end of the sector", "b.bin", MakeRaw(files));
+}
+
+void StateOfAnotherDisc() {
+  WriteFile(g_dir + "/a.bin", MakeRaw(MakeDiscData("SLUS_111.11")));
+  WriteFile(g_dir + "/b.bin", MakeRaw(MakeDiscData("SLUS_222.22")));
+  MustStart(g_dir + "/a.bin");
+  Run(5);
+  const Bytes state = Save();
+  Stop();
+  MustStart(g_dir + "/b.bin");
+  Run(5);
+  Check(!Load(state), "a state of another game was loaded");
+  Check(GameCode() == "SLUS-22222", "the game is now %s", GameCode().c_str());
+  Run(5);
+  Stop();
+  // The same game after its file was renamed.
+  std::filesystem::rename(g_dir + "/a.bin", g_dir + "/c.bin");
+  MustStart(g_dir + "/c.bin");
+  Run(5);
+  Check(Load(state), "the state is refused after the file was renamed");
+  Run(5);
+  Stop();
+}
+
+// ---- Cheats
+void Cheats() {
+  MustStart();
+  Run(5);
+  const auto set = Symbol<void (*)(unsigned, bool, const char*)>("retro_cheat_set");
+  const auto clear = Symbol<void (*)()>("retro_cheat_reset");
+  constexpr uint32_t a = 0x12000, b = 0x12004, c1 = 0x12008, c2 = 0x1200C;
+  const auto play = [&](const char* what, const std::string& code, uint32_t v1, uint32_t v2, uint32_t want_a, uint32_t want_b) {
+    clear();
+    Write32(a, 0); Write32(b, 0); Write32(c1, v1); Write32(c2, v2);
+    set(0, true, code.c_str());
+    Run(2);
+    Check(Read32(a) == want_a && Read32(b) == want_b, "%s: %X %X, not %X %X", what, Read32(a), Read32(b), want_a, want_b);
+  };
+  play("plain", "80012000 0011 80012004 0022", 0, 0, 0x11, 0x22);
+  play("minus between", "80012000-0011", 0, 0, 0x11, 0);
+
+  const std::string on = "F6000000 1F000001 D0012008 0001 ";
+  const std::string end = "00000000 FFFF ", rest = "80012004 0033";
+  const std::string otherwise = "F6000000 E15E0000 80012000 0022 " + end;
+  const std::string otherwise_if = "F6000000 E15E1F01 D001200C 0001 80012000 0044 " + end;
+  play("if, true", on + "80012000 0011 " + end + rest, 1, 0, 0x11, 0x33);
+  play("if, false", on + "80012000 0011 " + end + rest, 0, 0, 0, 0x33);
+  play("if else, true", on + "80012000 0011 " + end + otherwise + rest, 1, 0, 0x11, 0x33);
+  play("if else, false", on + "80012000 0011 " + end + otherwise + rest, 0, 0, 0x22, 0x33);
+  play("else if, first", on + "80012000 0011 " + end + otherwise_if + otherwise + rest, 1, 1, 0x11, 0x33);
+  play("else if, second", on + "80012000 0011 " + end + otherwise_if + otherwise + rest, 0, 1, 0x44, 0x33);
+  play("else if, neither", on + "80012000 0011 " + end + otherwise_if + otherwise + rest, 0, 0, 0x22, 0x33);
+  play("word at an odd address", "90012001 12345678", 0, 0, 0x34567800, 0x12);
+  play("incomplete", "F6000000 1F0000FF D0012008 0000", 0, 0, 0, 0);
+  play("incomplete range", "A5012000 00050001", 0, 0, 0, 0);
+  Stop();
+}
+
+// ---- PSF: a program in one stored block of zlib
+void PsfIsWhole() {
+  Bytes exe(0x800 + 0x3000);
+  std::memcpy(&exe[0], "PS-X EXE", 8);
+  Put32(exe, 0x10, 0x80020000u);
+  Put32(exe, 0x18, 0x80020000u);
+  Put32(exe, 0x1C, 0x3000u);
+  Put32(exe, 0x30, 0x801FFF00u);
+  for (uint32_t i = 0; i < 0x3000 / 4; i++) Put32(exe, 0x800 + i * 4, 0x24000000u | (i * 7u + 1u));
+  Bytes z = {0x78, 0x01, 0x01};
+  const uint16_t size = static_cast<uint16_t>(exe.size()), not_size = static_cast<uint16_t>(~size);
+  Append(z, &size, 2);
+  Append(z, &not_size, 2);
+  Append(z, exe);
+  uint32_t s1 = 1, s2 = 0;
+  for (const uint8_t v : exe) { s1 = (s1 + v) % 65521; s2 = (s2 + s1) % 65521; }
+  for (const uint32_t v : {s2 >> 8, s2, s1 >> 8, s1}) z.push_back(static_cast<uint8_t>(v));
+  Bytes psf = {'P', 'S', 'F', 1};
+  Put32(psf, 4, 0);
+  Put32(psf, 8, static_cast<uint32_t>(z.size()));
+  Put32(psf, 12, Crc32(z.data(), z.size()));
+  Append(psf, z);
+  WriteFile(g_dir + "/a.psf", psf);
+  MustStart(g_dir + "/a.psf");
+  uint32_t wrong = 0;
+  for (uint32_t i = 0; i < 0x3000; i++) wrong += Ram()[0x20000 + i] != exe[0x800 + i];
+  Check(wrong == 0, "%u bytes of the program are missing", wrong);
+  Stop();
+}
+
+void SpuTransferStopped() {
+  MustStart();
+  Run(5);
+  const Bytes state = Save();
+  uint16_t pattern[8];
+  for (uint32_t i = 0; i < 8; i++) pattern[i] = static_cast<uint16_t>((kSpuPattern >> 16) + i * 0x1111u);
+  Check(memmem(state.data(), state.size(), pattern, sizeof(pattern)) != nullptr, "the rest of the queue never reached SPU RAM");
+  Stop();
+}
+
+// ---- What the hardware does, seen by code
+void JumpToNothing() {
+  MustStart();
+  Run(5);
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0x9F900000u);
+    b.Jr(T0);
+    b.Nop();
+  });
+  Check(((Read32(kException) >> 2) & 31) == 6, "the cause is %08X", Read32(kException));
+  Check(Read32(kException + 4) == 0x9F900000u, "it happened at %08X", Read32(kException + 4));
+  Stop();
+}
+
+void SpuByteWrites() {
+  MustStart();
+  Run(5);
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0xBF801C00u);
+    b.Li32(T1, 0x12343678u);
+    b.Sb(T1, 0, T0);
+    b.Lhu(T2, 0, T0);
+    b.Nop();
+    b.Sw(T2, 0, A0);
+    b.Li32(T1, 0x1111u);
+    b.Sb(T1, 1, T0);
+    b.Lhu(T2, 0, T0);
+    b.Nop();
+    b.Sw(T2, 4, A0);
+  });
+  Check(Result(0) == 0x3678, "a byte at an even address: %X", Result(0));
+  Check(Result(1) == 0x3678, "a byte at an odd address: %X", Result(1));
+  Stop();
+}
+
+// The counter starts above the target, so it gets to the end first.
+void TimerPastItsTarget() {
+  MustStart();
+  Run(5);
+  for (const uint32_t mode : {0x0010u, 0x0018u, 0x0050u, 0x0058u}) {  // interrupt at the target; and back to zero there; repeated
+    RunCode([mode](BiosBuilder& b) {
+      b.Li32(T0, 0xBF801120u);
+      b.Li32(T3, 0xBF801070u);
+      b.Li32(T1, mode);
+      b.Sw(T1, 4, T0);
+      b.Li32(T1, 0x9000u);
+      b.Sw(T1, 8, T0);
+      b.Li32(T1, 0xFF00u);
+      b.Sw(T1, 0, T0);
+      b.Lw(T1, 4, T0);
+      b.Sw(ZERO, 0, T3);
+      BiosBuilder::Label wait;
+      b.Li32(T2, 400u);
+      b.Bind(wait);
+      b.Addiu(T2, T2, -1);
+      b.Bne(T2, ZERO, wait);
+      b.Nop();
+      b.Lw(T1, 0, T0);
+      b.Lw(T2, 4, T0);
+      b.Lw(T4, 0, T3);
+      b.Sw(T1, 0, A0);
+      b.Sw(T2, 4, A0);
+      b.Sw(T4, 8, A0);
+    });
+    Check(Result(0) < 0x7000, "mode %X: the counter is %X", mode, Result(0));
+    Check((Result(1) & 0x1800) == 0x1000, "mode %X: it says %X", mode, Result(1));
+    Check((Result(2) & 0x40) == 0, "mode %X: an interrupt", mode);
+  }
+  Stop();
+}
+
+void DmaRegisters() {
+  MustStart();
+  Run(5);
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0xBF801080u);
+    b.Li32(T3, 0xBF801070u);
+    b.Li32(T1, 0x0FEDCBA8u | 0x08888888u);
+    b.Sw(T1, 0x70, T0);
+    b.Li32(T1, 0x7F000000u);
+    b.Sw(T1, 0x74, T0);
+
+    // Four words to the GPU at once.
+    b.Li32(T1, 0x04000002u);
+    b.Sw(T1, 0x794, T0);
+    b.Li32(T4, 0xA0013000u);
+    for (int i = 0; i < 4; i++) b.Sw(ZERO, i * 4, T4);
+    b.Li32(T1, 0x00013000u);
+    b.Sw(T1, 0x20, T0);
+    b.Li32(T1, 4u);
+    b.Sw(T1, 0x24, T0);
+    b.Li32(T1, 0x11000001u);
+    b.Sw(T1, 0x28, T0);
+    BiosBuilder::Label busy;
+    b.Bind(busy);
+    b.Lw(T1, 0x28, T0);
+    b.Li32(T2, 0x01000000u);
+    b.And(T1, T1, T2);
+    b.Bne(T1, ZERO, busy);
+    b.Nop();
+    b.Lw(T1, 0x20, T0);
+    b.Nop();
+    b.Sw(T1, 0, A0);
+
+    // Clears a list of four entries; the channel is allowed to interrupt.
+    const auto clear = [&](int32_t result) {
+      b.Li32(T1, 0x0001300Cu);
+      b.Sw(T1, 0x60, T0);
+      b.Li32(T1, 4u);
+      b.Sw(T1, 0x64, T0);
+      b.Li32(T1, 0x11000002u);
+      b.Sw(T1, 0x68, T0);
+      for (int i = 0; i < 40; i++) b.Nop();
+      b.Lw(T1, 0, T3);
+      b.Lw(T2, 0x74, T0);
+      b.Sw(T1, result, A0);
+      b.Sw(T2, result + 4, A0);
+      b.Sw(ZERO, 0, T3);
+    };
+    b.Sw(ZERO, 0, T3);
+    b.Li32(T1, 0x00C00000u);
+    b.Sw(T1, 0x74, T0);
+    clear(4);
+    clear(12);  // the first one isn't acknowledged
+    b.Li32(T1, 0x7F008000u);
+    b.Sw(T1, 0x74, T0);
+    b.Lw(T1, 0x74, T0);
+    b.Lw(T2, 0, T3);
+    b.Sw(T1, 20, A0);
+    b.Sw(T2, 24, A0);
+    b.Li32(T1, 0x7F000000u);
+    b.Sw(T1, 0x74, T0);
+    b.Sw(ZERO, 0, T3);
+    b.Li32(T1, 0x00008000u);
+    b.Sw(T1, 0x74, T0);
+    b.Lw(T1, 0x74, T0);
+    b.Lw(T2, 0, T3);
+    b.Sw(T1, 28, A0);
+    b.Sw(T2, 32, A0);
+    b.Sw(ZERO, 0x74, T0);
+    b.Sw(ZERO, 0, T3);
+  });
+  Check(Result(0) == 0x13000, "the address after a transfer at once is %X", Result(0));
+  Check((Result(1) & 8) != 0 && Result(2) == 0xC0C00000u, "first list: %X, DICR %08X", Result(1), Result(2));
+  Check((Result(3) & 8) == 0 && Result(4) == 0xC0C00000u, "second list: %X, DICR %08X", Result(3), Result(4));
+  Check(Result(5) == 0x80008000u, "DICR with the forced bit and no flags is %08X", Result(5));
+  Check((Result(6) & 8) == 0, "an interrupt though the bit was set before");
+  Check(Result(7) == 0x80008000u && (Result(8) & 8) != 0, "the forced interrupt: DICR %08X, %X", Result(7), Result(8));
+  Stop();
+}
+
+struct Test {
+  const char* name;
+  void (*run)();
+};
+constexpr Test kTests[] = {
+  {"card_write", CardWrite},
+  {"card_keeps_newer_saves", CardKeepsNewerSaves},
+  {"card_pending_write_and_state", CardPendingWriteAndState},
+  {"card_survives_other_settings", CardSurvivesOtherSettings},
+  {"card_unreadable_is_kept", CardUnreadableIsKept},
+  {"card_storage_comes_back", CardStorageComesBack},
+  {"card_with_runahead", CardWithRunahead},
+  {"pad_mode_in_state", PadModeInState},
+  {"multitap_second_port", MultitapSecondPort},
+  {"disc_formats", DiscFormats},
+  {"disc_of_several", DiscOfSeveral},
+  {"disc_damaged", DiscDamaged},
+  {"state_of_another_disc", StateOfAnotherDisc},
+  {"cheats", Cheats},
+  {"psf_is_whole", PsfIsWhole},
+  {"spu_transfer_stopped", SpuTransferStopped},
+  {"jump_to_nothing", JumpToNothing},
+  {"spu_byte_writes", SpuByteWrites},
+  {"timer_past_its_target", TimerPastItsTarget},
+  {"dma_registers", DmaRegisters},
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  const char* only = nullptr;
+  for (int i = 2; i < argc; i++) {
+    if (std::strcmp(argv[i], "--test") == 0 && i + 1 < argc) only = argv[++i];
+    else if (std::strcmp(argv[i], "--list") == 0) { for (const Test& t : kTests) std::printf("%s\n", t.name); return 0; }
+    else argc = 0;
+  }
+  if (argc < 2) {
+    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--test <name>] [--list]\n", argv[0]);
+    return 2;
+  }
+
+  int failed = 0, count = 0;
+  for (const Test& test : kTests) {
+    if (only && std::strcmp(only, test.name) != 0) continue;
+    count++;
+    char folder[] = "/data/local/tmp/ecr-system-oracle-XXXXXX";
+    if (!mkdtemp(folder)) { std::perror("mkdtemp"); return 2; }
+    std::fflush(stdout);
+    const pid_t pid = fork();
+    if (pid == 0) {
+      g_dir = folder;
+      BiosBuilder bios;
+      BuildGuest(bios);
+      bios.WriteFile(g_dir + "/bios.bin");
+      g_options = {
+        {"ecr_GPU_Renderer", "Software"}, {"ecr_GPU_UseThread", "false"}, {"ecr_CPU_ExecutionMode", "Recompiler"},
+        {"ecr_Main_RunaheadFrameCount", "0"}, {"ecr_Console_Region", "NTSC-U"}, {"ecr_BIOS_PathNTSCU", "bios.bin"},
+        {"ecr_BIOS_PathNTSCJ", "bios.bin"}, {"ecr_BIOS_PathPAL", "bios.bin"}, {"ecr_BIOS_PatchFastBoot", "false"},
+        {"ecr_MemoryCards_Card1Type", "Shared"}, {"ecr_MemoryCards_Card2Type", "None"},
+        {"ecr_Main_ApplyGameSettings", "false"},
+        {"ecr_Main_SaveStateCompression", "Uncompressed"}, {"ecr_Audio_FastHook", "false"},
+      };
+      if (!g_api.Load(argv[1])) _exit(3);
+      test.run();
+      std::fflush(stdout);
+      _exit(g_failures == 0 ? 0 : 1);
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    const bool ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    std::string why;
+    if (WIFSIGNALED(status)) why = WTERMSIG(status) == SIGALRM ? " takes too long" : std::string(" ") + strsignal(WTERMSIG(status));
+    std::printf("%s %s%s\n", ok ? "PASS" : "FAIL", test.name, why.c_str());
+    failed += !ok;
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+  }
+  std::printf("System Oracle Summary: %d tests, %d failures\n", count, failed);
+  return (failed == 0 && count != 0) ? 0 : 1;
+}

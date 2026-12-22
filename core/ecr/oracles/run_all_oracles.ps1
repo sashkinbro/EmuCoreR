@@ -33,4 +33,12 @@ Write-Output '=========================================='
 & (Join-Path $PSScriptRoot 'run_gpu_oracle.ps1') @gpuParams
 
 Write-Output ''
-Write-Output 'ALL CPU AND GPU ACCURACY ORACLES PASSED.'
+Write-Output '=========================================='
+Write-Output ' Running EmuCoreR ECR System Oracle       '
+Write-Output '=========================================='
+$systemParams = @{ Serial = $Serial; Sdk = $Sdk }
+if (-not [string]::IsNullOrWhiteSpace($CoreLibrary)) { $systemParams['CoreLibrary'] = $CoreLibrary }
+& (Join-Path $PSScriptRoot 'run_system_oracle.ps1') @systemParams
+
+Write-Output ''
+Write-Output 'ALL CPU, GPU AND SYSTEM ORACLES PASSED.'

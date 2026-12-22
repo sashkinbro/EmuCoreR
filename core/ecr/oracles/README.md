@@ -44,6 +44,18 @@ Beyond the result of each program, the CPU and state oracles check:
 
 A new check has to fail on a core that is broken on purpose before it counts.
 
+## System Oracle (`system_oracle.cpp`)
+
+What a player could lose or never see working. Each test runs in a child process with a folder of its own. The
+tests that are about a fix have been seen to fail with the core from before it.
+
+- **Memory cards.** Writes reach the file: also after a state is loaded, after the storage was full, and with run-ahead. A file that can't be read is kept.
+- **Controllers.** The mode a game has set and the analog lock come back with a state, and the ports of a multitap.
+- **Disc images.** The same disc as BIN, ISO, CUE, PBP, ECM, M3U and PPF gives the same sectors, and damaged images are refused without a crash.
+- **The rest.** Cheats with conditions, PSF files, a stopped transfer to SPU RAM, timers and DMA.
+
+`run_system_oracle.ps1 -Serial <device>` runs all of it, `-Test <name>` one test, and `--list` prints the names.
+
 ## GPU & PGXP Oracle (`gpu_oracle.cpp`)
 
 Compares **SoftwareThreaded**, **HardwareOpenGL** (EGL ES 3.0), and **HardwareVulkan** (headless Vulkan 1.0 + staging readback) against **Software Single-Thread** across its scenes, plus PGXP 3D perspective/depth tests and `--dump-dir` PNG export.
@@ -55,6 +67,11 @@ so does a scene that draws nothing. A picture that the core reads back may come 
 what is in the GPU's VRAM has to draw that on the screen.
 
 `texture_pack_uploads` (and `_2x`) writes a texture pack of its own, with pictures as large as the upload and larger.
+`texture_pack_pages` has pictures for texture pages, named after a part of a page or after an upload, that are read from the
+disk while the game goes on. `texture_pack_pages_state` turns the pack off and on, loads a state from before that, and then
+makes the renderer lose its textures.
+
+Scenes with `_msaa` have four samples in a pixel. Their edges are between pixels, so the picture has to stay the same.
 
 `--scene <name>` runs one scene, `--no-gl` / `--no-vulkan` leave a renderer out, `--set <key>=<value>` gives the core an
 option. `pic=` is a hash of the picture: two builds that draw the same have the same one.
