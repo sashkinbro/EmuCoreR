@@ -309,6 +309,8 @@ protected:
                         bool* display_only_source_changed = nullptr);
 
   virtual void CopyToVRAMReadTexture(const Common::Rectangle<uint32_t>& rect) = 0;
+  void UpdateDisplay() override;
+
   virtual void UpdateDepthBufferFromMaskBit() = 0;
   virtual void ClearDepthBuffer() = 0;
   virtual void SetScissorFromDrawingArea() = 0;
@@ -394,6 +396,16 @@ protected:
   uint32_t GetBatchVertexCount() const { return static_cast<uint32_t>(m_batch_current_vertex_ptr - m_batch_start_vertex_ptr); }
   void EnsureVertexBufferSpaceForCurrentCommand();
   void ResetBatchVertexDepth();
+
+  /// The depth buffer mirrors the mask bits of VRAM, for draws and writes that check them. Most games never do, so it is
+  /// only kept up to date while something needs it. To be called before anything that checks the mask bit.
+  void PrepareMaskDepth();
+
+  /// For when mask bits change without the depth buffer. It is made again from VRAM when it is needed next.
+  void InvalidateMaskDepth();
+
+  /// Whether what is drawn has to update the depth buffer.
+  ALWAYS_INLINE bool IsDepthBufferNeeded() const { return m_pgxp_depth_buffer || m_mask_depth_valid; }
 
   /// Returns the value to be written to the depth buffer for the current operation for mask bit emulation.
   ALWAYS_INLINE float GetCurrentNormalizedVertexDepth() const
@@ -641,6 +653,8 @@ protected:
   BatchVertex* m_batch_current_vertex_ptr = nullptr;
   uint32_t m_batch_base_vertex = 0;
   int32_t m_current_depth = 0;
+  uint32_t m_frames_without_mask_checks = 0;
+  bool m_mask_depth_valid = false;
   float m_last_depth_z = 1.0f;
 
   uint32_t m_resolution_scale = 1;

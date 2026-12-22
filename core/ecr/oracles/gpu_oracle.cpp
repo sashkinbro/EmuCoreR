@@ -18,6 +18,9 @@
 //   nothing is pressed, so the videos at the start of a game are played.
 #include "mips_emitter.h"
 
+#define XXH_INLINE_ALL
+#include "../dep/xxhash/include/xxhash.h"
+
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
@@ -81,6 +84,7 @@ struct GpuEnv {
   GpuRunOptions opts;
   std::string res_scale_str = "1";
   bool capture_enabled = false;
+  bool texture_pack = false;
   retro_pixel_format pixel_format = RETRO_PIXEL_FORMAT_RGB565;
   retro_hw_render_callback hw_cb{};
   bool hw_requested = false;
@@ -491,6 +495,8 @@ void LogCallback(enum retro_log_level level, const char* fmt, ...) {
 // Options of the core from --set.
 std::vector<std::pair<std::string, std::string>> g_option_overrides;
 
+std::string g_dump_dir;  // --dump-dir
+
 bool EnvironmentCallback(unsigned command, void* data) {
   switch (command) {
     case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
@@ -524,6 +530,9 @@ bool EnvironmentCallback(unsigned command, void* data) {
       else if (key == "ecr_GPU_PGXPPreserveProjFP") val = g_gpu->opts.pgxp_preserve_proj_fp ? "true" : "false";
       else if (key == "ecr_GPU_PGXPDepthBuffer") val = g_gpu->opts.pgxp_depth_buffer ? "true" : "false";
       else if (key == "ecr_GPU_UseSoftwareRendererForReadbacks") val = "false";
+      else if (key == "ecr_TextureReplacements_EnableVRAMWriteReplacements" ||
+               key == "ecr_TextureReplacements_PreloadTextures")
+        val = (g_gpu->texture_pack && g_gpu->frame > 0u) ? "true" : "false";
       else if (key == "ecr_Display_CropMode") val = "None";
       else if (key == "ecr_Display_AspectRatio") val = "4:3";
       else if (key == "ecr_CPU_ExecutionMode") val = g_gpu->opts.cpu_mode.c_str();
@@ -538,7 +547,7 @@ bool EnvironmentCallback(unsigned command, void* data) {
       return val != nullptr;
     }
     case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
-      *static_cast<bool*>(data) = false;
+      *static_cast<bool*>(data) = g_gpu->texture_pack && g_gpu->frame == 1u;
       return true;
     case RETRO_ENVIRONMENT_GET_CAN_DUPE:
       *static_cast<bool*>(data) = true;
@@ -1005,17 +1014,43 @@ void EmitShowVramRead(BiosBuilder& b, int16_t x, int16_t y, int16_t w, int16_t h
 }
 
 // Every pixel differs from its neighbours, so data that ends up a pixel away shows.
+uint32_t GradientPixel(uint32_t px, uint32_t py, uint32_t seed, bool mask_checks) {
+  const uint32_t color = ((px + seed) & 31u) | (((py + px * 3u) & 31u) << 5) | (((py * 5u + seed) & 31u) << 10);
+  return color | ((mask_checks && (((px / 4u) + (py / 4u)) & 1u)) ? 0x8000u : 0u);
+}
+
 void EmitUploadGradient(BiosBuilder& b, int16_t x, int16_t y, uint32_t w, uint32_t h, uint32_t seed, bool mask_checks) {
   EmitGpuWaitReady(b);
   Gp0(b, 0xA0000000u); Gp0(b, PackXY(x, y));
   Gp0(b, PackXY(static_cast<int16_t>(w), static_cast<int16_t>(h)));
-  const auto pixel = [&](uint32_t px, uint32_t py) -> uint32_t {
-    const uint32_t color = ((px + seed) & 31u) | (((py + px * 3u) & 31u) << 5) | (((py * 5u + seed) & 31u) << 10);
-    return color | ((mask_checks && (((px / 4u) + (py / 4u)) & 1u)) ? 0x8000u : 0u);
-  };
+  const auto pixel = [&](uint32_t px, uint32_t py) { return GradientPixel(px, py, seed, mask_checks); };
   for (uint32_t i = 0; i < w * h; i += 2u)
     Gp0(b, pixel(i % w, i / w) | (pixel((i + 1u) % w, (i + 1u) / w) << 16));
   EmitGpuWaitReady(b);
+}
+
+// A texture pack picture for the gradient of one seed that shows the gradient of another, scaled up.
+void WritePackPicture(const std::string& dir, uint32_t w, uint32_t h, uint32_t seed, bool mask, uint32_t to_seed, bool to_mask,
+                      uint32_t scale) {
+  std::vector<uint16_t> pixels;
+  for (uint32_t i = 0; i < w * h; i++) pixels.push_back(static_cast<uint16_t>(GradientPixel(i % w, i / w, seed, mask)));
+  const XXH128_hash_t hash = XXH3_128bits(pixels.data(), pixels.size() * 2u);
+  char name[64];
+  std::snprintf(name, sizeof(name), "/vram-write-%016llx%016llx.tga", static_cast<unsigned long long>(hash.high64),
+                static_cast<unsigned long long>(hash.low64));
+  std::FILE* f = std::fopen((dir + name).c_str(), "wb");
+  if (!f) return;
+  const uint32_t out_w = w * scale, out_h = h * scale;
+  const uint8_t header[18] = {0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, static_cast<uint8_t>(out_w), static_cast<uint8_t>(out_w >> 8),
+                              static_cast<uint8_t>(out_h), static_cast<uint8_t>(out_h >> 8), 32, 0x28};
+  std::fwrite(header, 1, sizeof(header), f);
+  for (uint32_t i = 0; i < out_w * out_h; i++) {
+    const uint32_t c = GradientPixel((i % out_w) / scale, (i / out_w) / scale, to_seed, to_mask);
+    const auto wide = [](uint32_t v) { return static_cast<uint8_t>(((v & 31u) << 3) | ((v & 31u) >> 2)); };
+    const uint8_t bgra[4] = {wide(c >> 10), wide(c >> 5), wide(c), static_cast<uint8_t>((c & 0x8000u) ? 255 : 0)};
+    std::fwrite(bgra, 1, 4, f);
+  }
+  std::fclose(f);
 }
 
 struct GpuScene {
@@ -1025,7 +1060,41 @@ struct GpuScene {
   double min_psnr_db = 25.0;
   double min_within1_pct = 96.0;
   std::function<void(BiosBuilder&)> build;
+  // Only for scenes with a texture pack: the software renderer has none, so it plays a scene that uploads what the pack shows.
+  std::function<void(BiosBuilder&)> reference = {};
+  std::function<void(const std::string&)> write_pack = {};
 };
+
+// Pictures of a pack instead of uploads, with mask checks around them, past the edge of VRAM, and drawn from.
+void BuildPackScene(BiosBuilder& b, uint32_t first, bool first_mask, uint32_t second) {
+  EmitScenePrologue(b, 0x281820u);
+  // The oracle turns the pack on in the second frame.
+  b.Li32(T3, 30000);
+  b.Addiu(T3, T3, -1);
+  b.Bne(T3, ZERO, -2);
+  b.Nop();
+  const auto rect = [&b](uint32_t color, int16_t x, int16_t y, int16_t w, int16_t h) {
+    Gp0(b, 0x60000000u | color); Gp0(b, PackXY(x, y)); Gp0(b, PackXY(w, h));
+  };
+  EmitUploadGradient(b, 20, 20, 64, 64, first, first_mask);
+  Gp0(b, 0xE6000002u);
+  rect(0x40C0F0u, 28, 28, 64, 40);
+  Gp0(b, 0xE6000000u);
+  EmitUploadGradient(b, 120, 20, 64, 64, first, first_mask);  // while the depth buffer is in use
+  EmitUploadGradient(b, 220, 20, 64, 64, second, false);
+  Gp0(b, 0xE6000002u);
+  rect(0xF08040u, 112, 36, 80, 24);
+  rect(0x30E060u, 212, 36, 80, 24);
+  Gp0(b, 0xE6000000u);
+  EmitUploadGradient(b, 992, 480, 64, 64, first, first_mask);  // past both edges
+  EmitGpuWaitReady(b);
+  Gp0(b, 0x80000000u); Gp0(b, PackXY(992, 480)); Gp0(b, PackXY(20, 120)); Gp0(b, PackXY(32, 32));
+  Gp0(b, 0x80000000u); Gp0(b, PackXY(0, 0)); Gp0(b, PackXY(60, 120)); Gp0(b, PackXY(32, 16));
+  EmitUploadGradient(b, 640, 0, 64, 64, second, false);
+  Gp0(b, 0xE1000400u | 10u | (2u << 7));  // 15 bit from there
+  Gp0(b, 0x65808080u); Gp0(b, PackXY(120, 120)); Gp0(b, 0u); Gp0(b, PackXY(64, 64));
+  b.HaltLoop();
+}
 
 std::vector<GpuScene> BuildScenes() {
   std::vector<GpuScene> scenes;
@@ -1280,6 +1349,77 @@ std::vector<GpuScene> BuildScenes() {
     b.HaltLoop();
   }});
 
+  // Mask bits that arrive or go away with a copy, between draws that check them.
+  scenes.push_back({"mask_checks_after_copies", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x182028u);
+    const auto rect = [&b](uint32_t color, int16_t x, int16_t y, int16_t w, int16_t h) {
+      Gp0(b, 0x60000000u | color); Gp0(b, PackXY(x, y)); Gp0(b, PackXY(w, h));
+    };
+    const auto copy = [&b](int16_t x, int16_t y, int16_t to_x, int16_t to_y, int16_t w, int16_t h) {
+      EmitGpuWaitReady(b);
+      Gp0(b, 0x80000000u); Gp0(b, PackXY(x, y)); Gp0(b, PackXY(to_x, to_y)); Gp0(b, PackXY(w, h));
+    };
+    EmitUploadGradient(b, 640, 0, 64, 64, 3, true);    // with mask bits
+    EmitUploadGradient(b, 704, 0, 64, 64, 9, false);   // without
+    copy(640, 0, 20, 20, 64, 64);
+    Gp0(b, 0xE6000002u);
+    rect(0x40C0F0u, 24, 24, 56, 56);     // the first check, long after the copy
+    Gp0(b, 0xE6000000u);
+    copy(704, 0, 40, 40, 32, 32);        // takes mask bits away
+    copy(640, 0, 104, 20, 64, 64);       // brings them
+    Gp0(b, 0xE6000002u);
+    rect(0xF08040u, 20, 20, 64, 64);
+    rect(0x30E060u, 100, 28, 80, 40);
+    Gp0(b, 0xE6000001u);
+    rect(0x8040F0u, 200, 24, 40, 40);    // all of it protected from now on
+    Gp0(b, 0xE6000000u);
+    copy(200, 24, 200, 100, 40, 40);
+    copy(704, 0, 210, 34, 16, 16);
+    Gp0(b, 0xE6000003u);
+    rect(0xF0F040u, 190, 16, 60, 60);
+    rect(0x40F0F0u, 190, 92, 60, 60);
+    Gp0(b, 0xE6000000u);
+    EmitUploadGradient(b, 24, 104, 32, 32, 21, false);
+    copy(190, 92, 30, 110, 40, 40);
+    Gp0(b, 0xE6000002u);
+    rect(0x2020F0u, 16, 96, 80, 72);
+    EmitUploadGradient(b, 104, 100, 64, 64, 5, true);
+    EmitUploadGradient(b, 112, 108, 48, 64, 31, false);
+    Gp0(b, 0xE6000000u);
+    b.HaltLoop();
+  }});
+
+  // Fills that go past the right and the bottom edge of VRAM go on at the left and the top.
+  scenes.push_back({"fills_past_the_edge", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x202028u);
+    Gp0(b, 0x02000000u); Gp0(b, PackXY(960, 256)); Gp0(b, PackXY(64, 255));
+    Gp0(b, 0x0240C0F0u); Gp0(b, PackXY(992, 64)); Gp0(b, PackXY(96, 48));
+    Gp0(b, 0x02F08040u); Gp0(b, PackXY(128, 496)); Gp0(b, PackXY(64, 40));
+    Gp0(b, 0x0240F080u); Gp0(b, PackXY(1008, 500)); Gp0(b, PackXY(48, 32));
+    EmitShowVramRead(b, 960, 40, 64, 96, 80, 100);
+    EmitShowVramRead(b, 128, 480, 64, 32, 160, 100);
+    EmitShowVramRead(b, 984, 480, 40, 32, 240, 100);
+    // Reads may come from the copy of VRAM in memory, so also show what the GPU has.
+    const auto copy = [&b](int16_t x, int16_t y, int16_t to_x, int16_t to_y, int16_t w, int16_t h) {
+      EmitGpuWaitReady(b);
+      Gp0(b, 0x80000000u); Gp0(b, PackXY(x, y)); Gp0(b, PackXY(to_x, to_y)); Gp0(b, PackXY(w, h));
+    };
+    copy(960, 40, 80, 4, 64, 80);
+    copy(128, 480, 160, 200, 64, 32);
+    copy(984, 480, 240, 200, 40, 32);
+    b.HaltLoop();
+  }});
+
+  for (const int scale : {1, 2}) {
+    scenes.push_back({scale == 1 ? "texture_pack_uploads" : "texture_pack_uploads_2x", scale, false, 40.0, 99.0,
+                      [](BiosBuilder& b) { BuildPackScene(b, 3, false, 9); },
+                      [](BiosBuilder& b) { BuildPackScene(b, 17, true, 26); },
+                      [scale](const std::string& dir) {
+                        WritePackPicture(dir, 64, 64, 3, false, 17, true, static_cast<uint32_t>(scale));
+                        WritePackPicture(dir, 64, 64, 9, false, 26, false, static_cast<uint32_t>(scale));
+                      }});
+  }
+
   // What the game reads from VRAM after everything that can change it.
   scenes.push_back({"vram_reads", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
     EmitScenePrologue(b, 0x181028u);
@@ -1455,7 +1595,16 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
   }
 
   BiosBuilder builder;
-  if (!game) scene.build(builder);
+  const bool with_pack = scene.write_pack && (is_gl || is_vk);
+  env.texture_pack = with_pack;
+  if (with_pack) {
+    std::error_code ignored;
+    const std::string pack_dir = sys_dir + "/ecr/textures";
+    std::filesystem::create_directories(pack_dir, ignored);
+    for (const auto& file : std::filesystem::directory_iterator(pack_dir, ignored)) std::filesystem::remove(file.path(), ignored);
+    scene.write_pack(pack_dir);
+  }
+  if (!game) (scene.reference && !with_pack ? scene.reference : scene.build)(builder);
   if (!game && !builder.WriteFile(sys_dir + "/gpu_oracle_bios.bin")) {
     ShutdownHeadlessEgl(env);
     g_gpu = nullptr;
@@ -1541,11 +1690,20 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
     const auto unserialize = reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "retro_unserialize"));
     std::vector<uint8_t> state(serialize_size ? serialize_size() : 0u);
     *state_ok = !state.empty() && serialize && serialize(state.data(), state.size());
+    // What the game has in memory tells a difference in the machine from one in the drawing.
+    const auto memory = reinterpret_cast<void* (*)(unsigned)>(dlsym(api.handle, "retro_get_memory_data"));
+    const auto memory_size = reinterpret_cast<size_t (*)(unsigned)>(dlsym(api.handle, "retro_get_memory_size"));
+    const auto ram_hash = [&]() -> uint64_t {
+      const void* ram = (memory && memory_size) ? memory(RETRO_MEMORY_SYSTEM_RAM) : nullptr;
+      return ram ? XXH3_64bits(ram, memory_size(RETRO_MEMORY_SYSTEM_RAM)) : 0u;
+    };
     const uint32_t start = env.frame;
     std::vector<RgbImage> first;
+    std::vector<uint64_t> first_ram;
     for (uint32_t i = 0; i < REPLAY; i++) {
       run_frame(true);
       first.push_back(env.capture);
+      first_ram.push_back(ram_hash());
     }
     *state_ok = *state_ok && unserialize && unserialize(state.data(), state.size());
     // With runahead the machine is saved as many frames ahead, and runs ahead again after the load.
@@ -1556,6 +1714,10 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
     env.frame = start + ahead;
     for (uint32_t i = ahead; i < REPLAY; i++) {
       run_frame(true);
+      if (ram_hash() != first_ram[i]) {
+        std::printf("frame %u after loading the state: the memory of the game is not as before\n", i);
+        *state_ok = false;
+      }
       if (env.capture.rgb != first[i].rgb && !SameAfterState(i, first[i], env.capture)) *state_ok = false;
     }
   }
@@ -1683,6 +1845,11 @@ bool HasPicture(const RgbImage& img) {
 bool SameAfterState(uint32_t index, const RgbImage& before, const RgbImage& after) {
   const auto m = CompareImages(before, after);
   if (before.rgb.size() == after.rgb.size() && before.width == after.width && m.max_diff_8bit < 8) return true;
+  if (!g_dump_dir.empty()) {
+    const std::string name = g_dump_dir + "/state_" + g_gpu->opts.renderer + "_" + std::to_string(index);
+    WriteRgbPng(name + "_before.png", before.width, before.height, before.rgb.data());
+    WriteRgbPng(name + "_after.png", after.width, after.height, after.rgb.data());
+  }
   std::printf("frame %u after loading the state is not the one from before: %ux%u, was %ux%u, max=%d within1=%.2f%% PSNR=%.2f\n",
               index, after.width, after.height, before.width, before.height, m.max_diff_8bit, m.within1lsb5_pct, m.psnr_db);
   return false;
@@ -1707,11 +1874,13 @@ int CompareGame(EcrApi& api, const std::string& sys_dir, const GameRun& game, bo
   const GpuScene scene{"game", 1, false, 0.0, 0.0, [](BiosBuilder&) {}};
   int failures = 0;
   std::vector<RgbImage> software;
-  for (const char* renderer : {"Software", "OpenGL", "Vulkan"}) {
+  for (const char* renderer : {"Software", "SoftwareThreaded", "OpenGL", "Vulkan"}) {
     if ((!run_gl && std::strcmp(renderer, "OpenGL") == 0) || (!run_vulkan && std::strcmp(renderer, "Vulkan") == 0))
       continue;
     GpuRunOptions opts;
-    opts.renderer = renderer;
+    const bool threaded = std::strcmp(renderer, "SoftwareThreaded") == 0;
+    opts.renderer = threaded ? "Software" : renderer;
+    opts.use_thread = threaded;
     opts.cpu_mode = "Recompiler";
     RgbImage last;
     std::vector<RgbImage> samples;
@@ -1735,13 +1904,13 @@ int CompareGame(EcrApi& api, const std::string& sys_dir, const GameRun& game, bo
       if (!reference && i < software.size()) {
         const auto m = CompareImages(software[i], samples[i]);
         std::printf(" PSNR=%.2f within1=%.2f%%", m.psnr_db, m.within1lsb5_pct);
-        if (m.psnr_db < 24.0) bad++;
+        if (threaded ? PictureHash(samples[i]) != PictureHash(software[i]) : m.psnr_db < 24.0) bad++;
         if (m.psnr_db < worst) { worst = m.psnr_db; worst_index = i; }
       }
       std::printf("\n");
     }
     const bool ok = bad == 0 && pictures * 5u > samples.size();
-    std::printf("%s game_frames  renderer=%-8s frames=%zu with a picture=%zu bad=%zu worst=%.2f dB at %u all=%016llX\n",
+    std::printf("%s game_frames  renderer=%-16s frames=%zu with a picture=%zu bad=%zu worst=%.2f dB at %u all=%016llX\n",
                 ok ? "PASS" : "FAIL", renderer, samples.size(), pictures, bad, worst,
                 static_cast<unsigned>((worst_index + 1u) * game.every), static_cast<unsigned long long>(hash));
     if (!ok) failures++;
@@ -1796,6 +1965,8 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
+
+  g_dump_dir = dump_dir;
 
   EcrApi api;
   if (!api.Load(argv[1])) return 2;

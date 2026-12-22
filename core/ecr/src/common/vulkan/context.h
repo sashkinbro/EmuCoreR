@@ -81,8 +81,9 @@ public:
   uint32_t GetReadbackMemoryType(uint32_t bits, bool* is_coherent = nullptr, bool* is_cached = nullptr);
 
   // Creates a simple render pass.
+  /// Without keep_depth the depth buffer is neither loaded nor stored; such a pass is compatible with one that keeps it.
   VkRenderPass GetRenderPass(VkFormat color_format, VkFormat depth_format, VkSampleCountFlagBits samples,
-                             VkAttachmentLoadOp load_op);
+                             VkAttachmentLoadOp load_op, bool keep_depth = true);
 
   // These command buffers are allocated per-frame. They are valid until the command buffer
   // is submitted, after that you should call these functions again.
@@ -190,7 +191,7 @@ private:
   bool m_owns_device = false;
 
   // Render pass cache
-  using RenderPassCacheKey = std::tuple<VkFormat, VkFormat, VkSampleCountFlagBits, VkAttachmentLoadOp>;
+  using RenderPassCacheKey = std::tuple<VkFormat, VkFormat, VkSampleCountFlagBits, VkAttachmentLoadOp, bool>;
   std::map<RenderPassCacheKey, VkRenderPass> m_render_pass_cache;
 
   VkDebugUtilsMessengerEXT m_debug_messenger_callback = VK_NULL_HANDLE;

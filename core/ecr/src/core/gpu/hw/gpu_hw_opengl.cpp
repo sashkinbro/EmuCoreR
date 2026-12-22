@@ -603,6 +603,8 @@ GPU_HW_OpenGL::~GPU_HW_OpenGL()
   // Destroy objects which don't have destructors to clean them up
   if (m_vram_fbo_id != 0)
     glDeleteFramebuffers(1, &m_vram_fbo_id);
+  if (m_vram_depth_fbo_id != 0)
+    glDeleteFramebuffers(1, &m_vram_depth_fbo_id);
   if (m_vao_id != 0)
     glDeleteVertexArrays(1, &m_vao_id);
   if (m_attributeless_vao_id != 0)
@@ -969,8 +971,8 @@ void GPU_HW_OpenGL::UpdateSettings()
   if (framebuffer_changed)
   {
     RestoreGraphicsAPIState();
+    InvalidateMaskDepth();
     UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, m_vram_ptr, false, false);
-    UpdateDepthBufferFromMaskBit();
     UpdateDisplay();
     ResetGraphicsAPIState();
   }
@@ -1119,6 +1121,15 @@ bool GPU_HW_OpenGL::CreateFramebuffer()
   {
     return false;
   }
+
+  if (m_vram_depth_fbo_id == 0)
+    glGenFramebuffers(1, &m_vram_depth_fbo_id);
+
+  static constexpr GLenum NO_COLOR = GL_NONE;
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_vram_depth_fbo_id);
+  glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, m_vram_depth_texture.GetGLTarget(),
+                         m_vram_depth_texture.GetGLId(), 0);
+  glDrawBuffers(1, &NO_COLOR);
 
   if (m_vram_fbo_id == 0)
     glGenFramebuffers(1, &m_vram_fbo_id);
@@ -1958,6 +1969,7 @@ void GPU_HW_OpenGL::SetBlendMode()
 bool GPU_HW_OpenGL::BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width,
                                                uint32_t height)
 {
+  InvalidateMaskDepth();
   glActiveTexture(GL_TEXTURE0);
   if (!m_vram_write_replacement_texture.IsValid())
   {
@@ -2616,8 +2628,8 @@ void GPU_HW_OpenGL::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
 
   const Common::Rectangle<uint32_t> bounds(GetVRAMTransferBounds(x, y, width, height));
   glScissor(bounds.left * m_resolution_scale,
-            m_vram_texture.GetHeight() - (bounds.top * m_resolution_scale) - (height * m_resolution_scale),
-            width * m_resolution_scale, height * m_resolution_scale);
+            m_vram_texture.GetHeight() - (bounds.bottom * m_resolution_scale), bounds.GetWidth() * m_resolution_scale,
+            bounds.GetHeight() * m_resolution_scale);
   m_current_scissor_valid = false;
 
   // fast path when not using interlaced rendering
@@ -2717,6 +2729,9 @@ void GPU_HW_OpenGL::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t 
 
     GPU_HW::UpdateVRAM(x, y, width, height, data, set_mask, check_mask);
 
+    // this writes to the texture only
+    InvalidateMaskDepth();
+
     const auto map_result = m_texture_stream_buffer->Map(sizeof(uint32_t), num_pixels * sizeof(uint32_t));
 
     // reverse copy the rows so it matches opengl's lower-left origin
@@ -2779,6 +2794,8 @@ void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
   if (IsUsingSoftwareRendererForReadbacks())
     CopySoftwareRendererVRAM(src_x, src_y, dst_x, dst_y, width, height);
 
+  GPU_HW::CopyVRAM(src_x, src_y, dst_x, dst_y, width, height);
+
   // The CPU shadow cannot safely emulate this copy because the source may
   // contain newer GPU draws, so mark the destination for a deferred readback
   // instead.
@@ -2812,14 +2829,8 @@ void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
     RestoreGraphicsAPIState();
-
-    if (m_GPUSTAT.check_mask_before_draw)
-      m_current_depth++;
-
     return;
   }
-
-  GPU_HW::CopyVRAM(src_x, src_y, dst_x, dst_y, width, height);
 
   src_x *= m_resolution_scale;
   src_y *= m_resolution_scale;
@@ -2903,9 +2914,13 @@ void GPU_HW_OpenGL::UpdateDepthBufferFromMaskBit()
   if (m_pgxp_depth_buffer)
     return;
 
+  // Reading a texture that the bound framebuffer draws to is undefined, and Adreno misses the latest draws.
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_vram_depth_fbo_id);
+  glViewport(0, 0, m_vram_texture.GetWidth(), m_vram_texture.GetHeight());
   glDisable(GL_SCISSOR_TEST);
   glDisable(GL_BLEND);
-  glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+  glEnable(GL_DEPTH_TEST);
+  glDepthMask(GL_TRUE);
   glDepthFunc(GL_ALWAYS);
 
   m_vram_texture.Bind();
@@ -2913,11 +2928,7 @@ void GPU_HW_OpenGL::UpdateDepthBufferFromMaskBit()
   glBindVertexArray(m_attributeless_vao_id);
   glDrawArrays(GL_TRIANGLES, 0, 3);
 
-  glBindVertexArray(m_vao_id);
-  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-  glEnable(GL_SCISSOR_TEST);
-
-  m_vram_read_texture.Bind();
+  RestoreGraphicsAPIState();
 }
 
 void GPU_HW_OpenGL::ClearDepthBuffer()

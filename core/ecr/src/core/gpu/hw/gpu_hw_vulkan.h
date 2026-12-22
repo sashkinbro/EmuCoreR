@@ -132,7 +132,8 @@ protected:
   void ReadVRAMShadowForReplacements() override;
 
 private:
-  static constexpr uint32_t MAX_PUSH_CONSTANTS_SIZE = 64, TEXTURE_REPLACEMENT_BUFFER_SIZE = 256 * 1024 * 1024;
+  static constexpr uint32_t MAX_PUSH_CONSTANTS_SIZE = 64, TEXTURE_REPLACEMENT_BUFFER_SIZE = 48 * 1024 * 1024,
+                            MAX_TEXTURE_REPLACEMENT_BUFFER_SIZE = 256 * 1024 * 1024;
   static constexpr size_t MAX_TEXTURE_REPLACEMENTS = 512;
   void SetCapabilities();
   void DestroyResources();
@@ -270,7 +271,8 @@ private:
            ((static_cast<uint32_t>(cached_pages) & 0x1u) << 16);
   }
 
-  bool CreateTextureReplacementStreamBuffer();
+  /// Makes room for an upload in m_texture_replacment_stream_buffer. May execute the command buffer.
+  bool ReserveTextureReplacementMemory(uint32_t size);
 
   bool BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
 
@@ -361,6 +363,7 @@ private:
   uint32_t m_vram_render_area_granularity = 1;
 
   VkRenderPass m_vram_render_pass = VK_NULL_HANDLE;
+  VkRenderPass m_vram_no_depth_render_pass = VK_NULL_HANDLE;
   VkRenderPass m_vram_clear_render_pass = VK_NULL_HANDLE;
   VkRenderPass m_vram_update_depth_render_pass = VK_NULL_HANDLE;
   VkRenderPass m_display_load_render_pass = VK_NULL_HANDLE;

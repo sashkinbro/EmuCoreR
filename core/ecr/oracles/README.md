@@ -46,18 +46,21 @@ A new check has to fail on a core that is broken on purpose before it counts.
 
 ## GPU & PGXP Oracle (`gpu_oracle.cpp`)
 
-Compares **SoftwareThreaded**, **HardwareOpenGL** (EGL ES 3.0), and **HardwareVulkan** (headless Vulkan 1.0 + staging readback) against **Software Single-Thread** across 14 scenes, plus PGXP 3D perspective/depth tests and `--dump-dir` PNG export.
+Compares **SoftwareThreaded**, **HardwareOpenGL** (EGL ES 3.0), and **HardwareVulkan** (headless Vulkan 1.0 + staging readback) against **Software Single-Thread** across its scenes, plus PGXP 3D perspective/depth tests and `--dump-dir` PNG export.
 
 Scenes for what the hardware renderers keep a copy of: `masked_uploads`, `vram_reads`, `vram_read_masked_page`,
 `render_to_texture_chain`, `texture_from_waiting_draws`, `texture_drawn_again`, `texture_rewritten_in_frame`. Each has
 been seen to fail with a core that skips the step it is about. Errors from the core's log and from GL fail the run, and
-so does a scene that draws nothing.
+so does a scene that draws nothing. A picture that the core reads back may come from its copy of VRAM, so a scene about
+what is in the GPU's VRAM has to draw that on the screen.
+
+`texture_pack_uploads` (and `_2x`) writes a texture pack of its own, with pictures as large as the upload and larger.
 
 `--scene <name>` runs one scene, `--no-gl` / `--no-vulkan` leave a renderer out, `--set <key>=<value>` gives the core an
 option. `pic=` is a hash of the picture: two builds that draw the same have the same one.
 
 With `--bios <file> --game <cue>` it plays a game, pressing buttons by itself, and compares every `--every`-th of
-`--frames` frames with the software renderer, then the frames after a state is loaded with those before.
+`--frames` frames with the software renderer, then the frames after a state is loaded with those before. With `--dump-dir` the pictures that differ are saved.
 
 ## Audio Oracle (`audio_oracle.cpp`)
 

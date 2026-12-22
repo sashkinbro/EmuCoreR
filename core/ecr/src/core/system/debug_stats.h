@@ -19,6 +19,8 @@ enum class Counter : uint32_t
   IdleTicksSkipped,
   VRAMRenderPasses,
   VRAMRenderPassPercent,
+  VRAMRenderPassesWithDepth,
+  MaskDepthUpdates,
   VideoBlocksDecoded,
   Count
 };

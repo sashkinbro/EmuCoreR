@@ -294,6 +294,7 @@ private:
 
   std::unique_ptr<GL::StreamBuffer> m_vertex_stream_buffer;
   GLuint m_vram_fbo_id = 0;
+  GLuint m_vram_depth_fbo_id = 0; // only the depth buffer, to fill it from the colours
   GLuint m_vao_id = 0;
   GLuint m_attributeless_vao_id = 0;
   GLuint m_state_copy_fbo_id = 0;

@@ -856,9 +856,9 @@ uint32_t Context::GetReadbackMemoryType(uint32_t bits, bool* is_coherent, bool* 
 }
 
 VkRenderPass Context::GetRenderPass(VkFormat color_format, VkFormat depth_format, VkSampleCountFlagBits samples,
-                                    VkAttachmentLoadOp load_op)
+                                    VkAttachmentLoadOp load_op, bool keep_depth)
 {
-  auto key = std::tie(color_format, depth_format, samples, load_op);
+  const RenderPassCacheKey key(color_format, depth_format, samples, load_op, keep_depth);
   auto it = m_render_pass_cache.find(key);
   if (it != m_render_pass_cache.end())
     return it->second;
@@ -890,8 +890,8 @@ VkRenderPass Context::GetRenderPass(VkFormat color_format, VkFormat depth_format
     attachments[num_attachments] = {0,
                                     depth_format,
                                     samples,
-                                    load_op,
-                                    VK_ATTACHMENT_STORE_OP_STORE,
+                                    keep_depth ? load_op : VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+                                    keep_depth ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE,
                                     VK_ATTACHMENT_LOAD_OP_DONT_CARE,
                                     VK_ATTACHMENT_STORE_OP_DONT_CARE,
                                     VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
@@ -912,6 +912,7 @@ VkRenderPass Context::GetRenderPass(VkFormat color_format, VkFormat depth_format
                                   depth_reference_ptr,
                                   0,
                                   nullptr};
+
   VkRenderPassCreateInfo pass_info = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
                                       nullptr,
                                       0,

@@ -707,7 +707,6 @@ bool GPU_HW_Vulkan::Initialize(HostDisplay* host_display)
     return false;
   }
 
-  UpdateDepthBufferFromMaskBit();
   RestoreGraphicsAPIState();
   return true;
 }
@@ -1024,8 +1023,8 @@ void GPU_HW_Vulkan::UpdateSettings()
   if (framebuffer_changed)
   {
     RestoreGraphicsAPIState();
+    InvalidateMaskDepth();
     UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, m_vram_ptr, false, false);
-    UpdateDepthBufferFromMaskBit();
     UpdateDisplay();
     ResetGraphicsAPIState();
   }
@@ -1201,7 +1200,9 @@ static bool Contains(const Common::Rectangle<uint32_t>& outer, const Common::Rec
 void GPU_HW_Vulkan::BeginVRAMRenderPass(const Common::Rectangle<uint32_t>& area)
 {
   m_vram_frame_area.Include(area);
-  if (m_current_render_pass == m_vram_render_pass && Contains(m_vram_render_area, area))
+
+  const VkRenderPass render_pass = IsDepthBufferNeeded() ? m_vram_render_pass : m_vram_no_depth_render_pass;
+  if (m_current_render_pass == render_pass && Contains(m_vram_render_area, area))
     return;
 
   EndRenderPass();
@@ -1223,7 +1224,9 @@ void GPU_HW_Vulkan::BeginVRAMRenderPass(const Common::Rectangle<uint32_t>& area)
   DEBUG_COUNT(VRAMRenderPasses);
   DEBUG_COUNT_ADD(VRAMRenderPassPercent, static_cast<uint32_t>(static_cast<uint64_t>(m_vram_render_area.GetWidth()) *
                                                                m_vram_render_area.GetHeight() * 100u / (width * height)));
-  BeginRenderPass(m_vram_render_pass, m_vram_framebuffer, m_vram_render_area.left, m_vram_render_area.top,
+  if (render_pass == m_vram_render_pass)
+    DEBUG_COUNT(VRAMRenderPassesWithDepth);
+  BeginRenderPass(render_pass, m_vram_framebuffer, m_vram_render_area.left, m_vram_render_area.top,
                   m_vram_render_area.GetWidth(), m_vram_render_area.GetHeight());
 }
 
@@ -1575,6 +1578,8 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
 
   m_vram_render_pass =
     g_vulkan_context->GetRenderPass(texture_format, depth_format, samples, VK_ATTACHMENT_LOAD_OP_LOAD);
+  m_vram_no_depth_render_pass =
+    g_vulkan_context->GetRenderPass(texture_format, depth_format, samples, VK_ATTACHMENT_LOAD_OP_LOAD, false);
   m_vram_clear_render_pass =
     g_vulkan_context->GetRenderPass(texture_format, depth_format, samples, VK_ATTACHMENT_LOAD_OP_CLEAR);
   m_vram_update_depth_render_pass =
@@ -1588,7 +1593,8 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
     g_vulkan_context->GetRenderPass(m_vram_readback_texture.GetFormat(), VK_FORMAT_UNDEFINED,
                                     m_vram_readback_texture.GetSamples(), VK_ATTACHMENT_LOAD_OP_DONT_CARE);
 
-  if (m_vram_render_pass == VK_NULL_HANDLE || m_vram_clear_render_pass == VK_NULL_HANDLE ||
+  if (m_vram_render_pass == VK_NULL_HANDLE || m_vram_no_depth_render_pass == VK_NULL_HANDLE ||
+      m_vram_clear_render_pass == VK_NULL_HANDLE ||
       m_vram_update_depth_render_pass == VK_NULL_HANDLE || m_display_load_render_pass == VK_NULL_HANDLE ||
       m_vram_readback_render_pass == VK_NULL_HANDLE)
   {
@@ -2308,6 +2314,7 @@ void GPU_HW_Vulkan::ShaderCompileThreadEntryPoint(bool true_color, bool scaled_d
   constexpr auto SAVE_DELAY = 5s;     // draws that compile come in groups
 
   // It must not compete with the emulation and the sound.
+  pthread_setname_np(pthread_self(), "EmuCoreR-Shader");
   ThreadPriority::LowerCurrentThreadPriority();
 
   const auto should_quit = [this]() { return m_shader_compile_thread_quit.load(std::memory_order_relaxed); };
@@ -2851,8 +2858,8 @@ VkPipeline GPU_HW_Vulkan::GetVRAMCopyPipeline(uint8_t depth_test)
   gpbuilder.SetVertexShader(vs);
   gpbuilder.SetFragmentShader(fs, fs_spec.GetInfo());
   gpbuilder.SetMultisamples(m_multisamples, false);
-  gpbuilder.SetDepthState((depth_test != 0), true,
-                          (depth_test != 0) ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_ALWAYS);
+  // Always enabled: without the test nothing would be written to the depth buffer either.
+  gpbuilder.SetDepthState(true, true, (depth_test != 0) ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_ALWAYS);
 
   slot = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
   vkDestroyShaderModule(device, fs, nullptr);
@@ -3889,10 +3896,6 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
                                         dst_bounds_scaled.GetWidth(), dst_bounds_scaled.GetHeight());
     vkCmdDraw(cmdbuf, 3, 1, 0, 0);
     RestoreGraphicsAPIState();
-
-    if (m_GPUSTAT.check_mask_before_draw)
-      m_current_depth++;
-
     return;
   }
 
@@ -4029,26 +4032,37 @@ void GPU_HW_Vulkan::ClearDepthBuffer()
   m_last_depth_z = 1.0f;
 }
 
-bool GPU_HW_Vulkan::CreateTextureReplacementStreamBuffer()
+bool GPU_HW_Vulkan::ReserveTextureReplacementMemory(uint32_t size)
 {
-  if (m_texture_replacment_stream_buffer.IsValid())
-    return true;
-
-  if (!m_texture_replacment_stream_buffer.Create(VK_BUFFER_USAGE_TRANSFER_SRC_BIT, TEXTURE_REPLACEMENT_BUFFER_SIZE))
+  // Most packs need little, so it starts small and is made larger for a picture that needs more. Twice the picture, so
+  // that the next one doesn't have to wait for this one.
+  if (size > MAX_TEXTURE_REPLACEMENT_BUFFER_SIZE)
     return false;
 
-  return true;
+  const uint32_t wanted_size = std::clamp(size * 2u, TEXTURE_REPLACEMENT_BUFFER_SIZE, MAX_TEXTURE_REPLACEMENT_BUFFER_SIZE);
+  if (!m_texture_replacment_stream_buffer.IsValid() || m_texture_replacment_stream_buffer.GetCurrentSize() < wanted_size)
+  {
+    m_texture_replacment_stream_buffer.Destroy(true);
+    if (!m_texture_replacment_stream_buffer.Create(VK_BUFFER_USAGE_TRANSFER_SRC_BIT, wanted_size))
+      return false;
+  }
+
+  const uint32_t alignment = static_cast<uint32_t>(g_vulkan_context->GetBufferImageGranularity());
+  if (m_texture_replacment_stream_buffer.ReserveMemory(size, alignment))
+    return true;
+
+  ExecuteCommandBuffer(false, true);
+  return m_texture_replacment_stream_buffer.ReserveMemory(size, alignment);
 }
 
 bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width,
                                                uint32_t height)
 {
-  if (!CreateTextureReplacementStreamBuffer())
-    return false;
   const uint32_t vram_width = m_vram_texture.GetWidth();
   const uint32_t vram_height = m_vram_texture.GetHeight();
   dst_x %= vram_width;
   dst_y %= vram_height;
+  InvalidateMaskDepth();
   const uint32_t columns = 1 + (dst_x + width > vram_width);
   const uint32_t rows = 1 + (dst_y + height > vram_height);
 
@@ -4086,13 +4100,8 @@ bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* 
   }
 
   const uint32_t required_size = tex->GetWidth() * tex->GetHeight() * sizeof(uint32_t);
-  const uint32_t alignment = static_cast<uint32_t>(g_vulkan_context->GetBufferImageGranularity());
-  if (!m_texture_replacment_stream_buffer.ReserveMemory(required_size, alignment))
-  {
-    ExecuteCommandBuffer(false, true);
-    if (!m_texture_replacment_stream_buffer.ReserveMemory(required_size, alignment))
-      return false;
-  }
+  if (!ReserveTextureReplacementMemory(required_size))
+    return false;
 
   // upload to buffer
   const uint32_t buffer_offset = m_texture_replacment_stream_buffer.GetCurrentOffset();
@@ -4358,7 +4367,7 @@ bool GPU_HW_Vulkan::UploadTextureReplacement(const TexturePageReplacement& repla
 {
   const Common::RGBA8Image& image = *replacement.image;
   const uint32_t required_size = image.GetWidth() * image.GetHeight() * sizeof(uint32_t);
-  if (required_size > TEXTURE_REPLACEMENT_BUFFER_SIZE)
+  if (required_size > MAX_TEXTURE_REPLACEMENT_BUFFER_SIZE)
   {
     Log_ErrorPrintf("Texture replacement page too large for the staging buffer (%ux%u)", image.GetWidth(),
                     image.GetHeight());
@@ -4372,16 +4381,8 @@ bool GPU_HW_Vulkan::UploadTextureReplacement(const TexturePageReplacement& repla
     return false;
   }
 
-  if (!CreateTextureReplacementStreamBuffer())
+  if (!ReserveTextureReplacementMemory(required_size))
     return false;
-
-  const uint32_t alignment = static_cast<uint32_t>(g_vulkan_context->GetBufferImageGranularity());
-  if (!m_texture_replacment_stream_buffer.ReserveMemory(required_size, alignment))
-  {
-    ExecuteCommandBuffer(false, true);
-    if (!m_texture_replacment_stream_buffer.ReserveMemory(required_size, alignment))
-      return false;
-  }
 
   const uint32_t buffer_offset = m_texture_replacment_stream_buffer.GetCurrentOffset();
   std::memcpy(m_texture_replacment_stream_buffer.GetCurrentHostPointer(), image.GetPixels(), required_size);

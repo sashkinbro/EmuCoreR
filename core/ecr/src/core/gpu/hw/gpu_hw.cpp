@@ -4,6 +4,7 @@
 #include "core/cpu/pgxp.h"
 #include "core/gpu/sw/gpu_sw_backend.h"
 #include "core/gpu/texture_replacements.h"
+#include "core/system/debug_stats.h"
 #include "core/system/settings.h"
 #include "core/system/system.h"
 #include <cmath>
@@ -167,7 +168,7 @@ void GPU_HW::Reset(bool clear_vram)
   m_batch_ubo_data.u_pgxp_interpolation = GetPGXPInterpolationFlags();
 
   m_batch_ubo_dirty = true;
-  m_current_depth = 1;
+  InvalidateMaskDepth();
 
   // Drop any texture page replacement binding; the VRAM contents have been
   // cleared and the manager's cache is invalidated by the generation bump.
@@ -215,7 +216,7 @@ bool GPU_HW::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool u
     m_replacement_sampled_pages = 0;
     BumpVRAMPageRevisions(0, VRAM_WIDTH, 0, VRAM_HEIGHT);
     SetFullVRAMDirtyRectangle();
-    ResetBatchVertexDepth();
+    InvalidateMaskDepth();
     if (update_display)
       UpdateDisplay();
   }
@@ -398,6 +399,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   {
     m_pgxp_depth_buffer = g_settings.UsingPGXPDepthBuffer();
     m_batch.use_depth_buffer = false;
+    InvalidateMaskDepth();
     if (m_pgxp_depth_buffer)
       ClearDepthBuffer();
     // The VS reads u_pgxp_depth from the batch UBO to select between
@@ -1282,6 +1284,10 @@ GPU_HW::VRAMWriteUBOData GPU_HW::GetVRAMWriteUBOData(uint32_t x, uint32_t y, uin
 
 bool GPU_HW::UseVRAMCopyShader(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) const
 {
+  // the plain copy would leave the depth buffer behind
+  if (m_mask_depth_valid)
+    return true;
+
   // masking enabled, oversized, or overlapping
   return (m_GPUSTAT.IsMaskingEnabled() || ((src_x % VRAM_WIDTH) + width) > VRAM_WIDTH ||
           ((src_y % VRAM_HEIGHT) + height) > VRAM_HEIGHT || ((dst_x % VRAM_WIDTH) + width) > VRAM_WIDTH ||
@@ -1473,7 +1479,35 @@ void GPU_HW::ResetBatchVertexDepth()
 
   FlushRender();
   UpdateDepthBufferFromMaskBit();
+  DEBUG_COUNT(MaskDepthUpdates);
 
+  m_current_depth = 1;
+  m_mask_depth_valid = true;
+}
+
+void GPU_HW::UpdateDisplay()
+{
+  GPU::UpdateDisplay();
+
+  // Making the depth buffer again takes a pass over all of VRAM, so not between two frames of a game that uses it.
+  static constexpr uint32_t FRAMES_TO_KEEP_MASK_DEPTH = 60;
+  if (m_mask_depth_valid && ++m_frames_without_mask_checks > FRAMES_TO_KEEP_MASK_DEPTH)
+    InvalidateMaskDepth();
+}
+
+void GPU_HW::PrepareMaskDepth()
+{
+  if (m_pgxp_depth_buffer)
+    return;
+
+  m_frames_without_mask_checks = 0;
+  if (!m_mask_depth_valid || m_current_depth >= MAX_BATCH_VERTEX_COUNTER_IDS)
+    ResetBatchVertexDepth();
+}
+
+void GPU_HW::InvalidateMaskDepth()
+{
+  m_mask_depth_valid = false;
   m_current_depth = 1;
 }
 
@@ -1623,6 +1657,7 @@ void GPU_HW::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
   if (check_mask)
   {
     // set new vertex counter since we want this to take into consideration previous masked pixels
+    PrepareMaskDepth();
     m_current_depth++;
   }
 }
@@ -1643,6 +1678,7 @@ void GPU_HW::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t d
   if (m_GPUSTAT.check_mask_before_draw)
   {
     // set new vertex counter since we want this to take into consideration previous masked pixels
+    PrepareMaskDepth();
     m_current_depth++;
   }
 }
@@ -1650,6 +1686,10 @@ void GPU_HW::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t d
 void GPU_HW::DispatchRenderCommand()
 {
   const GPURenderCommand rc{m_render_command.bits};
+
+  // before anything of the new batch is set, as it draws what is waiting
+  if (m_GPUSTAT.check_mask_before_draw)
+    PrepareMaskDepth();
 
   GPUTextureMode texture_mode;
   if (rc.IsTexturingEnabled())
