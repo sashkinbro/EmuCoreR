@@ -1739,12 +1739,12 @@ void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi,
 
     a64::Label store_okay;
     m_emit->Cbz(GetHostReg64(result.host_reg), &store_okay);
-    EmitBranch(GetCurrentFarCodePointer());
-    m_emit->Bind(&store_okay);
-
-    // store exception path
     if (!in_far_code)
+    {
+      EmitBranch(GetCurrentFarCodePointer());
+      m_emit->Bind(&store_okay);
       SwitchToFarCode();
+    }
 
     // cause_bits = (result << 2) | BD | cop_n
     m_emit->lsl(GetHostReg32(result.host_reg), GetHostReg32(result.host_reg), 2);
@@ -1754,7 +1754,9 @@ void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi,
     EmitFunctionCall(nullptr, static_cast<void (*)(uint32_t, uint32_t)>(&CPU::RaiseException), result, GetCurrentInstructionPC());
 
     EmitExceptionExit();
-    if (!in_far_code)
+    if (in_far_code)
+      m_emit->Bind(&store_okay);
+    else
       SwitchToNearCode();
 
     m_register_cache.PopState();

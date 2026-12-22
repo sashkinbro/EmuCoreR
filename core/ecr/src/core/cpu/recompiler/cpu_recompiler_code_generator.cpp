@@ -1995,7 +1995,7 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
         {
           if (value_spec)
           {
-            const uint32_t shift = (aligned_addr & 3u) * 8u;
+            const uint32_t shift = (*address_spec & 3u) * 8u;
             SpeculativeWriteMemory(aligned_addr,
                                    (*aligned_existing_value & ~(0xFFu << shift)) | ((*value_spec & 0xFFu) << shift));
           }
@@ -2026,7 +2026,7 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
         {
           if (value_spec)
           {
-            const uint32_t shift = (aligned_addr & 1u) * 16u;
+            const uint32_t shift = (*address_spec & 2u) * 8u;
             SpeculativeWriteMemory(aligned_addr, (*aligned_existing_value & ~(0xFFFFu << shift)) |
                                                    ((*value_spec & 0xFFFFu) << shift));
           }
@@ -2066,7 +2066,8 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
       const PhysicalMemoryAddress block_start = VirtualAddressToPhysical(m_block->GetPC());
       const PhysicalMemoryAddress block_end = VirtualAddressToPhysical(
         m_block->GetPC() + static_cast<uint32_t>(m_block->instructions.size()) * sizeof(Instruction));
-      if (phys_addr >= block_start && phys_addr < block_end)
+      // A delay slot ends the block anyway, and the branch has set the PC.
+      if (phys_addr >= block_start && phys_addr < block_end && !cbi.is_branch_delay_slot)
       {
         Log_WarningPrintf("Instruction %08X speculatively writes to %08X inside block %08X-%08X. Truncating block.",
                           cbi.pc, phys_addr, block_start, block_end);
@@ -2125,7 +2126,8 @@ bool CodeGenerator::Compile_LoadLeftRight(const CodeBlockInstruction& cbi)
       if (g_settings.gpu_pgxp_enable)
         EmitFunctionCall(nullptr, PGXP::CPU_CommitLoadDelay);
       EmitFlushInterpreterLoadDelay();
-      m_register_cache.InvalidateGuestRegister(cbi.instruction.r.rt);
+      // It can be any register, also the base that was read above.
+      m_register_cache.InvalidateAllNonDirtyGuestRegisters();
       m_load_delay_dirty = false;
     }
 

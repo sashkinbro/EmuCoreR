@@ -30,6 +30,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <sys/mman.h>
 namespace PGXP {
 
 // GPU vertex coordinates are 11-bit signed, so a 2048x2048 window covers the
@@ -502,6 +503,13 @@ ALWAYS_INLINE_RELEASE static void WriteMem16(const PGXP_value* src, uint32_t add
 // Size the precision mirror from the RAM the bus actually booted with. The
 // buffer is reallocated when the 2MB/8MB configuration changes.
 // Returns true if the mirror is new, which leaves it empty.
+// The pages come zeroed again when they are next used, which few of them are.
+static void ClearVertexCache()
+{
+  if (vertexCache && madvise(vertexCache, sizeof(PGXP_value) * VERTEX_CACHE_SIZE, MADV_DONTNEED) != 0)
+    std::memset(vertexCache, 0, sizeof(PGXP_value) * VERTEX_CACHE_SIZE);
+}
+
 static bool EnsureMemory()
 {
   const uint32_t ram_size = (Bus::g_ram_size != 0) ? Bus::g_ram_size : Bus::RAM_8MB_SIZE;
@@ -547,13 +555,17 @@ void Initialize(bool gpu_restarts)
 
   if (g_settings.gpu_pgxp_vertex_cache && !vertexCache)
   {
-    vertexCache = static_cast<PGXP_value*>(std::calloc(VERTEX_CACHE_SIZE, sizeof(PGXP_value)));
-    if (!vertexCache)
+    void* const cache = mmap(nullptr, sizeof(PGXP_value) * VERTEX_CACHE_SIZE, PROT_READ | PROT_WRITE,
+                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (cache != MAP_FAILED)
+      vertexCache = static_cast<PGXP_value*>(cache);
+    else
       g_settings.gpu_pgxp_vertex_cache = false;
   }
-
-  if (vertexCache)
-    std::memset(vertexCache, 0, sizeof(PGXP_value) * VERTEX_CACHE_SIZE);
+  else
+  {
+    ClearVertexCache();
+  }
 }
 
 void Reset()
@@ -569,8 +581,7 @@ void Reset()
   if (Mem)
     std::memset(Mem, 0, sizeof(PGXP_value) * s_mem_value_count);
 
-  if (vertexCache)
-    std::memset(vertexCache, 0, sizeof(PGXP_value) * VERTEX_CACHE_SIZE);
+  ClearVertexCache();
 }
 
 void Shutdown()
@@ -579,7 +590,7 @@ void Shutdown()
   ResetGPUVertices();
   if (vertexCache)
   {
-    std::free(vertexCache);
+    munmap(vertexCache, sizeof(PGXP_value) * VERTEX_CACHE_SIZE);
     vertexCache = nullptr;
   }
   if (Mem)
@@ -619,8 +630,8 @@ bool DoState(StateWrapper& sw)
 
   // The vertex cache is a derived lookup table; let it rebuild instead of
   // serializing another cache-sized buffer into every state.
-  if (sw.IsReading() && vertexCache)
-    std::memset(vertexCache, 0, sizeof(PGXP_value) * VERTEX_CACHE_SIZE);
+  if (sw.IsReading())
+    ClearVertexCache();
 
   return DoGPUVertices(sw) && DoLoadDelay(sw);
 }

@@ -204,7 +204,6 @@ union Instruction
 // Instruction helpers.
 bool IsNopInstruction(const Instruction& instruction);
 bool IsBranchInstruction(const Instruction& instruction);
-bool IsUnconditionalBranchInstruction(const Instruction& instruction);
 bool IsDirectBranchInstruction(const Instruction& instruction);
 VirtualMemoryAddress GetDirectBranchTarget(const Instruction& instruction, VirtualMemoryAddress instruction_pc);
 bool IsMemoryLoadInstruction(const Instruction& instruction);
@@ -212,7 +211,6 @@ bool IsMemoryStoreInstruction(const Instruction& instruction);
 bool InstructionHasLoadDelay(const Instruction& instruction);
 bool IsExitBlockInstruction(const Instruction& instruction);
 bool CanInstructionTrap(const Instruction& instruction, bool in_user_mode);
-bool IsInvalidInstruction(const Instruction& instruction);
 
 struct Registers
 {

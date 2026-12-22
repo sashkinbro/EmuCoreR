@@ -85,8 +85,6 @@ static std::array<TickCount, 3> m_spu_access_time = {};
 static MEMCTRL m_MEMCTRL = {};
 static uint32_t m_ram_size_reg = 0;
 
-static std::string m_tty_line_buffer;
-
 static Common::MemoryArena m_memory_arena;
 
 static CPUFastmemMode m_fastmem_mode = CPUFastmemMode::Disabled;
@@ -155,7 +153,6 @@ void Reset()
   m_MEMCTRL.common_delay.bits = 0x00031125;
   m_ram_size_reg = UINT32_C(0x00000B88);
   m_ram_code_bits = {};
-  m_tty_line_buffer.clear();
   RecalculateMemoryTimings();
 }
 
@@ -222,7 +219,14 @@ bool DoState(StateWrapper& sw, bool keep_code_cache)
     CPU::CodeCache::InvalidateAll();
     ReleaseMemory();
     if (!AllocateMemory(using_8mb_ram))
+    {
+      // The system goes on after a state that can't be loaded.
+      if (!AllocateMemory(!using_8mb_ram))
+        Log_ErrorPrintf("Failed to allocate the memory again");
+      UpdateFastmemViews(m_fastmem_mode);
+      CPU::UpdateFastmemBase();
       return false;
+    }
 
     UpdateFastmemViews(m_fastmem_mode);
     CPU::UpdateFastmemBase();
@@ -244,7 +248,8 @@ bool DoState(StateWrapper& sw, bool keep_code_cache)
   }
   sw.DoArray(m_MEMCTRL.regs, countof(m_MEMCTRL.regs));
   sw.Do(&m_ram_size_reg);
-  sw.Do(&m_tty_line_buffer);
+  std::string unused_text;
+  sw.Do(&unused_text);
   return !sw.HasError();
 }
 
@@ -649,14 +654,7 @@ static TickCount DoEXP2Access(uint32_t offset, uint32_t& value)
 
     return m_exp2_access_time[static_cast<uint32_t>(size)];
   }
-  if (offset == 0x23 || offset == 0x80)
-  {
-    if (value == '\r') { }
-    else if (value == '\n')
-      m_tty_line_buffer.clear();
-    else
-      m_tty_line_buffer += static_cast<char>(static_cast<uint8_t>(value));
-  }
+  // Only what the BIOS prints, at 0x23 and 0x80.
   return 0;
 }
 
@@ -905,8 +903,9 @@ ALWAYS_INLINE static TickCount DoAccessSPU(uint32_t offset, uint32_t& value)
 
       case MemoryAccessSize::Byte:
       {
-        g_spu.WriteRegister(FIXUP_HALFWORD_OFFSET(size, offset),
-                            static_cast<uint16_t>(FIXUP_HALFWORD_READ_VALUE(size, offset, value)));
+        // The whole halfword of the register is written, and nothing at an odd address.
+        if ((offset & 1u) == 0)
+          g_spu.WriteRegister(offset, static_cast<uint16_t>(value));
         break;
       }
     }
@@ -936,6 +935,7 @@ ALWAYS_INLINE_RELEASE bool DoInstructionRead(PhysicalMemoryAddress address, void
 {
   using namespace Bus;
 
+  [[maybe_unused]] const VirtualMemoryAddress virtual_address = address;
   address &= PHYSICAL_MEMORY_ADDRESS_MASK;
 
   if (address < RAM_MIRROR_END)
@@ -954,8 +954,11 @@ ALWAYS_INLINE_RELEASE bool DoInstructionRead(PhysicalMemoryAddress address, void
 
     return true;
   }
-  if (raise_exceptions)
-    CPU::RaiseException(address, Cop0Registers::CAUSE::MakeValueForException(Exception::IBE, false, false, 0));
+  if constexpr (raise_exceptions)
+  {
+    CPU::RaiseException(Cop0Registers::CAUSE::MakeValueForException(Exception::IBE, false, false, 0),
+                        virtual_address);
+  }
 
   std::memset(data, 0, sizeof(uint32_t) * word_count);
   return false;
@@ -1537,7 +1540,7 @@ bool SafeWriteMemoryWord(VirtualMemoryAddress addr, uint32_t value)
   if ((addr & 3) == 0)
     return DoSafeMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Word>(addr, value);
 
-  return SafeWriteMemoryHalfWord(addr, static_cast<uint16_t>(value >> 16)) &&
+  return SafeWriteMemoryHalfWord(addr, static_cast<uint16_t>(value)) &&
          SafeWriteMemoryHalfWord(addr + 2, static_cast<uint16_t>(value >> 16));
 }
 

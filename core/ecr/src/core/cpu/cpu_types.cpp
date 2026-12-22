@@ -38,42 +38,6 @@ bool IsBranchInstruction(const Instruction& instruction)
   }
 }
 
-bool IsUnconditionalBranchInstruction(const Instruction& instruction)
-{
-  switch (instruction.op)
-  {
-    case InstructionOp::j:
-    case InstructionOp::jal:
-    case InstructionOp::b:
-      return true;
-
-    case InstructionOp::beq:
-    {
-      if (instruction.i.rs == Reg::zero && instruction.i.rt == Reg::zero)
-        return true;
-      else
-        return false;
-    }
-    break;
-
-    case InstructionOp::funct:
-    {
-      switch (instruction.r.funct)
-      {
-        case InstructionFunct::jr:
-        case InstructionFunct::jalr:
-          return true;
-
-        default:
-          return false;
-      }
-    }
-
-    default:
-      return false;
-  }
-}
-
 bool IsDirectBranchInstruction(const Instruction& instruction)
 {
   switch (instruction.op)
@@ -305,12 +269,6 @@ bool CanInstructionTrap(const Instruction& instruction, bool in_user_mode)
     default:
       return true;
   }
-}
-
-bool IsInvalidInstruction(const Instruction& instruction)
-{
-  // TODO
-  return true;
 }
 
 } // namespace CPU

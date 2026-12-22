@@ -10,32 +10,6 @@ JitCodeBuffer::~JitCodeBuffer()
   Destroy();
 }
 
-bool JitCodeBuffer::Allocate(uint32_t size /* = 64 * 1024 * 1024 */, uint32_t far_code_size /* = 0 */)
-{
-  Destroy();
-
-  m_total_size = size + far_code_size;
-
-  int flags = MAP_PRIVATE | MAP_ANONYMOUS;
-
-  m_code_ptr = static_cast<uint8_t*>(mmap(nullptr, m_total_size, PROT_READ | PROT_WRITE | PROT_EXEC, flags, -1, 0));
-  if (!m_code_ptr)
-    return false;
-
-  m_free_code_ptr = m_code_ptr;
-  m_code_size = size;
-  m_code_used = 0;
-
-  m_far_code_ptr = static_cast<uint8_t*>(m_code_ptr) + size;
-  m_free_far_code_ptr = m_far_code_ptr;
-  m_far_code_size = far_code_size;
-  m_far_code_used = 0;
-
-  m_old_protection = 0;
-  m_owns_buffer = true;
-  return true;
-}
-
 bool JitCodeBuffer::Initialize(void* buffer, uint32_t size, uint32_t far_code_size /* = 0 */, uint32_t guard_size /* = 0 */)
 {
   Destroy();
@@ -72,25 +46,17 @@ bool JitCodeBuffer::Initialize(void* buffer, uint32_t size, uint32_t far_code_si
   m_far_code_used = 0;
 
   m_guard_size = guard_size;
-  m_owns_buffer = false;
   return true;
 }
 
 void JitCodeBuffer::Destroy()
 {
-  if (m_owns_buffer)
-  {
-    munmap(m_code_ptr, m_total_size);
-  }
-  else if (m_code_ptr)
-  {
+  if (m_code_ptr)
     mprotect(m_code_ptr, m_total_size, m_old_protection);
-  }
 
   m_code_ptr = nullptr;
   m_free_code_ptr = nullptr;
   m_code_size = 0;
-  m_code_reserve_size = 0;
   m_code_used = 0;
   m_far_code_ptr = nullptr;
   m_free_far_code_ptr = nullptr;
@@ -99,14 +65,6 @@ void JitCodeBuffer::Destroy()
   m_total_size = 0;
   m_guard_size = 0;
   m_old_protection = 0;
-  m_owns_buffer = false;
-}
-
-void JitCodeBuffer::ReserveCode(uint32_t size)
-{
-  m_code_reserve_size += size;
-  m_free_code_ptr += size;
-  m_code_size -= size;
 }
 
 void JitCodeBuffer::CommitCode(uint32_t length)
@@ -140,7 +98,7 @@ void JitCodeBuffer::Reset()
     return;
 
   // Only what was written since the last reset; touching all of the buffer would make every page of it resident.
-  m_free_code_ptr = m_code_ptr + m_guard_size + m_code_reserve_size;
+  m_free_code_ptr = m_code_ptr + m_guard_size;
   if (m_code_used > 0)
   {
     std::memset(m_free_code_ptr, 0, m_code_used);

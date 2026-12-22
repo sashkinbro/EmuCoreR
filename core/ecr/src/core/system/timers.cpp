@@ -167,30 +167,27 @@ void Timers::CheckForIRQ(uint32_t timer, uint32_t old_counter)
 {
   CounterState& cs = m_states[timer];
 
-  // A counter above the target can wrap first and still raise the overflow IRQ.
-  bool wrapped_overflow = false;
-  if (cs.counter >= TIMER_OVERFLOW)
-  {
-    wrapped_overflow = (!cs.mode.reset_at_target || old_counter >= cs.target);
-    old_counter = 0;
-  }
+  // A target of 0xFFFF still has to expose the overflow edge, so it is not used as a reset point.
+  const bool resets_at_target = (cs.mode.reset_at_target && cs.target > 0 && cs.target != 0xFFFFu);
 
   bool interrupt_request = false;
-  if (cs.counter >= cs.target && (old_counter < cs.target || cs.target == 0))
+  bool reached_target = (cs.counter >= cs.target && (old_counter < cs.target || cs.target == 0));
+  if (cs.counter >= TIMER_OVERFLOW && !(resets_at_target && reached_target))
+  {
+    // Past the end it counts from zero again, and can get to the target from there.
+    cs.counter &= 0xFFFFu;
+    reached_target |= (cs.counter >= cs.target);
+
+    interrupt_request |= cs.mode.irq_on_overflow;
+    cs.mode.reached_overflow = true;
+  }
+  if (reached_target)
   {
     interrupt_request |= cs.mode.irq_at_target;
     cs.mode.reached_target = true;
 
-    // A target of 0xFFFF still has to expose the overflow edge, so it is not
-    // used as a reset point.
-    if (cs.mode.reset_at_target && cs.target > 0 && cs.target != 0xFFFFu)
+    if (resets_at_target)
       cs.counter %= cs.target;
-  }
-  if (cs.counter >= TIMER_OVERFLOW || wrapped_overflow)
-  {
-    interrupt_request |= cs.mode.irq_on_overflow;
-    cs.mode.reached_overflow = true;
-    cs.counter &= 0xFFFFu;
   }
 
   if (interrupt_request)

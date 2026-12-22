@@ -200,7 +200,7 @@ void DMA::WriteRegister(uint32_t offset, uint32_t value)
       {
         m_DICR.bits = (m_DICR.bits & ~DICR_WRITE_MASK) | (value & DICR_WRITE_MASK);
         m_DICR.bits = m_DICR.bits & ~(value & DICR_RESET_MASK);
-        m_DICR.UpdateMasterFlag();
+        UpdateIRQ();
         return;
       }
 
@@ -243,8 +243,10 @@ bool DMA::IsTransferHalted() const
 
 void DMA::UpdateIRQ()
 {
+  // The interrupt comes when the flag gets set, not while it stays set.
+  const bool old_master_flag = m_DICR.master_flag;
   m_DICR.UpdateMasterFlag();
-  if (m_DICR.master_flag)
+  if (m_DICR.master_flag && !old_master_flag)
     g_interrupt_controller.InterruptRequest(InterruptController::IRQ::DMA);
 }
 
@@ -491,6 +493,8 @@ bool DMA::TransferGPUToDevice()
       }
       else
       {
+        // The register keeps the address of a transfer that is done at once.
+        m_gpu_next_address = cs.base_address;
         m_gpu_words_remaining = (mode == SyncMode::Manual) ? cs.block_control.manual.GetWordCount() :
                                                            cs.block_control.request.GetBlockSize();
       }
@@ -525,6 +529,7 @@ bool DMA::TransferGPUToDevice()
     }
     else
     {
+      cs.base_address = m_gpu_next_address;
       complete = true;
     }
 

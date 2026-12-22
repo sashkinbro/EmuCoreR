@@ -81,6 +81,7 @@ void Reset()
 
   ClearICache();
   UpdateFastmemBase();
+  UpdateDebugDispatcherFlag();
 
   GTE::Reset();
 
@@ -145,6 +146,7 @@ bool DoState(StateWrapper& sw)
     }
 
     UpdateFastmemBase();
+    UpdateDebugDispatcherFlag();
   }
 
   return !sw.HasError();
@@ -410,6 +412,7 @@ ALWAYS_INLINE_RELEASE static void WriteCop0Reg(Cop0Reg reg, uint32_t value)
     {
       g_state.cop0_regs.sr.bits =
         (g_state.cop0_regs.sr.bits & ~Cop0Registers::SR::WRITE_MASK) | (value & Cop0Registers::SR::WRITE_MASK);
+      UpdateFastmemBase(); // the recompiler goes on with it after code that it has left to the interpreter
       CheckForPendingInterrupt();
     }
     break;

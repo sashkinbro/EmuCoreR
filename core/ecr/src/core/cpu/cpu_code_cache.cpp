@@ -23,10 +23,15 @@ static constexpr bool USE_BLOCK_LINKING = true;
 static constexpr uint32_t RECOMPILE_FRAMES_TO_FALL_BACK_TO_INTERPRETER = 100;
 static constexpr uint32_t RECOMPILE_COUNT_TO_FALL_BACK_TO_INTERPRETER = 20;
 static constexpr uint32_t INVALIDATE_THRESHOLD_TO_DISABLE_LINKING = 10;
+static constexpr uint32_t INVALIDATE_THRESHOLD_TO_ENABLE_LINKING = 300;
 
 static constexpr uint32_t RECOMPILER_CODE_CACHE_SIZE = 32 * 1024 * 1024;
 static constexpr uint32_t RECOMPILER_FAR_CODE_CACHE_SIZE = 16 * 1024 * 1024;
 #define CODE_WRITE_FAULT_THRESHOLD_FOR_SLOWMEM 10
+
+// Kept free for the next block: 256 bytes for each instruction of the longest one.
+static constexpr uint32_t MAX_BLOCK_INSTRUCTIONS = 1024;
+static constexpr uint32_t MAX_BLOCK_CODE_SIZE = MAX_BLOCK_INSTRUCTIONS * 256;
 
 static constexpr uint32_t RECOMPILER_GUARD_SIZE = HOST_PAGE_SIZE;
 alignas(Recompiler::CODE_STORAGE_ALIGNMENT) static uint8_t
@@ -199,17 +204,23 @@ static Common::PageFaultHandler::HandlerResult MMapPageFaultHandler(void* except
 
 void Initialize()
 {
-  if (g_settings.IsUsingRecompiler())
+  if (!g_settings.IsUsingRecompiler())
+    return;
+
+  if (!s_code_buffer.Initialize(s_code_storage, sizeof(s_code_storage), RECOMPILER_FAR_CODE_CACHE_SIZE,
+                                RECOMPILER_GUARD_SIZE))
   {
-    const bool has_buffer = s_code_buffer.Initialize(s_code_storage, sizeof(s_code_storage),
-                                                     RECOMPILER_FAR_CODE_CACHE_SIZE, RECOMPILER_GUARD_SIZE);
-    if (!has_buffer && !s_code_buffer.Allocate(RECOMPILER_CODE_CACHE_SIZE, RECOMPILER_FAR_CODE_CACHE_SIZE)) { }
-
-    if (g_settings.IsUsingFastmem() && !InitializeFastmem()) { }
-
-    CompileDispatcher();
-    AllocateFastMap();
+    Log_ErrorPrintf("Failed to make the code buffer executable, using the interpreter");
+    g_settings.cpu_execution_mode = CPUExecutionMode::CachedInterpreter;
+    return;
   }
+
+  // Generated code relies on the mode, so without the handler there has to be none.
+  if (g_settings.IsUsingFastmem() && !InitializeFastmem())
+    g_settings.cpu_fastmem_mode = CPUFastmemMode::Disabled;
+
+  CompileDispatcher();
+  AllocateFastMap();
 }
 
 void ClearState()
@@ -374,16 +385,7 @@ void Reinitialize()
   ShutdownFastmem();
   s_code_buffer.Destroy();
 
-  if (g_settings.IsUsingRecompiler())
-  {
-
-    s_code_buffer.Initialize(s_code_storage, sizeof(s_code_storage), RECOMPILER_FAR_CODE_CACHE_SIZE,RECOMPILER_GUARD_SIZE);
-
-    if (g_settings.IsUsingFastmem() && !InitializeFastmem()) { }
-
-    CompileDispatcher();
-    AllocateFastMap();
-  }
+  Initialize();
 }
 
 void Flush()
@@ -496,6 +498,7 @@ recompile:
   }
 
   block->instructions.clear();
+  block->loadstore_backpatch_info.clear();
 
   if (!CompileBlock(block, allow_flush))
   {
@@ -517,8 +520,6 @@ recompile:
   return true;
 }
 
-static constexpr size_t MAX_BLOCK_INSTRUCTIONS = 1024;
-
 bool CompileBlock(CodeBlock* block, bool allow_flush)
 {
   DEBUG_COUNT(BlocksCompiled);
@@ -527,7 +528,6 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
 
   block->icache_line_count = 0;
   block->uncached_fetch_ticks = 0;
-  block->contains_double_branches = false;
   block->contains_loadstore_instructions = false;
 
   uint32_t last_cache_line = ICACHE_LINES;
@@ -535,18 +535,16 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
   for (;;)
   {
     CodeBlockInstruction cbi = {};
-    if (!SafeReadInstruction(pc, &cbi.instruction.bits) || !IsInvalidInstruction(cbi.instruction))
+    if (!SafeReadInstruction(pc, &cbi.instruction.bits))
       break;
 
     cbi.pc = pc;
     cbi.is_branch_delay_slot = is_branch_delay_slot;
     cbi.is_branch_instruction = IsBranchInstruction(cbi.instruction);
     cbi.is_direct_branch_instruction = IsDirectBranchInstruction(cbi.instruction);
-    cbi.is_unconditional_branch_instruction = IsUnconditionalBranchInstruction(cbi.instruction);
     cbi.is_load_instruction = IsMemoryLoadInstruction(cbi.instruction);
     cbi.is_store_instruction = IsMemoryStoreInstruction(cbi.instruction);
     cbi.has_load_delay = InstructionHasLoadDelay(cbi.instruction);
-    cbi.is_direct_branch_instruction = IsDirectBranchInstruction(cbi.instruction);
 
     if (g_settings.cpu_recompiler_icache)
     {
@@ -566,28 +564,16 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
 
     if (is_branch_delay_slot && cbi.is_branch_instruction)
     {
-      const CodeBlockInstruction& prev_cbi = block->instructions.back();
-      if (!prev_cbi.is_unconditional_branch_instruction || !prev_cbi.is_direct_branch_instruction)
-      {
-        Log_WarningPrintf("Conditional or indirect branch delay slot at %08X, skipping block", cbi.pc);
-        return false;
-      }
-      if (!IsDirectBranchInstruction(cbi.instruction))
-      {
-        Log_WarningPrintf("Indirect branch in delay slot at %08X, skipping block", cbi.pc);
-        return false;
-      }
-
-      // change the pc for the second branch's delay slot, it comes from the first branch
-      pc = GetDirectBranchTarget(prev_cbi.instruction, prev_cbi.pc);
+      // Its own delay slot is the instruction at the target of the first branch, outside of the block.
+      Log_WarningPrintf("Branch in the delay slot at %08X, interpreting the block", cbi.pc);
+      return false;
     }
 
     // instruction is decoded now
     block->instructions.push_back(cbi);
 
     // if we're in a branch delay slot, the block is now done
-    // except if this is a branch in a branch delay slot, then we grab the one after that, and so on...
-    if (is_branch_delay_slot && !cbi.is_branch_instruction)
+    if (is_branch_delay_slot)
       break;
 
     // if this is a branch, we grab the next instruction (delay slot), and then exit
@@ -613,10 +599,8 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
   if (g_settings.IsUsingRecompiler())
   {
     // Ensure we're not going to run out of space while compiling this block.
-    if (s_code_buffer.GetFreeCodeSpace() <
-          (block->instructions.size() * Recompiler::MAX_NEAR_HOST_BYTES_PER_INSTRUCTION) ||
-        s_code_buffer.GetFreeFarCodeSpace() <
-          (block->instructions.size() * Recompiler::MAX_FAR_HOST_BYTES_PER_INSTRUCTION))
+    if (s_code_buffer.GetFreeCodeSpace() < MAX_BLOCK_CODE_SIZE ||
+        s_code_buffer.GetFreeFarCodeSpace() < MAX_BLOCK_CODE_SIZE)
     {
       if (allow_flush)
       {
@@ -701,6 +685,12 @@ static void InvalidateBlock(CodeBlock* block, bool allow_frame_invalidation)
       // don't trigger frame number based invalidation for this block (e.g. memory save states)
       block->invalidate_frame_number = frame_number - INVALIDATE_THRESHOLD_TO_DISABLE_LINKING - 1;
     }
+  }
+  else if (System::GetFrameNumber() - block->invalidate_frame_number > INVALIDATE_THRESHOLD_TO_ENABLE_LINKING)
+  {
+    // Its code was changing back then only.
+    block->can_link = true;
+    block->invalidate_frame_number = System::GetFrameNumber();
   }
 
   UnlinkBlock(block);
@@ -952,8 +942,6 @@ bool InitializeFastmem()
 
   const Common::PageFaultHandler::Callback handler =
     (mode == CPUFastmemMode::MMap) ? MMapPageFaultHandler : LUTPageFaultHandler;
-
-  s_code_buffer.ReserveCode(Common::PageFaultHandler::GetHandlerCodeSize());
 
   if (!Common::PageFaultHandler::InstallHandler(&s_host_code_map, s_code_buffer.GetCodePointer(),
                                                 s_code_buffer.GetTotalSize(), handler))

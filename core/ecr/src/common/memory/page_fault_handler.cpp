@@ -22,7 +22,6 @@ struct HandlerSlot
   std::atomic<const void*> owner{nullptr};
 };
 static std::array<HandlerSlot, 8> s_handlers;
-static thread_local bool s_in_handler;
 
 static HandlerSlot* FindHandlerSlot(const void* owner)
 {
@@ -150,9 +149,6 @@ static struct sigaction s_old_sigbus_action;
 
 static void SIGSEGVHandler(int sig, siginfo_t* info, void* ctx)
 {
-  if ((info->si_code != SEGV_MAPERR && info->si_code != SEGV_ACCERR) || s_in_handler)
-    return;
-
   void* const exception_address = reinterpret_cast<void*>(info->si_addr);
 
   ucontext_t* const context = static_cast<ucontext_t*>(ctx);
@@ -163,7 +159,8 @@ static void SIGSEGVHandler(int sig, siginfo_t* info, void* ctx)
   const bool is_write =
     esr.has_value() ? ((esr.value() & ARM64_ESR_ISS_DA_WNR) != 0) : IsStoreInstruction(exception_pc);
 
-  if (DispatchFault(exception_pc, exception_address, is_write))
+  const bool is_page_fault = (sig == SIGSEGV && (info->si_code == SEGV_MAPERR || info->si_code == SEGV_ACCERR));
+  if (is_page_fault && DispatchFault(exception_pc, exception_address, is_write))
     return;
 
   // call old signal handler
@@ -171,16 +168,16 @@ static void SIGSEGVHandler(int sig, siginfo_t* info, void* ctx)
   if (sa.sa_flags & SA_SIGINFO)
     sa.sa_sigaction(sig, info, ctx);
   else if (sa.sa_handler == SIG_DFL)
+  {
+    // A fault happens again on return, a signal that was sent has to be sent again.
     signal(sig, SIG_DFL);
+    if (info->si_code <= 0)
+      raise(sig);
+  }
   else if (sa.sa_handler == SIG_IGN)
     return;
   else
     sa.sa_handler(sig);
-}
-
-uint32_t GetHandlerCodeSize()
-{
-  return 0;
 }
 
 bool InstallHandler(const void* owner, void* start_pc, uint32_t code_size, Callback callback)

@@ -47,10 +47,6 @@ constexpr uint32_t HostReg_Count = vixl::aarch64::kNumberOfRegisters;
 constexpr HostReg HostReg_Invalid = static_cast<HostReg>(HostReg_Count);
 constexpr RegSize HostPointerSize = RegSize_64;
 
-// A reasonable "maximum" number of bytes per instruction.
-constexpr uint32_t MAX_NEAR_HOST_BYTES_PER_INSTRUCTION = 64;
-constexpr uint32_t MAX_FAR_HOST_BYTES_PER_INSTRUCTION = 128;
-
 // Alignment of code stoarge.
 constexpr uint32_t CODE_STORAGE_ALIGNMENT = HOST_PAGE_SIZE;
 

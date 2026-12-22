@@ -1406,6 +1406,99 @@ std::vector<SyntheticTest> BuildSuite() {
     EmitDoneMagic(b, kMagicBase + 5u);
   }});
 
+  // 5b. what the recompiler has to leave to the interpreter, or do in another order
+  tests.push_back({"block_corner_cases", 4, kMagicBase + 19u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    int off = 4;
+    auto Out = [&](uint32_t r) { b.Sw(r, off, S6); off += 4; };
+    b.Li32(T0, 1u);
+
+    // Branches in delay slots, after ones that are not taken and one that is.
+    for (int i = 0; i < 3; i++) {
+      BiosBuilder::Label over;
+      b.Li32(V0, 0u);
+      b.Beq(ZERO, ZERO, over);  // the case starts a block
+      b.Nop();
+      b.Bind(over);
+      if (i == 0) b.Bltz(T0, 5);
+      else if (i == 1) b.Bne(T0, T0, 5);
+      else b.Beq(ZERO, ZERO, 5);
+      b.Beq(ZERO, ZERO, 2);
+      b.Addiu(V0, V0, 1);
+      b.Addiu(V0, V0, 10);
+      b.Addiu(V0, V0, 100);
+      b.Addiu(V0, V0, 1000);
+      b.Addiu(V0, V0, 10000);
+      Out(V0);
+    }
+
+    // The first instruction loads parts of a word through a register that the delay slot before it is loading.
+    b.Li32(T3, 0x80012000u);
+    b.Li32(T4, 0x80012100u);
+    b.Sw(T4, 0, T3);
+    b.Li32(T5, 0x11223344u);
+    b.Sw(T5, 0, T4);
+    b.Li32(T5, 0x55667788u);
+    b.Sw(T5, 0x100, T4);
+    for (int i = 0; i < 2; i++) {
+      BiosBuilder::Label first;
+      b.Li32(T1, 0x80012200u);
+      b.Li32(T2, 0xAABBCCDDu);
+      b.Beq(ZERO, ZERO, first);
+      b.Lw(T1, 0, T3);
+      b.Bind(first);
+      if (i == 0) b.Lwl(T2, 1, T1);
+      else b.Lwr(T2, 1, T1);
+      b.Addiu(V0, T1, 4);
+      b.Nop();
+      Out(T1);
+      Out(T2);
+      Out(V0);
+    }
+
+    // A function that writes to itself in the delay slot of its return.
+    b.Li32(S0, 0x80020000u);
+    const uint32_t function[] = {BiosBuilder::I(0x09u, A0, V0, 5), BiosBuilder::I(0x0Fu, 0, T1, static_cast<int32_t>(0x8002u)),
+                                 BiosBuilder::R(RA, 0u, 0u, 0u, 0x08u), BiosBuilder::I(0x2Bu, T1, A1, 0),
+                                 BiosBuilder::I(0x09u, V0, V0, 100), BiosBuilder::R(RA, 0u, 0u, 0u, 0x08u), 0u};
+    for (int i = 0; i < 7; i++) {
+      b.Li32(T5, function[i]);
+      b.Sw(T5, i * 4, S0);
+    }
+    b.Li32(A1, function[0]);
+    b.Li32(A0, 1000u);
+    for (int i = 0; i < 3; i++) {
+      b.Jalr(RA, S0);
+      b.Nop();
+      Out(V0);
+    }
+
+    // The cache is no longer isolated after code that isn't compiled.
+    b.Li32(T5, 0x40410000u);
+    b.Li32(T6, 0x40400000u);
+    b.Li32(T7, 0x80012300u);
+    b.Sw(ZERO, 0, T7);
+    b.Mtc0(T5, 12u);
+    b.Nop();
+    BiosBuilder::Label left;
+    b.Beq(ZERO, ZERO, left);
+    b.Nop();
+    b.Bind(left);
+    b.Mtc0(T6, 12u);
+    b.Nop();
+    b.Beq(ZERO, ZERO, 2);
+    b.Beq(ZERO, ZERO, 2);
+    b.Nop();
+    b.Nop();
+    b.Nop();
+    b.Sw(T6, 0, T7);
+    b.Lw(V0, 0, T7);
+    b.Nop();
+    Out(V0);
+
+    EmitDoneMagic(b, kMagicBase + 19u);
+  }});
+
   // 6. cop0_exceptions_traps (non-alignment traps so runs on Fastmem modes too!)
   tests.push_back({"cop0_exceptions_traps", 4, kMagicBase + 6u, false, false, [](BiosBuilder& b) {
     EmitCommonPrologue(b, false);  // CU2=0 initially to test CpU!

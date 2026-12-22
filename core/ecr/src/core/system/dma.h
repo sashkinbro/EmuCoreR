@@ -199,7 +199,7 @@ private:
 
     void UpdateMasterFlag()
     {
-      master_flag = master_enable && ((((bits >> 16) & uint32_t(0b1111111)) & ((bits >> 24) & uint32_t(0b1111111))) != 0);
+      master_flag = force_irq || (master_enable && ((((bits >> 16) & uint32_t(0b1111111)) & ((bits >> 24) & uint32_t(0b1111111))) != 0));
     }
   } m_DICR = {};
 };
