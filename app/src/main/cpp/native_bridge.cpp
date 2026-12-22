@@ -24,6 +24,7 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 
+#include <sys/system_properties.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -268,7 +269,6 @@ struct GlRenderState {
     // active region to the window, scaled and letterboxed.
     GLuint fbo = 0;
     GLuint fbo_texture = 0;
-    GLuint fbo_depth = 0;
     GLsizei fbo_width = 0;
     GLsizei fbo_height = 0;
 };
@@ -762,7 +762,6 @@ bool CreatePresentFramebuffer() {
 
     if (g_gl.fbo != 0) { glDeleteFramebuffers(1, &g_gl.fbo); g_gl.fbo = 0; }
     if (g_gl.fbo_texture != 0) { glDeleteTextures(1, &g_gl.fbo_texture); g_gl.fbo_texture = 0; }
-    if (g_gl.fbo_depth != 0) { glDeleteRenderbuffers(1, &g_gl.fbo_depth); g_gl.fbo_depth = 0; }
 
     glGenTextures(1, &g_gl.fbo_texture);
     glBindTexture(GL_TEXTURE_2D, g_gl.fbo_texture);
@@ -772,14 +771,9 @@ bool CreatePresentFramebuffer() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    glGenRenderbuffers(1, &g_gl.fbo_depth);
-    glBindRenderbuffer(GL_RENDERBUFFER, g_gl.fbo_depth);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
-
     glGenFramebuffers(1, &g_gl.fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, g_gl.fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_gl.fbo_texture, 0);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, g_gl.fbo_depth);
     const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (status != GL_FRAMEBUFFER_COMPLETE) {
@@ -933,7 +927,7 @@ bool CreateEglContext(ANativeWindow* window) {
             EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
             EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
             EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
-            EGL_DEPTH_SIZE, 24, EGL_NONE,
+            EGL_NONE,
         };
         EGLint config_count = 0;
         if (eglChooseConfig(g_gl.display, config_attribs, &g_gl.config, 1, &config_count) != EGL_TRUE ||
@@ -1015,7 +1009,6 @@ void DestroyHardwareContext() {    if (g_gl.display != EGL_NO_DISPLAY) {
             eglMakeCurrent(g_gl.display, g_gl.surface, g_gl.surface, g_gl.context);
         if (g_gl.fbo != 0) glDeleteFramebuffers(1, &g_gl.fbo);
         if (g_gl.fbo_texture != 0) glDeleteTextures(1, &g_gl.fbo_texture);
-        if (g_gl.fbo_depth != 0) glDeleteRenderbuffers(1, &g_gl.fbo_depth);
         DestroyGlEffectProgram();
 #if defined(EMUCORER_HAVE_LIBRASHADER)
         DestroyGlShaderChain();
@@ -1118,7 +1111,7 @@ bool HandleHardwareRender(void* data) {
     cb->get_current_framebuffer = []() -> uintptr_t {
         return static_cast<uintptr_t>(g_gl.fbo);
     };
-    cb->depth = true;
+    cb->depth = false;
     cb->stencil = false;
 
     // The frame worker has not started yet at this point (SET_HW_RENDER fires
@@ -1632,10 +1625,19 @@ void AdpfBreakChain() {
     g_adpf.previousFrameCompleted = false;
 }
 
-void AdpfOnFrameCompleted() {
+void AdpfOnFrameCompleted([[maybe_unused]] int64_t frameBeginNs) {
     std::lock_guard<std::mutex> lock(g_adpf_mutex);
-    const int64_t targetNs =
+    int64_t targetNs =
         emucorer::adpf::ClampTargetNs(g_adpf_requested_target_ns.load(std::memory_order_acquire));
+#ifndef NDEBUG
+    // To compare on a device: `setprop debug.emucorer.adpf work` reports only the time a frame takes, without the
+    // wait for the next one, which shows the system how much time is left.
+    static const bool reportWork = [] {
+        char value[PROP_VALUE_MAX] = {};
+        return __system_property_get("debug.emucorer.adpf", value) > 0 && std::strcmp(value, "work") == 0;
+    }();
+    if (reportWork) targetNs = emucorer::adpf::ClampTargetNs(targetNs * 85 / 100);
+#endif
     if (targetNs == 0) {
         AdpfCloseLocked();
         return;
@@ -1657,7 +1659,10 @@ void AdpfOnFrameCompleted() {
              emucorer::adpf::HasSession() ? 1 : 0);
     }
     if (g_adpf.previousFrameCompleted) {
-        const int64_t actualNs = emucorer::adpf::FrameSampleNs(nowNs - g_adpf.lastFrameNs);
+        int64_t actualNs = emucorer::adpf::FrameSampleNs(nowNs - g_adpf.lastFrameNs);
+#ifndef NDEBUG
+        if (reportWork) actualNs = emucorer::adpf::FrameSampleNs(nowNs - frameBeginNs);
+#endif
         if (actualNs > 0) {
             emucorer::adpf::ReportActualDuration(actualNs);
 #ifndef NDEBUG
@@ -2057,9 +2062,10 @@ JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_runFrame(JNIEnv*, jobject, jlong handle) {
     if (handle == 0) return;
     EnsureHardwareContext();
+    const int64_t beginNs = AdpfMonotonicNs();
     retro_run();
     EmuCoreRAchievementsOnFrame();
-    AdpfOnFrameCompleted();
+    AdpfOnFrameCompleted(beginNs);
 }
 
 JNIEXPORT void JNICALL

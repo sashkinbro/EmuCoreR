@@ -108,10 +108,18 @@ struct State {
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkFormat swapchain_format = VK_FORMAT_UNDEFINED;
     VkExtent2D swapchain_extent{};
+    // How the panel is turned against the window, and how far the presenter turns the picture itself. The extent
+    // is the one of the images, so it is on its side when the picture is.
     VkSurfaceTransformFlagBitsKHR swapchain_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    VkSurfaceTransformFlagBitsKHR picture_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    bool created_for_rotation = false;
+    bool rotation_failed = false;
+    uint32_t suboptimal_frames = 0;
     std::vector<VkImage> swapchain_images;
     std::vector<VkImageView> swapchain_views;
     std::vector<VkFramebuffer> swapchain_framebuffers;
+    // One for each image: presentation may still wait on it until the same image is acquired again.
+    std::vector<VkSemaphore> present_semaphores;
     std::vector<bool> swapchain_initialized;
     int swapchain_failures = 0;
 
@@ -139,7 +147,6 @@ struct State {
     VkCommandPool command_pool = VK_NULL_HANDLE;
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
     VkSemaphore acquire_semaphore = VK_NULL_HANDLE;
-    VkSemaphore present_semaphore = VK_NULL_HANDLE;
     VkFence frame_fence = VK_NULL_HANDLE;
 
     ANativeWindow* preparation_window = nullptr;
@@ -434,8 +441,7 @@ bool CreateDevice() {
 
     VkSemaphoreCreateInfo semaphore_info{};
     semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-    if (vkCreateSemaphore(g_vk.device, &semaphore_info, nullptr, &g_vk.acquire_semaphore) != VK_SUCCESS ||
-        vkCreateSemaphore(g_vk.device, &semaphore_info, nullptr, &g_vk.present_semaphore) != VK_SUCCESS) {
+    if (vkCreateSemaphore(g_vk.device, &semaphore_info, nullptr, &g_vk.acquire_semaphore) != VK_SUCCESS) {
         VK_LOGE("vkCreateSemaphore failed");
         return false;
     }
@@ -909,11 +915,54 @@ void DestroySwapchain() {
         if (view != VK_NULL_HANDLE) vkDestroyImageView(g_vk.device, view, nullptr);
     }
     g_vk.swapchain_views.clear();
+    for (VkSemaphore semaphore : g_vk.present_semaphores) {
+        if (semaphore != VK_NULL_HANDLE) vkDestroySemaphore(g_vk.device, semaphore, nullptr);
+    }
+    g_vk.present_semaphores.clear();
     if (g_vk.swapchain == VK_NULL_HANDLE) return;
     g_vk.pfn_destroy_swapchain(g_vk.device, g_vk.swapchain, nullptr);
     g_vk.swapchain = VK_NULL_HANDLE;
     g_vk.swapchain_images.clear();
     g_vk.swapchain_initialized.clear();
+}
+
+bool IsRotation(VkSurfaceTransformFlagBitsKHR transform) {
+    return transform == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR ||
+           transform == VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR ||
+           transform == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
+}
+
+bool IsOnSide(VkSurfaceTransformFlagBitsKHR transform) {
+    return transform == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR ||
+           transform == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
+}
+
+// Only the presenter's own pass can turn the picture: a blit can't, and a shader chain ends with one.
+bool CanRotatePicture() {
+    if (g_vk.rotation_failed) return false;
+#if defined(EMUCORER_HAVE_LIBRASHADER)
+    if (shader_chain::IsEnabled() && !shader_chain::PresetPath().empty()) return false;
+#endif
+    return true;
+}
+
+VkExtent2D WindowExtent() {
+    VkExtent2D extent = g_vk.swapchain_extent;
+    if (IsOnSide(g_vk.picture_transform)) std::swap(extent.width, extent.height);
+    return extent;
+}
+
+// From the window's coordinates to those of the images.
+PresentRect RotateRect(const PresentRect& rect) {
+    const VkExtent2D window = WindowExtent();
+    const int right = static_cast<int>(window.width) - rect.x - rect.width;
+    const int bottom = static_cast<int>(window.height) - rect.y - rect.height;
+    switch (g_vk.picture_transform) {
+        case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR: return {bottom, rect.x, rect.height, rect.width};
+        case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: return {right, bottom, rect.width, rect.height};
+        case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR: return {rect.y, right, rect.height, rect.width};
+        default: return rect;
+    }
 }
 
 bool CreateSwapchain() {
@@ -987,14 +1036,19 @@ bool CreateSwapchain() {
     create_info.imageArrayLayers = 1;
     create_info.imageUsage = usage;
     create_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    // The frame is rendered in the window's logical orientation; the display
-    // compositor already rotates it for the physical panel. Declaring the
-    // surface's currentTransform as preTransform made the platform rotate the
-    // image a second time (90 degrees off on portrait-native phones), so ask
-    // for an identity pre-transform whenever the surface allows it.
+    // When the panel is turned against the window, the picture is drawn turned as well, so the display can show it
+    // as it is and the system doesn't need a pass of its own to turn it. What can't be drawn that way is drawn
+    // upright under an identity transform, and then the system turns it.
+    if ((usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) == 0) g_vk.rotation_failed = true;
+    const bool can_rotate = CanRotatePicture();
+    const bool rotate = can_rotate && IsRotation(capabilities.currentTransform);
     VkSurfaceTransformFlagBitsKHR pre_transform = capabilities.currentTransform;
-    if ((capabilities.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) != 0) {
+    if (!rotate && (capabilities.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) != 0) {
         pre_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    }
+    if (rotate && IsOnSide(pre_transform)) {
+        std::swap(extent.width, extent.height);
+        create_info.imageExtent = extent;
     }
     create_info.preTransform = pre_transform;
     create_info.compositeAlpha = ChooseCompositeAlpha(capabilities.supportedCompositeAlpha);
@@ -1021,9 +1075,22 @@ bool CreateSwapchain() {
     g_vk.swapchain_images.resize(actual_count);
     vkGetSwapchainImagesKHR(g_vk.device, g_vk.swapchain, &actual_count, g_vk.swapchain_images.data());
     g_vk.swapchain_initialized.assign(actual_count, false);
+    g_vk.present_semaphores.assign(actual_count, VK_NULL_HANDLE);
+    for (VkSemaphore& semaphore : g_vk.present_semaphores) {
+        VkSemaphoreCreateInfo semaphore_info{};
+        semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        if (vkCreateSemaphore(g_vk.device, &semaphore_info, nullptr, &semaphore) != VK_SUCCESS) {
+            VK_LOGE("vkCreateSemaphore (present) failed");
+            DestroySwapchain();
+            return false;
+        }
+    }
     g_vk.swapchain_format = format.format;
     g_vk.swapchain_extent = extent;
     g_vk.swapchain_transform = capabilities.currentTransform;
+    g_vk.picture_transform = rotate ? pre_transform : VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    g_vk.created_for_rotation = can_rotate;
+    g_vk.suboptimal_frames = 0;
     g_vk.swapchain_failures = 0;
 
     if ((usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) != 0) {
@@ -1031,8 +1098,13 @@ bool CreateSwapchain() {
             DestroySwapchain();
             return false;
         }
-        if (g_shader_effect.load(std::memory_order_relaxed) != 0 && !EnsureEffectPipeline()) {
-            VK_LOGW("Vulkan shader effect pipeline unavailable; falling back to blit");
+        if (!EnsureEffectPipeline()) {
+            VK_LOGW("Vulkan present pipeline unavailable; falling back to blit");
+            if (rotate) {
+                g_vk.rotation_failed = true;
+                DestroySwapchain();
+                return CreateSwapchain();
+            }
         }
     }
 
@@ -1152,7 +1224,7 @@ struct PresentPushConstants {
     float out_w;
     float out_h;
     float effect;
-    float pad;
+    float quarter_turns;
 };
 
 bool RecordPresentBlit(uint32_t swapchain_index, uint32_t source_width, uint32_t source_height,
@@ -1243,7 +1315,6 @@ bool RecordPresentBlit(uint32_t swapchain_index, uint32_t source_width, uint32_t
     return vkEndCommandBuffer(command_buffer) == VK_SUCCESS;
 }
 
-#if !defined(EMUCORER_HAVE_LIBRASHADER)
 bool RecordPresentEffect(uint32_t swapchain_index, uint32_t source_width, uint32_t source_height,
                          const PresentRect& dst, const CropRect& crop, int effect) {
     if (!EnsureEffectPipeline()) return false;
@@ -1274,15 +1345,14 @@ bool RecordPresentEffect(uint32_t swapchain_index, uint32_t source_width, uint32
     source_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     source_barrier.image = source_image;
     source_barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    source_barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT;
+    source_barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
     source_barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &source_barrier);
 
     VkImageMemoryBarrier target_barrier{};
     target_barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    target_barrier.oldLayout =
-        g_vk.swapchain_initialized[swapchain_index] ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_UNDEFINED;
+    target_barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;  // the pass clears all of it
     target_barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     target_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     target_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -1290,7 +1360,8 @@ bool RecordPresentEffect(uint32_t swapchain_index, uint32_t source_width, uint32
     target_barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     target_barrier.srcAccessMask = 0;
     target_barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+    // The acquired image is waited for in this stage.
+    vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                          VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 1,
                          &target_barrier);
 
@@ -1331,9 +1402,11 @@ bool RecordPresentEffect(uint32_t swapchain_index, uint32_t source_width, uint32
     // sample the source rect's edge (CLAMP_TO_EDGE), painting the letterbox
     // bars with the frame's edge colours instead of leaving them black. Map
     // the unit destination rect through a destination-sized viewport instead.
-    const VkViewport viewport{static_cast<float>(dst.x), static_cast<float>(dst.y),
-                              static_cast<float>(dst.width), static_cast<float>(dst.height), 0.0f, 1.0f};
-    const VkRect2D scissor{{dst.x, dst.y}, {static_cast<uint32_t>(dst.width), static_cast<uint32_t>(dst.height)}};
+    const PresentRect target = RotateRect(dst);
+    const VkViewport viewport{static_cast<float>(target.x), static_cast<float>(target.y),
+                              static_cast<float>(target.width), static_cast<float>(target.height), 0.0f, 1.0f};
+    const VkRect2D scissor{{target.x, target.y},
+                           {static_cast<uint32_t>(target.width), static_cast<uint32_t>(target.height)}};
     vkCmdSetViewport(command_buffer, 0, 1, &viewport);
     vkCmdSetScissor(command_buffer, 0, 1, &scissor);
     vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk.effect_pipeline);
@@ -1356,6 +1429,10 @@ bool RecordPresentEffect(uint32_t swapchain_index, uint32_t source_width, uint32
     constants.out_w = static_cast<float>(dst.width);
     constants.out_h = static_cast<float>(dst.height);
     constants.effect = static_cast<float>(effect);
+    constants.quarter_turns = g_vk.picture_transform == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR    ? 1.0f
+                              : g_vk.picture_transform == VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR ? 2.0f
+                              : g_vk.picture_transform == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR ? 3.0f
+                                                                                                  : 0.0f;
     vkCmdPushConstants(command_buffer, g_vk.effect_pipeline_layout,
                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(constants), &constants);
     vkCmdDraw(command_buffer, 3, 1, 0, 0);
@@ -1370,7 +1447,6 @@ bool RecordPresentEffect(uint32_t swapchain_index, uint32_t source_width, uint32
 
     return vkEndCommandBuffer(command_buffer) == VK_SUCCESS;
 }
-#endif  // !EMUCORER_HAVE_LIBRASHADER
 
 #if defined(EMUCORER_HAVE_LIBRASHADER)
 bool RecordPresentShaderChain(uint32_t swapchain_index, uint32_t source_width, uint32_t source_height,
@@ -1673,6 +1749,12 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
         return false;
     }
 
+    // A shader chain was switched on or off, so who turns the picture changes too.
+    if (IsRotation(g_vk.swapchain_transform) && g_vk.created_for_rotation != CanRotatePicture() &&
+        !RecreateSwapchain()) {
+        return false;
+    }
+
     uint32_t swapchain_index = 0;
     VkResult result = g_vk.pfn_acquire(g_vk.device, g_vk.swapchain, UINT64_MAX, g_vk.acquire_semaphore,
                                        VK_NULL_HANDLE, &swapchain_index);
@@ -1705,7 +1787,7 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
         display_aspect *= crop_aspect / source_aspect;
     }
 
-    const PresentRect dst = FitDisplayRect(g_vk.swapchain_extent, display_aspect, stretch);
+    const PresentRect dst = FitDisplayRect(WindowExtent(), display_aspect, stretch);
     bool recorded = false;
 #if defined(EMUCORER_HAVE_LIBRASHADER)
     if (want_chain && EnsureShaderChain() &&
@@ -1717,30 +1799,25 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
             VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT))) {
         recorded = RecordPresentShaderChain(swapchain_index, source_width, source_height, dst, crop,
                                              display_aspect, frames_per_second);
-        if (!recorded) VK_LOGW("librashader chain frame failed; falling back to blit");
-    }
-    if (!recorded) {
-        recorded = RecordPresentBlit(swapchain_index, source_width, source_height, dst, crop);
-    }
-#else
-    int effect = g_shader_effect.load(std::memory_order_relaxed);
-    if (effect == 0) {
-        effect = 5; // Fallback to Bilinear shader quad for reliable linear upscaling
-    }
-    if (effect != 0) {
-        recorded = RecordPresentEffect(swapchain_index, source_width, source_height, dst, crop, effect);
-        if (!recorded) VK_LOGW("Vulkan shader effect path failed; falling back to blit");
-    }
-    if (!recorded) {
-        recorded = RecordPresentBlit(swapchain_index, source_width, source_height, dst, crop);
+        if (!recorded) VK_LOGW("librashader chain frame failed; drawing without it");
     }
 #endif
+    VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    if (!recorded) {
+        // One pass that clears the borders and draws the picture. A blit has to clear the whole image before it.
+        constexpr int kBilinear = 5;
+        const int effect = g_shader_effect.load(std::memory_order_relaxed);
+        recorded = RecordPresentEffect(swapchain_index, source_width, source_height, dst, crop,
+                                       effect != 0 ? effect : kBilinear);
+        if (recorded) wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    }
+    if (!recorded && g_vk.picture_transform == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+        recorded = RecordPresentBlit(swapchain_index, source_width, source_height, dst, crop);
     if (!recorded) {
         VK_LOGW("Failed to record Vulkan present commands");
         return false;
     }
 
-    VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkSubmitInfo submit_info{};
     submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submit_info.waitSemaphoreCount = 1;
@@ -1749,7 +1826,7 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
     submit_info.commandBufferCount = 1;
     submit_info.pCommandBuffers = &g_vk.command_buffer;
     submit_info.signalSemaphoreCount = 1;
-    submit_info.pSignalSemaphores = &g_vk.present_semaphore;
+    submit_info.pSignalSemaphores = &g_vk.present_semaphores[swapchain_index];
     {
         std::lock_guard<std::mutex> queue_lock(g_queue_mutex);
         vkResetFences(g_vk.device, 1, &g_vk.frame_fence);
@@ -1769,7 +1846,7 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
         VkPresentInfoKHR present_info{};
         present_info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         present_info.waitSemaphoreCount = 1;
-        present_info.pWaitSemaphores = &g_vk.present_semaphore;
+        present_info.pWaitSemaphores = &g_vk.present_semaphores[swapchain_index];
         present_info.swapchainCount = 1;
         present_info.pSwapchains = &g_vk.swapchain;
         present_info.pImageIndices = &swapchain_index;
@@ -1780,7 +1857,17 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
 
     if (result == VK_ERROR_OUT_OF_DATE_KHR) {
         RecreateSwapchain();
-    } else if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+    } else if (result == VK_SUBOPTIMAL_KHR) {
+        // The device may have been turned over, which leaves the window's size as it was. The picture is still
+        // shown correctly, so it is enough to look now and then.
+        if (g_vk.created_for_rotation && (g_vk.suboptimal_frames++ % 60) == 0) {
+            VkSurfaceCapabilitiesKHR capabilities{};
+            if (g_vk.pfn_surface_caps(g_vk.physical_device, g_vk.surface, &capabilities) == VK_SUCCESS &&
+                capabilities.currentTransform != g_vk.swapchain_transform) {
+                RecreateSwapchain();
+            }
+        }
+    } else if (result != VK_SUCCESS) {
         VK_LOGW("vkQueuePresentKHR failed (0x%x)", result);
         return false;
     }
@@ -1803,8 +1890,6 @@ void Destroy() {
         if (g_vk.command_pool != VK_NULL_HANDLE) vkDestroyCommandPool(g_vk.device, g_vk.command_pool, nullptr);
         if (g_vk.acquire_semaphore != VK_NULL_HANDLE)
             vkDestroySemaphore(g_vk.device, g_vk.acquire_semaphore, nullptr);
-        if (g_vk.present_semaphore != VK_NULL_HANDLE)
-            vkDestroySemaphore(g_vk.device, g_vk.present_semaphore, nullptr);
         if (g_vk.frame_fence != VK_NULL_HANDLE) vkDestroyFence(g_vk.device, g_vk.frame_fence, nullptr);
         if (g_vk.effect_descriptor_pool != VK_NULL_HANDLE)
             vkDestroyDescriptorPool(g_vk.device, g_vk.effect_descriptor_pool, nullptr);

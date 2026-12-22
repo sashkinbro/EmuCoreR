@@ -3,6 +3,7 @@
 // Generated SPIR-V is checked in as shader_effects_spv.h; see regen_spirv.ps1.
 
 layout(location = 0) in vec2 v_uv;
+layout(location = 1) in vec2 v_pixel;  // of the picture as the viewer sees it, whichever way it is drawn
 layout(location = 0) out vec4 o_color;
 
 layout(set = 0, binding = 0) uniform sampler2D u_point;
@@ -13,7 +14,7 @@ layout(push_constant) uniform PushConstants {
     vec4 src_rect;
     vec2 out_size;
     float effect;
-    float pad;
+    float quarter_turns;
 } pc;
 
 const float PI = 3.14159265358979323846;
@@ -56,9 +57,9 @@ void main() {
     if (effect == 3) {
         color = sample_sharp(v_uv);
     } else if (effect == 1) {
-        color = apply_crt(v_uv, gl_FragCoord.xy);
+        color = apply_crt(v_uv, v_pixel);
     } else if (effect == 2) {
-        color = apply_lcd(v_uv, gl_FragCoord.xy);
+        color = apply_lcd(v_uv, v_pixel);
     } else if (effect == 4) {
         color = texture(u_point, v_uv).rgb;
     } else {
