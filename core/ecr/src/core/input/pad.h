@@ -21,7 +21,7 @@ public:
   void Initialize();
   void Shutdown();
   void Reset();
-  bool DoState(StateWrapper& sw);
+  bool DoState(StateWrapper& sw, bool is_memory_state);
 
   Controller* GetController(uint32_t slot) const { return m_controllers[slot].get(); }
   void SetController(uint32_t slot, std::unique_ptr<Controller> dev);
@@ -111,7 +111,7 @@ private:
   void ResetDeviceTransferState();
 
   bool DoStateController(StateWrapper& sw, uint32_t i);
-  bool DoStateMemcard(StateWrapper& sw, uint32_t i);
+  bool DoStateMemcard(StateWrapper& sw, uint32_t i, bool is_memory_state);
 
   std::array<std::unique_ptr<Controller>, NUM_CONTROLLER_AND_CARD_PORTS> m_controllers;
   std::array<std::unique_ptr<MemoryCard>, NUM_CONTROLLER_AND_CARD_PORTS> m_memory_cards;

@@ -5,6 +5,9 @@
 #include "common/util/string_util.h"
 #include "core/system/host_interface.h"
 #include "core/system/system.h"
+
+#include <file/file_path.h>
+#include <streams/file_stream.h>
 Log_SetChannel(MemoryCard);
 
 MemoryCard::MemoryCard()
@@ -46,13 +49,35 @@ void MemoryCard::Reset()
   ResetTransferState();
   SaveIfChanged(true);
   m_FLAG.no_write_yet = true;
+  m_replugging = false;
 }
 
-bool MemoryCard::DoState(StateWrapper& sw)
+void MemoryCard::CopyTransferState(const MemoryCard& card)
 {
-  if (sw.IsReading())
-    SaveIfChanged(true);
+  m_state = card.m_state;
+  m_FLAG.bits = card.m_FLAG.bits;
+  m_address = card.m_address;
+  m_sector_offset = card.m_sector_offset;
+  m_checksum = card.m_checksum;
+  m_last_byte = card.m_last_byte;
+  m_replugging = false;
+}
 
+void MemoryCard::Replug()
+{
+  ResetTransferState();
+  m_FLAG.no_write_yet = true;
+  m_replugging = true;
+  m_replug_start_frame = System::GetFrameNumber();
+}
+
+bool MemoryCard::IsUnplugged() const
+{
+  return m_replugging && (System::GetFrameNumber() - m_replug_start_frame) < REPLUG_FRAMES;
+}
+
+bool MemoryCard::DoState(StateWrapper& sw, bool is_memory_state)
+{
   sw.Do(&m_state);
   sw.Do(&m_FLAG.bits);
   sw.Do(&m_address);
@@ -64,6 +89,14 @@ bool MemoryCard::DoState(StateWrapper& sw)
 
   if (sw.IsReading() && (m_address > 0x3FF || m_sector_offset >= MemoryCardImage::FRAME_SIZE))
     return false;
+
+  if (sw.IsReading() && is_memory_state)
+  {
+    // The time left until the file is written comes with the other events.
+    m_save_event->Deactivate();
+    if (m_changed)
+      QueueFileSave();
+  }
 
   return !sw.HasError();
 }
@@ -80,6 +113,12 @@ void MemoryCard::ResetTransferState()
 bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
 {
   bool ack = false;
+  if (IsUnplugged())
+  {
+    *data_out = 0xFF;
+    return false;
+  }
+
   switch (m_state)
   {
 
@@ -258,6 +297,23 @@ std::unique_ptr<MemoryCard> MemoryCard::Open(std::string_view filename)
   mc->m_filename = filename;
   if (!mc->LoadFromFile())
   {
+    // Nothing is lost by formatting when there is no file, or an empty one from an interrupted write.
+    if (path_is_valid(mc->m_filename.c_str()) && path_get_size(mc->m_filename.c_str()) != 0)
+    {
+      const std::string backup = mc->m_filename + ".bak";
+      if (!path_is_valid(backup.c_str()) && filestream_rename(mc->m_filename.c_str(), backup.c_str()) == 0)
+      {
+        g_host_interface->ReportFormattedMessage("The memory card '%s' can't be read. It was kept as a .bak file and a new "
+                                                 "one was made.", mc->m_filename.c_str());
+      }
+      else
+      {
+        g_host_interface->ReportFormattedMessage("The memory card '%s' can't be read. Nothing will be saved to it.",
+                                                 mc->m_filename.c_str());
+        mc->m_filename.clear();
+      }
+    }
+
     Log_InfoPrintf("Memory card at '%s' could not be read, formatting.", mc->m_filename.c_str());
     mc->Format();
   }
@@ -283,13 +339,25 @@ bool MemoryCard::SaveIfChanged(bool display_osd_message)
   if (!m_changed)
     return true;
 
-  m_changed = false;
-
   if (m_filename.empty())
+  {
+    m_changed = false;
     return false;
+  }
 
   if (!MemoryCardImage::SaveToFile(m_data, m_filename.c_str()))
+  {
+    if (!m_save_failed)
+      g_host_interface->ReportFormattedMessage("The memory card '%s' could not be saved.", m_filename.c_str());
+
+    // tried again until it works, the storage could be full for now
+    m_save_failed = true;
+    QueueFileSave();
     return false;
+  }
+
+  m_changed = false;
+  m_save_failed = false;
 
   if (display_osd_message)
     g_host_interface->OnMemoryCardSaved(m_filename);
@@ -303,6 +371,5 @@ void MemoryCard::QueueFileSave()
   if (m_save_event->IsActive() || m_filename.empty())
     return;
 
-  // save in one second, that should be long enough for everything to finish writing
   m_save_event->Schedule(GetSaveDelayInTicks());
 }

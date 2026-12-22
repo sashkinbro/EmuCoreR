@@ -25,6 +25,7 @@ void AnalogController::Reset()
   m_rx_buffer.fill(0x00);
   m_tx_buffer.fill(0x00);
   m_analog_mode = false;
+  m_analog_locked = false;
   m_configuration_mode = false;
   m_motor_state.fill(0);
 
@@ -52,8 +53,8 @@ bool AnalogController::DoState(StateWrapper& sw, bool apply_input_state)
   sw.DoEx(&button_state, 44, static_cast<uint16_t>(0xFFFF));
   if (apply_input_state)
     m_button_state = button_state;
-  else
-    m_analog_mode = old_analog_mode;
+  // Games switch the mode once and lock it. A state without the lock is from before it was saved.
+  sw.DoEx(&m_analog_locked, 62, false);
 
   sw.Do(&m_command);
   sw.DoEx(&m_command_step, 60, 0);

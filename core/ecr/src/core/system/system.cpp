@@ -61,6 +61,8 @@ struct MemorySaveState
   std::unique_ptr<GrowableMemoryByteStream> state_stream;
 };
 
+static bool s_auto_disc_change_pending = false;
+
 static bool SaveMemoryState(MemorySaveState* mss);
 static bool LoadMemoryState(const MemorySaveState& mss);
 
@@ -777,6 +779,7 @@ void Shutdown()
   g_timers.Shutdown();
   g_pad.Shutdown();
   g_cdrom.Shutdown();
+  s_auto_disc_change_pending = false;
   g_gpu.reset();
   g_interrupt_controller.Shutdown();
   g_dma.Shutdown();
@@ -880,7 +883,7 @@ bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_di
   if (!sw.DoMarker("CDROM") || !g_cdrom.DoState(sw))
     return false;
 
-  if (!sw.DoMarker("Pad") || !g_pad.DoState(sw))
+  if (!sw.DoMarker("Pad") || !g_pad.DoState(sw, is_memory_state))
     return false;
 
   if (!sw.DoMarker("Timers") || !g_timers.DoState(sw))
@@ -1089,11 +1092,10 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
       return false;
     }
 
-    std::unique_ptr<CDImage> old_media = g_cdrom.RemoveMedia(false);
-    if (old_media && old_media->GetFileName() == media_filename)
+    if (g_cdrom.HasMedia() && g_cdrom.GetMediaFileName() == media_filename)
     {
       Log_InfoPrintf("Re-using same media '%s'", media_filename.c_str());
-      media = std::move(old_media);
+      media = g_cdrom.RemoveMedia(false);
     }
     else
     {
@@ -1102,21 +1104,28 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
         media = OpenCDImage(media_filename.c_str(), &error, false, ShouldCheckForImagePatches());
       else
         error.SetMessage("not part of the loaded content");
-      if (!media)
+
+      if (media)
       {
-        if (old_media)
-        {
-          Log_InfoPrintf("Failed to open CD image from save state '%s': %s. Using existing image '%s', this may result in instability.",
-                         media_filename.c_str(), error.GetCodeAndMessage().GetCharArray(), old_media->GetFileName().c_str());
-          media = std::move(old_media);
-        }
-        else
+        g_cdrom.RemoveMedia(false);
+      }
+      else
+      {
+        // The game could have been moved. On the disc of another one the state wouldn't find its files.
+        const std::string_view state_code(header.game_code, strnlen(header.game_code, sizeof(header.game_code)));
+        const bool same_game = state_code.empty() || s_running_game_code.empty() || state_code == s_running_game_code;
+        if (!g_cdrom.HasMedia() || !same_game)
         {
           g_host_interface->ReportFormattedError(
             g_host_interface->TranslateString("System", "Failed to open CD image '%s' used by save state: %s."),
             media_filename.c_str(), error.GetCodeAndMessage().GetCharArray());
           return false;
         }
+
+        media = g_cdrom.RemoveMedia(false);
+        Log_InfoPrintf("Failed to open CD image from save state '%s': %s. Using existing image '%s'.",
+                       media_filename.c_str(), error.GetCodeAndMessage().GetCharArray(), media->GetFileName().c_str());
+        media_filename = media->GetFileName();
       }
     }
   }
@@ -1134,6 +1143,8 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
         g_host_interface->TranslateString("System",
                                           "Failed to switch to subimage %u in CD image '%s' used by save state: %s."),
         header.media_subimage_index + 1u, media_filename.c_str(), error.GetCodeAndMessage().GetCharArray());
+      if (s_state != State::Starting)
+        g_cdrom.InsertMedia(std::move(media));
       return false;
     }
     else
@@ -1329,8 +1340,6 @@ void DoRunFrame()
 
   g_gpu->ResetGraphicsAPIState();
 }
-
-static bool s_auto_disc_change_pending = false;
 
 void RunFrame()
 {
@@ -1597,7 +1606,7 @@ static bool LoadEXEToRAM(const char* filename, bool patch_bios)
 
   if (header.memfill_size > 0)
   {
-    const uint32_t words_to_write = header.memfill_size / 4;
+    const uint32_t words_to_write = std::min<uint32_t>(header.memfill_size, Bus::RAM_8MB_SIZE) / 4;
     uint32_t address = header.memfill_start & ~UINT32_C(3);
     for (uint32_t i = 0; i < words_to_write; i++)
     {
@@ -1665,7 +1674,7 @@ bool InjectEXEFromBuffer(const void* buffer, uint32_t buffer_size, bool patch_bi
 
   if (header.memfill_size > 0)
   {
-    const uint32_t words_to_write = header.memfill_size / 4;
+    const uint32_t words_to_write = std::min<uint32_t>(header.memfill_size, Bus::RAM_8MB_SIZE) / 4;
     uint32_t address = header.memfill_start & ~UINT32_C(3);
     for (uint32_t i = 0; i < words_to_write; i++)
     {
@@ -1674,13 +1683,10 @@ bool InjectEXEFromBuffer(const void* buffer, uint32_t buffer_size, bool patch_bi
     }
   }
 
-  const uint32_t file_data_size = std::min<uint32_t>(file_size - sizeof(BIOS::PSEXEHeader), header.file_size);
+  const uint32_t file_data_size = std::min<uint32_t>(file_size, header.file_size);
   if (file_data_size >= 4)
   {
     std::vector<uint32_t> data_words((file_data_size + 3) / 4);
-    if (file_size < file_data_size)
-      return false;
-
     std::memcpy(data_words.data(), buffer_ptr, file_data_size);
 
     const uint32_t num_words = file_data_size / 4;

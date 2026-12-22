@@ -6,8 +6,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <alloca.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 #include <file/file_path.h>
 
@@ -201,23 +203,29 @@ public:
 
     // Flush and close first, then rename through the VFS (which
     // also routes correctly for frontend-backed paths).
-    filestream_flush(m_pFile);
+    const bool flushed = (filestream_flush(m_pFile) == 0);
     CloseFile();
+    if (!flushed)
+    {
+      m_discarded = true;
+      filestream_delete(m_temporaryFileName.c_str());
+      return false;
+    }
 
+    // The name could reach the storage before the contents, and a power loss would leave an empty file.
+    const int fd = open(m_temporaryFileName.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd >= 0)
+    {
+      fsync(fd);
+      close(fd);
+    }
+
+    // This replaces the old file, which stays as it is when it fails.
     if (filestream_rename(m_temporaryFileName.c_str(), m_originalFileName.c_str()) != 0)
     {
-      // A VFS backend without replace-existing rename semantics
-      // fails when the destination exists: fall back to
-      // delete-then-rename.  Not atomic, but strictly better than
-      // losing the new data; the atomic single-rename path is
-      // preserved wherever the backend supports it.
-      filestream_delete(m_originalFileName.c_str());
-      if (filestream_rename(m_temporaryFileName.c_str(), m_originalFileName.c_str()) != 0)
-      {
-        m_discarded = true;
-        filestream_delete(m_temporaryFileName.c_str());
-        return false;
-      }
+      m_discarded = true;
+      filestream_delete(m_temporaryFileName.c_str());
+      return false;
     }
 
     m_committed = true;

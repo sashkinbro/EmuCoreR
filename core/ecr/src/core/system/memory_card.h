@@ -25,16 +25,26 @@ public:
   void SetFilename(std::string filename) { m_filename = std::move(filename); }
 
   void Reset();
-  bool DoState(StateWrapper& sw);
+  /// The states of runahead go back in the same timeline, so the contents are theirs. A state of the user is read into
+  /// a card without a file, whose contents are only compared.
+  bool DoState(StateWrapper& sw, bool is_memory_state);
 
   void ResetTransferState();
+
+  /// Continues a transfer that was going on with a card of the same contents.
+  void CopyTransferState(const MemoryCard& card);
+
+  /// The card is gone for a second and then a new one, so that the game forgets what it knows of the contents.
+  void Replug();
   bool Transfer(const uint8_t data_in, uint8_t* data_out);
 
   void Format();
 
 private:
-  // save in three seconds, that should be long enough for everything to finish writing
+  // long enough for everything to finish writing
   static constexpr uint32_t SAVE_DELAY_IN_SECONDS = 5;
+
+  static constexpr uint32_t REPLUG_FRAMES = 60;
 
   union FLAG
   {
@@ -75,6 +85,7 @@ private:
   static TickCount GetSaveDelayInTicks();
 
   bool LoadFromFile();
+  bool IsUnplugged() const;
   bool SaveIfChanged(bool display_osd_message);
   void QueueFileSave();
 
@@ -87,6 +98,9 @@ private:
   uint8_t m_checksum = 0;
   uint8_t m_last_byte = 0;
   bool m_changed = false;
+  bool m_save_failed = false;
+  bool m_replugging = false;
+  uint32_t m_replug_start_frame = 0;
 
   MemoryCardImage::DataArray m_data{};
 

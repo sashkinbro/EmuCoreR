@@ -87,61 +87,42 @@ bool Pad::DoStateController(StateWrapper& sw, uint32_t i)
   return true;
 }
 
-bool Pad::DoStateMemcard(StateWrapper& sw, uint32_t i)
+bool Pad::DoStateMemcard(StateWrapper& sw, uint32_t i, bool is_memory_state)
 {
-  bool card_present_in_state = static_cast<bool>(m_memory_cards[i]);
-
+  MemoryCard* const card = m_memory_cards[i].get();
+  bool card_present_in_state = (card != nullptr);
   sw.Do(&card_present_in_state);
 
-  if (card_present_in_state && !m_memory_cards[i])
-  {
-    m_memory_cards[i] = MemoryCard::Create();
-  }
+  if (sw.IsWriting())
+    return !card || (sw.DoMarker("MemoryCard") && card->DoState(sw, is_memory_state));
 
-  MemoryCard* card_ptr = m_memory_cards[i].get();
-  std::unique_ptr<MemoryCard> card_from_state;
+  if (is_memory_state && card && card_present_in_state)
+    return sw.DoMarker("MemoryCard") && card->DoState(sw, true);
 
+  // Which card is in the slot is up to the settings, and its contents outlive a state: the next write would replace
+  // everything saved since then in the file otherwise.
+  bool same_contents = false;
   if (card_present_in_state)
   {
-    if (!sw.DoMarker("MemoryCard") || !card_ptr->DoState(sw))
+    const std::unique_ptr<MemoryCard> card_from_state = MemoryCard::Create();
+    if (!sw.DoMarker("MemoryCard") || !card_from_state->DoState(sw, false))
       return false;
-  }
 
-  if (sw.IsWriting())
-    return true; // all done as far as writes concerned.
-
-  if (card_from_state)
-  {
-    if (m_memory_cards[i])
+    if (card && card->GetData() == card_from_state->GetData())
     {
-      if (m_memory_cards[i]->GetData() == card_from_state->GetData())
-      {
-        card_from_state->SetFilename(m_memory_cards[i]->GetFilename());
-        m_memory_cards[i] = std::move(card_from_state);
-      }
-      else
-      {
-        // this is a potentially serious issue - some games cache info from memcards and jumping around
-        // with savestates can lead to card corruption on the next save attempts (and may not be obvious
-        // until much later). One workaround is to forcibly eject the card for 30+ frames, long enough
-        // for the game to decide it was removed and purge its cache. Once implemented, this could be
-        // described as deferred re-plugging in the log.
-        m_memory_cards[i]->Reset();
-      }
+      card->CopyTransferState(*card_from_state);
+      same_contents = true;
     }
-
-    return true;
   }
 
-  if (!card_present_in_state && m_memory_cards[i])
-  {
-    m_memory_cards[i].reset();
-  }
+  // The game may have the directory of the card from the state in memory.
+  if (card && !same_contents)
+    card->Replug();
 
   return true;
 }
 
-bool Pad::DoState(StateWrapper& sw)
+bool Pad::DoState(StateWrapper& sw, bool is_memory_state)
 {
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
@@ -153,9 +134,7 @@ bool Pad::DoState(StateWrapper& sw)
       }
 
       if (m_memory_cards[i])
-      {
-        m_memory_cards[i].reset();
-      }
+        m_memory_cards[i]->Replug();
 
       // ... and make sure to skip trying to read controller_type / card_present flags which don't exist in old states.
       continue;
@@ -164,7 +143,7 @@ bool Pad::DoState(StateWrapper& sw)
     if (!DoStateController(sw, i))
       return false;
 
-    if (!DoStateMemcard(sw, i))
+    if (!DoStateMemcard(sw, i, is_memory_state))
       return false;
   }
 
@@ -370,9 +349,9 @@ void Pad::BeginTransfer()
 
 void Pad::DoTransfer(TickCount ticks_late)
 {
-  // Which multitap a slot belongs to depends on the slot number itself, not
-  // on whether the first multitap happens to be enabled.
-  const uint8_t device_index = m_multitaps[m_JOY_CTRL.SLOT].IsEnabled() ? 4u : m_JOY_CTRL.SLOT;
+  // A multitap in the first port has the first four devices, and the second port the one after them. The device isn't used
+  // when there is a multitap in the port itself.
+  const uint8_t device_index = (m_JOY_CTRL.SLOT != 0 && m_multitaps[0].IsEnabled()) ? 4u : m_JOY_CTRL.SLOT;
   Controller* const controller = m_controllers[device_index].get();
   MemoryCard* const memory_card = m_memory_cards[device_index].get();
 
