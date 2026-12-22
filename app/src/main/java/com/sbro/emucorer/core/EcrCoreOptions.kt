@@ -4167,7 +4167,7 @@ object EcrCoreOptions {
         Option(
             key = "ecr_TextureReplacements_EnableVRAMWriteReplacements",
             label = "Enable VRAM Write Texture Replacement",
-            description = "Replace 'VRAM write textures' with ECR-formatted texture packs from the 'ecr/textures' folder inside the frontend's system directory. This only works with the Vulkan and D3D11 (where available) renderers.",
+            description = "Replace 'VRAM write textures' with ECR-formatted texture packs from the 'ecr/textures' folder inside the frontend's system directory. This only works with the Vulkan and OpenGL renderers.",
             category = "advanced",
             choices = listOf(
                 Choice("true", "Enabled"),

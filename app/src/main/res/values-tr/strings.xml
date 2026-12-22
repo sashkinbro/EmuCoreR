@@ -1767,7 +1767,7 @@
     <string name="ecr_core_cpu_fastmemrewrite">Hızlı bellek erişimi yeniden yazımı</string>
     <string name="ecr_core_cpu_fastmemrewrite_desc">CPU recompiler hızlı bellek erişimi etkinken yeniden yazımları etkinleştirir. Ölçülebilir bir hız artışı sağlayabilir, ancak bazı platformlarda çekirdeğin çökmesine (segfault) neden olabilir.</string>
     <string name="ecr_core_texturereplacements_enablevramwritereplacements">VRAM yazma doku değişimini etkinleştir</string>
-    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">\'VRAM yazma dokularını\' frontend\'in sistem dizinindeki \'ecr/textures\' klasöründen ECR biçimli doku paketleriyle değiştirir. Yalnızca Vulkan ve D3D11 (mevcutsa) oluşturucularıyla çalışır.</string>
+    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">\'VRAM yazma dokularını\' frontend\'in sistem dizinindeki \'ecr/textures\' klasöründen ECR biçimli doku paketleriyle değiştirir. Yalnızca Vulkan ve OpenGL oluşturucularıyla çalışır.</string>
     <string name="ecr_core_texturereplacements_preloadtextures">Doku değişimlerini önceden yükle</string>
     <string name="ecr_core_texturereplacements_preloadtextures_desc">VRAM yazma doku değişimlerini RAM\'e önceden yükler.</string>
     <string name="ecr_core_main_runaheadframecount">Dahili run-ahead</string>

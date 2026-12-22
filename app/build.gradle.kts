@@ -235,8 +235,7 @@ val generated16kJniDirectory = layout.buildDirectory.dir("generated/page-size-jn
 val configureEmucorer16k = tasks.register<Exec>("configureEmucorer16k") {
     group = "build"
     description = "Configures the secondary 16 KiB Android emulator core."
-    // Both configurations generate ECR version.h in the source tree, so
-    // they must not overlap. Match AGP's CMake configure task by type instead of
+    // One configuration at a time. Match AGP's CMake configure task by type instead of
     // by name: `tasks.matching { it.name.startsWith("configureCMake") }` realizes
     // every task in the project, and realizing AGP's Compose Preview task fails
     // the build for variants whose unit tests are off.
@@ -244,7 +243,7 @@ val configureEmucorer16k = tasks.register<Exec>("configureEmucorer16k") {
     inputs.files(fileTree("src/main/cpp") {
         include("**/CMakeLists.txt", "**/*.cmake")
     })
-    inputs.files(fileTree("../../core/ecr") {
+    inputs.files(fileTree("../core/ecr") {
         include("**/CMakeLists.txt", "**/*.cmake")
     })
     inputs.property("cmakeVersion", emucorerCmakeVersion)

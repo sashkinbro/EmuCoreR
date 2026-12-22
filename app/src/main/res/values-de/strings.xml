@@ -1769,7 +1769,7 @@
     <string name="ecr_core_cpu_fastmemrewrite">Umschreiben für schnellen Speicherzugriff</string>
     <string name="ecr_core_cpu_fastmemrewrite_desc">Aktiviert Umschreibungen, wenn der schnelle Speicherzugriff des CPU-Recompilers aktiviert ist. Kann einen messbaren Geschwindigkeitsschub bringen, auf manchen Plattformen aber einen Core-Absturz (Segfault) verursachen.</string>
     <string name="ecr_core_texturereplacements_enablevramwritereplacements">VRAM-Schreibtexturersetzung aktivieren</string>
-    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">Ersetzt \'VRAM-Schreibtexturen\' durch Texturpakete im ECR-Format aus dem Ordner \'ecr/textures\' im Systemverzeichnis des Frontends. Funktioniert nur mit den Renderern Vulkan und D3D11 (sofern verfügbar).</string>
+    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">Ersetzt \'VRAM-Schreibtexturen\' durch Texturpakete im ECR-Format aus dem Ordner \'ecr/textures\' im Systemverzeichnis des Frontends. Funktioniert nur mit den Renderern Vulkan und OpenGL.</string>
     <string name="ecr_core_texturereplacements_preloadtextures">Texturersetzungen vorladen</string>
     <string name="ecr_core_texturereplacements_preloadtextures_desc">Lädt VRAM-Schreibtexturersetzungen in den RAM vor.</string>
     <string name="ecr_core_main_runaheadframecount">Interner Run-Ahead</string>

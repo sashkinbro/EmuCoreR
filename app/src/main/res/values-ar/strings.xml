@@ -1775,7 +1775,7 @@
     <string name="ecr_core_cpu_fastmemrewrite">إعادة كتابة الوصول السريع للذاكرة</string>
     <string name="ecr_core_cpu_fastmemrewrite_desc">يفعّل إعادة الكتابة عند تفعيل الوصول السريع للذاكرة في مُعيد مترجم CPU. قد يوفر زيادة ملموسة في السرعة، لكنه قد يسبب انهيار النواة (segfault) على بعض المنصات.</string>
     <string name="ecr_core_texturereplacements_enablevramwritereplacements">تفعيل استبدال قوام الكتابة في VRAM</string>
-    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">يستبدل \'قوام الكتابة في VRAM\' بحزم قوام بصيغة ECR من مجلد \'ecr/textures\' داخل مجلد النظام للواجهة الأمامية. يعمل فقط مع عارضَي Vulkan وD3D11 (حيثما توفرا).</string>
+    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">يستبدل \'قوام الكتابة في VRAM\' بحزم قوام بصيغة ECR من مجلد \'ecr/textures\' داخل مجلد النظام للواجهة الأمامية. يعمل فقط مع عارضَي Vulkan وOpenGL.</string>
     <string name="ecr_core_texturereplacements_preloadtextures">تحميل استبدالات القوام مسبقًا</string>
     <string name="ecr_core_texturereplacements_preloadtextures_desc">يحمّل استبدالات قوام الكتابة في VRAM مسبقًا إلى RAM.</string>
     <string name="ecr_core_main_runaheadframecount">التشغيل المسبق الداخلي</string>

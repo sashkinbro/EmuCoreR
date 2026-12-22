@@ -1790,7 +1790,7 @@
     <string name="ecr_core_cpu_fastmemrewrite">Přepis rychlého přístupu k paměti</string>
     <string name="ecr_core_cpu_fastmemrewrite_desc">Zapíná přepisy, když je zapnutý rychlý přístup k paměti rekompilátoru CPU. Může přinést znatelné zrychlení, ale na některých platformách může způsobit pád jádra (segfault).</string>
     <string name="ecr_core_texturereplacements_enablevramwritereplacements">Zapnout náhradu textur při zápisu do VRAM</string>
-    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">Nahrazuje \'textury zápisu VRAM\' balíčky textur ve formátu ECR ze složky \'ecr/textures\' v systémovém adresáři frontendu. Funguje jen s renderery Vulkan a D3D11 (kde jsou dostupné).</string>
+    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">Nahrazuje \'textury zápisu VRAM\' balíčky textur ve formátu ECR ze složky \'ecr/textures\' v systémovém adresáři frontendu. Funguje jen s renderery Vulkan a OpenGL.</string>
     <string name="ecr_core_texturereplacements_preloadtextures">Přednačíst náhrady textur</string>
     <string name="ecr_core_texturereplacements_preloadtextures_desc">Přednačte náhrady textur zápisu VRAM do RAM.</string>
     <string name="ecr_core_main_runaheadframecount">Interní run-ahead</string>

@@ -1766,7 +1766,7 @@
     <string name="ecr_core_cpu_fastmemrewrite">高速メモリアクセスの書き換え</string>
     <string name="ecr_core_cpu_fastmemrewrite_desc">CPUリコンパイラ高速メモリアクセスが有効なときに書き換えを有効にします。計測できる速度向上が得られますが、一部のプラットフォームではコアがクラッシュ（セグメンテーション違反）する可能性があります。</string>
     <string name="ecr_core_texturereplacements_enablevramwritereplacements">VRAM書き込みテクスチャ置換を有効化</string>
-    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">\'VRAM書き込みテクスチャ\'を、フロントエンドのシステムディレクトリ内の\'ecr/textures\'フォルダーにあるECR形式のテクスチャパックで置き換えます。VulkanおよびD3D11（利用可能な場合）レンダラーでのみ動作します。</string>
+    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">\'VRAM書き込みテクスチャ\'を、フロントエンドのシステムディレクトリ内の\'ecr/textures\'フォルダーにあるECR形式のテクスチャパックで置き換えます。VulkanおよびOpenGLレンダラーでのみ動作します。</string>
     <string name="ecr_core_texturereplacements_preloadtextures">テクスチャ置換をプリロード</string>
     <string name="ecr_core_texturereplacements_preloadtextures_desc">VRAM書き込みテクスチャ置換をRAMにプリロードします。</string>
     <string name="ecr_core_main_runaheadframecount">内部ランアヘッド</string>

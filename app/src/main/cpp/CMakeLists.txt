@@ -74,22 +74,6 @@ target_include_directories(rcheevos PRIVATE
     "${ECR_DIR}/dep/libecr-common/include"
 )
 
-# libchdr ships a benchmark executable that is not part of the core and does
-# not link the libecr VFS. Android's externalNativeBuild builds the `all`
-# target, so exclude it and, defensively, satisfy its filestream_* symbols.
-if(TARGET chdr-benchmark)
-    set_target_properties(chdr-benchmark PROPERTIES EXCLUDE_FROM_ALL TRUE)
-    if(TARGET libecr-common)
-        target_link_libraries(chdr-benchmark PRIVATE libecr-common)
-    endif()
-endif()
-if(TARGET chdr-fuzz)
-    set_target_properties(chdr-fuzz PROPERTIES EXCLUDE_FROM_ALL TRUE)
-    if(TARGET libecr-common)
-        target_link_libraries(chdr-fuzz PRIVATE libecr-common)
-    endif()
-endif()
-
 # JNI bridge that drives the core through the libecr frontend API.
 add_subdirectory(third_party/archive)
 add_library(emucorer_jni SHARED

@@ -1781,7 +1781,7 @@
     <string name="ecr_core_cpu_fastmemrewrite">Penulisan ulang akses memori cepat</string>
     <string name="ecr_core_cpu_fastmemrewrite_desc">Mengaktifkan penulisan ulang saat akses memori cepat recompiler CPU aktif. Dapat memberi peningkatan kecepatan yang terukur, tetapi dapat menyebabkan crash core (segfault) di platform tertentu.</string>
     <string name="ecr_core_texturereplacements_enablevramwritereplacements">Aktifkan penggantian tekstur penulisan VRAM</string>
-    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">Mengganti \'tekstur penulisan VRAM\' dengan paket tekstur berformat ECR dari folder \'ecr/textures\' di direktori sistem frontend. Hanya berfungsi dengan renderer Vulkan dan D3D11 (bila tersedia).</string>
+    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">Mengganti \'tekstur penulisan VRAM\' dengan paket tekstur berformat ECR dari folder \'ecr/textures\' di direktori sistem frontend. Hanya berfungsi dengan renderer Vulkan dan OpenGL.</string>
     <string name="ecr_core_texturereplacements_preloadtextures">Pramuat penggantian tekstur</string>
     <string name="ecr_core_texturereplacements_preloadtextures_desc">Pramuat penggantian tekstur penulisan VRAM ke RAM.</string>
     <string name="ecr_core_main_runaheadframecount">Run-ahead internal</string>

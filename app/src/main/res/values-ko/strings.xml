@@ -1766,7 +1766,7 @@
     <string name="ecr_core_cpu_fastmemrewrite">빠른 메모리 접근 재작성</string>
     <string name="ecr_core_cpu_fastmemrewrite_desc">CPU 리컴파일러 빠른 메모리 접근이 활성화된 경우 재작성을 활성화합니다. 측정 가능한 속도 향상을 줄 수 있지만 일부 플랫폼에서 코어 충돌(세그폴트)을 일으킬 수 있습니다.</string>
     <string name="ecr_core_texturereplacements_enablevramwritereplacements">VRAM 쓰기 텍스처 교체 활성화</string>
-    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">\'VRAM 쓰기 텍스처\'를 프런트엔드 시스템 디렉터리의 \'ecr/textures\' 폴더에 있는 ECR 형식 텍스처 팩으로 교체합니다. Vulkan 및 D3D11(사용 가능한 경우) 렌더러에서만 작동합니다.</string>
+    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">\'VRAM 쓰기 텍스처\'를 프런트엔드 시스템 디렉터리의 \'ecr/textures\' 폴더에 있는 ECR 형식 텍스처 팩으로 교체합니다. Vulkan 및 OpenGL 렌더러에서만 작동합니다.</string>
     <string name="ecr_core_texturereplacements_preloadtextures">텍스처 교체 미리 로드</string>
     <string name="ecr_core_texturereplacements_preloadtextures_desc">VRAM 쓰기 텍스처 교체를 RAM에 미리 로드합니다.</string>
     <string name="ecr_core_main_runaheadframecount">내부 런어헤드</string>

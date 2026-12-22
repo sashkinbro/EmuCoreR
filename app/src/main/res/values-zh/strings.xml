@@ -1768,7 +1768,7 @@
     <string name="ecr_core_cpu_fastmemrewrite">快速内存访问重写</string>
     <string name="ecr_core_cpu_fastmemrewrite_desc">在启用 CPU 重编译器快速内存访问时启用重写。可带来可观的提速，但在某些平台上可能导致核心崩溃（段错误）。</string>
     <string name="ecr_core_texturereplacements_enablevramwritereplacements">启用 VRAM 写入纹理替换</string>
-    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">将 \'VRAM 写入纹理\' 替换为前端系统目录中 \'ecr/textures\' 文件夹下的 ECR 格式纹理包。仅适用于 Vulkan 和 D3D11（如果可用）渲染器。</string>
+    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">将 \'VRAM 写入纹理\' 替换为前端系统目录中 \'ecr/textures\' 文件夹下的 ECR 格式纹理包。仅适用于 Vulkan 和 OpenGL渲染器。</string>
     <string name="ecr_core_texturereplacements_preloadtextures">预加载纹理替换</string>
     <string name="ecr_core_texturereplacements_preloadtextures_desc">将 VRAM 写入纹理替换预加载到 RAM。</string>
     <string name="ecr_core_main_runaheadframecount">内部提前运行</string>

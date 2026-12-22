@@ -1767,7 +1767,7 @@
     <string name="ecr_core_cpu_fastmemrewrite">Riscrittura dell\'accesso rapido alla memoria</string>
     <string name="ecr_core_cpu_fastmemrewrite_desc">Attiva le riscritture quando l\'accesso rapido alla memoria del recompiler CPU è abilitato. Può offrire un aumento di velocità misurabile, ma può causare un crash del core (segfault) su alcune piattaforme.</string>
     <string name="ecr_core_texturereplacements_enablevramwritereplacements">Attiva sostituzione texture con scrittura in VRAM</string>
-    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">Sostituisce le \'texture di scrittura in VRAM\' con pacchetti texture in formato ECR dalla cartella \'ecr/textures\' nella directory di sistema del frontend. Funziona solo con i renderer Vulkan e D3D11 (dove disponibili).</string>
+    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">Sostituisce le \'texture di scrittura in VRAM\' con pacchetti texture in formato ECR dalla cartella \'ecr/textures\' nella directory di sistema del frontend. Funziona solo con i renderer Vulkan e OpenGL.</string>
     <string name="ecr_core_texturereplacements_preloadtextures">Precarica sostituzioni texture</string>
     <string name="ecr_core_texturereplacements_preloadtextures_desc">Precarica in RAM le texture di sostituzione con scrittura in VRAM.</string>
     <string name="ecr_core_main_runaheadframecount">Run-ahead interno</string>

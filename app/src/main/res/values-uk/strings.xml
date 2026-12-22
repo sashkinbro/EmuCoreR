@@ -1779,7 +1779,7 @@
     <string name="ecr_core_cpu_fastmemrewrite">Перезапис швидкого доступу до пам\'яті</string>
     <string name="ecr_core_cpu_fastmemrewrite_desc">Вмикає перезаписи, коли ввімкнено швидкий доступ до пам\'яті рекомпілятора CPU. Може дати помітний приріст швидкості, але на деяких платформах може спричинити збій ядра (segfault).</string>
     <string name="ecr_core_texturereplacements_enablevramwritereplacements">Увімкнути заміну текстур під час запису у VRAM</string>
-    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">Замінює \'текстури запису VRAM\' пакетами текстур формату ECR з папки \'ecr/textures\' у системній папці фронтенду. Працює лише з рендерерами Vulkan і D3D11 (де доступні).</string>
+    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">Замінює \'текстури запису VRAM\' пакетами текстур формату ECR з папки \'ecr/textures\' у системній папці фронтенду. Працює лише з рендерерами Vulkan і OpenGL.</string>
     <string name="ecr_core_texturereplacements_preloadtextures">Попередньо завантажувати заміни текстур</string>
     <string name="ecr_core_texturereplacements_preloadtextures_desc">Попередньо завантажує заміни текстур запису VRAM у RAM.</string>
     <string name="ecr_core_main_runaheadframecount">Внутрішнє випередження (run-ahead)</string>

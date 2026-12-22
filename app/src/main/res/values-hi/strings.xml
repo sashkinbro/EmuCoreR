@@ -1767,7 +1767,7 @@
     <string name="ecr_core_cpu_fastmemrewrite">तेज़ मेमोरी एक्सेस रीराइट</string>
     <string name="ecr_core_cpu_fastmemrewrite_desc">CPU रीकम्पाइलर तेज़ मेमोरी एक्सेस सक्षम होने पर रीराइट सक्षम करता है। मापनीय गति लाभ दे सकता है, पर कुछ प्लेटफ़ॉर्म पर कोर क्रैश (segfault) हो सकता है।</string>
     <string name="ecr_core_texturereplacements_enablevramwritereplacements">VRAM राइट टेक्सचर रिप्लेसमेंट सक्षम करें</string>
-    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">\'VRAM राइट टेक्सचर\' को फ़्रंटएंड की सिस्टम डायरेक्टरी में \'ecr/textures\' फ़ोल्डर से ECR प्रारूप वाले टेक्सचर पैक से बदलता है। यह केवल Vulkan और D3D11 (जहाँ उपलब्ध हो) रेंडरर के साथ काम करता है।</string>
+    <string name="ecr_core_texturereplacements_enablevramwritereplacements_desc">\'VRAM राइट टेक्सचर\' को फ़्रंटएंड की सिस्टम डायरेक्टरी में \'ecr/textures\' फ़ोल्डर से ECR प्रारूप वाले टेक्सचर पैक से बदलता है। यह केवल Vulkan और OpenGL रेंडरर के साथ काम करता है।</string>
     <string name="ecr_core_texturereplacements_preloadtextures">टेक्सचर रिप्लेसमेंट प्रीलोड करें</string>
     <string name="ecr_core_texturereplacements_preloadtextures_desc">VRAM राइट टेक्सचर रिप्लेसमेंट को RAM में प्रीलोड करता है।</string>
     <string name="ecr_core_main_runaheadframecount">आंतरिक रन-अहेड</string>
