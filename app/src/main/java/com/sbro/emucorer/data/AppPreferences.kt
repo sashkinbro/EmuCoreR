@@ -983,10 +983,6 @@ class AppPreferences(private val context: Context) {
         }
         .distinctUntilChanged()
 
-    val localMultiplayerMode: Flow<Int> = context.dataStore.data
-        .map { prefs -> normalizeLocalMultiplayerMode(prefs[LOCAL_MULTIPLAYER_MODE]) }
-        .distinctUntilChanged()
-
     val coverCacheRevision: Flow<Int> = context.dataStore.data
         .map { prefs -> (prefs[COVER_CACHE_REVISION] ?: 0).coerceAtLeast(0) }
         .distinctUntilChanged()
@@ -1095,11 +1091,6 @@ class AppPreferences(private val context: Context) {
             prefs[CUSTOM_THEME_LIBRARY_JSON] = library.encode()
             prefs[CUSTOM_THEME_JSON] = safeConfig.encode()
         }
-    }
-
-    suspend fun applyCustomTheme(config: CustomThemeConfig) {
-        setCustomTheme(config)
-        setThemeMode(ThemeMode.CUSTOM)
     }
 
     suspend fun setCustomThemeLibrary(library: CustomThemeLibrary, activate: Boolean) {
@@ -1317,10 +1308,6 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setEmulationSideArtworkDim(dim: Int) {
         context.dataStore.edit { it[EMULATION_SIDE_ARTWORK_DIM] = dim.coerceIn(0, 85) }
-    }
-
-    suspend fun setLocalMultiplayerMode(mode: Int) {
-        context.dataStore.edit { it[LOCAL_MULTIPLAYER_MODE] = normalizeLocalMultiplayerMode(mode) }
     }
 
     private fun normalizeLocalMultiplayerMode(mode: Int?): Int = when (mode) {
@@ -2348,14 +2335,6 @@ class AppPreferences(private val context: Context) {
         context.dataStore.edit { it[BACK_BUTTON_EXITS_GAME] = enabled }
     }
 
-    val compactControls: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[COMPACT_CONTROLS] ?: true
-    }
-
-    suspend fun setCompactControls(enabled: Boolean) {
-        context.dataStore.edit { it[COMPACT_CONTROLS] = enabled }
-    }
-
     val keepScreenOn: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEEP_SCREEN_ON] ?: true
     }
@@ -2386,14 +2365,6 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setShowHomeSearch(enabled: Boolean) {
         context.dataStore.edit { it[SHOW_HOME_SEARCH] = enabled }
-    }
-
-    val showDebugOptions: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[SHOW_DEBUG_OPTIONS] ?: false
-    }
-
-    suspend fun setShowDebugOptions(enabled: Boolean) {
-        context.dataStore.edit { it[SHOW_DEBUG_OPTIONS] = enabled }
     }
 
     val preferEnglishGameTitles: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -2873,15 +2844,6 @@ class AppPreferences(private val context: Context) {
         context.dataStore.edit { it[FRAME_SKIP] = value.coerceIn(0, 4) }
     }
 
-    // Texture Filtering: 0 = Nearest, 1 = Bilinear, 2 = Trilinear
-    val textureFiltering: Flow<Int> = context.dataStore.data.map { prefs ->
-        (prefs[TEXTURE_FILTERING] ?: 0).coerceIn(0, 3)
-    }
-
-    suspend fun setTextureFiltering(value: Int) {
-        context.dataStore.edit { it[TEXTURE_FILTERING] = value.coerceIn(0, 3) }
-    }
-
     val textureReplacementsEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[TEXTURE_REPLACEMENTS_ENABLED] ?: false
     }
@@ -2959,13 +2921,6 @@ class AppPreferences(private val context: Context) {
     }
     suspend fun setMultitapMode(value: Int) {
         context.dataStore.edit { it[MULTITAP_MODE] = value.coerceIn(0, 3) }
-    }
-
-    val cdReadAhead: Flow<Int> = context.dataStore.data.map { prefs ->
-        (prefs[CD_READ_AHEAD] ?: 0).coerceIn(0, 333000)
-    }
-    suspend fun setCdReadAhead(value: Int) {
-        context.dataStore.edit { it[CD_READ_AHEAD] = value.coerceIn(0, 333000) }
     }
 
     // Gamepad auto-detect

@@ -1,171 +1,100 @@
 package com.sbro.emucorer.ui.settings
 
-import com.sbro.emucorer.ui.common.fpsOverlayMetricOptions
-import com.sbro.emucorer.ui.common.gamepadPlayerLabel
-import com.sbro.emucorer.ui.common.gyroModeOptions
-import com.sbro.emucorer.ui.common.safeLaunch
-import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
-import com.sbro.emucorer.ui.common.FadingLazyRow
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
-import com.sbro.emucorer.core.AudioDefaults
-import com.sbro.emucorer.core.EmulatorBridge
-import com.sbro.emucorer.core.GamepadManager
-import com.sbro.emucorer.core.RendererDefaults
-import com.sbro.emucorer.core.buildUpscaleOptions
-import com.sbro.emucorer.core.upscaleKeyToMultiplier
-import com.sbro.emucorer.core.upscaleMultiplierKey
-import com.sbro.emucorer.core.EcrCoreOptions
-import com.sbro.emucorer.core.EcrCoreOptionStrings
-import com.sbro.emucorer.core.EcrOptions
-import androidx.compose.material.icons.rounded.Tune
-import com.sbro.emucorer.ui.common.AppAlertDialog as AlertDialog
-import com.sbro.emucorer.ui.common.touchHapticsPresetOptions
-import com.sbro.emucorer.ui.theme.style.Button
-import com.sbro.emucorer.ui.theme.style.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import com.sbro.emucorer.ui.theme.style.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import com.sbro.emucorer.ui.common.SyncedSlider
-import com.sbro.emucorer.ui.theme.style.Surface
-import com.sbro.emucorer.ui.theme.style.Switch
 import androidx.compose.material3.Text
-import com.sbro.emucorer.ui.theme.style.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.sbro.emucorer.R
 import com.sbro.emucorer.data.AppPreferences
-import com.sbro.emucorer.data.DisplayCrop
-import com.sbro.emucorer.data.GameLibraryCacheRepository
 import com.sbro.emucorer.data.GameItem
-import com.sbro.emucorer.data.GamepadBindingRules
-import com.sbro.emucorer.data.MemoryCardInfo
-import com.sbro.emucorer.data.MemoryCardRepository
-import com.sbro.emucorer.data.MEMORY_CARD_OPTION_CREATE
-import com.sbro.emucorer.data.MEMORY_CARD_OPTION_GLOBAL
-import com.sbro.emucorer.data.MEMORY_CARD_OPTION_NONE
-import com.sbro.emucorer.data.canCreateDedicatedCard
-import com.sbro.emucorer.data.foreignDedicatedCardNames
-import com.sbro.emucorer.data.memoryCardOptionFor
-import com.sbro.emucorer.data.memoryCardSelectionForOption
-import com.sbro.emucorer.data.perGameCardBaseName
-import com.sbro.emucorer.data.PerGameInterfaceSettings
 import com.sbro.emucorer.data.PerGameSettings
-import com.sbro.emucorer.data.PerGameSettingsRepository
-import com.sbro.emucorer.data.RetroArchShaderPreset
-import com.sbro.emucorer.data.RetroArchShaderRepository
-import com.sbro.emucorer.data.SettingsSnapshot
-import com.sbro.emucorer.data.TouchControlPressEffect
-import com.sbro.emucorer.data.TouchControlVisualStyle
-import com.sbro.emucorer.ui.emulation.globalInterfaceSettings
-import com.sbro.emucorer.ui.emulation.readInterfaceSettings
+import com.sbro.emucorer.data.foreignDedicatedCardNames
+import com.sbro.emucorer.ui.common.AppAlertDialog as AlertDialog
+import com.sbro.emucorer.ui.common.FadingLazyColumn
+import com.sbro.emucorer.ui.common.FadingLazyRow
 import com.sbro.emucorer.ui.common.ManagerGameSelector
 import com.sbro.emucorer.ui.common.ScreenTopBar
-import com.sbro.emucorer.ui.common.SettingsStyledDialog
 import com.sbro.emucorer.ui.common.StickyTabHeader
 import com.sbro.emucorer.ui.common.appScreenTopPadding
-import com.sbro.emucorer.ui.common.TitleWithHelp
-import com.sbro.emucorer.ui.common.gamepadActionLabel
+import com.sbro.emucorer.ui.common.navigationBarsHorizontalPaddingValues
 import com.sbro.emucorer.ui.common.premiumFilterChipColors
 import com.sbro.emucorer.ui.common.rememberStickyTabHeaderPinned
+import com.sbro.emucorer.ui.common.safeLaunch
+import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
 import com.sbro.emucorer.ui.common.stickyTabTopInset
-import com.sbro.emucorer.ui.common.gamepadFocusableCard
-import com.sbro.emucorer.ui.common.tvGamepadFocusableCard
 import com.sbro.emucorer.ui.common.tvFocusGroup
-import com.sbro.emucorer.ui.common.navigationBarsHorizontalPaddingValues
+import com.sbro.emucorer.ui.common.tvGamepadFocusableCard
+import com.sbro.emucorer.ui.emulation.globalInterfaceSettings
 import com.sbro.emucorer.ui.theme.ScreenHorizontalPadding
 import com.sbro.emucorer.ui.theme.neon.LocalNeonTheme
 import com.sbro.emucorer.ui.theme.neon.NeonSystemBanner
-import org.json.JSONObject
-import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import com.sbro.emucorer.ui.theme.neon.neonChipShape
 import com.sbro.emucorer.ui.theme.neon.neonShape
-import com.sbro.emucorer.ui.common.FadingLazyColumn
+import com.sbro.emucorer.ui.theme.style.DropdownMenu
+import com.sbro.emucorer.ui.theme.style.FilterChip
+import com.sbro.emucorer.ui.theme.style.Surface
+import com.sbro.emucorer.ui.theme.style.TextButton
+import kotlinx.coroutines.launch
 
-private enum class GameSettingsManagerTab {
-    Core,
-    Runtime,
-    Audio,
-    Controls,
-    MemoryCards,
+internal enum class GameSettingsManagerTab(@StringRes val title: Int) {
+    Core(R.string.settings_graphics_tab),
+    Runtime(R.string.game_settings_manager_tab_system),
+    Audio(R.string.settings_audio_tab),
+    Controls(R.string.settings_controls_tab),
+    MemoryCards(R.string.game_settings_manager_tab_memory_cards)
 }
 
-private val SupportedGameSettingsManagerTabs = listOf(
-    GameSettingsManagerTab.Core,
-    GameSettingsManagerTab.Runtime,
-    GameSettingsManagerTab.Audio,
-    GameSettingsManagerTab.Controls,
-    GameSettingsManagerTab.MemoryCards
-)
-
-private val GameSettingsSectionContentPadding = 16.dp
-private const val SHADER_PRESET_USE_GLOBAL = "__emucorer_use_global_shader__"
-
-@OptIn(ExperimentalLayoutApi::class)
+/** The settings of single games. Every tab is in a file of its own and its sections are built as they are scrolled to. */
 @Composable
 fun PerGameSettingsManagerScreen(
     initialGamePath: String? = null,
@@ -173,184 +102,71 @@ fun PerGameSettingsManagerScreen(
     onBackClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val repository = remember(context) { PerGameSettingsRepository(context) }
-    val shaderRepository = remember(context) { RetroArchShaderRepository(context) }
+    val manager = remember(context) { GameSettingsManagerState(context.applicationContext) }
     val preferences = remember(context) { AppPreferences(context) }
-    val libraryCacheRepository = remember(context) { GameLibraryCacheRepository(context) }
-    val settingsSnapshot by preferences.settingsSnapshot.collectAsState(initial = SettingsSnapshot())
-    val interfaceDefaults by preferences.globalInterfaceSettings.collectAsState(initial = PerGameInterfaceSettings())
+    // Null until they are read, or a profile could be made of defaults that aren't the user's.
+    val appSettings by preferences.settingsSnapshot.collectAsState(initial = null)
+    val appInterface by preferences.globalInterfaceSettings.collectAsState(initial = null)
     val rootPaths by preferences.gamePaths.collectAsState(initial = emptyList())
     val preferEnglishTitles by preferences.preferEnglishGameTitles.collectAsState(initial = false)
     val scope = rememberCoroutineScope()
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val profileMutationMutex = remember { Mutex() }
-    var profiles by remember { mutableStateOf(emptyList<PerGameSettings>()) }
-    var shaderPresets by remember { mutableStateOf(emptyList<RetroArchShaderPreset>()) }
-    var libraryGames by remember { mutableStateOf(emptyList<GameItem>()) }
+
     var selectedGamePath by rememberSaveable { mutableStateOf(initialGamePath) }
     var selectedTab by rememberSaveable { mutableStateOf(GameSettingsManagerTab.Core) }
-    var isOpeningControlsEditor by remember { mutableStateOf(false) }
-    var showTopBarMenu by remember { mutableStateOf(false) }
-    val pendingDeleteProfile = remember { mutableStateOf<PerGameSettings?>(null) }
-    val showResetAllDialog = remember { mutableStateOf(false) }
-    val topInset = appScreenTopPadding()
-    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val horizontalSystemBarPadding = navigationBarsHorizontalPaddingValues()
+    var openingLayoutEditor by remember { mutableStateOf(false) }
+    var gameToDelete by remember { mutableStateOf<PerGameSettings?>(null) }
+    var askResetAll by remember { mutableStateOf(false) }
+
+    LaunchedEffect(manager) { manager.loadShaderPresets() }
+    LaunchedEffect(manager, rootPaths, preferEnglishTitles) { manager.loadLibrary(rootPaths, preferEnglishTitles) }
+    LifecycleResumeEffect(manager) {
+        // The layout editor changes the profiles too.
+        openingLayoutEditor = false
+        val loading = scope.launch { manager.loadProfiles() }
+        onPauseOrDispose { loading.cancel() }
+    }
+
+    val games = manager.games
+    val selectedGame = games.firstOrNull { it.path == selectedGamePath }
+    LaunchedEffect(initialGamePath, games, manager.profiles) {
+        val requested = initialGamePath?.takeIf { path -> games.any { it.path == path } }
+        when {
+            requested != null && selectedGamePath != requested -> selectedGamePath = requested
+            games.none { it.path == selectedGamePath } ->
+                selectedGamePath = manager.profiles?.firstOrNull()?.gameKey ?: games.firstOrNull()?.path
+        }
+    }
+
     val listState = rememberLazyListState()
+    LaunchedEffect(selectedTab) { listState.scrollToItem(0) }
     val stickyTabInset = stickyTabTopInset()
+    val topInset = (appScreenTopPadding() - stickyTabInset).coerceAtLeast(0.dp)
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val tabsPinned = rememberStickyTabHeaderPinned(listState, "game-settings-tabs")
-    val exportSuccess = stringResource(R.string.game_settings_manager_export_success)
-    val exportFailure = stringResource(R.string.game_settings_manager_export_failure)
-    val importSuccess = stringResource(R.string.game_settings_manager_import_success)
-    val importFailure = stringResource(R.string.game_settings_manager_import_failure)
-    val controlsLayoutSaveFailure = stringResource(R.string.controls_editor_save_failed)
+    val neonThemeActive = LocalNeonTheme.current
     val profileBadge = stringResource(R.string.game_settings_manager_profile_active_short)
 
-    fun refreshProfiles() {
-        scope.launch {
-            profiles = profileMutationMutex.withLock {
-                withContext(Dispatchers.IO) { repository.getAll() }
-            }
-        }
+    val settings = appSettings
+    val interfaceDefaults = appInterface
+    val defaultProfile = remember(settings, interfaceDefaults, selectedGame) {
+        if (settings == null || interfaceDefaults == null || selectedGame == null) null
+        else settings.toPerGameSettings(selectedGame).copy(interfaceSettings = interfaceDefaults)
+    }
+    val storedProfile = selectedGame?.let { manager.profile(it.path) }
+    val draft = remember(storedProfile, defaultProfile, manager.profiles != null) {
+        if (defaultProfile == null || manager.profiles == null) null
+        else (storedProfile ?: defaultProfile).resolveAgainst(defaultProfile)
+    }
+    val change: (PerGameSettings) -> Unit = remember(manager, interfaceDefaults) {
+        { changed -> if (interfaceDefaults != null) manager.save(changed, interfaceDefaults) }
     }
 
-    suspend fun persistDraft(draft: PerGameSettings): List<PerGameSettings> {
-        return profileMutationMutex.withLock {
-            withContext(Dispatchers.IO) {
-                // Interface options stay sparse: only values that differ from the app settings
-                // belong to the game, so the rest keeps following later global changes.
-                val interfaceOverrides = draft.interfaceSettings
-                    ?.overridesComparedWith(preferences.readInterfaceSettings())
-                repository.update(draft.gameKey) { existing ->
-                    draft.copy(
-                        touchControlsLayout = existing?.touchControlsLayout,
-                        interfaceSettings = interfaceOverrides,
-                        providedKeys = null
-                    )
-                }
-                repository.getAll()
-            }
-        }
-    }
-
-    fun toast(message: String) {
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-    }
-
-    LaunchedEffect(repository) {
-        profiles = withContext(Dispatchers.IO) {
-            repository.getAll()
-        }
-    }
-
-    LaunchedEffect(shaderRepository) {
-        shaderPresets = withContext(Dispatchers.IO) {
-            shaderRepository.listPresets()
-        }
-    }
-
-    DisposableEffect(lifecycleOwner, repository) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                isOpeningControlsEditor = false
-                refreshProfiles()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    LaunchedEffect(rootPaths, preferEnglishTitles) {
-        libraryGames = withContext(Dispatchers.IO) {
-            rootPaths.takeIf { it.isNotEmpty() }
-                ?.let { libraryCacheRepository.loadSnapshot(GameLibraryCacheRepository.libraryKey(it), preferEnglishTitles).games }
-                .orEmpty()
-        }
-    }
-
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val success = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { output ->
-                        output.write(repository.exportJson().toString(2).toByteArray())
-                    } != null
-                }.getOrDefault(false)
-            }
-            toast(if (success) exportSuccess else exportFailure)
-        }
-    }
-
-    val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val success = withContext(Dispatchers.IO) {
-                runCatching {
-                    val json = context.contentResolver.openInputStream(uri)?.use { input ->
-                        JSONObject(input.readBytes().decodeToString())
-                    } ?: return@runCatching false
-                    repository.importJson(json)
-                    true
-                }.getOrDefault(false)
-            }
-            if (success) refreshProfiles()
-            toast(if (success) importSuccess else importFailure)
-        }
-    }
-
-    val availableGames = remember(libraryGames, profiles) {
-        val libraryByPath = libraryGames.associateBy { it.path }
-        val profileOnlyGames = profiles
-            .filterNot { it.gameKey in libraryByPath }
-            .map { profile ->
-                GameItem(
-                    path = profile.gameKey,
-                    title = profile.gameTitle,
-                    fileName = profile.gameTitle,
-                    fileSize = 0L,
-                    lastModified = profile.updatedAt,
-                    serial = profile.gameSerial
-                )
-            }
-        (libraryGames + profileOnlyGames).sortedBy { it.title.lowercase() }
-    }
-    val profileGameKeys = remember(profiles) {
-        profiles.mapTo(HashSet()) { it.gameKey }
-    }
-    val selectedGame = remember(availableGames, selectedGamePath) {
-        selectedGamePath?.let { path -> availableGames.firstOrNull { it.path == path } }
-    }
-    val selectedProfile = remember(profiles, selectedGamePath) {
-        selectedGamePath?.let { path -> profiles.firstOrNull { it.gameKey == path } }
-    }
-
-    LaunchedEffect(initialGamePath, availableGames, profiles) {
-        val requestedGame = initialGamePath?.let { path -> availableGames.firstOrNull { it.path == path } }
-        when {
-            requestedGame != null && selectedGamePath != requestedGame.path -> {
-                selectedGamePath = requestedGame.path
-            }
-            selectedGamePath == null || availableGames.none { it.path == selectedGamePath } -> {
-                selectedGamePath = profiles.firstOrNull()?.gameKey ?: availableGames.firstOrNull()?.path
-            }
-        }
-    }
-
-    val neonThemeActive = LocalNeonTheme.current
-    LaunchedEffect(selectedTab) {
-        listState.scrollToItem(0)
-    }
     FadingLazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontalSystemBarPadding)
+            .padding(navigationBarsHorizontalPaddingValues())
             .padding(top = stickyTabInset),
         contentPadding = PaddingValues(
             start = ScreenHorizontalPadding,
@@ -359,356 +175,262 @@ fun PerGameSettingsManagerScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
+        item(key = "top-bar") {
             ScreenTopBar(
                 title = stringResource(R.string.game_settings_manager_title),
                 onBackClick = onBackClick,
-                modifier = Modifier.padding(
-                    top = (topInset - stickyTabInset).coerceAtLeast(0.dp)
-                ),
+                modifier = Modifier.padding(top = topInset),
                 actions = {
-                    Box {
-                        IconButton(onClick = { showTopBarMenu = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = stringResource(R.string.settings_more_options),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showTopBarMenu,
-                            onDismissRequest = { showTopBarMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.game_settings_manager_export_title)) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Save,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    showTopBarMenu = false
-                                    exportLauncher.safeLaunch("emucorer-game-settings.json") { context.showNoDocumentPickerMessage() }
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.game_settings_manager_import_title)) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FolderOpen,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    showTopBarMenu = false
-                                    importLauncher.safeLaunch(arrayOf("application/json", "*/*")) { context.showNoDocumentPickerMessage() }
-                                }
-                            )
-                            selectedProfile?.let { profile ->
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.delete)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
-                                    },
-                                    onClick = {
-                                        showTopBarMenu = false
-                                        pendingDeleteProfile.value = profile
-                                    }
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.game_settings_manager_reset_all_title)) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Restore,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                },
-                                onClick = {
-                                    showTopBarMenu = false
-                                    showResetAllDialog.value = true
-                                }
-                            )
-                        }
-                    }
+                    ManagerMenu(
+                        manager = manager,
+                        onDelete = storedProfile?.let { profile -> { gameToDelete = profile } },
+                        onResetAll = { askResetAll = true }
+                    )
                 }
             )
         }
-
-        if (neonThemeActive) {
-            item {
-                NeonSystemBanner()
+        if (neonThemeActive) item(key = "neon-banner") { NeonSystemBanner() }
+        item(key = "game-title") {
+            SelectedGameTitle(selectedGame, onReset = { selectedGame?.let { manager.delete(it.path) } })
+        }
+        if (games.isEmpty()) {
+            item(key = "no-games") { NoGamesCard() }
+            return@FadingLazyColumn
+        }
+        item(key = "games") {
+            val withProfile = remember(manager.profiles) { manager.profiles.orEmpty().mapTo(HashSet()) { it.gameKey } }
+            ManagerGameSelector(
+                games = games,
+                selectedPath = selectedGamePath,
+                onSelected = { game -> selectedGamePath = game.path },
+                horizontalContentPadding = ScreenHorizontalPadding,
+                fullBleedPadding = ScreenHorizontalPadding,
+                extraBadge = { game -> if (game.path in withProfile) profileBadge else null }
+            )
+        }
+        stickyHeader(key = "game-settings-tabs") {
+            StickyTabHeader(showDivider = tabsPinned, modifier = Modifier.bleed(ScreenHorizontalPadding)) {
+                GameSettingsManagerTabRow(selectedTab = selectedTab, onSelected = { selectedTab = it })
             }
         }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.game_settings_manager_choose_game),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = selectedGame?.let { game ->
-                            listOfNotNull(game.title, game.serial?.takeIf { it.isNotBlank() }).joinToString("  /  ")
-                        } ?: stringResource(R.string.game_settings_manager_no_games),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+        if (selectedGame == null || draft == null || defaultProfile == null) return@FadingLazyColumn
+        item(key = "tab-title") { TabTitle(selectedTab) }
+        when (selectedTab) {
+            GameSettingsManagerTab.Core -> gameGraphicsTab(
+                draft = draft,
+                defaultProfile = defaultProfile,
+                shaderPresets = manager.shaderPresets,
+                globalShaderPreset = settings?.shaderChainPreset.orEmpty(),
+                onRemoveShaderPresets = manager::removeShaderPresets,
+                onDraftChange = change
+            )
+            GameSettingsManagerTab.Runtime -> gameSystemTab(draft, defaultProfile, change)
+            GameSettingsManagerTab.Audio -> gameAudioTab(draft, defaultProfile, change)
+            GameSettingsManagerTab.Controls -> gameControlsTab(
+                draft = draft,
+                defaultProfile = defaultProfile,
+                onOpenLayoutEditor = {
+                    if (!openingLayoutEditor) {
+                        openingLayoutEditor = true
+                        // The editor needs a profile to put the layout in.
+                        change(draft)
+                        onOpenControlsLayoutEditor(selectedGame)
+                    }
+                },
+                onDraftChange = change
+            )
+            GameSettingsManagerTab.MemoryCards -> item(key = "memory-cards") {
+                val foreignCards = remember(manager.profiles, selectedGame.path) {
+                    foreignDedicatedCardNames(manager.profiles.orEmpty(), selectedGame.path)
                 }
-                selectedGame?.let { game ->
-                    IconButton(
-                        onClick = {
-                            scope.launch {
-                                profiles = withContext(Dispatchers.IO) {
-                                    repository.delete(game.path)
-                                    repository.getAll()
-                                }
-                            }
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Restore,
-                            contentDescription = stringResource(R.string.game_settings_manager_reset_game_title),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        if (availableGames.isNotEmpty()) {
-            item {
-                ManagerGameSelector(
-                    games = availableGames,
-                    selectedPath = selectedGamePath,
-                    onSelected = { game -> selectedGamePath = game.path },
-                    horizontalContentPadding = ScreenHorizontalPadding,
-                    fullBleedPadding = ScreenHorizontalPadding,
-                    extraBadge = { game -> if (game.path in profileGameKeys) profileBadge else null }
-                )
-            }
-
-            stickyHeader(key = "game-settings-tabs") {
-                StickyTabHeader(
-                    showDivider = tabsPinned,
-                    modifier = Modifier.gameManagerFullBleed()
-                ) {
-                    GameSettingsManagerTabRow(
-                        selectedTab = selectedTab,
-                        onSelected = { selectedTab = it }
-                    )
-                }
-            }
-
-            selectedGame?.let { game ->
-                item {
-                    val storedProfile = profiles.firstOrNull { it.gameKey == game.path }
-                    val defaultProfile = remember(settingsSnapshot, interfaceDefaults, game) {
-                        settingsSnapshot.toPerGameSettings(game).copy(interfaceSettings = interfaceDefaults)
-                    }
-                    val editableProfile = remember(storedProfile, defaultProfile) {
-                        (storedProfile ?: defaultProfile).resolveAgainst(defaultProfile)
-                    }
-                    var draft by remember(game.path, editableProfile) { mutableStateOf(editableProfile) }
-                    var hasUserChange by remember(game.path, editableProfile) { mutableStateOf(false) }
-                    val maxUpscaleMultiplier = remember(draft.renderer) {
-                        EmulatorBridge.getMaxUpscaleMultiplier(normalizeManagerRenderer(draft.renderer))
-                    }
-                    val foreignCardNames = remember(profiles, game.path) {
-                        foreignDedicatedCardNames(profiles, game.path)
-                    }
-
-                    LaunchedEffect(draft) {
-                        if (hasUserChange) {
-                            profiles = persistDraft(draft)
-                        } else {
-                            hasUserChange = true
-                        }
-                    }
-
-                    GameSettingsManagerEditorPanel(
-                        draft = draft,
-                        defaultProfile = defaultProfile,
-                        selectedTab = selectedTab,
-                        maxUpscaleMultiplier = maxUpscaleMultiplier,
-                        shaderPresets = shaderPresets,
-                        onRemoveShaderPresets = { paths ->
-                            var removalCommitted = false
-                            val removed = com.sbro.emucorer.data.RemovedShaderPresetPaths(paths)
-                            try {
-                                profileMutationMutex.withLock {
-                                    withContext(Dispatchers.IO) {
-                                        val _ = shaderRepository.removePresets(paths).getOrThrow()
-                                        removalCommitted = true
-                                        com.sbro.emucorer.data.ShaderPresetSelectionCleanup.clearRemovedSelections(
-                                            preferences, repository, paths
-                                        )
-                                    }
-                                }
-                                true
-                            } catch (error: kotlinx.coroutines.CancellationException) { throw error }
-                            catch (_: Exception) { false }
-                            finally {
-                                if (removalCommitted) withContext(kotlinx.coroutines.NonCancellable) {
-                                    if (removed.contains(draft.shaderChainPreset)) draft = draft.copy(
-                                        shaderChainOverrideEnabled = draft.shaderChainOverrideEnabled?.let { false },
-                                        shaderChainPreset = ""
-                                    )
-                                    val runtimePreset = withContext(Dispatchers.IO) {
-                                        EmulatorBridge.getSetting("EmuCore/GS", "ShaderChainPreset", "string")
-                                    }
-                                    if (removed.contains(runtimePreset)) {
-                                        val _ = runCatching {
-                                            EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "bool", "false")
-                                            EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "string", "")
-                                        }
-                                    }
-                                    shaderPresets = runCatching {
-                                        withContext(Dispatchers.IO) { shaderRepository.listPresets() }
-                                    }.getOrElse { shaderPresets.filterNot { removed.contains(it.absolutePath) } }
-                                    profiles = runCatching {
-                                        profileMutationMutex.withLock { withContext(Dispatchers.IO) { repository.getAll() } }
-                                    }.getOrDefault(profiles)
-                                }
-                            }
-                        },
-                        foreignDedicatedCardNames = foreignCardNames,
-                        onOpenControlsLayoutEditor = {
-                            if (isOpeningControlsEditor) return@GameSettingsManagerEditorPanel
-                            isOpeningControlsEditor = true
-                            scope.launch {
-                                val savedProfiles = runCatching { persistDraft(draft) }.getOrNull()
-                                if (savedProfiles != null) {
-                                    profiles = savedProfiles
-                                    onOpenControlsLayoutEditor(game)
-                                } else {
-                                    isOpeningControlsEditor = false
-                                    toast(controlsLayoutSaveFailure)
-                                }
-                            }
-                        },
-                        onDraftChange = { draft = it }
-                    )
-                }
-            }
-        } else {
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = neonShape(20.dp),
-                    tonalElevation = 1.dp,
-                    shadowElevation = 3.dp,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.game_settings_manager_empty_title),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = stringResource(R.string.game_settings_manager_empty_desc),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
+                GameMemoryCardsSection(draft, foreignCards, change)
             }
         }
     }
 
-    pendingDeleteProfile.value?.let { profile ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteProfile.value = null },
-            title = { Text(stringResource(R.string.game_settings_manager_delete_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.game_settings_manager_delete_desc,
-                        profile.gameTitle
-                    )
+    gameToDelete?.let { profile ->
+        ConfirmDialog(
+            title = stringResource(R.string.game_settings_manager_delete_title),
+            text = stringResource(R.string.game_settings_manager_delete_desc, profile.gameTitle),
+            confirm = stringResource(R.string.delete),
+            onConfirm = { manager.delete(profile.gameKey) },
+            onDismiss = { gameToDelete = null }
+        )
+    }
+    if (askResetAll) {
+        ConfirmDialog(
+            title = stringResource(R.string.game_settings_manager_reset_all_title),
+            text = stringResource(R.string.game_settings_manager_reset_all_desc),
+            confirm = stringResource(R.string.game_settings_manager_reset_all_confirm),
+            onConfirm = manager::deleteAll,
+            onDismiss = { askResetAll = false }
+        )
+    }
+}
+
+/** The menu of the top bar: the file with all profiles, and what deletes them. */
+@Composable
+private fun ManagerMenu(manager: GameSettingsManagerState, onDelete: (() -> Unit)?, onResetAll: () -> Unit) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    fun run(success: Int, failure: Int, work: suspend () -> Boolean) {
+        scope.launch {
+            Toast.makeText(context, resources.getString(if (work()) success else failure), Toast.LENGTH_SHORT).show()
+        }
+    }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            run(R.string.game_settings_manager_export_success, R.string.game_settings_manager_export_failure) {
+                manager.exportTo(uri)
+            }
+        }
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            run(R.string.game_settings_manager_import_success, R.string.game_settings_manager_import_failure) {
+                manager.importFrom(uri)
+            }
+        }
+    }
+    var open by remember { mutableStateOf(false) }
+
+    @Composable
+    fun Entry(@StringRes title: Int, icon: ImageVector, deletes: Boolean = false, onClick: () -> Unit) {
+        DropdownMenuItem(
+            text = { Text(stringResource(title)) },
+            leadingIcon = {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (deletes) MaterialTheme.colorScheme.error else LocalContentColor.current
                 )
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            profiles = withContext(Dispatchers.IO) {
-                                repository.delete(profile.gameKey)
-                                repository.getAll()
-                            }
-                            pendingDeleteProfile.value = null
-                        }
-                    }
-                ) {
-                    Text(stringResource(R.string.delete))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteProfile.value = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
+            onClick = {
+                open = false
+                onClick()
             }
         )
     }
-
-    if (showResetAllDialog.value) {
-        AlertDialog(
-            onDismissRequest = { showResetAllDialog.value = false },
-            title = { Text(stringResource(R.string.game_settings_manager_reset_all_title)) },
-            text = { Text(stringResource(R.string.game_settings_manager_reset_all_desc)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            profiles = withContext(Dispatchers.IO) {
-                                repository.deleteAll()
-                                repository.getAll()
-                            }
-                            showResetAllDialog.value = false
-                        }
-                    }
-                ) {
-                    Text(stringResource(R.string.game_settings_manager_reset_all_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetAllDialog.value = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = stringResource(R.string.settings_more_options),
+                tint = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Entry(R.string.game_settings_manager_export_title, Icons.Rounded.Save) {
+                exporter.safeLaunch("emucorer-game-settings.json") { context.showNoDocumentPickerMessage() }
             }
+            Entry(R.string.game_settings_manager_import_title, Icons.Rounded.FolderOpen) {
+                importer.safeLaunch(arrayOf("application/json", "*/*")) { context.showNoDocumentPickerMessage() }
+            }
+            if (onDelete != null) Entry(R.string.delete, Icons.Rounded.DeleteOutline, deletes = true, onClick = onDelete)
+            Entry(R.string.game_settings_manager_reset_all_title, Icons.Rounded.Restore, deletes = true, onClick = onResetAll)
+        }
+    }
+}
+
+@Composable
+private fun SelectedGameTitle(game: GameItem?, onReset: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(R.string.game_settings_manager_choose_game),
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = game?.let { listOfNotNull(it.title, it.serial?.takeIf(String::isNotBlank)).joinToString("  /  ") }
+                    ?: stringResource(R.string.game_settings_manager_no_games),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (game != null) {
+            IconButton(onClick = onReset) {
+                Icon(
+                    imageVector = Icons.Rounded.Restore,
+                    contentDescription = stringResource(R.string.game_settings_manager_reset_game_title),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabTitle(tab: GameSettingsManagerTab) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(tab.title),
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Text(
+            text = stringResource(R.string.game_settings_manager_editor_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+@Composable
+private fun NoGamesCard() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = neonShape(20.dp),
+        tonalElevation = 1.dp,
+        shadowElevation = 3.dp,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.game_settings_manager_empty_title),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = stringResource(R.string.game_settings_manager_empty_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm()
+                    onDismiss()
+                }
+            ) { Text(confirm) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+    )
 }
 
 @Composable
@@ -717,16 +439,11 @@ private fun GameSettingsManagerTabRow(
     onSelected: (GameSettingsManagerTab) -> Unit
 ) {
     FadingLazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .tvFocusGroup(),
+        modifier = Modifier.fillMaxWidth().tvFocusGroup(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(
-            start = ScreenHorizontalPadding,
-            end = ScreenHorizontalPadding
-        )
+        contentPadding = PaddingValues(horizontal = ScreenHorizontalPadding)
     ) {
-        items(SupportedGameSettingsManagerTabs, key = { it.name }) { tab ->
+        items(GameSettingsManagerTab.entries, key = { it.name }) { tab ->
             val interactionSource = remember { MutableInteractionSource() }
             FilterChip(
                 modifier = Modifier.tvGamepadFocusableCard(
@@ -739,1906 +456,8 @@ private fun GameSettingsManagerTabRow(
                 onClick = { onSelected(tab) },
                 interactionSource = interactionSource,
                 colors = premiumFilterChipColors(),
-                label = {
-                    Text(
-                        text = when (tab) {
-                            GameSettingsManagerTab.Core -> stringResource(R.string.settings_graphics_tab)
-                            GameSettingsManagerTab.Runtime -> stringResource(R.string.game_settings_manager_tab_system)
-                            GameSettingsManagerTab.Audio -> stringResource(R.string.settings_audio_tab)
-                            GameSettingsManagerTab.Controls -> stringResource(R.string.settings_controls_tab)
-                            GameSettingsManagerTab.MemoryCards -> stringResource(R.string.game_settings_manager_tab_memory_cards)
-                        }
-                    )
-                }
+                label = { Text(stringResource(tab.title)) }
             )
         }
     }
-}
-
-@Composable
-private fun GameSettingsManagerEditorPanel(
-    draft: PerGameSettings,
-    defaultProfile: PerGameSettings,
-    selectedTab: GameSettingsManagerTab,
-    maxUpscaleMultiplier: Int,
-    shaderPresets: List<RetroArchShaderPreset>,
-    onRemoveShaderPresets: suspend (Set<String>) -> Boolean,
-    foreignDedicatedCardNames: Set<String>,
-    onOpenControlsLayoutEditor: () -> Unit,
-    onDraftChange: (PerGameSettings) -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = selectedTab.title(),
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = stringResource(R.string.game_settings_manager_editor_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        if (selectedTab == GameSettingsManagerTab.Controls) {
-            ManagerActionButton(
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Rounded.Tune,
-                title = stringResource(R.string.game_settings_edit_controls),
-                onClick = onOpenControlsLayoutEditor
-            )
-            Text(
-                text = stringResource(R.string.game_settings_edit_controls_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        }
-        GameSettingsTabContent(
-            draft = draft,
-            defaultProfile = defaultProfile,
-            selectedTab = selectedTab,
-            maxUpscaleMultiplier = maxUpscaleMultiplier,
-            shaderPresets = shaderPresets,
-            onRemoveShaderPresets = onRemoveShaderPresets,
-            foreignDedicatedCardNames = foreignDedicatedCardNames,
-            onDraftChange = onDraftChange
-        )
-    }
-}
-
-@Composable
-private fun GameSettingsTabContent(
-    draft: PerGameSettings,
-    defaultProfile: PerGameSettings,
-    selectedTab: GameSettingsManagerTab,
-    maxUpscaleMultiplier: Int,
-    shaderPresets: List<RetroArchShaderPreset>,
-    onRemoveShaderPresets: suspend (Set<String>) -> Boolean,
-    foreignDedicatedCardNames: Set<String>,
-    onDraftChange: (PerGameSettings) -> Unit
-) {
-    val nativeUpscaleLabel = stringResource(R.string.settings_upscale_native)
-    val context = LocalContext.current
-    val preferences = remember(context) { AppPreferences(context) }
-    val settingsSnapshot by preferences.settingsSnapshot.collectAsState(initial = SettingsSnapshot())
-    val globalKeyboardMouseSettings by preferences.keyboardMouseSettings.collectAsState(
-        initial = com.sbro.emucorer.data.KeyboardMouseSettings()
-    )
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        when (selectedTab) {
-            GameSettingsManagerTab.Core -> {
-                EditorSection(title = stringResource(R.string.game_settings_manager_section_profile)) {
-                    SelectionRow(
-                        title = stringResource(R.string.settings_renderer),
-                        options = listOf(
-                            12 to stringResource(R.string.settings_renderer_opengl),
-                            14 to stringResource(R.string.settings_renderer_vulkan),
-                            13 to stringResource(R.string.settings_renderer_software)
-                        ),
-                        selectedValue = normalizeManagerRenderer(draft.renderer),
-                        onSelected = { onDraftChange(draft.copy(renderer = it)) },
-                        helpText = stringResource(R.string.settings_help_renderer),
-                        onResetToDefault = {
-                            onDraftChange(draft.copy(renderer = normalizeManagerRenderer(defaultProfile.renderer)))
-                        }
-                    )
-                    // Internal resolution is the app-level per-game setting
-                    // (draft.upscaleMultiplier) - the same value the in-game
-                    // resolution selector edits. Exposing the raw core option
-                    // (ecr_GPU_ResolutionScale) here duplicated the
-                    // setting: the manager showed the catalogue default (1x)
-                    // while the game ran the in-game value, and a single edit
-                    // here pinned a core-option override that shadowed the
-                    // app-level value at launch forever.
-                    SelectionRow(
-                        title = stringResource(R.string.settings_upscale),
-                        helpText = stringResource(R.string.help_app_upscale),
-                        options = buildUpscaleOptions(nativeUpscaleLabel, maxUpscaleMultiplier),
-                        selectedValue = upscaleMultiplierKey(draft.upscaleMultiplier),
-                        onSelected = { key ->
-                            onDraftChange(draft.copy(upscaleMultiplier = upscaleKeyToMultiplier(key)))
-                        },
-                        onResetToDefault = {
-                            onDraftChange(
-                                draft.copy(
-                                    upscaleMultiplier = upscaleKeyToMultiplier(
-                                        upscaleMultiplierKey(defaultProfile.upscaleMultiplier)
-                                    )
-                                )
-                            )
-                        }
-                    )
-                    SelectionRow(
-                        title = stringResource(R.string.settings_aspect_ratio),
-                        options = listOf(
-                            1 to stringResource(R.string.settings_aspect_ratio_auto),
-                            2 to stringResource(R.string.settings_aspect_ratio_43),
-                            3 to stringResource(R.string.settings_aspect_ratio_169),
-                            4 to stringResource(R.string.settings_aspect_ratio_107),
-                            0 to stringResource(R.string.emulation_aspect_stretch)
-                        ),
-                        selectedValue = draft.aspectRatio,
-                        onSelected = { onDraftChange(draft.copy(aspectRatio = it)) },
-                        helpText = stringResource(R.string.settings_help_aspect_ratio),
-                        onResetToDefault = {
-                            onDraftChange(draft.copy(aspectRatio = defaultProfile.aspectRatio))
-                        }
-                    )
-                    CoreOptionManagerRows(
-                        options = listOfNotNull(EcrCoreOptions.option("ecr_Display_CropMode")),
-                        draft = draft,
-                        onDraftChange = onDraftChange
-                    )
-                    SelectionRow(
-                        title = stringResource(R.string.settings_display_crop),
-                        options = DisplayCrop.EdgePresets.map { pixels ->
-                            pixels to if (pixels == 0) {
-                                stringResource(R.string.ecr_choice_off)
-                            } else {
-                                pixels.toString()
-                            }
-                        },
-                        selectedValue = draft.displayCrop.uniformPixels ?: -1,
-                        onSelected = { onDraftChange(draft.copy(displayCrop = DisplayCrop.uniform(it))) },
-                        helpText = stringResource(R.string.settings_display_crop_desc),
-                        onResetToDefault = {
-                            onDraftChange(draft.copy(displayCrop = defaultProfile.displayCrop))
-                        }
-                    )
-                    CoreOptionManagerRows(
-                        options = EcrCoreOptions.graphicsOptions(),
-                        draft = draft,
-                        onDraftChange = onDraftChange
-                    )
-                    val globalShaderPresetName = shaderPresets
-                        .firstOrNull { it.absolutePath == settingsSnapshot.shaderChainPreset }
-                        ?.label
-                        ?.substringAfterLast('/')
-                        ?: stringResource(R.string.settings_shader_preset_none)
-                    val globalScopeLabel = stringResource(R.string.controls_editor_global_scope)
-                    val globalValueLabel = stringResource(
-                        R.string.emulation_shaders_global_value,
-                        globalShaderPresetName
-                    )
-                    val useGlobalShaderLabel = "$globalScopeLabel · $globalValueLabel"
-                    ShaderPresetSelector(
-                        title = stringResource(R.string.settings_shader_preset),
-                        presets = shaderPresets,
-                        onRemove = onRemoveShaderPresets,
-                        selectedPath = when (draft.shaderChainOverrideEnabled) {
-                            null -> SHADER_PRESET_USE_GLOBAL
-                            false -> ""
-                            true -> draft.shaderChainPreset
-                        },
-                        onSelect = { selectedPath ->
-                            onDraftChange(
-                                when (selectedPath) {
-                                    SHADER_PRESET_USE_GLOBAL -> draft.copy(
-                                        shaderChainOverrideEnabled = null,
-                                        shaderChainPreset = ""
-                                    )
-                                    "" -> draft.copy(
-                                        shaderChainOverrideEnabled = false,
-                                        shaderChainPreset = ""
-                                    )
-                                    else -> draft.copy(
-                                        shaderChainOverrideEnabled = true,
-                                        shaderChainPreset = selectedPath
-                                    )
-                                }
-                            )
-                        },
-                        helpText = stringResource(R.string.settings_help_shader_preset),
-                        leadingOptions = listOf(
-                            SHADER_PRESET_USE_GLOBAL to useGlobalShaderLabel
-                        ),
-                        cardHorizontalPadding = 0.dp
-                    )
-                }
-
-
-            }
-            GameSettingsManagerTab.Runtime -> {
-                EditorSection(title = stringResource(R.string.game_settings_manager_section_runtime)) {
-                    ToggleRow(
-                        title = stringResource(R.string.settings_show_fps),
-                        checked = draft.showFps,
-                        onCheckedChange = { onDraftChange(draft.copy(showFps = it)) },
-                        helpText = stringResource(R.string.settings_help_show_fps),
-                        onResetToDefault = { onDraftChange(draft.copy(showFps = defaultProfile.showFps)) }
-                    )
-                    SelectionRow(
-                        title = stringResource(R.string.settings_target_fps),
-                        options = listOf(
-                            0 to stringResource(R.string.settings_aspect_ratio_auto),
-                            25 to "25 Hz",
-                            30 to "30 Hz",
-                            50 to "50 Hz",
-                            60 to "60 Hz"
-                        ),
-                        selectedValue = draft.targetFps,
-                        onSelected = { onDraftChange(draft.copy(targetFps = it)) },
-                        helpText = stringResource(R.string.settings_target_fps_desc),
-                        onResetToDefault = {
-                            onDraftChange(draft.copy(targetFps = defaultProfile.targetFps))
-                        }
-                    )
-                    ToggleRow(
-                        title = stringResource(R.string.settings_fast_boot),
-                        checked = draft.enableFastBoot,
-                        onCheckedChange = { onDraftChange(draft.copy(enableFastBoot = it)) },
-                        helpText = stringResource(R.string.settings_help_fast_boot),
-                        onResetToDefault = {
-                            onDraftChange(draft.copy(enableFastBoot = defaultProfile.enableFastBoot))
-                        }
-                    )
-                    ToggleRow(
-                        title = stringResource(R.string.emulation_auto_save_on_exit),
-                        checked = draft.autoSaveOnExit,
-                        onCheckedChange = { onDraftChange(draft.copy(autoSaveOnExit = it)) },
-                        helpText = stringResource(R.string.emulation_auto_save_on_exit_desc),
-                        onResetToDefault = {
-                            onDraftChange(draft.copy(autoSaveOnExit = defaultProfile.autoSaveOnExit))
-                        }
-                    )
-                    ToggleRow(
-                        title = stringResource(R.string.emulation_auto_load_on_start),
-                        checked = draft.autoLoadOnStart,
-                        onCheckedChange = { onDraftChange(draft.copy(autoLoadOnStart = it)) },
-                        helpText = stringResource(R.string.emulation_auto_load_on_start_desc),
-                        onResetToDefault = {
-                            onDraftChange(draft.copy(autoLoadOnStart = defaultProfile.autoLoadOnStart))
-                        }
-                    )
-                    ToggleRow(
-                        title = stringResource(R.string.settings_widescreen_patches),
-                        checked = draft.enableWidescreenPatches,
-                        onCheckedChange = { onDraftChange(draft.copy(enableWidescreenPatches = it)) },
-                        helpText = stringResource(R.string.settings_help_widescreen_patches),
-                        onResetToDefault = {
-                            onDraftChange(
-                                draft.copy(enableWidescreenPatches = defaultProfile.enableWidescreenPatches)
-                            )
-                        }
-                    )
-                    PerGameInterfaceSettingsRows(
-                        group = PerGameInterfaceGroup.Session,
-                        draft = draft,
-                        defaultProfile = defaultProfile,
-                        onDraftChange = onDraftChange
-                    )
-                }
-
-                EditorSection(title = stringResource(R.string.emulation_performance_stats)) {
-                    PerGameInterfaceSettingsRows(
-                        group = PerGameInterfaceGroup.StatusOverlay,
-                        draft = draft,
-                        defaultProfile = defaultProfile,
-                        onDraftChange = onDraftChange
-                    )
-                }
-
-                EditorSection(title = stringResource(R.string.settings_core_cpu)) {
-                    ToggleRow(
-                        title = stringResource(R.string.settings_enable_icache_emulation),
-                        helpText = stringResource(R.string.help_app_icache),
-                        checked = draft.enableIcacheEmulation,
-                        onCheckedChange = { onDraftChange(draft.copy(enableIcacheEmulation = it)) },
-                        onResetToDefault = { onDraftChange(draft.copy(enableIcacheEmulation = defaultProfile.enableIcacheEmulation)) }
-                    )
-                    CoreOptionManagerRows(
-                        options = EcrCoreOptions.emulationOptions(),
-                        draft = draft,
-                        onDraftChange = onDraftChange
-                    )
-                }
-
-            }
-            GameSettingsManagerTab.Audio -> {
-                EditorSection(title = stringResource(R.string.settings_audio_control)) {
-                    ToggleRow(
-                        title = stringResource(R.string.settings_audio_mute),
-                        checked = draft.audioMuted,
-                        onCheckedChange = { onDraftChange(draft.copy(audioMuted = it)) },
-                        helpText = stringResource(R.string.settings_help_audio_mute),
-                        onResetToDefault = {
-                            onDraftChange(draft.copy(audioMuted = defaultProfile.audioMuted))
-                        }
-                    )
-                    SliderRow(
-                        title = stringResource(R.string.settings_audio_volume),
-                        value = draft.audioVolume.toFloat(),
-                        valueLabel = "${draft.audioVolume}%",
-                        range = AudioDefaults.VOLUME_MIN.toFloat()..AudioDefaults.VOLUME_MAX.toFloat(),
-                        steps = 0,
-                        onValueChange = { onDraftChange(draft.copy(audioVolume = it.roundToInt())) },
-                        helpText = stringResource(R.string.settings_help_audio_volume),
-                        onResetToDefault = {
-                            onDraftChange(draft.copy(audioVolume = defaultProfile.audioVolume))
-                        }
-                    )
-                }
-                EditorSection(title = stringResource(R.string.settings_audio_output)) {
-                    SliderRow(
-                        title = stringResource(R.string.settings_audio_output_latency),
-                        value = draft.audioOutputLatencyMs.toFloat(),
-                        valueLabel = "${draft.audioOutputLatencyMs} ms",
-                        range = AudioDefaults.OUTPUT_LATENCY_MS_MIN.toFloat()..
-                            AudioDefaults.OUTPUT_LATENCY_MS_MAX.toFloat(),
-                        steps = 0,
-                        onValueChange = { onDraftChange(draft.copy(audioOutputLatencyMs = it.roundToInt())) },
-                        helpText = stringResource(R.string.settings_help_audio_output_latency),
-                        onResetToDefault = {
-                            onDraftChange(
-                                draft.copy(audioOutputLatencyMs = defaultProfile.audioOutputLatencyMs)
-                            )
-                        }
-                    )
-                    ToggleRow(
-                        title = stringResource(R.string.settings_audio_minimal_latency),
-                        checked = draft.audioMinimalOutputLatency,
-                        onCheckedChange = { onDraftChange(draft.copy(audioMinimalOutputLatency = it)) },
-                        helpText = stringResource(R.string.settings_help_audio_minimal_latency),
-                        onResetToDefault = {
-                            onDraftChange(
-                                draft.copy(
-                                    audioMinimalOutputLatency = defaultProfile.audioMinimalOutputLatency
-                                )
-                            )
-                        }
-                    )
-                }
-                EditorSection(title = stringResource(R.string.settings_core_audio)) {
-                    ToggleRow(
-                        title = stringResource(R.string.settings_enable_cdda_audio),
-                        helpText = stringResource(R.string.help_app_cdda),
-                        checked = draft.enableCddaAudio,
-                        onCheckedChange = { onDraftChange(draft.copy(enableCddaAudio = it)) },
-                        onResetToDefault = { onDraftChange(draft.copy(enableCddaAudio = defaultProfile.enableCddaAudio)) }
-                    )
-                    CoreOptionManagerRows(
-                        options = EcrCoreOptions.audioOptions(),
-                        draft = draft,
-                        onDraftChange = onDraftChange
-                    )
-                }
-            }
-            GameSettingsManagerTab.Controls -> {
-                EditorSection(title = stringResource(R.string.settings_customization_touch_controls_section)) {
-                    SelectionRow(
-                        title = stringResource(R.string.settings_customization_touch_controls_style),
-                        options = listOf(
-                            -1 to stringResource(R.string.settings_use_global),
-                            TouchControlVisualStyle.CLASSIC.preferenceValue to stringResource(R.string.settings_customization_touch_style_classic),
-                            TouchControlVisualStyle.LEGACY.preferenceValue to stringResource(R.string.settings_customization_touch_style_glass),
-                            TouchControlVisualStyle.MODERN.preferenceValue to stringResource(R.string.settings_customization_touch_style_neon),
-                            TouchControlVisualStyle.ARCADE.preferenceValue to stringResource(R.string.settings_customization_touch_style_arcade),
-                            TouchControlVisualStyle.MINIMAL.preferenceValue to stringResource(R.string.settings_customization_touch_style_minimal)
-                        ),
-                        selectedValue = draft.touchControlVisualStyle?.preferenceValue ?: -1,
-                        onSelected = { value ->
-                            onDraftChange(
-                                draft.copy(
-                                    touchControlVisualStyle = value.takeIf { it >= 0 }
-                                        ?.let { TouchControlVisualStyle.fromPreference(it) }
-                                )
-                            )
-                        },
-                        helpText = stringResource(R.string.settings_customization_touch_controls_help),
-                        onResetToDefault = { onDraftChange(draft.copy(touchControlVisualStyle = null)) }
-                    )
-                    SelectionRow(
-                        title = stringResource(R.string.settings_customization_touch_press_effect),
-                        options = listOf(
-                            -1 to stringResource(R.string.settings_use_global),
-                            TouchControlPressEffect.GROW.preferenceValue to stringResource(R.string.settings_customization_touch_press_effect_grow),
-                            TouchControlPressEffect.SHRINK.preferenceValue to stringResource(R.string.settings_customization_touch_press_effect_shrink),
-                            TouchControlPressEffect.SPRING.preferenceValue to stringResource(R.string.settings_customization_touch_press_effect_spring),
-                            TouchControlPressEffect.GLOW.preferenceValue to stringResource(R.string.settings_customization_touch_press_effect_glow)
-                        ),
-                        selectedValue = draft.touchControlPressEffect?.preferenceValue ?: -1,
-                        onSelected = { value ->
-                            onDraftChange(
-                                draft.copy(
-                                    touchControlPressEffect = value.takeIf { it >= 0 }
-                                        ?.let { TouchControlPressEffect.fromPreference(it) }
-                                )
-                            )
-                        },
-                        helpText = stringResource(R.string.settings_customization_touch_press_effect_help),
-                        onResetToDefault = { onDraftChange(draft.copy(touchControlPressEffect = null)) }
-                    )
-                }
-                EditorSection(title = stringResource(R.string.settings_touch_controls)) {
-                    PerGameInterfaceSettingsRows(
-                        group = PerGameInterfaceGroup.Overlay,
-                        draft = draft,
-                        defaultProfile = defaultProfile,
-                        onDraftChange = onDraftChange
-                    )
-                }
-                EditorSection(title = stringResource(R.string.settings_controls_tab)) {
-                    ToggleRow(
-                        title = stringResource(R.string.settings_racing_mode),
-                        checked = draft.racingMode,
-                        onCheckedChange = { onDraftChange(draft.copy(racingMode = it)) },
-                        helpText = stringResource(R.string.settings_help_racing_mode),
-                        onResetToDefault = { onDraftChange(draft.copy(racingMode = defaultProfile.racingMode)) }
-                    )
-                    StickyButtonsSelector(
-                        selected = draft.stickyButtons,
-                        onSelectionChange = { onDraftChange(draft.copy(stickyButtons = it)) },
-                        modifier = Modifier.sectionContentFullBleed(GameSettingsSectionContentPadding),
-                        helpText = stringResource(R.string.settings_help_sticky_buttons),
-                        onResetToDefault = {
-                            onDraftChange(draft.copy(stickyButtons = defaultProfile.stickyButtons))
-                        }
-                    )
-                    ToggleRow(
-                        title = stringResource(R.string.settings_touchscreen_left_stick),
-                        checked = draft.touchscreenLeftStick,
-                        onCheckedChange = { onDraftChange(draft.copy(touchscreenLeftStick = it)) },
-                        helpText = stringResource(R.string.settings_help_touchscreen_left_stick),
-                        onResetToDefault = { onDraftChange(draft.copy(touchscreenLeftStick = defaultProfile.touchscreenLeftStick)) }
-                    )
-                    if (draft.touchscreenLeftStick) {
-                        SliderRow(
-                            title = stringResource(R.string.settings_touchscreen_left_stick_sensitivity),
-                            value = draft.touchscreenLeftStickSensitivity.toFloat(),
-                            valueLabel = "${draft.touchscreenLeftStickSensitivity}%",
-                            range = AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MIN.toFloat()..
-                                AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MAX.toFloat(),
-                            steps = AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MAX -
-                                AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MIN - 1,
-                            onValueChange = {
-                                onDraftChange(draft.copy(touchscreenLeftStickSensitivity = it.roundToInt()))
-                            },
-                            helpText = stringResource(R.string.settings_help_touchscreen_left_stick_sensitivity),
-                            onResetToDefault = {
-                                onDraftChange(
-                                    draft.copy(
-                                        touchscreenLeftStickSensitivity = defaultProfile.touchscreenLeftStickSensitivity
-                                    )
-                                )
-                            }
-                        )
-                    }
-                    ToggleRow(
-                        title = stringResource(R.string.settings_touchscreen_right_stick),
-                        checked = draft.touchscreenRightStick,
-                        onCheckedChange = { onDraftChange(draft.copy(touchscreenRightStick = it)) },
-                        helpText = stringResource(R.string.settings_help_touchscreen_right_stick),
-                        onResetToDefault = { onDraftChange(draft.copy(touchscreenRightStick = defaultProfile.touchscreenRightStick)) }
-                    )
-                    if (draft.touchscreenRightStick) {
-                        SliderRow(
-                            title = stringResource(R.string.settings_touchscreen_right_stick_sensitivity),
-                            value = draft.touchscreenRightStickSensitivity.toFloat(),
-                            valueLabel = "${draft.touchscreenRightStickSensitivity}%",
-                            range = AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MIN.toFloat()..
-                                AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MAX.toFloat(),
-                            steps = AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MAX -
-                                AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MIN - 1,
-                            onValueChange = {
-                                onDraftChange(draft.copy(touchscreenRightStickSensitivity = it.roundToInt()))
-                            },
-                            helpText = stringResource(R.string.settings_help_touchscreen_right_stick_sensitivity),
-                            onResetToDefault = {
-                                onDraftChange(
-                                    draft.copy(
-                                        touchscreenRightStickSensitivity = defaultProfile.touchscreenRightStickSensitivity
-                                    )
-                                )
-                            }
-                        )
-                    }
-                    ToggleRow(
-                        title = stringResource(R.string.settings_touch_haptics),
-                        checked = draft.touchHaptics,
-                        onCheckedChange = { onDraftChange(draft.copy(touchHaptics = it)) },
-                        helpText = stringResource(R.string.settings_help_touch_haptics),
-                        onResetToDefault = { onDraftChange(draft.copy(touchHaptics = defaultProfile.touchHaptics)) }
-                    )
-                    SelectionRow(
-                        title = stringResource(R.string.settings_touch_haptics_preset),
-                        options = touchHapticsPresetOptions(),
-                        selectedValue = draft.touchHapticsPreset,
-                        onSelected = { onDraftChange(draft.copy(touchHapticsPreset = it)) },
-                        helpText = stringResource(R.string.settings_help_touch_haptics_preset),
-                        onResetToDefault = { onDraftChange(draft.copy(touchHapticsPreset = defaultProfile.touchHapticsPreset)) }
-                    )
-                    SelectionRow(
-                        title = stringResource(R.string.settings_gyro_mode),
-                        options = gyroModeOptions(),
-                        selectedValue = draft.gyroMode,
-                        onSelected = { onDraftChange(draft.copy(gyroMode = it)) },
-                        helpText = stringResource(R.string.settings_help_gyro_mode),
-                        onResetToDefault = { onDraftChange(draft.copy(gyroMode = defaultProfile.gyroMode)) },
-                        alwaysScroll = true
-                    )
-                    if (draft.gyroMode != AppPreferences.GYRO_MODE_OFF) {
-                        SliderRow(stringResource(R.string.settings_gyro_sensitivity), draft.gyroSensitivity.toFloat(), "${draft.gyroSensitivity}%", 25f..300f, 10, { onDraftChange(draft.copy(gyroSensitivity = it.roundToInt())) }, helpText = stringResource(R.string.settings_help_gyro_sensitivity), onResetToDefault = { onDraftChange(draft.copy(gyroSensitivity = defaultProfile.gyroSensitivity)) })
-                        SliderRow(stringResource(R.string.settings_gyro_smoothing), draft.gyroSmoothing.toFloat(), "${draft.gyroSmoothing}%", 0f..90f, 8, { onDraftChange(draft.copy(gyroSmoothing = it.roundToInt())) }, helpText = stringResource(R.string.settings_help_gyro_smoothing), onResetToDefault = { onDraftChange(draft.copy(gyroSmoothing = defaultProfile.gyroSmoothing)) })
-                        ToggleRow(stringResource(R.string.settings_gyro_invert_x), draft.gyroInvertX, { onDraftChange(draft.copy(gyroInvertX = it)) }, helpText = stringResource(R.string.help_input_gyro_invert_x), onResetToDefault = { onDraftChange(draft.copy(gyroInvertX = defaultProfile.gyroInvertX)) })
-                        if (draft.gyroMode == AppPreferences.GYRO_MODE_AIM) {
-                            ToggleRow(stringResource(R.string.settings_gyro_invert_y), draft.gyroInvertY, { onDraftChange(draft.copy(gyroInvertY = it)) }, helpText = stringResource(R.string.help_input_gyro_invert_y), onResetToDefault = { onDraftChange(draft.copy(gyroInvertY = defaultProfile.gyroInvertY)) })
-                        }
-                    }
-                    ToggleRow(
-                        title = stringResource(R.string.settings_gamepad_right_stick_up_to_r2),
-                        checked = draft.gamepadRightStickUpToR2,
-                        onCheckedChange = { onDraftChange(draft.copy(gamepadRightStickUpToR2 = it)) },
-                        helpText = stringResource(R.string.settings_help_gamepad_right_stick_up_to_r2),
-                        onResetToDefault = { onDraftChange(draft.copy(gamepadRightStickUpToR2 = defaultProfile.gamepadRightStickUpToR2)) }
-                    )
-                    ToggleRow(
-                        title = stringResource(R.string.settings_gamepad_right_stick_down_to_l2),
-                        checked = draft.gamepadRightStickDownToL2,
-                        onCheckedChange = { onDraftChange(draft.copy(gamepadRightStickDownToL2 = it)) },
-                        helpText = stringResource(R.string.settings_help_gamepad_right_stick_down_to_l2),
-                        onResetToDefault = { onDraftChange(draft.copy(gamepadRightStickDownToL2 = defaultProfile.gamepadRightStickDownToL2)) }
-                    )
-                    ToggleRow(
-                        title = stringResource(R.string.settings_gamepad_button_haptics),
-                        checked = draft.gamepadButtonHaptics,
-                        onCheckedChange = { onDraftChange(draft.copy(gamepadButtonHaptics = it)) },
-                        helpText = stringResource(R.string.settings_help_gamepad_button_haptics),
-                        onResetToDefault = { onDraftChange(draft.copy(gamepadButtonHaptics = defaultProfile.gamepadButtonHaptics)) }
-                    )
-                    SliderRow(
-                        title = stringResource(R.string.settings_gamepad_stick_deadzone),
-                        value = draft.gamepadStickDeadzone.toFloat(),
-                        valueLabel = "${draft.gamepadStickDeadzone}%",
-                        range = 0f..35f,
-                        steps = 34,
-                        onValueChange = { onDraftChange(draft.copy(gamepadStickDeadzone = it.roundToInt())) },
-                        helpText = stringResource(R.string.settings_help_gamepad_stick_deadzone),
-                        onResetToDefault = { onDraftChange(draft.copy(gamepadStickDeadzone = defaultProfile.gamepadStickDeadzone)) }
-                    )
-                    SliderRow(
-                        title = stringResource(R.string.settings_gamepad_left_stick_sensitivity),
-                        value = draft.gamepadLeftStickSensitivity.toFloat(),
-                        valueLabel = "${draft.gamepadLeftStickSensitivity}%",
-                        range = 50f..200f,
-                        steps = 149,
-                        onValueChange = { onDraftChange(draft.copy(gamepadLeftStickSensitivity = it.roundToInt())) },
-                        helpText = stringResource(R.string.settings_help_gamepad_left_stick_sensitivity),
-                        onResetToDefault = { onDraftChange(draft.copy(gamepadLeftStickSensitivity = defaultProfile.gamepadLeftStickSensitivity)) }
-                    )
-                    SliderRow(
-                        title = stringResource(R.string.settings_gamepad_right_stick_sensitivity),
-                        value = draft.gamepadRightStickSensitivity.toFloat(),
-                        valueLabel = "${draft.gamepadRightStickSensitivity}%",
-                        range = 50f..200f,
-                        steps = 149,
-                        onValueChange = { onDraftChange(draft.copy(gamepadRightStickSensitivity = it.roundToInt())) },
-                        helpText = stringResource(R.string.settings_help_gamepad_right_stick_sensitivity),
-                        onResetToDefault = { onDraftChange(draft.copy(gamepadRightStickSensitivity = defaultProfile.gamepadRightStickSensitivity)) }
-                    )
-                    SliderRow(
-                        title = stringResource(R.string.settings_gamepad_left_stick_negative_deadzone),
-                        value = draft.gamepadLeftStickNegativeDeadzone.toFloat(),
-                        valueLabel = "${draft.gamepadLeftStickNegativeDeadzone}%",
-                        range = 0f..AppPreferences.GAMEPAD_STICK_NEGATIVE_DEADZONE_MAX.toFloat(),
-                        steps = AppPreferences.GAMEPAD_STICK_NEGATIVE_DEADZONE_MAX - 1,
-                        onValueChange = { onDraftChange(draft.copy(gamepadLeftStickNegativeDeadzone = it.roundToInt())) },
-                        helpText = stringResource(R.string.settings_help_gamepad_stick_negative_deadzone),
-                        onResetToDefault = { onDraftChange(draft.copy(gamepadLeftStickNegativeDeadzone = defaultProfile.gamepadLeftStickNegativeDeadzone)) }
-                    )
-                    SliderRow(
-                        title = stringResource(R.string.settings_gamepad_right_stick_negative_deadzone),
-                        value = draft.gamepadRightStickNegativeDeadzone.toFloat(),
-                        valueLabel = "${draft.gamepadRightStickNegativeDeadzone}%",
-                        range = 0f..AppPreferences.GAMEPAD_STICK_NEGATIVE_DEADZONE_MAX.toFloat(),
-                        steps = AppPreferences.GAMEPAD_STICK_NEGATIVE_DEADZONE_MAX - 1,
-                        onValueChange = { onDraftChange(draft.copy(gamepadRightStickNegativeDeadzone = it.roundToInt())) },
-                        helpText = stringResource(R.string.settings_help_gamepad_stick_negative_deadzone),
-                        onResetToDefault = { onDraftChange(draft.copy(gamepadRightStickNegativeDeadzone = defaultProfile.gamepadRightStickNegativeDeadzone)) }
-                    )
-                    SliderRow(
-                        title = stringResource(R.string.settings_gamepad_left_stick_anti_deadzone),
-                        value = draft.gamepadLeftStickAntiDeadzone.toFloat(),
-                        valueLabel = "${draft.gamepadLeftStickAntiDeadzone}%",
-                        range = 0f..AppPreferences.GAMEPAD_STICK_ANTI_DEADZONE_MAX.toFloat(),
-                        steps = AppPreferences.GAMEPAD_STICK_ANTI_DEADZONE_MAX - 1,
-                        onValueChange = { onDraftChange(draft.copy(gamepadLeftStickAntiDeadzone = it.roundToInt())) },
-                        helpText = stringResource(R.string.settings_help_gamepad_stick_anti_deadzone),
-                        onResetToDefault = { onDraftChange(draft.copy(gamepadLeftStickAntiDeadzone = defaultProfile.gamepadLeftStickAntiDeadzone)) }
-                    )
-                    SliderRow(
-                        title = stringResource(R.string.settings_gamepad_right_stick_anti_deadzone),
-                        value = draft.gamepadRightStickAntiDeadzone.toFloat(),
-                        valueLabel = "${draft.gamepadRightStickAntiDeadzone}%",
-                        range = 0f..AppPreferences.GAMEPAD_STICK_ANTI_DEADZONE_MAX.toFloat(),
-                        steps = AppPreferences.GAMEPAD_STICK_ANTI_DEADZONE_MAX - 1,
-                        onValueChange = { onDraftChange(draft.copy(gamepadRightStickAntiDeadzone = it.roundToInt())) },
-                        helpText = stringResource(R.string.settings_help_gamepad_stick_anti_deadzone),
-                        onResetToDefault = { onDraftChange(draft.copy(gamepadRightStickAntiDeadzone = defaultProfile.gamepadRightStickAntiDeadzone)) }
-                    )
-                    SliderRow(
-                        title = stringResource(R.string.settings_gamepad_left_stick_curve),
-                        value = draft.gamepadLeftStickCurve.toFloat(),
-                        valueLabel = "${draft.gamepadLeftStickCurve}%",
-                        range = AppPreferences.GAMEPAD_STICK_CURVE_MIN.toFloat()..AppPreferences.GAMEPAD_STICK_CURVE_MAX.toFloat(),
-                        steps = AppPreferences.GAMEPAD_STICK_CURVE_MAX - AppPreferences.GAMEPAD_STICK_CURVE_MIN - 1,
-                        onValueChange = { onDraftChange(draft.copy(gamepadLeftStickCurve = it.roundToInt())) },
-                        helpText = stringResource(R.string.settings_help_gamepad_stick_curve),
-                        onResetToDefault = { onDraftChange(draft.copy(gamepadLeftStickCurve = defaultProfile.gamepadLeftStickCurve)) }
-                    )
-                    SliderRow(
-                        title = stringResource(R.string.settings_gamepad_right_stick_curve),
-                        value = draft.gamepadRightStickCurve.toFloat(),
-                        valueLabel = "${draft.gamepadRightStickCurve}%",
-                        range = AppPreferences.GAMEPAD_STICK_CURVE_MIN.toFloat()..AppPreferences.GAMEPAD_STICK_CURVE_MAX.toFloat(),
-                        steps = AppPreferences.GAMEPAD_STICK_CURVE_MAX - AppPreferences.GAMEPAD_STICK_CURVE_MIN - 1,
-                        onValueChange = { onDraftChange(draft.copy(gamepadRightStickCurve = it.roundToInt())) },
-                        helpText = stringResource(R.string.settings_help_gamepad_stick_curve),
-                        onResetToDefault = { onDraftChange(draft.copy(gamepadRightStickCurve = defaultProfile.gamepadRightStickCurve)) }
-                    )
-                }
-                PerGameInputRemapItem(gameKey = draft.gameKey)
-                PerGameControlFeelItem(gameKey = draft.gameKey)
-
-                PerGameGamepadMappingSection(
-                    bindingsByPad = draft.gamepadBindingsByPad,
-                    onBindingsChange = { bindings ->
-                        onDraftChange(draft.copy(gamepadBindingsByPad = bindings))
-                    }
-                )
-
-                PerGameKeyboardMouseSettingsSection(
-                    override = draft.keyboardMouse,
-                    globalSettings = globalKeyboardMouseSettings,
-                    onOverrideChange = { keyboardMouse ->
-                        onDraftChange(draft.copy(keyboardMouse = keyboardMouse))
-                    }
-                )
-
-                EditorSection(title = stringResource(R.string.settings_core_input)) {
-                    SelectionRow(
-                        title = stringResource(R.string.settings_multitap_mode),
-                        helpText = stringResource(R.string.help_app_multitap),
-                        options = listOf(
-                            0 to stringResource(R.string.settings_multitap_off),
-                            1 to stringResource(R.string.settings_multitap_port1),
-                            2 to stringResource(R.string.settings_multitap_port2),
-                            3 to stringResource(R.string.settings_multitap_both)
-                        ),
-                        selectedValue = draft.multitapMode,
-                        onSelected = { onDraftChange(draft.copy(multitapMode = it)) },
-                        onResetToDefault = { onDraftChange(draft.copy(multitapMode = defaultProfile.multitapMode)) }
-                    )
-                    CoreOptionManagerRows(
-                        options = EcrCoreOptions.controlsOptions(),
-                        draft = draft,
-                        onDraftChange = onDraftChange
-                    )
-                }
-            }
-            GameSettingsManagerTab.MemoryCards -> {
-                val context = LocalContext.current
-                val memoryCardRepository = remember(context) {
-                    MemoryCardRepository(context, AppPreferences(context))
-                }
-                var memoryCards by remember { mutableStateOf(emptyList<MemoryCardInfo>()) }
-                var isCreatingCard by remember { mutableStateOf(false) }
-                val scope = rememberCoroutineScope()
-                val createCardLabel = stringResource(R.string.per_game_memory_card_create)
-                val createCardFailedMessage = stringResource(R.string.memory_card_create_failed)
-                LaunchedEffect(memoryCardRepository, draft.gameKey) {
-                    memoryCards = withContext(Dispatchers.IO) { memoryCardRepository.listCards() }
-                }
-                val canCreateOwnCard = remember(draft.dedicatedMemoryCards, memoryCards) {
-                    canCreateDedicatedCard(draft.dedicatedMemoryCards, memoryCards)
-                }
-
-                fun createDedicatedCard(assign: (String) -> Unit) {
-                    if (isCreatingCard) return
-                    scope.launch {
-                        isCreatingCard = true
-                        val created = withContext(Dispatchers.IO) {
-                            memoryCardRepository.ensureGameCard(
-                                perGameCardBaseName(draft.gameSerial, draft.gameTitle)
-                            )
-                        }
-                        if (created != null) {
-                            memoryCards = withContext(Dispatchers.IO) { memoryCardRepository.listCards() }
-                            assign(created)
-                        } else {
-                            Toast.makeText(context, createCardFailedMessage, Toast.LENGTH_SHORT).show()
-                        }
-                        isCreatingCard = false
-                    }
-                }
-
-                EditorSection(title = stringResource(R.string.per_game_memory_cards_title)) {
-                    Text(
-                        text = stringResource(R.string.per_game_memory_cards_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    MemoryCardSlotSelectionRow(
-                        title = stringResource(R.string.memory_card_slot_1),
-                        cards = memoryCards,
-                        selectedCardName = draft.memoryCardSlot1,
-                        excludedCardName = draft.memoryCardSlot2,
-                        hiddenCardNames = foreignDedicatedCardNames,
-                        createCardLabel = createCardLabel,
-                        showCreateCardOption = canCreateOwnCard,
-                        helpText = stringResource(R.string.settings_help_per_game_memory_cards),
-                        onCreateDedicatedCard = {
-                            createDedicatedCard { name ->
-                                if (name.equals(draft.memoryCardSlot2, ignoreCase = true)) {
-                                    return@createDedicatedCard
-                                }
-                                onDraftChange(
-                                    draft.copy(
-                                        memoryCardSlot1 = name,
-                                        dedicatedMemoryCards = (draft.dedicatedMemoryCards + name)
-                                            .distinctBy { it.lowercase() }
-                                    )
-                                )
-                            }
-                        },
-                        onSelected = { onDraftChange(draft.copy(memoryCardSlot1 = it)) }
-                    )
-                    MemoryCardSlotSelectionRow(
-                        title = stringResource(R.string.memory_card_slot_2),
-                        cards = memoryCards,
-                        selectedCardName = draft.memoryCardSlot2,
-                        excludedCardName = draft.memoryCardSlot1,
-                        hiddenCardNames = foreignDedicatedCardNames,
-                        createCardLabel = createCardLabel,
-                        showCreateCardOption = canCreateOwnCard,
-                        helpText = stringResource(R.string.settings_help_per_game_memory_cards),
-                        onCreateDedicatedCard = {
-                            createDedicatedCard { name ->
-                                if (name.equals(draft.memoryCardSlot1, ignoreCase = true)) {
-                                    return@createDedicatedCard
-                                }
-                                onDraftChange(
-                                    draft.copy(
-                                        memoryCardSlot2 = name,
-                                        dedicatedMemoryCards = (draft.dedicatedMemoryCards + name)
-                                            .distinctBy { it.lowercase() }
-                                    )
-                                )
-                            }
-                        },
-                        onSelected = { onDraftChange(draft.copy(memoryCardSlot2 = it)) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MemoryCardSlotSelectionRow(
-    title: String,
-    cards: List<MemoryCardInfo>,
-    selectedCardName: String?,
-    excludedCardName: String?,
-    hiddenCardNames: Set<String>,
-    createCardLabel: String,
-    showCreateCardOption: Boolean,
-    helpText: String? = null,
-    onCreateDedicatedCard: () -> Unit,
-    onSelected: (String?) -> Unit
-) {
-    val useGlobalLabel = stringResource(R.string.settings_use_global)
-    val noneLabel = stringResource(R.string.memory_card_slot_empty)
-    val options = remember(
-        cards,
-        excludedCardName,
-        hiddenCardNames,
-        selectedCardName,
-        showCreateCardOption,
-        useGlobalLabel,
-        noneLabel,
-        createCardLabel
-    ) {
-        buildList {
-            add(MEMORY_CARD_OPTION_GLOBAL to useGlobalLabel)
-            add(MEMORY_CARD_OPTION_NONE to noneLabel)
-            cards.forEachIndexed { index, card ->
-                val isHidden = card.name.lowercase() in hiddenCardNames
-                val isSelected = card.name.equals(selectedCardName, ignoreCase = true)
-                if (!card.name.equals(excludedCardName, ignoreCase = true) && (!isHidden || isSelected)) {
-                    add(index + 1 to card.name)
-                }
-            }
-            if (showCreateCardOption) {
-                add(MEMORY_CARD_OPTION_CREATE to createCardLabel)
-            }
-        }
-    }
-    SelectionRow(
-        title = title,
-        options = options,
-        selectedValue = memoryCardOptionFor(selectedCardName, cards),
-        helpText = helpText,
-        onSelected = { value ->
-            if (value == MEMORY_CARD_OPTION_CREATE) {
-                onCreateDedicatedCard()
-            } else {
-                onSelected(memoryCardSelectionForOption(value, cards))
-            }
-        },
-        onResetToDefault = { onSelected(null) },
-        alwaysScroll = true
-    )
-}
-
-private enum class PerGameInterfaceGroup { Overlay, StatusOverlay, Session }
-
-/** Rows for the game's interface overrides; each edits the effective draft, which is saved sparsely. */
-@Composable
-private fun PerGameInterfaceSettingsRows(
-    group: PerGameInterfaceGroup,
-    draft: PerGameSettings,
-    defaultProfile: PerGameSettings,
-    onDraftChange: (PerGameSettings) -> Unit
-) {
-    val base = defaultProfile.interfaceSettings ?: PerGameInterfaceSettings()
-    val current = draft.interfaceSettings ?: base
-    fun update(settings: PerGameInterfaceSettings) = onDraftChange(draft.copy(interfaceSettings = settings.sanitized()))
-    when (group) {
-        PerGameInterfaceGroup.Overlay -> {
-            ToggleRow(
-                title = stringResource(R.string.emulation_show_controls),
-                helpText = stringResource(R.string.help_app_show_controls),
-                checked = current.overlayShow,
-                onCheckedChange = { update(current.copy(overlayShow = it)) },
-                onResetToDefault = { update(current.copy(overlayShow = base.overlayShow)) }
-            )
-            ToggleRow(
-                title = stringResource(R.string.settings_gamepad_hide_overlay),
-                checked = current.hideOverlayOnGamepad,
-                onCheckedChange = { update(current.copy(hideOverlayOnGamepad = it)) },
-                helpText = stringResource(R.string.settings_help_hide_overlay_on_gamepad),
-                onResetToDefault = { update(current.copy(hideOverlayOnGamepad = base.hideOverlayOnGamepad)) }
-            )
-            SliderRow(
-                title = stringResource(R.string.settings_overlay_scale),
-                value = current.overlayScale.toFloat(),
-                valueLabel = "${current.overlayScale}%",
-                range = PerGameInterfaceSettings.OVERLAY_SCALE_MIN.toFloat()..PerGameInterfaceSettings.OVERLAY_SCALE_MAX.toFloat(),
-                steps = PerGameInterfaceSettings.OVERLAY_SCALE_MAX - PerGameInterfaceSettings.OVERLAY_SCALE_MIN - 1,
-                onValueChange = { update(current.copy(overlayScale = it.roundToInt())) },
-                valueLabelForValue = { "${it.roundToInt()}%" },
-                helpText = stringResource(R.string.settings_help_overlay_scale),
-                onResetToDefault = { update(current.copy(overlayScale = base.overlayScale)) }
-            )
-            SliderRow(
-                title = stringResource(R.string.settings_overlay_opacity),
-                value = current.overlayOpacity.toFloat(),
-                valueLabel = "${current.overlayOpacity}%",
-                range = AppPreferences.OVERLAY_OPACITY_MIN.toFloat()..AppPreferences.OVERLAY_OPACITY_MAX.toFloat(),
-                steps = AppPreferences.OVERLAY_OPACITY_MAX - AppPreferences.OVERLAY_OPACITY_MIN - 1,
-                onValueChange = { update(current.copy(overlayOpacity = it.roundToInt())) },
-                valueLabelForValue = { "${it.roundToInt()}%" },
-                helpText = stringResource(R.string.settings_help_overlay_opacity),
-                onResetToDefault = { update(current.copy(overlayOpacity = base.overlayOpacity)) }
-            )
-            SliderRow(
-                title = stringResource(R.string.settings_left_stick_sensitivity),
-                value = current.leftStickSensitivity.toFloat(),
-                valueLabel = "${current.leftStickSensitivity}%",
-                range = PerGameInterfaceSettings.STICK_SENSITIVITY_MIN.toFloat()..PerGameInterfaceSettings.STICK_SENSITIVITY_MAX.toFloat(),
-                steps = PerGameInterfaceSettings.STICK_SENSITIVITY_MAX - PerGameInterfaceSettings.STICK_SENSITIVITY_MIN - 1,
-                onValueChange = { update(current.copy(leftStickSensitivity = it.roundToInt())) },
-                valueLabelForValue = { "${it.roundToInt()}%" },
-                helpText = stringResource(R.string.settings_help_left_stick_sensitivity),
-                onResetToDefault = { update(current.copy(leftStickSensitivity = base.leftStickSensitivity)) }
-            )
-            SliderRow(
-                title = stringResource(R.string.settings_right_stick_sensitivity),
-                value = current.rightStickSensitivity.toFloat(),
-                valueLabel = "${current.rightStickSensitivity}%",
-                range = PerGameInterfaceSettings.STICK_SENSITIVITY_MIN.toFloat()..PerGameInterfaceSettings.STICK_SENSITIVITY_MAX.toFloat(),
-                steps = PerGameInterfaceSettings.STICK_SENSITIVITY_MAX - PerGameInterfaceSettings.STICK_SENSITIVITY_MIN - 1,
-                onValueChange = { update(current.copy(rightStickSensitivity = it.roundToInt())) },
-                valueLabelForValue = { "${it.roundToInt()}%" },
-                helpText = stringResource(R.string.settings_help_right_stick_sensitivity),
-                onResetToDefault = { update(current.copy(rightStickSensitivity = base.rightStickSensitivity)) }
-            )
-            ToggleRow(
-                title = stringResource(R.string.settings_invert_left_stick),
-                checked = current.invertLeftStick,
-                onCheckedChange = { update(current.copy(invertLeftStick = it)) },
-                helpText = stringResource(R.string.settings_help_invert_left_stick),
-                onResetToDefault = { update(current.copy(invertLeftStick = base.invertLeftStick)) }
-            )
-            ToggleRow(
-                title = stringResource(R.string.settings_invert_left_stick_horizontal),
-                checked = current.invertLeftStickHorizontal,
-                onCheckedChange = { update(current.copy(invertLeftStickHorizontal = it)) },
-                helpText = stringResource(R.string.settings_help_invert_left_stick_horizontal),
-                onResetToDefault = { update(current.copy(invertLeftStickHorizontal = base.invertLeftStickHorizontal)) }
-            )
-            ToggleRow(
-                title = stringResource(R.string.settings_invert_right_stick),
-                checked = current.invertRightStick,
-                onCheckedChange = { update(current.copy(invertRightStick = it)) },
-                helpText = stringResource(R.string.settings_help_invert_right_stick),
-                onResetToDefault = { update(current.copy(invertRightStick = base.invertRightStick)) }
-            )
-            ToggleRow(
-                title = stringResource(R.string.settings_invert_right_stick_horizontal),
-                checked = current.invertRightStickHorizontal,
-                onCheckedChange = { update(current.copy(invertRightStickHorizontal = it)) },
-                helpText = stringResource(R.string.settings_help_invert_right_stick_horizontal),
-                onResetToDefault = { update(current.copy(invertRightStickHorizontal = base.invertRightStickHorizontal)) }
-            )
-        }
-        PerGameInterfaceGroup.StatusOverlay -> {
-            SelectionRow(
-                title = stringResource(R.string.settings_fps_overlay_position),
-                helpText = stringResource(R.string.settings_help_fps_overlay_position),
-                options = listOf(
-                    AppPreferences.FPS_OVERLAY_CORNER_TOP_LEFT to stringResource(R.string.settings_fps_overlay_corner_top_left),
-                    AppPreferences.FPS_OVERLAY_CORNER_TOP_RIGHT to stringResource(R.string.settings_fps_overlay_corner_top_right),
-                    AppPreferences.FPS_OVERLAY_CORNER_BOTTOM_LEFT to stringResource(R.string.settings_fps_overlay_corner_bottom_left),
-                    AppPreferences.FPS_OVERLAY_CORNER_BOTTOM_RIGHT to stringResource(R.string.settings_fps_overlay_corner_bottom_right)
-                ),
-                selectedValue = current.fpsOverlayCorner,
-                onSelected = { update(current.copy(fpsOverlayCorner = it)) },
-                onResetToDefault = { update(current.copy(fpsOverlayCorner = base.fpsOverlayCorner)) }
-            )
-            SliderRow(
-                title = stringResource(R.string.settings_fps_overlay_scale),
-                value = current.fpsOverlayScale.toFloat(),
-                valueLabel = "${current.fpsOverlayScale}%",
-                range = AppPreferences.MIN_FPS_OVERLAY_SCALE.toFloat()..AppPreferences.MAX_FPS_OVERLAY_SCALE.toFloat(),
-                steps = AppPreferences.MAX_FPS_OVERLAY_SCALE - AppPreferences.MIN_FPS_OVERLAY_SCALE - 1,
-                onValueChange = { update(current.copy(fpsOverlayScale = it.roundToInt())) },
-                valueLabelForValue = { "${it.roundToInt()}%" },
-                helpText = stringResource(R.string.settings_help_fps_overlay_scale),
-                onResetToDefault = { update(current.copy(fpsOverlayScale = base.fpsOverlayScale)) }
-            )
-            BitmaskSelectionRow(
-                title = stringResource(R.string.settings_fps_overlay_metrics),
-                options = fpsOverlayMetricOptions(),
-                selectedMask = current.fpsOverlayMetrics,
-                onToggle = { metric -> update(current.copy(fpsOverlayMetrics = current.fpsOverlayMetrics xor metric)) },
-                helpText = stringResource(R.string.settings_help_fps_overlay_metrics),
-                onResetToDefault = { update(current.copy(fpsOverlayMetrics = base.fpsOverlayMetrics)) }
-            )
-        }
-        PerGameInterfaceGroup.Session -> {
-            ToggleRow(
-                title = stringResource(R.string.settings_keep_screen_on),
-                checked = current.keepScreenOn,
-                onCheckedChange = { update(current.copy(keepScreenOn = it)) },
-                helpText = stringResource(R.string.settings_help_keep_screen_on),
-                onResetToDefault = { update(current.copy(keepScreenOn = base.keepScreenOn)) }
-            )
-            ToggleRow(
-                title = stringResource(R.string.emulation_auto_save_title),
-                checked = current.autoSaveEnabled,
-                onCheckedChange = { update(current.copy(autoSaveEnabled = it)) },
-                helpText = stringResource(R.string.emulation_help_auto_save),
-                onResetToDefault = { update(current.copy(autoSaveEnabled = base.autoSaveEnabled)) }
-            )
-            if (current.autoSaveEnabled) {
-                val minutesSuffix = stringResource(R.string.emulation_auto_save_interval_suffix)
-                SliderRow(
-                    title = stringResource(R.string.emulation_auto_save_interval_label),
-                    value = current.autoSaveIntervalMinutes.toFloat(),
-                    valueLabel = "${current.autoSaveIntervalMinutes} $minutesSuffix",
-                    range = PerGameInterfaceSettings.AUTO_SAVE_INTERVAL_MIN.toFloat()..PerGameInterfaceSettings.AUTO_SAVE_INTERVAL_MAX.toFloat(),
-                    steps = PerGameInterfaceSettings.AUTO_SAVE_INTERVAL_MAX - PerGameInterfaceSettings.AUTO_SAVE_INTERVAL_MIN - 1,
-                    onValueChange = { update(current.copy(autoSaveIntervalMinutes = it.roundToInt())) },
-                    valueLabelForValue = { "${it.roundToInt()} $minutesSuffix" },
-                    helpText = stringResource(R.string.emulation_help_auto_save_interval),
-                    onResetToDefault = { update(current.copy(autoSaveIntervalMinutes = base.autoSaveIntervalMinutes)) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun EditorSection(
-    title: String,
-    content: @Composable () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = neonShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
-            border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(GameSettingsSectionContentPadding),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                content()
-            }
-        }
-    }
-}
-
-@Composable
-private fun CoreOptionManagerRows(
-    options: List<EcrCoreOptions.Option>,
-    draft: PerGameSettings,
-    onDraftChange: (PerGameSettings) -> Unit
-) {
-    options.forEach { option ->
-        val values = option.choices.map { it.value }
-        val current = draft.coreOptions[option.key]
-            ?: EcrOptions.value(option.key)
-            ?: option.defaultValue
-        val index = values.indexOf(current).let { if (it >= 0) it else 0 }
-        val titleRes = EcrCoreOptionStrings.optionLabelRes[option.key]
-        val title = if (titleRes != null) stringResource(titleRes) else option.label
-        val descRes = EcrCoreOptionStrings.optionDescriptionRes[option.key]
-        val help = if (descRes != null) {
-            stringResource(descRes)
-        } else {
-            option.description.takeIf { it.isNotBlank() }
-        }
-        if (option.isBooleanToggle) {
-            ToggleRow(
-                title = title,
-                checked = current.equals("true", ignoreCase = true),
-                onCheckedChange = { enabled ->
-                    onDraftChange(draft.copy(coreOptions = draft.coreOptions + (option.key to enabled.toString())))
-                },
-                helpText = help,
-                onResetToDefault = {
-                    onDraftChange(draft.copy(coreOptions = draft.coreOptions - option.key))
-                }
-            )
-        } else {
-            SelectionRow(
-                title = title,
-                options = option.choices.mapIndexed { choiceIndex, choice ->
-                    val choiceRes = EcrCoreOptionStrings.choiceLabelRes[choice.label]
-                    choiceIndex to (if (choiceRes != null) stringResource(choiceRes) else choice.label)
-                },
-                selectedValue = index,
-                onSelected = { selected ->
-                    values.getOrNull(selected)?.let { value ->
-                        onDraftChange(draft.copy(coreOptions = draft.coreOptions + (option.key to value)))
-                    }
-                },
-                helpText = help,
-                onResetToDefault = {
-                    onDraftChange(draft.copy(coreOptions = draft.coreOptions - option.key))
-                },
-                alwaysScroll = true
-            )
-        }
-    }
-}
-
-@Composable
-private fun SelectionRow(
-    title: String,
-    options: List<Pair<Int, String>>,
-    selectedValue: Int,
-    onSelected: (Int) -> Unit,
-    helpText: String? = null,
-    onResetToDefault: (() -> Unit)? = null,
-    alwaysScroll: Boolean = false
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val context = LocalContext.current
-    val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = {},
-                onLongClick = onResetToDefault?.let {
-                    {
-                        it()
-                        Toast.makeText(context, resetToast, Toast.LENGTH_SHORT).show()
-                    }
-                }
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TitleWithHelp(
-                text = title,
-                helpText = helpText,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        if (alwaysScroll || options.size > 3) {
-            FadingLazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .sectionContentFullBleed(GameSettingsSectionContentPadding)
-                    .tvFocusGroup(),
-                contentPadding = PaddingValues(horizontal = GameSettingsSectionContentPadding),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(options, key = { it.first }) { (value, label) ->
-                    val optionInteractionSource = remember { MutableInteractionSource() }
-                    FilterChip(
-                        modifier = Modifier.tvGamepadFocusableCard(
-                            shape = neonShape(16.dp),
-                            interactionSource = optionInteractionSource,
-                            addFocusTarget = false
-                        ),
-                        shape = neonChipShape(),
-                        selected = selectedValue == value,
-                        onClick = { onSelected(value) },
-                        interactionSource = optionInteractionSource,
-                        colors = premiumFilterChipColors(),
-                        label = { Text(label) }
-                    )
-                }
-            }
-        } else {
-            FlowRow(
-                modifier = Modifier.tvFocusGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                options.forEach { (value, label) ->
-                    val optionInteractionSource = remember { MutableInteractionSource() }
-                    FilterChip(
-                        modifier = Modifier.tvGamepadFocusableCard(
-                            shape = neonShape(16.dp),
-                            interactionSource = optionInteractionSource,
-                            addFocusTarget = false
-                        ),
-                        shape = neonChipShape(),
-                        selected = selectedValue == value,
-                        onClick = { onSelected(value) },
-                        interactionSource = optionInteractionSource,
-                        colors = premiumFilterChipColors(),
-                        label = { Text(label) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** [SelectionRow] for bit flags: every chip toggles its own bit. */
-@Composable
-private fun BitmaskSelectionRow(
-    title: String,
-    options: List<Pair<Int, String>>,
-    selectedMask: Int,
-    onToggle: (Int) -> Unit,
-    helpText: String? = null,
-    onResetToDefault: (() -> Unit)? = null
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val context = LocalContext.current
-    val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = {},
-                onLongClick = onResetToDefault?.let {
-                    {
-                        it()
-                        Toast.makeText(context, resetToast, Toast.LENGTH_SHORT).show()
-                    }
-                }
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TitleWithHelp(
-                text = title,
-                helpText = helpText,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        FadingLazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .sectionContentFullBleed(GameSettingsSectionContentPadding)
-                .tvFocusGroup(),
-            contentPadding = PaddingValues(horizontal = GameSettingsSectionContentPadding),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(options, key = { it.first }) { (value, label) ->
-                val optionInteractionSource = remember { MutableInteractionSource() }
-                FilterChip(
-                    modifier = Modifier.tvGamepadFocusableCard(
-                        shape = neonShape(16.dp),
-                        interactionSource = optionInteractionSource,
-                        addFocusTarget = false
-                    ),
-                    shape = neonChipShape(),
-                    selected = selectedMask and value != 0,
-                    onClick = { onToggle(value) },
-                    interactionSource = optionInteractionSource,
-                    colors = premiumFilterChipColors(),
-                    label = { Text(label) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ToggleRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    helpText: String? = null,
-    onResetToDefault: (() -> Unit)? = null
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val context = LocalContext.current
-    val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    val shape = neonShape(14.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = { onCheckedChange(!checked) },
-                onLongClick = onResetToDefault?.let {
-                    {
-                        it()
-                        Toast.makeText(context, resetToast, Toast.LENGTH_SHORT).show()
-                    }
-                }
-            )
-            .gamepadFocusableCard(
-                shape = shape,
-                interactionSource = interactionSource,
-                addFocusTarget = false
-            )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TitleWithHelp(
-                text = title,
-                helpText = helpText,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = null
-        )
-    }
-}
-
-@Composable
-private fun SliderRow(
-    title: String,
-    value: Float,
-    valueLabel: String,
-    range: ClosedFloatingPointRange<Float>,
-    steps: Int,
-    onValueChange: (Float) -> Unit,
-    valueLabelForValue: ((Float) -> String)? = null,
-    helpText: String? = null,
-    onResetToDefault: (() -> Unit)? = null
-) {
-    var sliderValue by remember { mutableFloatStateOf(value) }
-    val interactionSource = remember { MutableInteractionSource() }
-    val context = LocalContext.current
-    val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-
-    LaunchedEffect(value) {
-        sliderValue = value
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .combinedClickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = {},
-                    onLongClick = onResetToDefault?.let {
-                        {
-                            it()
-                            Toast.makeText(context, resetToast, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TitleWithHelp(
-                    text = title,
-                    helpText = helpText,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            Text(
-                text = valueLabelForValue?.invoke(sliderValue) ?: valueLabel,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-        SyncedSlider(
-            value = sliderValue,
-            onValueChange = {
-                sliderValue = it
-                onValueChange(it)
-            },
-            valueRange = range,
-            steps = steps
-        )
-    }
-}
-
-@Composable
-@Suppress("unused")
-private fun ManagerActionButton(
-    modifier: Modifier = Modifier,
-    icon: ImageVector,
-    title: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier,
-        shape = neonShape(16.dp),
-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-        ),
-        onClick = onClick
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
-}
-
-@Composable
-private fun PerGameGamepadMappingSection(
-    bindingsByPad: Map<Int, Map<String, Int>>,
-    onBindingsChange: (Map<Int, Map<String, Int>>) -> Unit
-) {
-    val context = LocalContext.current
-    val preferences = remember(context) { AppPreferences(context) }
-    val globalBindingsByPad by preferences.gamepadBindingsByPad.collectAsState(initial = emptyMap())
-    var showMappingDialog by remember { mutableStateOf(false) }
-
-    EditorSection(title = stringResource(R.string.settings_gamepad_mapping_title)) {
-        Text(
-            text = stringResource(R.string.settings_gamepad_mapping_game_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        ManagerActionButton(
-            icon = Icons.Rounded.Gamepad,
-            title = stringResource(R.string.settings_gamepad_mapping_configure),
-            onClick = { showMappingDialog = true }
-        )
-        if (bindingsByPad.isNotEmpty()) {
-            ManagerActionButton(
-                icon = Icons.Rounded.Restore,
-                title = stringResource(R.string.settings_gamepad_mapping_use_global),
-                onClick = { onBindingsChange(emptyMap()) }
-            )
-        }
-    }
-
-    if (showMappingDialog) {
-        PerGameGamepadMappingDialog(
-            globalBindingsByPad = globalBindingsByPad,
-            bindingsByPad = bindingsByPad,
-            onBindingsChange = onBindingsChange,
-            onDismiss = { showMappingDialog = false }
-        )
-    }
-}
-
-@Composable
-private fun PerGameGamepadMappingDialog(
-    globalBindingsByPad: Map<Int, Map<String, Int>>,
-    bindingsByPad: Map<Int, Map<String, Int>>,
-    onBindingsChange: (Map<Int, Map<String, Int>>) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val gamepadActions = remember { GamepadManager.mappableButtonActions() }
-    var selectedPadIndex by remember { mutableIntStateOf(0) }
-    var pendingActionId by remember { mutableStateOf<String?>(null) }
-
-    DisposableEffect(pendingActionId) {
-        val actionId = pendingActionId
-        if (actionId != null) {
-            GamepadManager.startBindingCapture(selectedPadIndex) { keyCode ->
-                val padBindings = GamepadBindingRules.assign(
-                    bindingsByPad[selectedPadIndex].orEmpty(),
-                    actionId,
-                    keyCode
-                )
-                onBindingsChange(bindingsByPad + (selectedPadIndex to padBindings))
-                pendingActionId = null
-            }
-        } else {
-            GamepadManager.cancelBindingCapture()
-        }
-        onDispose { GamepadManager.cancelBindingCapture() }
-    }
-
-    val effectiveBindings = remember(globalBindingsByPad, bindingsByPad) {
-        GamepadBindingRules.merge(globalBindingsByPad, bindingsByPad)
-    }
-    val overrides = bindingsByPad[selectedPadIndex].orEmpty()
-    val selectedBindings = effectiveBindings[selectedPadIndex].orEmpty()
-    val connectedControllerName = GamepadManager.connectedControllerName(selectedPadIndex)
-
-    SettingsStyledDialog(
-        title = stringResource(R.string.settings_gamepad_mapping_title),
-        eyebrow = stringResource(R.string.app_name),
-        icon = Icons.Rounded.Gamepad,
-        onDismissRequest = { if (pendingActionId == null) onDismiss() },
-        edgeToEdgeContent = true
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf(0, 1).forEach { padIndex ->
-                FilterChip(
-                    shape = neonChipShape(),
-                    selected = selectedPadIndex == padIndex,
-                    onClick = {
-                        if (pendingActionId == null) selectedPadIndex = padIndex
-                    },
-                    colors = premiumFilterChipColors(),
-                    label = { Text(gamepadPlayerLabel(padIndex)) }
-                )
-            }
-        }
-        Text(
-            text = connectedControllerName?.let {
-                stringResource(
-                    R.string.settings_gamepad_mapping_player_connected,
-                    gamepadPlayerLabel(selectedPadIndex),
-                    it
-                )
-            } ?: stringResource(
-                R.string.settings_gamepad_mapping_player_disconnected,
-                gamepadPlayerLabel(selectedPadIndex)
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        pendingActionId?.let { actionId ->
-            Text(
-                text = stringResource(
-                    R.string.settings_gamepad_mapping_listening_desc,
-                    gamepadActionLabel(actionId)
-                ),
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            gamepadActions.forEach { action ->
-                val assignedKeyCode = GamepadManager.resolveBindingForAction(
-                    actionId = action.id,
-                    customBindings = selectedBindings
-                )
-                val isOverride = overrides.containsKey(action.id)
-                ManagerGamepadBindingRow(
-                    title = gamepadActionLabel(action.id),
-                    value = assignedKeyCode?.let(GamepadManager::keyCodeLabel)
-                        ?: stringResource(R.string.settings_not_set),
-                    autoLabel = if (isOverride || action.defaultKeyCodes.isEmpty()) {
-                        null
-                    } else {
-                        stringResource(R.string.settings_gamepad_mapping_auto_format)
-                    },
-                    highlight = pendingActionId == action.id,
-                    onBindClick = { pendingActionId = action.id },
-                    onClearClick = if (isOverride) {
-                        {
-                            val updatedPad = overrides - action.id
-                            val updated = if (updatedPad.isEmpty()) {
-                                bindingsByPad - selectedPadIndex
-                            } else {
-                                bindingsByPad + (selectedPadIndex to updatedPad)
-                            }
-                            onBindingsChange(updated)
-                        }
-                    } else {
-                        null
-                    }
-                )
-            }
-        }
-        ManagerGamepadBindingRow(
-            title = stringResource(R.string.settings_gamepad_mapping_use_global),
-            value = stringResource(R.string.settings_gamepad_mapping_use_global_desc),
-            autoLabel = null,
-            icon = Icons.Rounded.Restore,
-            valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            onBindClick = { onBindingsChange(emptyMap()) },
-            onClearClick = null
-        )
-        Button(
-            onClick = onDismiss,
-            enabled = pendingActionId == null,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            shape = neonShape(18.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.close),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(vertical = 6.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun ManagerGamepadBindingRow(
-    title: String,
-    value: String,
-    autoLabel: String?,
-    highlight: Boolean = false,
-    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.Gamepad,
-    valueColor: androidx.compose.ui.graphics.Color? = null,
-    onBindClick: () -> Unit,
-    onClearClick: (() -> Unit)?
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = com.sbro.emucorer.ui.common.LocalSettingItemInset.current),
-        shape = neonShape(16.dp),
-        color = if (highlight) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
-        },
-        border = if (highlight) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
-        } else {
-            null
-        },
-        onClick = onBindClick
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(neonShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = value,
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = valueColor ?: MaterialTheme.colorScheme.primary
-                    )
-                    autoLabel?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-            onClearClick?.let { clear ->
-                TextButton(onClick = clear) {
-                    Text(stringResource(R.string.settings_gamepad_mapping_clear))
-                }
-            }
-        }
-    }
-}
-
-private fun Modifier.gameManagerFullBleed(): Modifier {
-    return layout { measurable, constraints ->
-        val sidePadding = ScreenHorizontalPadding.roundToPx()
-        val expandedConstraints = constraints.copy(
-            minWidth = (constraints.minWidth + sidePadding * 2).coerceAtLeast(0),
-            maxWidth = (constraints.maxWidth + sidePadding * 2).coerceAtLeast(0)
-        )
-        val placeable = measurable.measure(expandedConstraints)
-        layout(constraints.maxWidth, placeable.height) {
-            placeable.placeRelative(-sidePadding, 0)
-        }
-    }
-}
-
-private fun Modifier.sectionContentFullBleed(horizontalPadding: Dp): Modifier {
-    return layout { measurable, constraints ->
-        val sidePadding = horizontalPadding.roundToPx()
-        val expandedConstraints = constraints.copy(
-            minWidth = (constraints.minWidth + sidePadding * 2).coerceAtLeast(0),
-            maxWidth = (constraints.maxWidth + sidePadding * 2).coerceAtLeast(0)
-        )
-        val placeable = measurable.measure(expandedConstraints)
-        layout(constraints.maxWidth, placeable.height) {
-            placeable.placeRelative(-sidePadding, 0)
-        }
-    }
-}
-
-@Composable
-private fun GameSettingsManagerTab.title(): String = when (this) {
-    GameSettingsManagerTab.Core -> stringResource(R.string.settings_graphics_tab)
-    GameSettingsManagerTab.Runtime -> stringResource(R.string.game_settings_manager_tab_system)
-    GameSettingsManagerTab.Audio -> stringResource(R.string.settings_audio_tab)
-    GameSettingsManagerTab.Controls -> stringResource(R.string.settings_controls_tab)
-    GameSettingsManagerTab.MemoryCards -> stringResource(R.string.game_settings_manager_tab_memory_cards)
-}
-
-private fun normalizeManagerRenderer(renderer: Int): Int {
-    return RendererDefaults.normalizeAndroidRenderer(renderer)
-}
-
-private fun SettingsSnapshot.toPerGameSettings(game: GameItem): PerGameSettings {
-    return PerGameSettings(
-        gameKey = game.path,
-        gameTitle = game.title,
-        gameSerial = game.serial,
-        renderer = renderer,
-        upscaleMultiplier = upscaleMultiplier,
-        aspectRatio = aspectRatio,
-        localMultiplayerMode = localMultiplayerMode,
-        displayCrop = displayCrop,
-        showFps = showFps,
-        fpsOverlayMode = fpsOverlayMode,
-        racingMode = racingMode,
-        stickyButtons = stickyButtons,
-        touchscreenRightStick = touchscreenRightStick,
-        touchscreenRightStickSensitivity = touchscreenRightStickSensitivity,
-        touchscreenLeftStick = touchscreenLeftStick,
-        touchscreenLeftStickSensitivity = touchscreenLeftStickSensitivity,
-        touchHaptics = touchHaptics,
-        touchHapticsPreset = touchHapticsPreset,
-        gyroMode = gyroMode,
-        gyroSensitivity = gyroSensitivity,
-        gyroSmoothing = gyroSmoothing,
-        gyroInvertX = gyroInvertX,
-        gyroInvertY = gyroInvertY,
-        gamepadRightStickUpToR2 = gamepadRightStickUpToR2,
-        gamepadRightStickDownToL2 = gamepadRightStickDownToL2,
-        gamepadButtonHaptics = gamepadButtonHaptics,
-        gamepadStickDeadzone = gamepadStickDeadzone,
-        gamepadLeftStickSensitivity = gamepadLeftStickSensitivity,
-        gamepadRightStickSensitivity = gamepadRightStickSensitivity,
-        gamepadLeftStickNegativeDeadzone = gamepadLeftStickNegativeDeadzone,
-        gamepadRightStickNegativeDeadzone = gamepadRightStickNegativeDeadzone,
-        gamepadLeftStickAntiDeadzone = gamepadLeftStickAntiDeadzone,
-        gamepadRightStickAntiDeadzone = gamepadRightStickAntiDeadzone,
-        gamepadLeftStickCurve = gamepadLeftStickCurve,
-        gamepadRightStickCurve = gamepadRightStickCurve,
-        audioVolume = audioVolume,
-        audioMuted = audioMuted,
-        audioOutputLatencyMs = audioOutputLatencyMs,
-        audioMinimalOutputLatency = audioMinimalOutputLatency,
-        autoSaveOnExit = false,
-        autoLoadOnStart = false,
-        enableFastBoot = enableFastBoot,
-        enableCheats = enableCheats,
-        frameSkip = frameSkip,
-        frameLimitEnabled = frameLimitEnabled,
-        targetFps = targetFps,
-        textureFiltering = textureFiltering,
-        enableWidescreenPatches = enableWidescreenPatches,
-        enableIcacheEmulation = enableIcacheEmulation,
-        enableCddaAudio = enableCddaAudio,
-        multitapMode = multitapMode,
-        cdReadAhead = cdReadAhead
-    )
-}
-
-private fun PerGameSettings.resolveAgainst(defaultProfile: PerGameSettings): PerGameSettings {
-    // Interface overrides are always sparse, whatever the profile's own providedKeys say.
-    val effectiveInterface = interfaceSettings
-        ?.resolveAgainst(defaultProfile.interfaceSettings ?: PerGameInterfaceSettings())
-        ?: defaultProfile.interfaceSettings
-    val keys = providedKeys ?: return copy(interfaceSettings = effectiveInterface, providedKeys = null)
-    fun <T> pick(key: String, current: T, fallback: T): T = if (key in keys) current else fallback
-    return defaultProfile.copy(
-        interfaceSettings = effectiveInterface,
-        gameKey = gameKey,
-        gameTitle = gameTitle,
-        gameSerial = gameSerial,
-        memoryCardSlot1 = pick("memoryCardSlot1", memoryCardSlot1, defaultProfile.memoryCardSlot1),
-        memoryCardSlot2 = pick("memoryCardSlot2", memoryCardSlot2, defaultProfile.memoryCardSlot2),
-        dedicatedMemoryCards = pick(
-            "dedicatedMemoryCards",
-            dedicatedMemoryCards,
-            defaultProfile.dedicatedMemoryCards
-        ),
-        renderer = pick("renderer", renderer, defaultProfile.renderer),
-        upscaleMultiplier = pick("upscaleMultiplier", upscaleMultiplier, defaultProfile.upscaleMultiplier),
-        aspectRatio = pick("aspectRatio", aspectRatio, defaultProfile.aspectRatio),
-        localMultiplayerMode = pick(
-            "localMultiplayerMode",
-            localMultiplayerMode,
-            defaultProfile.localMultiplayerMode
-        ),
-        displayCrop = pick("displayCrop", displayCrop, defaultProfile.displayCrop),
-        showFps = pick("showFps", showFps, defaultProfile.showFps),
-        fpsOverlayMode = pick("fpsOverlayMode", fpsOverlayMode, defaultProfile.fpsOverlayMode),
-        racingMode = pick("racingMode", racingMode, defaultProfile.racingMode),
-        stickyButtons = pick("stickyButtons", stickyButtons, defaultProfile.stickyButtons),
-        touchscreenRightStick = pick("touchscreenRightStick", touchscreenRightStick, defaultProfile.touchscreenRightStick),
-        touchscreenRightStickSensitivity = pick(
-            "touchscreenRightStickSensitivity",
-            touchscreenRightStickSensitivity,
-            defaultProfile.touchscreenRightStickSensitivity
-        ),
-        touchscreenLeftStick = pick("touchscreenLeftStick", touchscreenLeftStick, defaultProfile.touchscreenLeftStick),
-        touchscreenLeftStickSensitivity = pick(
-            "touchscreenLeftStickSensitivity",
-            touchscreenLeftStickSensitivity,
-            defaultProfile.touchscreenLeftStickSensitivity
-        ),
-        touchHaptics = pick("touchHaptics", touchHaptics, defaultProfile.touchHaptics),
-        touchHapticsPreset = pick("touchHapticsPreset", touchHapticsPreset, defaultProfile.touchHapticsPreset),
-        gyroMode = pick("gyroMode", gyroMode, defaultProfile.gyroMode),
-        gyroSensitivity = pick("gyroSensitivity", gyroSensitivity, defaultProfile.gyroSensitivity),
-        gyroSmoothing = pick("gyroSmoothing", gyroSmoothing, defaultProfile.gyroSmoothing),
-        gyroInvertX = pick("gyroInvertX", gyroInvertX, defaultProfile.gyroInvertX),
-        gyroInvertY = pick("gyroInvertY", gyroInvertY, defaultProfile.gyroInvertY),
-        gamepadRightStickUpToR2 = pick("gamepadRightStickUpToR2", gamepadRightStickUpToR2, defaultProfile.gamepadRightStickUpToR2),
-        gamepadRightStickDownToL2 = pick("gamepadRightStickDownToL2", gamepadRightStickDownToL2, defaultProfile.gamepadRightStickDownToL2),
-        gamepadButtonHaptics = pick("gamepadButtonHaptics", gamepadButtonHaptics, defaultProfile.gamepadButtonHaptics),
-        gamepadStickDeadzone = pick("gamepadStickDeadzone", gamepadStickDeadzone, defaultProfile.gamepadStickDeadzone),
-        gamepadLeftStickSensitivity = pick("gamepadLeftStickSensitivity", gamepadLeftStickSensitivity, defaultProfile.gamepadLeftStickSensitivity),
-        gamepadRightStickSensitivity = pick("gamepadRightStickSensitivity", gamepadRightStickSensitivity, defaultProfile.gamepadRightStickSensitivity),
-        gamepadLeftStickNegativeDeadzone = pick("gamepadLeftStickNegativeDeadzone", gamepadLeftStickNegativeDeadzone, defaultProfile.gamepadLeftStickNegativeDeadzone),
-        gamepadRightStickNegativeDeadzone = pick("gamepadRightStickNegativeDeadzone", gamepadRightStickNegativeDeadzone, defaultProfile.gamepadRightStickNegativeDeadzone),
-        gamepadLeftStickAntiDeadzone = pick("gamepadLeftStickAntiDeadzone", gamepadLeftStickAntiDeadzone, defaultProfile.gamepadLeftStickAntiDeadzone),
-        gamepadRightStickAntiDeadzone = pick("gamepadRightStickAntiDeadzone", gamepadRightStickAntiDeadzone, defaultProfile.gamepadRightStickAntiDeadzone),
-        gamepadLeftStickCurve = pick("gamepadLeftStickCurve", gamepadLeftStickCurve, defaultProfile.gamepadLeftStickCurve),
-        gamepadRightStickCurve = pick("gamepadRightStickCurve", gamepadRightStickCurve, defaultProfile.gamepadRightStickCurve),
-        keyboardMouse = pick("keyboardMouse", keyboardMouse, defaultProfile.keyboardMouse),
-        autoSaveOnExit = pick("autoSaveOnExit", autoSaveOnExit, defaultProfile.autoSaveOnExit),
-        autoLoadOnStart = pick("autoLoadOnStart", autoLoadOnStart, defaultProfile.autoLoadOnStart),
-        enableFastBoot = pick("enableFastBoot", enableFastBoot, defaultProfile.enableFastBoot),
-        enableCheats = pick("enableCheats", enableCheats, defaultProfile.enableCheats),
-        frameSkip = pick("frameSkip", frameSkip, defaultProfile.frameSkip),
-        frameLimitEnabled = pick("frameLimitEnabled", frameLimitEnabled, defaultProfile.frameLimitEnabled),
-        targetFps = pick("targetFps", targetFps, defaultProfile.targetFps),
-        textureFiltering = pick("textureFiltering", textureFiltering, defaultProfile.textureFiltering),
-        shaderChainOverrideEnabled = shaderChainOverrideEnabled,
-        shaderChainPreset = shaderChainPreset,
-        enableWidescreenPatches = pick("enableWidescreenPatches", enableWidescreenPatches, defaultProfile.enableWidescreenPatches),
-        enableIcacheEmulation = pick("enableIcacheEmulation", enableIcacheEmulation, defaultProfile.enableIcacheEmulation),
-        enableCddaAudio = pick("enableCddaAudio", enableCddaAudio, defaultProfile.enableCddaAudio),
-        multitapMode = pick("multitapMode", multitapMode, defaultProfile.multitapMode),
-        cdReadAhead = pick("cdReadAhead", cdReadAhead, defaultProfile.cdReadAhead),
-        audioVolume = pick("audioVolume", audioVolume, defaultProfile.audioVolume),
-        audioMuted = pick("audioMuted", audioMuted, defaultProfile.audioMuted),
-        audioOutputLatencyMs = pick("audioOutputLatencyMs", audioOutputLatencyMs, defaultProfile.audioOutputLatencyMs),
-        audioMinimalOutputLatency = pick(
-            "audioMinimalOutputLatency",
-            audioMinimalOutputLatency,
-            defaultProfile.audioMinimalOutputLatency
-        ),
-        coreOptions = coreOptions,
-        touchControlVisualStyle = pick("touchControlVisualStyle", touchControlVisualStyle, defaultProfile.touchControlVisualStyle),
-        touchControlPressEffect = pick("touchControlPressEffect", touchControlPressEffect, defaultProfile.touchControlPressEffect),
-        providedKeys = null,
-        updatedAt = updatedAt
-    )
 }
