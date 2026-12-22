@@ -1,8 +1,11 @@
 #include "shader_cache.h"
+#include "../byte_stream.h"
 #include "../file_system.h"
 #include "../log.h"
+#include "builders.h"
 #include "context.h"
 #include "util.h"
+#include "xxhash.h"
 
 #include <cstring>
 #include <optional>
@@ -57,15 +60,6 @@ static bool ValidatePipelineCacheHeader(const VK_PIPELINE_CACHE_HEADER& header)
   return true;
 }
 
-static void FillPipelineCacheHeader(VK_PIPELINE_CACHE_HEADER* header)
-{
-  header->header_length  = sizeof(VK_PIPELINE_CACHE_HEADER);
-  header->header_version = VK_PIPELINE_CACHE_HEADER_VERSION_ONE;
-  header->vendor_id      = g_vulkan_context->GetDeviceProperties().vendorID;
-  header->device_id      = g_vulkan_context->GetDeviceProperties().deviceID;
-  std::memcpy(header->uuid, g_vulkan_context->GetDeviceProperties().pipelineCacheUUID, VK_UUID_SIZE);
-}
-
 ShaderCache::ShaderCache() = default;
 
 ShaderCache::~ShaderCache()
@@ -111,66 +105,27 @@ void ShaderCache::Open(std::string_view base_path, bool debug)
   }
 }
 
-VkPipelineCache ShaderCache::GetPipelineCache(bool set_dirty /*= true*/)
+VkPipeline ShaderCache::CreatePipeline(GraphicsPipelineBuilder& builder, bool clear)
 {
-  if (m_pipeline_cache == VK_NULL_HANDLE)
-    return VK_NULL_HANDLE;
-
-  if (set_dirty)
-    m_pipeline_cache_dirty.store(true, std::memory_order_relaxed);
-  return m_pipeline_cache;
+  std::lock_guard<std::mutex> lock(m_pipeline_cache_mutex);
+  m_pipeline_cache_dirty = true;
+  return builder.Create(g_vulkan_context->GetDevice(), m_pipeline_cache, clear);
 }
 
-VkPipelineCache ShaderCache::CreateTransientPipelineCache()
+VkPipeline ShaderCache::CreatePipelineWithoutWaiting(GraphicsPipelineBuilder& builder, bool* in_cache)
 {
-  const VkDevice device = g_vulkan_context->GetDevice();
+  static constexpr uint32_t VENDOR_ID_IMGTEC = 0x1010;
 
-  VkPipelineCacheCreateInfo ci = {};
-  ci.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-  VkPipelineCache cache = VK_NULL_HANDLE;
-  VkResult res = vkCreatePipelineCache(device, &ci, nullptr, &cache);
-  if (res != VK_SUCCESS)
-  {
-    LOG_VULKAN_ERROR(res, "vkCreatePipelineCache() for worker failed: ");
-    return VK_NULL_HANDLE;
-  }
+  std::unique_lock<std::mutex> lock(m_pipeline_cache_mutex, std::try_to_lock);
+  if (!lock.owns_lock() && g_vulkan_context->GetDeviceProperties().vendorID == VENDOR_ID_IMGTEC)
+    lock.lock();
 
-  // Seed the worker's cache with everything the shared cache already knows,
-  // so the warm-up doesn't recompile pipelines that came from a previous run.
-  // The shared cache is only read here, and both it and the new cache are
-  // accessed under the mutex as required by the pipeline cache rules.
-  {
-    std::lock_guard<std::mutex> lock(m_pipeline_cache_mutex);
-    if (m_pipeline_cache != VK_NULL_HANDLE)
-    {
-      res = vkMergePipelineCaches(device, cache, 1, &m_pipeline_cache);
-      if (res != VK_SUCCESS)
-        LOG_VULKAN_ERROR(res, "vkMergePipelineCaches() seeding worker failed: ");
-    }
-  }
+  *in_cache = lock.owns_lock();
+  if (!*in_cache)
+    return builder.Create(g_vulkan_context->GetDevice(), VK_NULL_HANDLE);
 
-  return cache;
-}
-
-void ShaderCache::MergeTransientPipelineCache(VkPipelineCache cache)
-{
-  if (cache == VK_NULL_HANDLE)
-    return;
-
-  const VkDevice device = g_vulkan_context->GetDevice();
-  {
-    std::lock_guard<std::mutex> lock(m_pipeline_cache_mutex);
-    if (m_pipeline_cache != VK_NULL_HANDLE)
-    {
-      const VkResult res = vkMergePipelineCaches(device, m_pipeline_cache, 1, &cache);
-      if (res == VK_SUCCESS)
-        m_pipeline_cache_dirty.store(true, std::memory_order_relaxed);
-      else
-        LOG_VULKAN_ERROR(res, "vkMergePipelineCaches() from worker failed: ");
-    }
-  }
-
-  vkDestroyPipelineCache(device, cache, nullptr);
+  m_pipeline_cache_dirty = true;
+  return builder.Create(g_vulkan_context->GetDevice(), m_pipeline_cache);
 }
 
 std::string ShaderCache::GetPipelineCacheBaseFileName(const std::string_view& base_path, bool debug)
@@ -208,7 +163,6 @@ bool ShaderCache::CreateNewPipelineCache()
     return false;
   }
 
-  m_pipeline_cache_dirty.store(true, std::memory_order_relaxed);
   return true;
 }
 
@@ -238,18 +192,19 @@ bool ShaderCache::ReadExistingPipelineCache()
     return false;
   }
 
+  m_saved_hash = XXH3_64bits(data->data(), data->size());
   return true;
 }
 
 bool ShaderCache::FlushPipelineCache()
 {
-  if (m_pipeline_cache_filename.empty() || !m_pipeline_cache_dirty.load(std::memory_order_relaxed))
+  if (m_pipeline_cache_filename.empty())
     return false;
 
   std::vector<uint8_t> data;
   {
     std::lock_guard<std::mutex> lock(m_pipeline_cache_mutex);
-    if (m_pipeline_cache == VK_NULL_HANDLE || !m_pipeline_cache_dirty.load(std::memory_order_relaxed))
+    if (m_pipeline_cache == VK_NULL_HANDLE || !m_pipeline_cache_dirty)
       return false;
 
     size_t data_size;
@@ -268,16 +223,30 @@ bool ShaderCache::FlushPipelineCache()
       return false;
     }
     data.resize(data_size);
+    m_pipeline_cache_dirty = false;
   }
 
-  if (!FileSystem::WriteBinaryFile(m_pipeline_cache_filename.c_str(), data.data(), data.size()))
+  const uint64_t hash = XXH3_64bits(data.data(), data.size());
+  if (hash == m_saved_hash)
+    return true;
+
+  std::unique_ptr<ByteStream> stream =
+    FileSystem::OpenFile(m_pipeline_cache_filename.c_str(), BYTESTREAM_OPEN_CREATE | BYTESTREAM_OPEN_TRUNCATE |
+                                                              BYTESTREAM_OPEN_WRITE | BYTESTREAM_OPEN_ATOMIC_UPDATE |
+                                                              BYTESTREAM_OPEN_STREAMED);
+  if (!stream || !stream->Write2(data.data(), static_cast<uint32_t>(data.size())) || !stream->Commit())
   {
+    if (stream)
+      stream->Discard();
     Log_ErrorPrintf("Failed to write pipeline cache to '%s'", m_pipeline_cache_filename.c_str());
+
+    std::lock_guard<std::mutex> lock(m_pipeline_cache_mutex);
+    m_pipeline_cache_dirty = true;
     return false;
   }
 
   Log_InfoPrintf("Saved %zu bytes to '%s'", data.size(), m_pipeline_cache_filename.c_str());
-  m_pipeline_cache_dirty.store(false, std::memory_order_relaxed);
+  m_saved_hash = hash;
   return true;
 }
 

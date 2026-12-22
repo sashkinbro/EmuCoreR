@@ -1,12 +1,13 @@
 #pragma once
 #include "vulkan_loader.h"
-#include <atomic>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
 
 namespace Vulkan {
+
+class GraphicsPipelineBuilder;
 
 // VkPipelineCache wrapper. Historically this class also managed an on-
 // disk SPIR-V blob cache populated by runtime glslang invocations on
@@ -30,22 +31,14 @@ public:
   static void Create(std::string_view base_path, bool debug);
   static void Destroy();
 
-  /// Returns a handle to the pipeline cache. Set set_dirty to true if you are planning on writing to it externally.
-  VkPipelineCache GetPipelineCache(bool set_dirty = true);
+  /// Creates a pipeline with the cache, one at a time: some drivers (PowerVR) fail when two threads do it at once.
+  VkPipeline CreatePipeline(GraphicsPipelineBuilder& builder, bool clear = true);
 
-  /// Creates a transient pipeline cache seeded with the current contents of
-  /// the shared cache. Worker threads can then create pipelines with it in
-  /// parallel without serialising on the shared cache, and merge the results
-  /// back with MergeTransientPipelineCache() when they are done. Returns
-  /// VK_NULL_HANDLE if the cache could not be created; passing that to the
-  /// driver simply means "no cache", so callers can proceed regardless.
-  VkPipelineCache CreateTransientPipelineCache();
+  /// The same for a thread that must not stand still while another one is compiling. The pipeline is then created
+  /// without the cache and *in_cache set to false; create it once more elsewhere to have it in the next session.
+  VkPipeline CreatePipelineWithoutWaiting(GraphicsPipelineBuilder& builder, bool* in_cache);
 
-  /// Merges a cache created by CreateTransientPipelineCache() into the shared
-  /// cache and destroys it. Safe to call with VK_NULL_HANDLE.
-  void MergeTransientPipelineCache(VkPipelineCache cache);
-
-  /// Writes pipeline cache to file, saving all newly compiled pipelines.
+  /// Writes the pipeline cache to its file if it has changed. The file is replaced in one step.
   bool FlushPipelineCache();
 
 private:
@@ -62,30 +55,12 @@ private:
 
   std::string m_pipeline_cache_filename;
 
-  // Serialises external access to m_pipeline_cache. Per the Vulkan
-  // spec, the pipelineCache parameter to vkCreateGraphicsPipelines /
-  // vkCreateComputePipelines / vkMergePipelineCaches is in the host-
-  // synchronisation parameter list - the application must guarantee
-  // no concurrent use of the same VkPipelineCache. (The
-  // VK_PIPELINE_CACHE_CREATE_EXTERNALLY_SYNCHRONIZED_BIT flag from
-  // Vulkan 1.3 / VK_EXT_pipeline_creation_cache_control would
-  // confirm the contract to the driver; without it the driver is
-  // permitted to assume serial access.)
-  //
-  // Lazy-fault PSO compile helpers in GPU_HW_Vulkan acquire this via
-  // PipelineCacheMutex() around their gpbuilder.Create(...) call.
+  // Hash of what the file holds. Creating a pipeline that is in the cache already changes nothing.
+  uint64_t m_saved_hash = 0;
+
   std::mutex m_pipeline_cache_mutex;
-
-public:
-  // Exposed so lazy-fault PSO compile helpers can synchronise their
-  // vkCreateGraphicsPipelines call against any other thread also
-  // creating pipelines with the same VkPipelineCache. Returned
-  // by-reference; lifetime tied to the ShaderCache singleton.
-  std::mutex& PipelineCacheMutex() { return m_pipeline_cache_mutex; }
-
-private:
   VkPipelineCache m_pipeline_cache = VK_NULL_HANDLE;
-  std::atomic<bool> m_pipeline_cache_dirty{false};
+  bool m_pipeline_cache_dirty = false;
 };
 
 } // namespace Vulkan

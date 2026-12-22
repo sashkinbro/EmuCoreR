@@ -14,6 +14,8 @@
 #include "core/host_interface.h"
 #include "system.h"
 #include "vulkan_loader.h"
+#include <cassert>
+#include <chrono>
 #include <cstring>
 Log_SetChannel(GPU_HW_Vulkan);
 
@@ -298,7 +300,6 @@ bool LibecrVulkanHostDisplay::CreateResources()
   // image sampler at set 0 / binding 0) is unchanged.
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
 
   m_frame_render_pass = g_vulkan_context->GetRenderPass(FRAMEBUFFER_FORMAT, VK_FORMAT_UNDEFINED, VK_SAMPLE_COUNT_1_BIT,
                                                         VK_ATTACHMENT_LOAD_OP_CLEAR);
@@ -344,14 +345,14 @@ bool LibecrVulkanHostDisplay::CreateResources()
   gpbuilder.SetPipelineLayout(m_pipeline_layout);
   gpbuilder.SetRenderPass(m_frame_render_pass, 0);
 
-  m_display_pipeline = gpbuilder.Create(device, pipeline_cache, false);
+  m_display_pipeline = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
   if (m_display_pipeline == VK_NULL_HANDLE)
     return false;
 
   gpbuilder.SetFragmentShader(cursor_fragment_shader);
   gpbuilder.SetBlendAttachment(0, true, VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_OP_ADD,
                                VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD);
-  m_cursor_pipeline = gpbuilder.Create(device, pipeline_cache, false);
+  m_cursor_pipeline = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
   if (m_cursor_pipeline == VK_NULL_HANDLE)
     return false;
 
@@ -963,26 +964,8 @@ void GPU_HW_Vulkan::UpdateSettings()
       // 722e98a.
       m_display_pipelines.enumerate(Vulkan::Util::SafeDestroyPipeline);
 
-      // Relaunch the background batch warm-up pool that
-      // StopShaderCompileThread joined at the top of UpdateSettings;
-      // this branch doesn't go through CompilePipelines so its
-      // launch site isn't reached. The workers only walk
-      // m_batch_pipelines (which doesn't carry SMOOTH_CHROMA
-      // anywhere), so keeping them stopped after a chroma toggle
-      // would just starve a mid-warmup session of further
-      // background fill. Match the precompile_mode gate from
-      // CompilePipelines verbatim - Lazy AND Enabled both run the
-      // workers on Vulkan (Enabled's first pass over the current
-      // filter sub-cube hits the lock-free fast-return path since
-      // precompile_sync already filled it, then warms the other
-      // six sub-cubes; that asymmetry is intentional and unrelated
-      // to chroma_smoothing).
-      const GPUShaderPrecompileMode precompile_mode = g_settings.gpu_shader_precompile_mode;
-      if (precompile_mode == GPUShaderPrecompileMode::Lazy ||
-          precompile_mode == GPUShaderPrecompileMode::Enabled)
-      {
-        StartShaderCompileThreads();
-      }
+      // It was stopped above, and this branch doesn't go through CompilePipelines().
+      StartShaderCompileThread();
     }
     else if (only_dim_changed)
     {
@@ -1951,14 +1934,10 @@ bool GPU_HW_Vulkan::CompilePipelines()
   // still build everything upfront here.
   const GPUShaderPrecompileMode precompile_mode = g_settings.gpu_shader_precompile_mode;
   const bool precompile_sync = (precompile_mode == GPUShaderPrecompileMode::Enabled);
-  // Reachable cell counts for each matrix - see IsBatchShaderReachable
-  // in gpu_hw.h. The PSO matrix multiplies by 3 (depth_test) * 5
-  // (transparency_mode); these axes don't affect reachability, so the
-  // per-(render_mode, texture_mode) skip rule is independent of them.
-  const uint32_t reachable_batch_cells = CountReachableBatchShaders(m_supports_dual_source_blend);
-  const uint32_t batch_shader_progress_units = precompile_sync ? reachable_batch_cells : 0u;
-  const uint32_t batch_pipeline_progress_units =
-    precompile_sync ? reachable_batch_cells * 3u * 5u : 0u;
+  const std::vector<uint32_t> reachable_cells = precompile_sync ? GetReachableBatchCells() : std::vector<uint32_t>();
+  const uint32_t batch_shader_progress_units =
+    precompile_sync ? CountReachableBatchShaders(m_supports_dual_source_blend) : 0u;
+  const uint32_t batch_pipeline_progress_units = static_cast<uint32_t>(reachable_cells.size());
   // Non-batch units only counted when we build them upfront. The
   // fullscreen-quad VS (1), VRAM fill (4), VRAM copy (2), VRAM
   // write (2), VRAM update depth (1), VRAM readback (1), display
@@ -2059,43 +2038,11 @@ bool GPU_HW_Vulkan::CompilePipelines()
       }
     }
 
-    for (uint8_t depth_test = 0; depth_test < 3; depth_test++)
+    for (const uint32_t cell : reachable_cells)
     {
-      for (uint8_t render_mode = 0; render_mode < 4; render_mode++)
-      {
-        for (uint8_t transparency_mode = 0; transparency_mode < 5; transparency_mode++)
-        {
-          for (uint8_t texture_mode = 0; texture_mode < 9; texture_mode++)
-          {
-            if (!IsBatchShaderReachable(static_cast<BatchRenderMode>(render_mode), texture_mode, dual_source))
-              continue;
-
-            for (uint8_t dithering = 0; dithering < 2; dithering++)
-            {
-              for (uint8_t interlacing = 0; interlacing < 2; interlacing++)
-              {
-                const uint8_t cache_mode =
-                  texture_mode & ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit);
-                const bool warm_cached =
-                  (m_texture_filtering == GPUTextureFilter::Nearest) &&
-                  GPUTexturePageCache::IsCacheableTextureMode(static_cast<GPUTextureMode>(cache_mode));
-                for (uint8_t cached_pages = 0; cached_pages <= (warm_cached ? 1 : 0); cached_pages++)
-                {
-                  VkPipeline pipeline =
-                    GetBatchPipeline(m_texture_filtering, m_true_color, m_scaled_dithering,
-                                     depth_test, render_mode, texture_mode, transparency_mode,
-                                     static_cast<bool>(dithering), static_cast<bool>(interlacing),
-                                     cached_pages != 0, g_vulkan_shader_cache->GetPipelineCache(),
-                                     &g_vulkan_shader_cache->PipelineCacheMutex());
-                  if (pipeline == VK_NULL_HANDLE)
-                    return false;
-                  progress.Increment();
-                }
-              }
-            }
-          }
-        }
-      }
+      if (GetBatchPipeline(BatchPipelineUse::Prepare, cell) == VK_NULL_HANDLE)
+        return false;
+      progress.Increment();
     }
   }
   // For Lazy and Disabled: matrices stay empty here, filled on
@@ -2185,22 +2132,9 @@ bool GPU_HW_Vulkan::CompilePipelines()
 
   if (precompile_mode == GPUShaderPrecompileMode::Lazy)
   {
-    // Pre-fill the non-batch pipelines on the main thread BEFORE
-    // launching the worker. This is mandatory, not an optimisation,
-    // for the same reason as the D3D12 backend: the worker takes
-    // PipelineCacheMutex (Vulkan 1.0 spec: pipelineCache parameter
-    // to vkCreateGraphicsPipelines is host-synchronised) for the
-    // duration of each PSO driver-side compile, and std::mutex on
-    // Windows is not FIFO. Without the pre-fill, the runloop's
-    // first FillVRAM / UpdateDisplay / etc. (which goes to the
-    // corresponding GetXxxPipeline helper, also taking
-    // PipelineCacheMutex) can starve for the entire batch matrix
-    // walk.
-    //
-    // Pre-filling the non-batch pipelines here costs Lazy the same
-    // sub-second upfront pause 'Enabled' pays for its non-batch
-    // section, which is well within "instant startup" perception.
-    // The worker then only walks the batch matrix.
+    // Pre-fill the non-batch pipelines before starting the background
+    // thread: it holds the pipeline cache during each compile, and the
+    // helpers of these pipelines would wait for it in the first frames.
     if (GetFullscreenQuadVertexShader() == VK_NULL_HANDLE)
       return false;
     for (uint8_t wrapped = 0; wrapped < 2; wrapped++)
@@ -2295,49 +2229,17 @@ bool GPU_HW_Vulkan::CompilePipelines()
       return false;
   }
 
-  // Background batch warm-up worker pool. Started for both Lazy and
-  // Enabled modes; not for Disabled (whose contract is "no compile
-  // at init, no background compile - fault in on first use").
-  if (precompile_mode == GPUShaderPrecompileMode::Lazy ||
-      precompile_mode == GPUShaderPrecompileMode::Enabled)
-  {
-    StartShaderCompileThreads();
-  }
-
+  StartShaderCompileThread();
   return true;
 }
 
-void GPU_HW_Vulkan::StartShaderCompileThreads()
+std::vector<uint32_t> GPU_HW_Vulkan::GetReachableBatchCells()
 {
-  // Idempotent guard: never stack a second pool on top of a live one.
-  StopShaderCompileThread();
+  std::vector<uint32_t> cells;
+  if (!m_supports_dual_source_blend && TextureFilterRequiresDualSourceBlend(m_texture_filtering))
+    return cells;
 
-  // Flatten the reachable batch matrix on the main thread, current filter
-  // first so the runloop's first draws hit populated slots ASAP; the other
-  // filters follow in numeric order. Each worker claims the next cell with an
-  // atomic counter and builds it through its own transient pipeline cache, so
-  // several driver-side PSO compiles run in parallel; the caches are merged
-  // back into the shared one as workers finish. The main thread can race
-  // ahead and lazy-fault any slot it actually needs at draw time - the
-  // worker's publish-under-lock pattern observes the filled slot and moves
-  // on.
-  //
-  // In Enabled mode the precompile_sync block already populated the current
-  // filter's sub-cube synchronously, so the workers' first pass over it hits
-  // the lock-free fast-return on every cell - effectively a free walk that
-  // confirms the cache and then moves on. The real work is populating the
-  // OTHER six sub-cubes so any later filter swap is instant (no progress
-  // bar, no driver compile, no destroy / recreate).
-  //
-  // DestroyPipelines (or the UpdateSettings-level StopShaderCompileThread)
-  // signals the quit flag and joins; each worker checks the flag between
-  // cells and can exit within ~one PSO compile.
-  m_shader_compile_cells.clear();
-  const bool dual_source = m_supports_dual_source_blend;
-  const uint8_t filter_idx = static_cast<uint8_t>(m_texture_filtering);
-  if (!dual_source && TextureFilterRequiresDualSourceBlend(static_cast<GPUTextureFilter>(filter_idx)))
-    return;
-
+  const uint8_t filter = static_cast<uint8_t>(m_texture_filtering);
   for (uint8_t depth_test = 0; depth_test < 3; depth_test++)
   {
     for (uint8_t render_mode = 0; render_mode < 4; render_mode++)
@@ -2346,26 +2248,26 @@ void GPU_HW_Vulkan::StartShaderCompileThreads()
       {
         for (uint8_t texture_mode = 0; texture_mode < 9; texture_mode++)
         {
-          if (!IsBatchShaderReachable(static_cast<BatchRenderMode>(render_mode), texture_mode, dual_source))
+          if (!IsBatchPipelineReachable(depth_test, static_cast<BatchRenderMode>(render_mode), texture_mode,
+                                        static_cast<GPUTransparencyMode>(transparency_mode),
+                                        m_supports_dual_source_blend, m_pgxp_depth_buffer))
+          {
             continue;
+          }
 
+          // Pages of the page cache exist only for the Nearest filter.
+          const uint8_t cache_mode = texture_mode & ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit);
+          const bool has_cached_pages =
+            m_texture_filtering == GPUTextureFilter::Nearest &&
+            GPUTexturePageCache::IsCacheableTextureMode(static_cast<GPUTextureMode>(cache_mode));
           for (uint8_t dithering = 0; dithering < 2; dithering++)
           {
             for (uint8_t interlacing = 0; interlacing < 2; interlacing++)
             {
-              m_shader_compile_cells.push_back(PackBatchCell(filter_idx, depth_test, render_mode, texture_mode,
-                                                             transparency_mode, dithering, interlacing, 0));
-              // The cached-page variants only exist for the Nearest filter and
-              // the texture modes the page cache can serve. Warm them in the
-              // same pass so the first heavy effect does not compile a PSO on
-              // the main thread mid-frame.
-              const uint8_t cache_mode =
-                texture_mode & ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit);
-              if (filter_idx == static_cast<uint8_t>(GPUTextureFilter::Nearest) &&
-                  GPUTexturePageCache::IsCacheableTextureMode(static_cast<GPUTextureMode>(cache_mode)))
+              for (uint8_t cached_pages = 0; cached_pages <= static_cast<uint8_t>(has_cached_pages); cached_pages++)
               {
-                m_shader_compile_cells.push_back(PackBatchCell(filter_idx, depth_test, render_mode, texture_mode,
-                                                               transparency_mode, dithering, interlacing, 1));
+                cells.push_back(PackBatchCell(filter, depth_test, render_mode, texture_mode, transparency_mode,
+                                              dithering, interlacing, cached_pages));
               }
             }
           }
@@ -2373,86 +2275,89 @@ void GPU_HW_Vulkan::StartShaderCompileThreads()
       }
     }
   }
+  return cells;
+}
 
-  m_shader_compile_next_cell.store(0, std::memory_order_relaxed);
-  m_shader_compile_thread_quit.store(false, std::memory_order_relaxed);
+void GPU_HW_Vulkan::StartShaderCompileThread()
+{
+  StopShaderCompileThread();
 
-  // Use a single background worker serialized against the main thread via
-  // PipelineCacheMutex() so mobile Vulkan drivers (PowerVR, Adreno) never
-  // suffer concurrent vkCreateGraphicsPipelines / vkMergePipelineCaches bugs.
-  m_shader_compile_threads.reserve(1);
-  m_shader_compile_threads.emplace_back(&GPU_HW_Vulkan::ShaderCompileThreadEntryPoint, this);
+  m_shader_compile_cells.clear();
+  if (g_settings.gpu_shader_precompile_mode != GPUShaderPrecompileMode::Disabled)
+    m_shader_compile_cells = GetReachableBatchCells();
+
+  m_shader_compile_thread =
+    std::thread(&GPU_HW_Vulkan::ShaderCompileThreadEntryPoint, this, m_true_color, m_scaled_dithering);
 }
 
 void GPU_HW_Vulkan::StopShaderCompileThread()
 {
-  if (m_shader_compile_threads.empty())
+  if (!m_shader_compile_thread.joinable())
     return;
 
-  m_shader_compile_thread_quit.store(true, std::memory_order_relaxed);
-  for (std::thread& thread : m_shader_compile_threads)
   {
-    if (thread.joinable())
-      thread.join();
+    std::lock_guard<std::mutex> lock(m_shader_compile_request_mutex);
+    m_shader_compile_thread_quit.store(true, std::memory_order_relaxed);
   }
+  m_shader_compile_request.notify_one();
+  m_shader_compile_thread.join();
 
-  m_shader_compile_threads.clear();
+  // The cells belong to the settings that were current, and those may be about to change.
+  m_uncached_batch_cells.clear();
   m_shader_compile_thread_quit.store(false, std::memory_order_relaxed);
 }
 
-void GPU_HW_Vulkan::ShaderCompileThreadEntryPoint()
+void GPU_HW_Vulkan::ShaderCompileThreadEntryPoint(bool true_color, bool scaled_dithering)
 {
-  // Lower this worker's scheduling priority to "below normal" so
-  // it doesn't compete with the runloop / CPU emulation / audio
-  // threads on CPU-contended systems. Best-effort: if the platform
-  // refuses we just keep going at default priority. See
-  // common/thread_priority.h for the per-platform mechanics.
+  using namespace std::chrono_literals;
+  constexpr auto SAVE_INTERVAL = 30s; // while there is much to compile
+  constexpr auto SAVE_DELAY = 5s;     // draws that compile come in groups
+
+  // It must not compete with the emulation and the sound.
   ThreadPriority::LowerCurrentThreadPriority();
 
-  // The cell list was prepared by CompilePipelines on the main thread,
-  // current filter first. Each worker claims the next unclaimed cell with an
-  // atomic counter, so the pool drains the list cooperatively; the quit flag
-  // is checked between cells so DestroyPipelines can stop the workers within
-  // at most one PSO compile of latency each (Vulkan PSO compiles can be
-  // ~50-200 ms with the heavier texture filters).
-  //
-  // The (true_color, scaled_dithering) snapshot is taken once at worker
-  // entry; the pool is responsible only for the current combo - walking all
-  // four combos in the background would balloon warm-up time on a cold
-  // pipeline cache. Toggling either value at runtime is serviced the same
-  // way as a filter swap: the previous combo's sub-cubes stay populated and
-  // are instantly addressable on a cycle-back, while the new combo gets a
-  // sync compile (Enabled) or lazy fault-in (Lazy / Disabled) plus a fresh
-  // background pool.
-  const bool true_color = m_true_color;
-  const bool scaled_dithering = m_scaled_dithering;
+  const auto should_quit = [this]() { return m_shader_compile_thread_quit.load(std::memory_order_relaxed); };
+  const auto compile = [this, true_color, scaled_dithering](BatchPipelineUse use, uint32_t cell) {
+    GetBatchPipeline(use, static_cast<GPUTextureFilter>(cell & 0x7u), true_color, scaled_dithering,
+                     static_cast<uint8_t>((cell >> 3) & 0x3u), static_cast<uint8_t>((cell >> 5) & 0x3u),
+                     static_cast<uint8_t>((cell >> 7) & 0xFu), static_cast<uint8_t>((cell >> 11) & 0x7u),
+                     ((cell >> 14) & 0x1u) != 0, ((cell >> 15) & 0x1u) != 0, ((cell >> 16) & 0x1u) != 0);
+  };
 
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache(true);
-  std::mutex* pipeline_cache_mutex = &g_vulkan_shader_cache->PipelineCacheMutex();
+  auto last_save = std::chrono::steady_clock::now();
+  for (const uint32_t cell : m_shader_compile_cells)
+  {
+    if (should_quit())
+      return;
 
-  const uint32_t cell_count = static_cast<uint32_t>(m_shader_compile_cells.size());
+    compile(BatchPipelineUse::Prepare, cell);
+    if (std::chrono::steady_clock::now() - last_save >= SAVE_INTERVAL)
+    {
+      g_vulkan_shader_cache->FlushPipelineCache();
+      last_save = std::chrono::steady_clock::now();
+    }
+  }
+  g_vulkan_shader_cache->FlushPipelineCache();
+
+  std::unique_lock<std::mutex> lock(m_shader_compile_request_mutex);
   for (;;)
   {
-    if (m_shader_compile_thread_quit.load(std::memory_order_relaxed))
-      break;
+    m_shader_compile_request.wait(lock, [&]() { return should_quit() || m_pipeline_cache_save_requested; });
+    if (should_quit() || m_shader_compile_request.wait_for(lock, SAVE_DELAY, should_quit))
+      return;
 
-    const uint32_t index = m_shader_compile_next_cell.fetch_add(1, std::memory_order_relaxed);
-    if (index >= cell_count)
-      break;
-
-    const uint32_t cell = m_shader_compile_cells[index];
-    const uint8_t filter = static_cast<uint8_t>(cell & 0x7u);
-    const uint8_t depth_test = static_cast<uint8_t>((cell >> 3) & 0x3u);
-    const uint8_t render_mode = static_cast<uint8_t>((cell >> 5) & 0x3u);
-    const uint8_t texture_mode = static_cast<uint8_t>((cell >> 7) & 0xFu);
-    const uint8_t transparency_mode = static_cast<uint8_t>((cell >> 11) & 0x7u);
-    const bool dithering = ((cell >> 14) & 0x1u) != 0;
-    const bool interlacing = ((cell >> 15) & 0x1u) != 0;
-    const bool cached_pages = ((cell >> 16) & 0x1u) != 0;
-
-    GetBatchPipeline(static_cast<GPUTextureFilter>(filter), true_color, scaled_dithering, depth_test, render_mode,
-                     texture_mode, transparency_mode, dithering, interlacing, cached_pages, pipeline_cache,
-                     pipeline_cache_mutex);
+    m_pipeline_cache_save_requested = false;
+    const std::vector<uint32_t> cells = std::move(m_uncached_batch_cells);
+    m_uncached_batch_cells.clear();
+    lock.unlock();
+    for (const uint32_t cell : cells)
+    {
+      if (should_quit())
+        return;
+      compile(BatchPipelineUse::CacheOnly, cell);
+    }
+    g_vulkan_shader_cache->FlushPipelineCache();
+    lock.lock();
   }
 }
 
@@ -2567,11 +2472,18 @@ VkShaderModule GPU_HW_Vulkan::GetBatchFragmentShader(GPUTextureFilter filter, ui
   return fresh;
 }
 
-VkPipeline GPU_HW_Vulkan::GetBatchPipeline(GPUTextureFilter filter, bool true_color, bool scaled_dithering,
-                                           uint8_t depth_test, uint8_t render_mode,
-                                           uint8_t texture_mode, uint8_t transparency_mode,
-                                           bool dithering, bool interlacing, bool cached_pages,
-                                           VkPipelineCache pipeline_cache, std::mutex* pipeline_cache_mutex)
+VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, uint32_t cell)
+{
+  return GetBatchPipeline(use, static_cast<GPUTextureFilter>(cell & 0x7u), m_true_color, m_scaled_dithering,
+                          static_cast<uint8_t>((cell >> 3) & 0x3u), static_cast<uint8_t>((cell >> 5) & 0x3u),
+                          static_cast<uint8_t>((cell >> 7) & 0xFu), static_cast<uint8_t>((cell >> 11) & 0x7u),
+                          ((cell >> 14) & 0x1u) != 0, ((cell >> 15) & 0x1u) != 0, ((cell >> 16) & 0x1u) != 0);
+}
+
+VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, GPUTextureFilter filter, bool true_color,
+                                           bool scaled_dithering, uint8_t depth_test, uint8_t render_mode,
+                                           uint8_t texture_mode, uint8_t transparency_mode, bool dithering,
+                                           bool interlacing, bool cached_pages)
 {
   // Reserved_*Direct16Bit PSO dedup, applied at the helper entry.
   // Slots for texture_mode 3 / 7 are never written; all accesses
@@ -2579,6 +2491,16 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(GPUTextureFilter filter, bool true_co
   const uint8_t lookup_mode = (texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_Direct16Bit))    ? 2u :
                          (texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_RawDirect16Bit)) ? 6u :
                                                                                                       texture_mode;
+
+  // The background thread prepares only what is reachable.
+  assert(use != BatchPipelineUse::Draw ||
+         IsBatchPipelineReachable(depth_test, static_cast<BatchRenderMode>(render_mode), lookup_mode,
+                                  static_cast<GPUTransparencyMode>(transparency_mode), m_supports_dual_source_blend,
+                                  m_pgxp_depth_buffer));
+
+  // The opaque pass blends nothing, so it is the same pipeline for every transparency mode.
+  if (render_mode == static_cast<uint8_t>(BatchRenderMode::OnlyOpaque) && filter == GPUTextureFilter::Nearest)
+    transparency_mode = static_cast<uint8_t>(GPUTransparencyMode::Disabled);
 
   std::atomic<VkPipeline>& slot =
     cached_pages ?
@@ -2594,7 +2516,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(GPUTextureFilter filter, bool true_co
   // by an earlier main-thread fault-in). No kernel call, no
   // serialisation against the worker.
   VkPipeline existing = slot.load(std::memory_order_acquire);
-  if (existing != VK_NULL_HANDLE)
+  if (existing != VK_NULL_HANDLE && use != BatchPipelineUse::CacheOnly)
     return existing;
 
   // Slow path. Compile the PSO WITHOUT m_batch_shader_mutex held -
@@ -2602,11 +2524,9 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(GPUTextureFilter filter, bool true_co
   // fix design. GetBatchFragmentShader is internally thread-safe
   // (it instantiates a pre-baked VkShaderModule lock-free, takes
   // m_batch_shader_mutex only for the slot publish).
-  // vkCreateGraphicsPipelines is the remaining slow operation; per
-  // Vulkan 1.0 spec the pipelineCache parameter is host-synchronised,
-  // so we serialise on g_vulkan_shader_cache->PipelineCacheMutex()
-  // around that one call (window is one driver-side PSO compile,
-  // typically tens of ms for these simple PSOs).
+  // vkCreateGraphicsPipelines is the remaining slow operation, up to
+  // 200 ms with the heavier texture filters. A draw doesn't wait for
+  // the one of the background thread, see CreatePipelineWithoutWaiting().
   //
   // Two threads racing to compile the SAME slot both compile and
   // both reach the publish step; the loser destroys its pipeline
@@ -2772,30 +2692,36 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(GPUTextureFilter filter, bool true_co
 
   gpbuilder.SetDynamicViewportAndScissorState();
 
-  // Only serialise around the actual vkCreateGraphicsPipelines call, and only
-  // when the caller shares the global pipeline cache. Per Vulkan 1.0 spec
-  // section "Threading Behavior", the pipelineCache parameter to this function
-  // is in the externally-synchronised parameter list - the application must
-  // guarantee no concurrent use of the same VkPipelineCache. (The
-  // VK_PIPELINE_CACHE_CREATE_EXTERNALLY_SYNCHRONIZED_BIT flag from Vulkan 1.3
-  // would make this a one-line spec opt-in but is not available here;
-  // ECR targets VK_API_VERSION_1_0.) Background workers pass their own
-  // transient cache, which they own exclusively, so they compile in parallel
-  // without any locking.
   VkPipeline fresh;
-  if (pipeline_cache_mutex != nullptr)
+  if (use == BatchPipelineUse::Draw)
   {
-    std::lock_guard<std::mutex> pc_lock(*pipeline_cache_mutex);
-    fresh = gpbuilder.Create(g_vulkan_context->GetDevice(), pipeline_cache);
+    bool in_cache;
+    fresh = g_vulkan_shader_cache->CreatePipelineWithoutWaiting(gpbuilder, &in_cache);
+    {
+      std::lock_guard<std::mutex> lock(m_shader_compile_request_mutex);
+      if (!in_cache)
+      {
+        m_uncached_batch_cells.push_back(PackBatchCell(static_cast<uint8_t>(filter), depth_test, render_mode, lookup_mode,
+                                                       transparency_mode, dithering, interlacing, cached_pages));
+      }
+      m_pipeline_cache_save_requested = true;
+    }
+    m_shader_compile_request.notify_one();
   }
   else
   {
-    fresh = gpbuilder.Create(g_vulkan_context->GetDevice(), pipeline_cache);
+    fresh = g_vulkan_shader_cache->CreatePipeline(gpbuilder);
   }
   if (fresh == VK_NULL_HANDLE)
   {
     Log_ErrorPrintf("Lazy batch PSO compile failed for (dt=%u, rm=%u, tm=%u, tr=%u, d=%u, i=%u)", depth_test,
                     render_mode, texture_mode, transparency_mode, static_cast<uint8_t>(dithering), static_cast<uint8_t>(interlacing));
+    return VK_NULL_HANDLE;
+  }
+
+  if (use == BatchPipelineUse::CacheOnly)
+  {
+    vkDestroyPipeline(g_vulkan_context->GetDevice(), fresh, nullptr);
     return VK_NULL_HANDLE;
   }
 
@@ -2885,7 +2811,6 @@ VkPipeline GPU_HW_Vulkan::GetVRAMFillPipeline(uint8_t wrapped, uint8_t interlace
   fs_spec.AddBool(101, wrapped    != 0);                // WRAPPED
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_vram_render_pass, 0);
@@ -2899,10 +2824,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMFillPipeline(uint8_t wrapped, uint8_t interlace
   gpbuilder.SetMultisamples(m_multisamples, false);
   gpbuilder.SetDepthState(true, true, VK_COMPARE_OP_ALWAYS);
 
-  {
-    std::lock_guard<std::mutex> pc_lock(g_vulkan_shader_cache->PipelineCacheMutex());
-    slot = gpbuilder.Create(device, pipeline_cache, false);
-  }
+  slot = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
   vkDestroyShaderModule(device, fs, nullptr);
   return slot;
 }
@@ -2929,7 +2851,6 @@ VkPipeline GPU_HW_Vulkan::GetVRAMCopyPipeline(uint8_t depth_test)
   fs_spec.AddBool(3, m_pgxp_depth_buffer);                        // PGXP_DEPTH
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_vram_render_pass, 0);
@@ -2944,10 +2865,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMCopyPipeline(uint8_t depth_test)
   gpbuilder.SetDepthState((depth_test != 0), true,
                           (depth_test != 0) ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_ALWAYS);
 
-  {
-    std::lock_guard<std::mutex> pc_lock(g_vulkan_shader_cache->PipelineCacheMutex());
-    slot = gpbuilder.Create(device, pipeline_cache, false);
-  }
+  slot = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
   vkDestroyShaderModule(device, fs, nullptr);
   return slot;
 }
@@ -2987,7 +2905,6 @@ VkPipeline GPU_HW_Vulkan::GetVRAMWritePipeline(uint8_t depth_test)
   fs_spec.AddBool(3, m_pgxp_depth_buffer);                        // PGXP_DEPTH
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_vram_render_pass, 0);
@@ -3001,10 +2918,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMWritePipeline(uint8_t depth_test)
   gpbuilder.SetMultisamples(m_multisamples, false);
   gpbuilder.SetDepthState(true, true, (depth_test != 0) ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_ALWAYS);
 
-  {
-    std::lock_guard<std::mutex> pc_lock(g_vulkan_shader_cache->PipelineCacheMutex());
-    slot = gpbuilder.Create(device, pipeline_cache, false);
-  }
+  slot = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
   vkDestroyShaderModule(device, fs, nullptr);
   return slot;
 }
@@ -3032,11 +2946,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMReplacementPipeline()
   builder.SetVertexShader(vs);
   builder.SetFragmentShader(fs);
   builder.SetMultisamples(m_multisamples, false);
-  {
-    std::lock_guard<std::mutex> lock(g_vulkan_shader_cache->PipelineCacheMutex());
-    m_vram_replacement_pipeline = builder.Create(g_vulkan_context->GetDevice(),
-                                                g_vulkan_shader_cache->GetPipelineCache(), false);
-  }
+  m_vram_replacement_pipeline = g_vulkan_shader_cache->CreatePipeline(builder, false);
   vkDestroyShaderModule(g_vulkan_context->GetDevice(), fs, nullptr);
   return m_vram_replacement_pipeline;
 }
@@ -3067,7 +2977,6 @@ VkPipeline GPU_HW_Vulkan::GetVRAMUpdateDepthPipeline()
     return VK_NULL_HANDLE;
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_vram_update_depth_render_pass, 0);
@@ -3081,10 +2990,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMUpdateDepthPipeline()
   gpbuilder.SetDepthState(true, true, VK_COMPARE_OP_ALWAYS);
   gpbuilder.ClearBlendAttachments();
 
-  {
-    std::lock_guard<std::mutex> pc_lock(g_vulkan_shader_cache->PipelineCacheMutex());
-    m_vram_update_depth_pipeline = gpbuilder.Create(device, pipeline_cache, false);
-  }
+  m_vram_update_depth_pipeline = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
   vkDestroyShaderModule(device, fs, nullptr);
   return m_vram_update_depth_pipeline;
 }
@@ -3117,7 +3023,6 @@ VkPipeline GPU_HW_Vulkan::GetVRAMReadbackPipeline()
     fs_spec.AddUInt(1, static_cast<uint32_t>(m_multisamples));     // MULTISAMPLES
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_vram_readback_render_pass, 0);
@@ -3130,10 +3035,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMReadbackPipeline()
   gpbuilder.SetNoBlendingState();
   gpbuilder.SetDynamicViewportAndScissorState();
 
-  {
-    std::lock_guard<std::mutex> pc_lock(g_vulkan_shader_cache->PipelineCacheMutex());
-    m_vram_readback_pipeline = gpbuilder.Create(device, pipeline_cache, false);
-  }
+  m_vram_readback_pipeline = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
   vkDestroyShaderModule(device, fs, nullptr);
   return m_vram_readback_pipeline;
 }
@@ -3177,7 +3079,6 @@ VkPipeline GPU_HW_Vulkan::GetDisplayPipeline(uint8_t depth_24, uint8_t interlace
   fs_spec.AddBool(103, static_cast<bool>(m_chroma_smoothing));        // SMOOTH_CHROMA
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_display_load_render_pass, 0);
@@ -3190,10 +3091,7 @@ VkPipeline GPU_HW_Vulkan::GetDisplayPipeline(uint8_t depth_24, uint8_t interlace
   gpbuilder.SetNoBlendingState();
   gpbuilder.SetDynamicViewportAndScissorState();
 
-  {
-    std::lock_guard<std::mutex> pc_lock(g_vulkan_shader_cache->PipelineCacheMutex());
-    slot = gpbuilder.Create(device, pipeline_cache, false);
-  }
+  slot = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
   vkDestroyShaderModule(device, fs, nullptr);
   return slot;
 }
@@ -3214,7 +3112,6 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleFirstPassPipeline()
   // RESOLUTION_SCALE at constant_id=0). m_shadergen is not needed here.
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
 
   if (m_downsample_mode == GPUDownsampleMode::Adaptive)
   {
@@ -3241,10 +3138,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleFirstPassPipeline()
     gpbuilder.SetNoBlendingState();
     gpbuilder.SetDynamicViewportAndScissorState();
 
-    {
-      std::lock_guard<std::mutex> pc_lock(g_vulkan_shader_cache->PipelineCacheMutex());
-      m_downsample_first_pass_pipeline = gpbuilder.Create(device, pipeline_cache, false);
-    }
+    m_downsample_first_pass_pipeline = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
     vkDestroyShaderModule(device, fs, nullptr);
   }
   else if (m_downsample_mode == GPUDownsampleMode::Box)
@@ -3274,10 +3168,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleFirstPassPipeline()
     gpbuilder.SetNoBlendingState();
     gpbuilder.SetDynamicViewportAndScissorState();
 
-    {
-      std::lock_guard<std::mutex> pc_lock(g_vulkan_shader_cache->PipelineCacheMutex());
-      m_downsample_first_pass_pipeline = gpbuilder.Create(device, pipeline_cache, false);
-    }
+    m_downsample_first_pass_pipeline = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
     vkDestroyShaderModule(device, fs, nullptr);
   }
 
@@ -3307,7 +3198,6 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleMidPassPipeline()
   fs_spec.AddBool(100, /*FIRST_PASS=*/false);
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_downsample_render_pass, 0);
@@ -3320,10 +3210,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleMidPassPipeline()
   gpbuilder.SetNoBlendingState();
   gpbuilder.SetDynamicViewportAndScissorState();
 
-  {
-    std::lock_guard<std::mutex> pc_lock(g_vulkan_shader_cache->PipelineCacheMutex());
-    m_downsample_mid_pass_pipeline = gpbuilder.Create(device, pipeline_cache, false);
-  }
+  m_downsample_mid_pass_pipeline = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
   vkDestroyShaderModule(device, fs, nullptr);
   return m_downsample_mid_pass_pipeline;
 }
@@ -3346,7 +3233,6 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleBlurPassPipeline()
     return VK_NULL_HANDLE;
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_downsample_weight_render_pass, 0);
@@ -3359,10 +3245,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleBlurPassPipeline()
   gpbuilder.SetNoBlendingState();
   gpbuilder.SetDynamicViewportAndScissorState();
 
-  {
-    std::lock_guard<std::mutex> pc_lock(g_vulkan_shader_cache->PipelineCacheMutex());
-    m_downsample_blur_pass_pipeline = gpbuilder.Create(device, pipeline_cache, false);
-  }
+  m_downsample_blur_pass_pipeline = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
   vkDestroyShaderModule(device, fs, nullptr);
   return m_downsample_blur_pass_pipeline;
 }
@@ -3389,7 +3272,6 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleCompositePassPipeline()
   fs_spec.AddUInt(0, m_resolution_scale);
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_display_load_render_pass, 0);
@@ -3402,10 +3284,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleCompositePassPipeline()
   gpbuilder.SetNoBlendingState();
   gpbuilder.SetDynamicViewportAndScissorState();
 
-  {
-    std::lock_guard<std::mutex> pc_lock(g_vulkan_shader_cache->PipelineCacheMutex());
-    m_downsample_composite_pass_pipeline = gpbuilder.Create(device, pipeline_cache, false);
-  }
+  m_downsample_composite_pass_pipeline = g_vulkan_shader_cache->CreatePipeline(gpbuilder, false);
   vkDestroyShaderModule(device, fs, nullptr);
   return m_downsample_composite_pass_pipeline;
 }
@@ -3541,21 +3420,12 @@ void GPU_HW_Vulkan::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
 
   VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
 
-  // Fetch the batch PSO via the lazy helper. Behaviour matches the
-  // D3D11 / D3D12 backends: Enabled mode pre-fills every slot at
-  // CompilePipelines time so this is a fast mutex-protected pointer
-  // load, Lazy mode either grabs the worker's result or compiles on
-  // the main thread on race, Disabled compiles on every first use.
-  //
-  // [filter][true_color][scaled_dithering][depth_test][render_mode][texture_mode][transparency_mode][dithering][interlacing]
   const uint8_t depth_test = m_batch.use_depth_buffer ? static_cast<uint8_t>(2) : static_cast<uint8_t>(m_batch.check_mask_before_draw);
   VkPipeline pipeline =
-    GetBatchPipeline(m_texture_filtering, m_true_color, m_scaled_dithering,
-                     depth_test, static_cast<uint8_t>(render_mode),
-                     static_cast<uint8_t>(m_batch.texture_mode),
+    GetBatchPipeline(BatchPipelineUse::Draw, m_texture_filtering, m_true_color, m_scaled_dithering, depth_test,
+                     static_cast<uint8_t>(render_mode), static_cast<uint8_t>(m_batch.texture_mode),
                      static_cast<uint8_t>(m_batch.transparency_mode), m_batch.dithering, m_batch.interlacing,
-                     used_page_cache, g_vulkan_shader_cache->GetPipelineCache(),
-                     &g_vulkan_shader_cache->PipelineCacheMutex());
+                     used_page_cache);
 
   if (m_current_batch_pipeline != pipeline)
   {

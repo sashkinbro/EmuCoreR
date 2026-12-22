@@ -9,6 +9,7 @@
 #include "texture_replacements.h"
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -194,19 +195,23 @@ private:
   // cache stays a single 5D array shared across (true_color,
   // scaled_dithering) combos. Main-thread draw callers pass
   // (m_texture_filtering, m_true_color, m_scaled_dithering); the
-  // background warm-up worker passes the filter it is currently
-  // warming alongside its captured (m_true_color, m_scaled_dithering)
-  // snapshot. Both helpers are reentrant under the same tuple - the
+  // background thread passes those it was started with. Both helpers
+  // are reentrant under the same tuple - the
   // slot publish under m_batch_shader_mutex handles the race winner.
   VkShaderModule GetBatchFragmentShader(GPUTextureFilter filter, uint8_t render_mode, uint8_t texture_mode,
                                         bool dithering, bool interlacing, bool cached_pages);
-  // pipeline_cache_mutex is only required when callers share the global
-  // pipeline cache; background workers pass their own transient cache and
-  // leave it null.
-  VkPipeline GetBatchPipeline(GPUTextureFilter filter, bool true_color, bool scaled_dithering,
-                              uint8_t depth_test, uint8_t render_mode, uint8_t texture_mode,
-                              uint8_t transparency_mode, bool dithering, bool interlacing, bool cached_pages,
-                              VkPipelineCache pipeline_cache, std::mutex* pipeline_cache_mutex);
+
+  enum class BatchPipelineUse
+  {
+    Prepare,   // compile ahead of the first draw
+    Draw,      // needed now, so don't wait for the background thread
+    CacheOnly, // only put it into the pipeline cache; returns null
+  };
+  VkPipeline GetBatchPipeline(BatchPipelineUse use, GPUTextureFilter filter, bool true_color, bool scaled_dithering,
+                              uint8_t depth_test, uint8_t render_mode, uint8_t texture_mode, uint8_t transparency_mode,
+                              bool dithering, bool interlacing, bool cached_pages);
+  // The same with a cell of the current settings, see PackBatchCell().
+  VkPipeline GetBatchPipeline(BatchPipelineUse use, uint32_t cell);
 
   // Lazy non-batch PSO compile path. Mirrors the D3D12 backend's
   // GetVRAMFillPipeline / GetVRAMCopyPipeline / GetDisplayPipeline
@@ -237,16 +242,15 @@ private:
   VkPipeline GetDownsampleBlurPassPipeline();
   VkPipeline GetDownsampleCompositePassPipeline();
 
-  // Background-thread worker pool for 'Lazy' mode: the precomputed cell list
-  // is walked by several threads at once, each claiming the next cell with an
-  // atomic counter and compiling it through a transient pipeline cache. The
-  // main thread can race ahead and fault in any slot it actually needs at draw
-  // time; the publish step under m_batch_shader_mutex resolves the race.
-  // Quit flag checked between cells so DestroyPipelines can stop the workers
-  // within at most one PSO compile of latency each.
-  void StartShaderCompileThreads();
-  void ShaderCompileThreadEntryPoint();
+  // The background thread compiles all batch pipelines the current settings can need, unless precompiling is disabled.
+  // It then stays to put pipelines that a draw had to compile by itself into the cache, and saves the cache: Android
+  // gives an app no time for that when it ends it. Stopping takes one compile at most.
+  void StartShaderCompileThread();
+  void ShaderCompileThreadEntryPoint(bool true_color, bool scaled_dithering);
   void StopShaderCompileThread();
+
+  // Cells of the pipelines that can be drawn with, see IsBatchPipelineReachable().
+  std::vector<uint32_t> GetReachableBatchCells();
 
   // Packs the batch pipeline dimensions into one 32-bit cell key:
   // filter(3) | depth(2) | render(2) | texture(4) | transparency(3) |
@@ -451,19 +455,8 @@ private:
   // explicit arguments from DrawBatchVertices and the precompile
   // loop.
   //
-  // The background warm-up worker scopes its walk to the CURRENT
-  // (m_true_color, m_scaled_dithering) snapshot taken at thread
-  // entry, varying only filter and the six inner dims. We
-  // intentionally do NOT walk the off-current spec const sub-cubes
-  // in the background: a full 7 x 2 x 2 = 28 sub-cube warm-up on
-  // a cold pipeline cache would take a few minutes of background
-  // CPU per session, well past "useful" into "annoying". Instead
-  // the first toggle of true_color or scaled_dithering pays the
-  // usual sync compile (Enabled) or fault-in stutter (Lazy /
-  // Disabled) for the new combo's current filter sub-cube; the
-  // worker then walks the new combo's six other filter sub-cubes
-  // in the background as before. Cycling back is instant in all
-  // modes thanks to the dimensioned cache.
+  // The background thread walks only the current filter, true_color
+  // and scaled_dithering. Cycling back to others is instant.
   //
   // std::atomic<VkPipeline> rather than a plain VkPipeline so the
   // draw path can sample a slot without taking any lock. The slow
@@ -493,24 +486,21 @@ private:
   // for "did another thread win the race". The slow operations
   // themselves (glslang -> SPIR-V, vkCreateShaderModule,
   // vkCreateGraphicsPipelines) all run WITHOUT this mutex held:
-  //   - g_vulkan_shader_cache has its own internal mutex (covers
-  //     SPIR-V index + cache file I/O; does NOT span the glslang
-  //     compile).
-  //   - g_vulkan_shader_cache->PipelineCacheMutex() (Vulkan 1.0
-  //     spec: the pipelineCache parameter to
-  //     vkCreateGraphicsPipelines is host-synchronised) is taken
-  //     just around the gpbuilder.Create() call.
+  //     g_vulkan_shader_cache has a mutex of its own for them.
   // The FAST path - draw-time lookup of an already-filled slot -
   // does NOT take this mutex; it uses an atomic load on the slot
   // itself. See the comment on m_batch_pipelines above for why
   // this matters.
   std::mutex m_batch_shader_mutex;
-  std::vector<std::thread> m_shader_compile_threads;
+  std::thread m_shader_compile_thread;
+  std::vector<uint32_t> m_shader_compile_cells; // not changed while the thread runs
   std::atomic<bool> m_shader_compile_thread_quit{false};
-  // Flat list of batch pipeline cells to warm, ordered current-filter-first.
-  // Built on the main thread before the workers start.
-  std::vector<uint32_t> m_shader_compile_cells;
-  std::atomic<uint32_t> m_shader_compile_next_cell{0};
+
+  // What a draw asks the background thread to do, under the mutex.
+  std::mutex m_shader_compile_request_mutex;
+  std::condition_variable m_shader_compile_request;
+  std::vector<uint32_t> m_uncached_batch_cells;
+  bool m_pipeline_cache_save_requested = false;
 
   DimensionalArray<std::atomic<VkShaderModule>, 2> m_batch_vertex_shaders{};              // [textured]
   DimensionalArray<std::atomic<VkShaderModule>, 2, 2, 9, 4, 7> m_batch_fragment_shaders{};   // [filter][render][texture][dither][interlace]

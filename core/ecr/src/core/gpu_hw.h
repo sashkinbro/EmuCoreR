@@ -390,11 +390,16 @@ protected:
 
   /// We need two-pass rendering when using BG-FG blending and texturing, as the transparency can be enabled
   /// on a per-pixel basis, and the opaque pixels shouldn't be blended at all.
+  ALWAYS_INLINE static bool NeedsTwoPassRendering(GPUTextureMode texture_mode, GPUTransparencyMode transparency_mode,
+                                                  bool supports_dual_source_blend)
+  {
+    return (texture_mode != GPUTextureMode::Disabled &&
+            (transparency_mode == GPUTransparencyMode::BackgroundMinusForeground ||
+             (!supports_dual_source_blend && transparency_mode != GPUTransparencyMode::Disabled)));
+  }
   ALWAYS_INLINE bool NeedsTwoPassRendering() const
   {
-    return (m_batch.texture_mode != GPUTextureMode::Disabled &&
-            (m_batch.transparency_mode == GPUTransparencyMode::BackgroundMinusForeground ||
-             (!m_supports_dual_source_blend && m_batch.transparency_mode != GPUTransparencyMode::Disabled)));
+    return NeedsTwoPassRendering(m_batch.texture_mode, m_batch.transparency_mode, m_supports_dual_source_blend);
   }
 
   /// Returns true if a given (render_mode, texture_mode) batch shader slot can
@@ -437,6 +442,26 @@ protected:
       return false;
 
     return true;
+  }
+
+  /// Returns true if FlushRender() can draw with this pipeline. depth_test is 0 for none, 1 for the mask bit and 2 for
+  /// the PGXP depth buffer.
+  static bool IsBatchPipelineReachable(uint8_t depth_test, BatchRenderMode render_mode, uint8_t texture_mode,
+                                       GPUTransparencyMode transparency_mode, bool supports_dual_source_blend,
+                                       bool pgxp_depth_buffer)
+  {
+    if (!IsBatchShaderReachable(render_mode, texture_mode, supports_dual_source_blend) ||
+        (depth_test == 2 && !pgxp_depth_buffer))
+    {
+      return false;
+    }
+
+    if (NeedsTwoPassRendering(static_cast<GPUTextureMode>(texture_mode), transparency_mode, supports_dual_source_blend))
+      return (render_mode == BatchRenderMode::OnlyOpaque || render_mode == BatchRenderMode::OnlyTransparent);
+
+    BatchConfig config;
+    config.transparency_mode = transparency_mode;
+    return (render_mode == config.GetRenderMode());
   }
 
   /// Total reachable cell count in the batch shader matrix, for sizing the
