@@ -54,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -73,7 +72,7 @@ import com.sbro.emucorer.data.TopGamesSort
 import com.sbro.emucorer.data.rankTopGames
 import com.sbro.emucorer.data.topGamesSorts
 import com.sbro.emucorer.ui.common.AppAlertDialog
-import com.sbro.emucorer.ui.common.GameCoverArt
+import com.sbro.emucorer.ui.common.GameCoverThumbnail
 import com.sbro.emucorer.ui.common.skipGamepadTextFieldFocus
 import com.sbro.emucorer.ui.theme.ScreenHorizontalPadding
 import com.sbro.emucorer.ui.theme.neon.neonButtonShape
@@ -346,18 +345,11 @@ private fun TopGameRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top
         ) {
-            GameCoverArt(
+            GameCoverThumbnail(
                 coverPath = game.coverUrl,
                 fallbackCoverPath = game.fallbackCoverUrl,
                 fallbackTitle = game.title,
-                showTitleWhileLoading = false,
-                shimmerWhileLoading = false,
-                decodeWidth = 300,
-                decodeHeight = 450,
-                modifier = Modifier
-                    .size(width = 84.dp, height = 128.dp)
-                    .clip(neonShape(6.dp)),
-                contentScale = ContentScale.Crop
+                width = 96.dp
             )
             Column(
                 modifier = Modifier
@@ -441,7 +433,7 @@ private fun TopGameSkeletonRow() {
         ) {
             SkeletonBlock(
                 modifier = Modifier
-                    .size(width = 84.dp, height = 128.dp)
+                    .size(96.dp)
                     .clip(neonShape(6.dp))
             )
             Column(
@@ -706,18 +698,11 @@ internal fun TopGameDevicesDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GameCoverArt(
+                    GameCoverThumbnail(
                         coverPath = game.coverUrl,
                         fallbackCoverPath = game.fallbackCoverUrl,
                         fallbackTitle = game.title,
-                        showTitleWhileLoading = false,
-                        shimmerWhileLoading = false,
-                        decodeWidth = 200,
-                        decodeHeight = 300,
-                        modifier = Modifier
-                            .size(width = 54.dp, height = 76.dp)
-                            .clip(neonShape(6.dp)),
-                        contentScale = ContentScale.Crop
+                        width = 60.dp
                     )
                     Column(
                         modifier = Modifier.weight(1f),

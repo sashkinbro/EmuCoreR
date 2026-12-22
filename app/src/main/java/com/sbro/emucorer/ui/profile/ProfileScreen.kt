@@ -141,9 +141,7 @@ import com.sbro.emucorer.data.ProfileFriendship
 import com.sbro.emucorer.data.ProfileFeedEvent
 import com.sbro.emucorer.data.PublicPlayerDevice
 import com.sbro.emucorer.ui.common.BitmapPathImage
-import com.sbro.emucorer.ui.common.GameCoverArt
-import com.sbro.emucorer.ui.common.gameCoverContentScale
-import com.sbro.emucorer.ui.common.gameCoverShape
+import com.sbro.emucorer.ui.common.GameCoverThumbnail
 import com.sbro.emucorer.ui.common.ScreenTopBar
 import com.sbro.emucorer.ui.common.ProPromoCard
 import com.sbro.emucorer.ui.common.ProPromoVariant
@@ -1995,17 +1993,10 @@ private fun FavoriteGamesShowcase(
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GameCoverArt(
+                    GameCoverThumbnail(
                         coverPath = game.coverArtPath,
                         fallbackTitle = game.title,
-                        showTitleWhileLoading = false,
-                        shimmerWhileLoading = false,
-                        decodeWidth = 220,
-                        decodeHeight = 320,
-                        modifier = Modifier
-                            .size(width = 56.dp, height = 82.dp)
-                            .clip(gameCoverShape(game.coverArtPath, neonShape(6.dp))),
-                        contentScale = gameCoverContentScale(game.coverArtPath, ContentScale.Crop)
+                        width = 60.dp
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -2347,17 +2338,10 @@ private fun ProShowcaseGameChoice(
             horizontalArrangement = Arrangement.spacedBy(11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GameCoverArt(
+            GameCoverThumbnail(
                 coverPath = game.coverArtPath,
                 fallbackTitle = game.title,
-                showTitleWhileLoading = false,
-                shimmerWhileLoading = false,
-                decodeWidth = 180,
-                decodeHeight = 260,
-                modifier = Modifier
-                    .size(width = 42.dp, height = 58.dp)
-                    .clip(gameCoverShape(game.coverArtPath, neonShape(6.dp))),
-                contentScale = gameCoverContentScale(game.coverArtPath, ContentScale.Crop)
+                width = 46.dp
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -2845,17 +2829,10 @@ private fun GamePlayStatRow(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                GameCoverArt(
+                GameCoverThumbnail(
                     coverPath = game.coverArtPath,
                     fallbackTitle = game.title,
-                    showTitleWhileLoading = false,
-                    shimmerWhileLoading = false,
-                    decodeWidth = 300,
-                    decodeHeight = 450,
-                    modifier = Modifier
-                        .size(width = 84.dp, height = 118.dp)
-                        .clip(gameCoverShape(game.coverArtPath, neonShape(6.dp))),
-                    contentScale = gameCoverContentScale(game.coverArtPath, ContentScale.Crop)
+                    width = 88.dp
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -2931,7 +2908,7 @@ private fun GamePlayStatSkeletonRow() {
             ) {
                 SkeletonBlock(
                     modifier = Modifier
-                        .size(width = 84.dp, height = 118.dp)
+                        .size(88.dp)
                         .clip(neonShape(6.dp))
                 )
                 Column(
@@ -3158,19 +3135,13 @@ private fun RecentGamesCard(
                             shape = neonShape(16.dp),
                             color = Color.Transparent
                         ) {
-                            GameCoverArt(
-                                coverPath = game.coverArtPath,
-                                fallbackTitle = game.title,
-                                showTitleWhileLoading = false,
-                                shimmerWhileLoading = false,
-                                decodeWidth = 320,
-                                decodeHeight = 460,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(136.dp)
-                                    .clip(gameCoverShape(game.coverArtPath, neonShape(5.dp))),
-                                contentScale = gameCoverContentScale(game.coverArtPath, ContentScale.Crop)
-                            )
+                            Box(modifier = Modifier.size(96.dp, 128.dp), contentAlignment = Alignment.BottomCenter) {
+                                GameCoverThumbnail(
+                                    coverPath = game.coverArtPath,
+                                    fallbackTitle = game.title,
+                                    width = 96.dp
+                                )
+                            }
                         }
                         Text(
                             text = game.title,
@@ -3218,7 +3189,7 @@ private fun RecentGamesSkeletonCard() {
                         SkeletonBlock(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(136.dp)
+                                .height(128.dp)
                                 .clip(neonShape(5.dp))
                         )
                         SkeletonBlock(

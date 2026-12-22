@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
@@ -157,7 +158,14 @@ class CommunityTopGamesDeviceTest {
         }
         compose.onNodeWithText("#1").assertExists()
         compose.onNodeWithText(context.getString(R.string.profile_top_games_your_time_format, "2m")).assertExists()
-        compose.waitForIdle()
+        // One cover by the serial, one of the catalog.
+        compose.runOnIdle {
+            state = state.copy(snapshot = snapshot.copy(entries = listOf(snapshot.entries[0], finalFantasy.copy(coverUrl = null))))
+        }
+        // The covers come from the network and may be missing without it.
+        runCatching {
+            compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Final Fantasy VII").fetchSemanticsNodes().isNotEmpty() }
+        }
         File(context.externalCacheDir, "top.png").outputStream().use {
             compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
         }

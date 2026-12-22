@@ -7,14 +7,17 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -30,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +50,9 @@ import com.sbro.emucorer.ui.theme.neon.neonShape
 /** PS1 jewel-case covers are square (500x500 flat, 226x226 3D). */
 const val GameCoverAspectRatio: Float = 1f
 
+/** Covers of the game catalog (IGDB) are upright, 3:4. */
+const val CatalogCoverAspectRatio: Float = 3f / 4f
+
 internal fun isGenerated3dCover(coverPath: String?): Boolean =
     coverPath?.replace('\\', '/')?.let { path ->
         val localCache3d = path.contains("/game-covers/") &&
@@ -58,10 +65,6 @@ internal fun isGenerated3dCover(coverPath: String?): Boolean =
 /** 3D covers render with transparent padding, so rounding would cut their corners. */
 fun gameCoverShape(coverPath: String?, roundedShape: Shape): Shape =
     if (isGenerated3dCover(coverPath)) RectangleShape else roundedShape
-
-/** 3D covers must be fitted whole; regular covers fill and crop their frame. */
-fun gameCoverContentScale(coverPath: String?, defaultScale: ContentScale): ContentScale =
-    if (isGenerated3dCover(coverPath)) ContentScale.Fit else defaultScale
 
 private val imageLoadingSemaphore = Semaphore(4)
 private val imagePrefetchSemaphore = Semaphore(1)
@@ -209,6 +212,49 @@ fun GameCoverArt(
         }
     }
 }
+
+/**
+ * A small cover in a list, always shown whole: the [width] is fixed and the height follows the picture,
+ * a square jewel case or an upright catalog cover.
+ */
+@Composable
+fun GameCoverThumbnail(
+    coverPath: String?,
+    fallbackTitle: String,
+    width: Dp,
+    modifier: Modifier = Modifier,
+    fallbackCoverPath: String? = null,
+    corner: Dp = 6.dp
+) {
+    var aspectRatio by remember(coverPath, fallbackCoverPath) {
+        val cached = listOfNotNull(coverPath, fallbackCoverPath)
+            .firstNotNullOfOrNull { getCachedBitmap("$it@${THUMBNAIL_DECODE_SIZE}x$THUMBNAIL_DECODE_SIZE") }
+        mutableFloatStateOf(cached?.let { thumbnailAspectRatio(it.width, it.height) } ?: GameCoverAspectRatio)
+    }
+    GameCoverArt(
+        coverPath = coverPath,
+        fallbackCoverPath = fallbackCoverPath,
+        fallbackTitle = fallbackTitle,
+        showTitleWhileLoading = false,
+        shimmerWhileLoading = false,
+        decodeWidth = THUMBNAIL_DECODE_SIZE,
+        decodeHeight = THUMBNAIL_DECODE_SIZE,
+        contentScale = ContentScale.Fit,
+        modifier = modifier
+            .width(width)
+            .aspectRatio(aspectRatio)
+            .clip(gameCoverShape(coverPath, neonShape(corner))),
+        onAspectRatioResolved = { aspectRatio = thumbnailAspectRatio(it) }
+    )
+}
+
+private const val THUMBNAIL_DECODE_SIZE = 300
+
+internal fun thumbnailAspectRatio(width: Int, height: Int): Float =
+    if (width > 0 && height > 0) thumbnailAspectRatio(width.toFloat() / height) else GameCoverAspectRatio
+
+/** A strange picture of the player's own must not stretch a row over the screen; it is shown whole all the same. */
+private fun thumbnailAspectRatio(ratio: Float): Float = ratio.coerceIn(0.6f, 1.8f)
 
 private val coverBitmapCache = object : LruCache<String, Bitmap>(100 * 1024 * 1024) { // 100 MB cache
     override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount

@@ -50,7 +50,6 @@ import com.sbro.emucorer.data.SettingsSnapshot
 import com.sbro.emucorer.data.gameMenuSectionsForTab
 import com.sbro.emucorer.ui.common.GameCoverArt
 import com.sbro.emucorer.ui.common.ProvideGamepadShoulderActions
-import com.sbro.emucorer.ui.common.gameCoverContentScale
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.ui.theme.style.Surface
 import kotlinx.coroutines.flow.StateFlow
@@ -190,7 +189,7 @@ private fun GameMenuHeader(gameTitle: String, subtitle: String, coverPath: Strin
                 GameCoverArt(
                     coverPath = coverPath,
                     fallbackTitle = title,
-                    contentScale = gameCoverContentScale(coverPath, ContentScale.Crop),
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
             }

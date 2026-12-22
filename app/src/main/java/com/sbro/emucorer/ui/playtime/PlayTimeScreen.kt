@@ -47,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,11 +59,9 @@ import com.sbro.emucorer.data.PlayTimeDays
 import com.sbro.emucorer.data.PlayTimeSession
 import com.sbro.emucorer.data.PlayTimeSource
 import com.sbro.emucorer.ui.common.FadingLazyRow
-import com.sbro.emucorer.ui.common.GameCoverArt
+import com.sbro.emucorer.ui.common.GameCoverThumbnail
 import com.sbro.emucorer.ui.common.ScreenTopBar
 import com.sbro.emucorer.ui.common.appScreenTopPadding
-import com.sbro.emucorer.ui.common.gameCoverContentScale
-import com.sbro.emucorer.ui.common.gameCoverShape
 import com.sbro.emucorer.ui.common.gamepadFocusableCard
 import com.sbro.emucorer.ui.common.navigationBarsHorizontalPaddingValues
 import com.sbro.emucorer.ui.common.shimmer
@@ -314,7 +311,7 @@ private fun GameSelectorCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            CoverThumb(game = game, width = 44.dp, height = 62.dp)
+            CoverThumb(game = game, width = 48.dp)
             Column(
                 modifier = Modifier.widthIn(min = 120.dp, max = 180.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -337,18 +334,11 @@ private fun GameSelectorCard(
 }
 
 @Composable
-private fun CoverThumb(game: PlayTimeGameEntry, width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp) {
-    GameCoverArt(
+private fun CoverThumb(game: PlayTimeGameEntry, width: androidx.compose.ui.unit.Dp) {
+    GameCoverThumbnail(
         coverPath = game.coverArtPath,
         fallbackTitle = game.title,
-        showTitleWhileLoading = false,
-        shimmerWhileLoading = false,
-        decodeWidth = 200,
-        decodeHeight = 300,
-        modifier = Modifier
-            .size(width = width, height = height)
-            .clip(gameCoverShape(game.coverArtPath, neonShape(6.dp))),
-        contentScale = gameCoverContentScale(game.coverArtPath, ContentScale.Crop)
+        width = width
     )
 }
 
@@ -546,7 +536,7 @@ private fun GameTotalsChart(games: List<PlayTimeGameEntry>) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                CoverThumb(game = game, width = 30.dp, height = 42.dp)
+                CoverThumb(game = game, width = 34.dp)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(

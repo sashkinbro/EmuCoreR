@@ -68,6 +68,7 @@ import com.sbro.emucorer.R
 import com.sbro.emucorer.core.GamepadManager
 import com.sbro.emucorer.core.LocalTvUiEnvironment
 import com.sbro.emucorer.data.ps1.Ps1CatalogSummary
+import com.sbro.emucorer.ui.common.CatalogCoverAspectRatio
 import com.sbro.emucorer.ui.common.GameCoverArt
 import com.sbro.emucorer.ui.common.EmuCoreLoadingAnimation
 import com.sbro.emucorer.ui.common.RequestFocusOnResume
@@ -505,7 +506,7 @@ private fun CatalogGameCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(2f / 3f)
+                    .aspectRatio(CatalogCoverAspectRatio)
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
             ) {
                 GameCoverArt(

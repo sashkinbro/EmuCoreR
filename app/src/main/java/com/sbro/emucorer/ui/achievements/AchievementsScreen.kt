@@ -73,7 +73,6 @@ import com.sbro.emucorer.data.RetroAchievementsLibraryGame
 import com.sbro.emucorer.data.RetroAchievementsState
 import com.sbro.emucorer.ui.common.ScreenTopBar
 import com.sbro.emucorer.ui.common.appScreenTopPadding
-import com.sbro.emucorer.ui.common.gameCoverContentScale
 import com.sbro.emucorer.ui.common.navigationBarsHorizontalPaddingValues
 import com.sbro.emucorer.ui.settings.SettingsSection
 import com.sbro.emucorer.ui.settings.ToggleItem
@@ -453,10 +452,6 @@ private fun LibraryGameCard(game: RetroAchievementsLibraryGame, onClick: () -> U
         }
     }
     val coverModel: Any? = localCoverModel ?: game.imageUrl.takeIf { it.isNotBlank() }
-    val coverContentScale = gameCoverContentScale(
-        resolvedCoverPath.takeIf { localCoverModel != null },
-        ContentScale.Crop
-    )
 
     Surface(
         onClick = onClick,
@@ -484,7 +479,7 @@ private fun LibraryGameCard(game: RetroAchievementsLibraryGame, onClick: () -> U
                     AsyncImage(
                         model = coverModel,
                         contentDescription = game.title,
-                        contentScale = coverContentScale,
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .size(82.dp)
                             .clip(coverShape)
