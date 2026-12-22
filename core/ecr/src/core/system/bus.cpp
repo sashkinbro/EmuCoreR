@@ -243,6 +243,13 @@ std::tuple<TickCount, TickCount, TickCount> CalculateMemoryTiming(MEMDELAY mem_d
                   std::max(word_access_time - 1, 0));
 }
 
+const TickCount* GetBIOSReadTicksPointer(uint32_t address, MemoryAccessSize size)
+{
+  const PhysicalMemoryAddress paddr = address & CPU::PHYSICAL_MEMORY_ADDRESS_MASK;
+  return (paddr >= BIOS_BASE && paddr < (BIOS_BASE + BIOS_SIZE)) ? &m_bios_access_time[static_cast<uint32_t>(size)] :
+                                                                   nullptr;
+}
+
 void RecalculateMemoryTimings()
 {
   std::tie(m_bios_access_time[0], m_bios_access_time[1], m_bios_access_time[2]) =

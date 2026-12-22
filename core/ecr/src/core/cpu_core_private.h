@@ -104,15 +104,18 @@ bool WriteMemoryWord(VirtualMemoryAddress addr, uint32_t value);
 void* GetDirectReadMemoryPointer(VirtualMemoryAddress address, MemoryAccessSize size, TickCount* read_ticks);
 void* GetDirectWriteMemoryPointer(VirtualMemoryAddress address, MemoryAccessSize size);
 
+// gte_completion_tick is the earliest time the next GTE instruction can start. The recompiler uses the same rule, and
+// the two share it across interrupts. Both functions are for use inside an instruction, whose own cycle is already in
+// pending_ticks, so it started at pending_ticks - 1.
 ALWAYS_INLINE void AddGTETicks(TickCount ticks)
 {
-  g_state.gte_completion_tick = g_state.pending_ticks + ticks + 1;
+  g_state.gte_completion_tick = g_state.pending_ticks + ticks;
 }
 
 ALWAYS_INLINE void StallUntilGTEComplete()
 {
-  g_state.pending_ticks =
-    (g_state.gte_completion_tick > g_state.pending_ticks) ? g_state.gte_completion_tick : g_state.pending_ticks;
+  g_state.pending_ticks = (g_state.gte_completion_tick >= g_state.pending_ticks) ? (g_state.gte_completion_tick + 1) :
+                                                                                   g_state.pending_ticks;
 }
 
 } // namespace CPU

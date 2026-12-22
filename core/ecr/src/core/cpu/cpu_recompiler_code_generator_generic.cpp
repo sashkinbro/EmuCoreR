@@ -28,12 +28,12 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
 {
   if (address.IsConstant() && !SpeculativeIsCacheIsolated())
   {
-    TickCount read_ticks;
-    void* ptr = GetDirectReadMemoryPointer(
-      static_cast<uint32_t>(address.constant_value),
+    const MemoryAccessSize access_size =
       (size == RegSize_8) ? MemoryAccessSize::Byte :
-                            ((size == RegSize_16) ? MemoryAccessSize::HalfWord : MemoryAccessSize::Word),
-      &read_ticks);
+                            ((size == RegSize_16) ? MemoryAccessSize::HalfWord : MemoryAccessSize::Word);
+    TickCount read_ticks;
+    void* ptr =
+      GetDirectReadMemoryPointer(static_cast<uint32_t>(address.constant_value), access_size, &read_ticks);
     if (ptr)
     {
       Value result = m_register_cache.AllocateScratch(size);
@@ -60,7 +60,18 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
       if (size < RegSize_32)
         result.size = RegSize_32;
 #endif
-      m_delayed_cycles_add += read_ticks;
+      if (const TickCount* bios_ticks = Bus::GetBIOSReadTicksPointer(static_cast<uint32_t>(address.constant_value), access_size))
+      {
+        // Software can change the BIOS timing after this block was compiled, so it is read when the code runs.
+        PrepareForUnknownTicks();
+        Value ticks = m_register_cache.AllocateScratch(RegSize_32);
+        EmitLoadGlobal(ticks.GetHostRegister(), RegSize_32, bios_ticks);
+        EmitAddCPUStructField(offsetof(State, pending_ticks), ticks);
+      }
+      else
+      {
+        m_delayed_cycles_add += read_ticks;
+      }
       return result;
     }
   }

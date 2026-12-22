@@ -65,6 +65,9 @@ bool DoState(StateWrapper& sw);
 /// Base for generated code. While the data cache is isolated RAM reads work and every store faults into the slow path.
 uint8_t* GetFastmemBase(bool cache_isolated);
 
+/// Where the current read time of the BIOS region is kept, or null if the address isn't in the BIOS.
+const TickCount* GetBIOSReadTicksPointer(uint32_t address, MemoryAccessSize size);
+
 /// Sets the fastmem mode up. If the host cannot provide it, fastmem is turned off in the settings as well.
 void UpdateFastmemViews(CPUFastmemMode mode);
 bool CanUseFastmemForAddress(VirtualMemoryAddress address);

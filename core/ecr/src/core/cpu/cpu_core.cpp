@@ -1400,8 +1400,11 @@ void DispatchInterrupt()
   SafeReadInstruction(g_state.regs.pc, &g_state.next_instruction.bits);
   if (g_state.next_instruction.op == InstructionOp::cop2 && !g_state.next_instruction.cop.IsCommonInstruction())
   {
+    // This runs between instructions, so its cycle isn't in pending_ticks. It is timed as if it were, then taken off.
+    g_state.pending_ticks++;
     StallUntilGTEComplete();
     GTE::ExecuteInstruction(g_state.next_instruction.bits);
+    g_state.pending_ticks--;
   }
 
   // Interrupt raising occurs before the start of the instruction.
