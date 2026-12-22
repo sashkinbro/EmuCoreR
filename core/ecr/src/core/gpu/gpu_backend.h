@@ -75,6 +75,9 @@ private:
 
   void* AllocateCommand(GPUBackendCommandType command, uint32_t size);
   uint32_t GetPendingCommandSize() const;
+
+  /// Returns once the GPU thread has read past read_ptr.
+  void WaitForCommandSpace(uint32_t read_ptr);
   void WakeGPUThread();
   void StartGPUThread();
   void StopGPUThread();

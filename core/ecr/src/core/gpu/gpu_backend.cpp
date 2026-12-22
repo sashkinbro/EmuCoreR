@@ -99,16 +99,14 @@ void* GPUBackend::AllocateCommand(GPUBackendCommandType command, uint32_t size)
 
   for (;;)
   {
-    uint32_t read_ptr = m_command_fifo_read_ptr.load(std::memory_order_acquire);
-    uint32_t write_ptr = m_command_fifo_write_ptr.load(std::memory_order_relaxed);
+    const uint32_t read_ptr = m_command_fifo_read_ptr.load(std::memory_order_acquire);
+    const uint32_t write_ptr = m_command_fifo_write_ptr.load(std::memory_order_relaxed);
     if (read_ptr > write_ptr)
     {
-      uint32_t available_size = read_ptr - write_ptr;
-      while (available_size < (size + sizeof(GPUBackendCommandType)))
+      if ((read_ptr - write_ptr) < (size + sizeof(GPUBackendCommandType)))
       {
-        WakeGPUThread();
-        read_ptr = m_command_fifo_read_ptr.load(std::memory_order_acquire);
-        available_size = (read_ptr > write_ptr) ? (read_ptr - write_ptr) : (COMMAND_QUEUE_SIZE - write_ptr);
+        WaitForCommandSpace(read_ptr);
+        continue;
       }
     }
     else
@@ -116,6 +114,13 @@ void* GPUBackend::AllocateCommand(GPUBackendCommandType command, uint32_t size)
       const uint32_t available_size = COMMAND_QUEUE_SIZE - write_ptr;
       if ((size + sizeof(GPUBackendCommand)) > available_size)
       {
+        // With both at the start, a full queue would look like an empty one.
+        if (read_ptr == 0)
+        {
+          WaitForCommandSpace(read_ptr);
+          continue;
+        }
+
         // allocate a dummy command to wrap the buffer around
         GPUBackendCommand* dummy_cmd = reinterpret_cast<GPUBackendCommand*>(&m_command_fifo_data[write_ptr]);
         dummy_cmd->type = GPUBackendCommandType::Wraparound;
@@ -130,6 +135,19 @@ void* GPUBackend::AllocateCommand(GPUBackendCommandType command, uint32_t size)
     cmd->type = command;
     cmd->size = size;
     return cmd;
+  }
+}
+
+void GPUBackend::WaitForCommandSpace(uint32_t read_ptr)
+{
+  WakeGPUThread();
+  for (uint32_t i = 0; m_command_fifo_read_ptr.load(std::memory_order_acquire) == read_ptr; i++)
+  {
+    // The queue is full, so the other thread has work for a while.
+    if (i < 256)
+      asm volatile("yield" ::: "memory");
+    else
+      usleep(50);
   }
 }
 
@@ -208,10 +226,10 @@ void GPUBackend::RunGPULoop()
   int thread_id = gettid();
   s_gpu_thread_id.store(thread_id, std::memory_order_relaxed);
 
-  // 1ms spin window before the GPU thread sleeps, expressed in the timer's
+  // How long to look for new commands before going to sleep, in the timer's
   // native integer units. Comparing Values directly avoids a per-iteration trip
   // through floating-point nanoseconds.
-  const Common::Timer::Value spin_time = Common::Timer::ConvertSecondsToValue(0.001);
+  const Common::Timer::Value spin_time = Common::Timer::ConvertSecondsToValue(0.0002);
   Common::Timer::Value last_command_time = 0;
   uint32_t spin_iters = 0;
 
@@ -246,8 +264,16 @@ void GPUBackend::RunGPULoop()
       write_ptr = COMMAND_QUEUE_SIZE;
 
     bool allow_sleep = false;
+    uint32_t published_read_ptr = read_ptr;
     while (read_ptr < write_ptr)
     {
+      // what is done makes room for the other thread before the end of the batch
+      if ((read_ptr - published_read_ptr) >= COMMAND_QUEUE_SIZE / 16)
+      {
+        m_command_fifo_read_ptr.store(read_ptr, std::memory_order_release);
+        published_read_ptr = read_ptr;
+      }
+
       const GPUBackendCommand* cmd = reinterpret_cast<const GPUBackendCommand*>(&m_command_fifo_data[read_ptr]);
       read_ptr += cmd->size;
 
@@ -257,6 +283,7 @@ void GPUBackend::RunGPULoop()
         {
           write_ptr = m_command_fifo_write_ptr.load(std::memory_order_acquire);
           read_ptr = 0;
+          published_read_ptr = 0;
         }
         break;
 

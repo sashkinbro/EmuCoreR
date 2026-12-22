@@ -1,6 +1,7 @@
 #include "core/gpu/texture_replacements.h"
 #include "common/io/file_system.h"
 #include "common/io/state_wrapper.h"
+#include "common/thread/thread_priority.h"
 #include "common/util/log.h"
 #include "common/util/string_util.h"
 #include "common/util/timer.h"
@@ -15,6 +16,7 @@
 #include <iterator>
 #include <mutex>
 #include <optional>
+#include <pthread.h>
 #include <utility>
 Log_SetChannel(TextureReplacements);
 
@@ -692,6 +694,10 @@ void TextureReplacements::QueueTextureLoad(const std::string& filename)
 
 void TextureReplacements::TextureLoaderEntry(TextureReplacements* self)
 {
+  // Threads start with the priority of the one that made them, here the emulation.
+  pthread_setname_np(pthread_self(), "EmuCoreR-Tex");
+  ThreadPriority::LowerCurrentThreadPriority();
+
   for (;;)
   {
     DecodedTexture decoded;
@@ -867,6 +873,9 @@ bool TextureReplacements::TryQueueCompose(ComposeJob job)
 
 void TextureReplacements::ComposeWorkerEntry(TextureReplacements* self)
 {
+  pthread_setname_np(pthread_self(), "EmuCoreR-TexMix");
+  ThreadPriority::LowerCurrentThreadPriority();
+
   for (;;)
   {
     ComposeJob job;
