@@ -170,7 +170,7 @@ void Reset()
   RecalculateMemoryTimings();
 }
 
-// Reads the state's memory over the current one, invalidating only the blocks of code pages that change.
+// Reads the state's memory over the current one, invalidating only the blocks whose code changes.
 static void LoadMemoryKeepingCode(StateWrapper& sw)
 {
   alignas(16) uint8_t page[HOST_PAGE_SIZE];
@@ -191,7 +191,19 @@ static void LoadMemoryKeepingCode(StateWrapper& sw)
     else
     {
       DEBUG_COUNT(StateCodePagesChanged);
-      CPU::CodeCache::InvalidateBlocksWithPageIndex(i, false);
+      constexpr uint32_t STEP = 64;
+      for (uint32_t offset = 0; offset < HOST_PAGE_SIZE; offset += STEP)
+      {
+        const uint32_t address = i * HOST_PAGE_SIZE + offset;
+        if (!CPU::CodeCache::IsCode(address, STEP / sizeof(uint32_t)) || std::memcmp(ram + offset, page + offset, STEP) == 0)
+          continue;
+
+        for (uint32_t word = 0; word < STEP; word += sizeof(uint32_t))
+        {
+          if (std::memcmp(ram + offset + word, page + offset + word, sizeof(uint32_t)) != 0)
+            CPU::CodeCache::InvalidateCode(address + word, 1, false);
+        }
+      }
       std::memcpy(ram, page, HOST_PAGE_SIZE);
     }
   }
@@ -562,7 +574,7 @@ static TickCount DoInvalidAccess(MemoryAccessType type, MemoryAccessSize size, P
   return (type == MemoryAccessType::Read) ? 1 : 0;
 }
 
-template<MemoryAccessType type, MemoryAccessSize size, bool skip_redundant_writes>
+template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoRAMAccess(uint32_t offset, uint32_t& value)
 {
   offset &= g_ram_mask;
@@ -585,60 +597,34 @@ ALWAYS_INLINE static TickCount DoRAMAccess(uint32_t offset, uint32_t& value)
   }
   else
   {
-    const uint32_t page_index = offset / HOST_PAGE_SIZE;
-    if constexpr (skip_redundant_writes)
-    {
-      if constexpr (size == MemoryAccessSize::Byte)
-      {
-        if (g_ram[offset] != static_cast<uint8_t>(value))
-        {
-          g_ram[offset] = static_cast<uint8_t>(value);
-          if (m_ram_code_bits[page_index])
-            CPU::CodeCache::InvalidateBlocksWithPageIndex(page_index);
-        }
-      }
-      else if constexpr (size == MemoryAccessSize::HalfWord)
-      {
-        const uint16_t new_value = static_cast<uint16_t>(value);
-        uint16_t old_value;
-        std::memcpy(&old_value, &g_ram[offset], sizeof(old_value));
-        if (old_value != new_value)
-        {
-          std::memcpy(&g_ram[offset], &new_value, sizeof(uint16_t));
-          if (m_ram_code_bits[page_index])
-            CPU::CodeCache::InvalidateBlocksWithPageIndex(page_index);
-        }
-      }
-      else if constexpr (size == MemoryAccessSize::Word)
-      {
-        uint32_t old_value;
-        std::memcpy(&old_value, &g_ram[offset], sizeof(uint32_t));
-        if (old_value != value)
-        {
-          std::memcpy(&g_ram[offset], &value, sizeof(uint32_t));
-          if (m_ram_code_bits[page_index])
-            CPU::CodeCache::InvalidateBlocksWithPageIndex(page_index);
-        }
-      }
-    }
-    else
-    {
-      if (m_ram_code_bits[page_index])
-        CPU::CodeCache::InvalidateBlocksWithPageIndex(page_index);
+    const uint32_t word_offset = offset & ~UINT32_C(3);
+    const bool is_code_page = m_ram_code_bits[offset / HOST_PAGE_SIZE];
+    uint32_t old_word = 0;
+    if (is_code_page)
+      std::memcpy(&old_word, &g_ram[word_offset], sizeof(old_word));
 
-      if constexpr (size == MemoryAccessSize::Byte)
-      {
-        g_ram[offset] = static_cast<uint8_t>(value);
-      }
-      else if constexpr (size == MemoryAccessSize::HalfWord)
-      {
-        const uint16_t temp = static_cast<uint16_t>(value);
-        std::memcpy(&g_ram[offset], &temp, sizeof(uint16_t));
-      }
-      else if constexpr (size == MemoryAccessSize::Word)
-      {
-        std::memcpy(&g_ram[offset], &value, sizeof(uint32_t));
-      }
+    if constexpr (size == MemoryAccessSize::Byte)
+    {
+      g_ram[offset] = static_cast<uint8_t>(value);
+    }
+    else if constexpr (size == MemoryAccessSize::HalfWord)
+    {
+      const uint16_t temp = static_cast<uint16_t>(value);
+      std::memcpy(&g_ram[offset], &temp, sizeof(uint16_t));
+    }
+    else if constexpr (size == MemoryAccessSize::Word)
+    {
+      std::memcpy(&g_ram[offset], &value, sizeof(uint32_t));
+    }
+
+    if (is_code_page)
+    {
+      DEBUG_COUNT(CodePageWrites);
+      // Blocks are only valid while the memory is what they were compiled from.
+      uint32_t new_word;
+      std::memcpy(&new_word, &g_ram[word_offset], sizeof(new_word));
+      if (new_word != old_word)
+        CPU::CodeCache::InvalidateCode(word_offset, 1);
     }
   }
 
@@ -1237,7 +1223,7 @@ static ALWAYS_INLINE TickCount DoMemoryAccess(VirtualMemoryAddress address, uint
   }
 
   if (address < RAM_MIRROR_END)
-    return DoRAMAccess<type, size, false>(address, value);
+    return DoRAMAccess<type, size>(address, value);
   else if (address >= BIOS_BASE && address < (BIOS_BASE + BIOS_SIZE))
     return DoBIOSAccess<type, size>(static_cast<uint32_t>(address - BIOS_BASE), value);
   else if (address < EXP1_BASE)
@@ -1528,7 +1514,7 @@ static ALWAYS_INLINE bool DoSafeMemoryAccess(VirtualMemoryAddress address, uint3
 
   if (address < RAM_MIRROR_END)
   {
-    DoRAMAccess<type, size, true>(address, value);
+    DoRAMAccess<type, size>(address, value);
     return true;
   }
   if constexpr (type == MemoryAccessType::Read)

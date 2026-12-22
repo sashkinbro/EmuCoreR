@@ -650,7 +650,7 @@ TickCount DMA::TransferDeviceToMemory(Channel channel, uint32_t address, uint32_
 
     const uint32_t terminator = UINT32_C(0xFFFFFF);
     std::memcpy(&ram_pointer[address], &terminator, sizeof(terminator));
-    CPU::CodeCache::InvalidateCodePages(address, word_count);
+    CPU::CodeCache::InvalidateCode(address, word_count);
     return Bus::GetDMARAMTickCount(word_count);
   }
 
@@ -697,7 +697,7 @@ TickCount DMA::TransferDeviceToMemory(Channel channel, uint32_t address, uint32_
     }
   }
 
-  CPU::CodeCache::InvalidateCodePages(lowest_address, word_count);
+  CPU::CodeCache::InvalidateCode(lowest_address, word_count);
 
   TickCount ticks = Bus::GetDMARAMTickCount(word_count);
   // With the drive speedup active the CD-ROM channel should not spend the full

@@ -10,7 +10,9 @@ enum class Counter : uint32_t
 {
   BlocksCompiled,
   BlocksToInterpreter,
+  BlocksInvalidated,
   CodePagesInvalidated,
+  CodePageWrites,
   RunaheadReplays,
   StateCodePagesKept,
   StateCodePagesChanged,

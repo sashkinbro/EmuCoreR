@@ -107,13 +107,8 @@ struct CodeBlock
 
   uint32_t GetPC() const { return key.GetPC(); }
   uint32_t GetSizeInBytes() const { return static_cast<uint32_t>(instructions.size()) * sizeof(Instruction); }
-  uint32_t GetStartPageIndex() const { return (key.GetPCPhysicalAddress() / HOST_PAGE_SIZE); }
-  uint32_t GetEndPageIndex() const { return ((key.GetPCPhysicalAddress() + GetSizeInBytes()) / HOST_PAGE_SIZE); }
-  bool IsInRAM() const
-  {
-    // TODO: Constant
-    return key.GetPCPhysicalAddress() < 0x200000;
-  }
+  bool IsInRAM() const { return Bus::IsRAMAddress(key.GetPCPhysicalAddress()); }
+  uint32_t GetFirstRAMWord() const { return (key.GetPCPhysicalAddress() & Bus::g_ram_mask) / sizeof(uint32_t); }
 };
 
 namespace CodeCache {
@@ -147,9 +142,12 @@ void Flush();
 /// Changes whether the recompiler is enabled.
 void Reinitialize();
 
-/// Invalidates all blocks which are in the range of the specified code page. Blocks written to often stop being linked,
-/// unless the write is not the game's own (a loaded state).
-void InvalidateBlocksWithPageIndex(uint32_t page_index, bool allow_frame_invalidation = true);
+/// Returns true if a valid block was compiled from one of these words of RAM.
+bool IsCode(uint32_t ram_address, uint32_t word_count = 1);
+
+/// Invalidates the blocks compiled from these words of RAM, which may wrap around at its end. Blocks written to often
+/// stop being linked, unless the write is not the game's own (a loaded state).
+void InvalidateCode(uint32_t ram_address, uint32_t word_count, bool allow_frame_invalidation = true);
 
 /// Invalidates all blocks in the cache.
 void InvalidateAll();
@@ -159,23 +157,6 @@ void InterpretCachedBlock(const CodeBlock& block);
 
 template<PGXPMode pgxp_mode>
 void InterpretUncachedBlock();
-
-/// Invalidates any code pages which overlap the specified range.
-ALWAYS_INLINE void InvalidateCodePages(PhysicalMemoryAddress address, uint32_t word_count)
-{
-  /* address is the lowest word written; the range may wrap at the end of RAM. */
-  const uint32_t page_mask = Bus::g_ram_mask / HOST_PAGE_SIZE;
-  const uint32_t start_page = (address & Bus::g_ram_mask) / HOST_PAGE_SIZE;
-  uint32_t num_pages = ((address & HOST_PAGE_OFFSET_MASK) + word_count * sizeof(uint32_t) + HOST_PAGE_OFFSET_MASK) / HOST_PAGE_SIZE;
-  if (num_pages > page_mask + 1)
-    num_pages = page_mask + 1;
-  for (uint32_t i = 0; i < num_pages; i++)
-  {
-    const uint32_t page = (start_page + i) & page_mask;
-    if (Bus::m_ram_code_bits[page])
-      CPU::CodeCache::InvalidateBlocksWithPageIndex(page);
-  }
-}
 
 }; // namespace CodeCache
 

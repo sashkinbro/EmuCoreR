@@ -196,7 +196,7 @@ static bool RevalidateBlock(CodeBlock* block, bool allow_flush);
 static bool CompileBlock(CodeBlock* block, bool allow_flush);
 static void RemoveReferencesToBlock(CodeBlock* block);
 static void AddBlockToPageMap(CodeBlock* block);
-static void RemoveBlockFromPageMap(CodeBlock* block);
+static void RemoveBlockFromPageMap(CodeBlock* block, uint32_t page_to_skip = UINT32_MAX);
 
 /// Link block from to to. Returns the successor index.
 static void LinkBlock(CodeBlock* from, CodeBlock* to, void* host_pc, void* host_resolve_pc, uint32_t host_pc_size);
@@ -208,6 +208,10 @@ static void ClearState();
 
 static BlockMap s_blocks;
 static std::array<std::vector<CodeBlock*>, Bus::RAM_8MB_CODE_PAGE_COUNT> m_ram_block_map;
+
+// A bit for every word of RAM that a valid block was compiled from. Pages are too coarse for this: games keep data next to
+// their code.
+static std::array<uint64_t, Bus::RAM_8MB_SIZE / sizeof(uint32_t) / 64> s_ram_code_words = {};
 
 #ifdef WITH_RECOMPILER
 static HostCodeMap s_host_code_map;
@@ -249,6 +253,7 @@ void Initialize()
 void ClearState()
 {
   Bus::ClearRAMCodePageFlags();
+  s_ram_code_words.fill(0);
   for (auto& it : m_ram_block_map)
     it.clear();
 
@@ -767,6 +772,7 @@ const void* InterpretInvalidBlock()
 static void InvalidateBlock(CodeBlock* block, bool allow_frame_invalidation)
 {
   // Invalidate forces the block to be checked again.
+  DEBUG_COUNT(BlocksInvalidated);
   block->invalidated = true;
 
   if (block->can_link)
@@ -797,16 +803,113 @@ static void InvalidateBlock(CodeBlock* block, bool allow_frame_invalidation)
 #endif
 }
 
-void InvalidateBlocksWithPageIndex(uint32_t page_index, bool allow_frame_invalidation)
+static constexpr uint32_t WORDS_PER_PAGE = HOST_PAGE_SIZE / sizeof(uint32_t);
+
+// Calls the function with the index of every page of RAM the block has code in.
+template<typename T>
+static void ForEachPage(const CodeBlock* block, const T& func)
+{
+  const uint32_t page_mask = Bus::g_ram_mask / HOST_PAGE_SIZE;
+  const uint32_t first_word = block->GetFirstRAMWord();
+  const uint32_t first_page = first_word / WORDS_PER_PAGE;
+  const uint32_t last_page = (first_word + static_cast<uint32_t>(block->instructions.size()) - 1) / WORDS_PER_PAGE;
+  for (uint32_t page = first_page; page <= last_page; page++)
+    func(page & page_mask);
+}
+
+static void SetCodeWords(const CodeBlock* block)
+{
+  const uint32_t word_mask = Bus::g_ram_mask / sizeof(uint32_t);
+  const uint32_t first_word = block->GetFirstRAMWord();
+  for (uint32_t i = 0; i < static_cast<uint32_t>(block->instructions.size()); i++)
+  {
+    const uint32_t word = (first_word + i) & word_mask;
+    s_ram_code_words[word / 64] |= UINT64_C(1) << (word % 64);
+  }
+}
+
+// After blocks were removed from the page.
+static void UpdateCodePage(uint32_t page)
+{
+  static_assert(WORDS_PER_PAGE % 64 == 0);
+  std::fill_n(s_ram_code_words.begin() + page * (WORDS_PER_PAGE / 64), WORDS_PER_PAGE / 64, UINT64_C(0));
+  for (const CodeBlock* block : m_ram_block_map[page])
+    SetCodeWords(block);
+
+  if (m_ram_block_map[page].empty())
+    Bus::ClearRAMCodePage(page);
+}
+
+bool IsCode(uint32_t ram_address, uint32_t word_count)
+{
+  uint32_t word = ram_address / sizeof(uint32_t);
+  while (word_count > 0)
+  {
+    const uint32_t count = std::min(word_count, 64 - (word % 64));
+    if (((s_ram_code_words[word / 64] >> (word % 64)) & (~UINT64_C(0) >> (64 - count))) != 0)
+      return true;
+
+    word += count;
+    word_count -= count;
+  }
+  return false;
+}
+
+static bool HasCodeInRange(const CodeBlock* block, uint32_t word, uint32_t word_count)
+{
+  const uint32_t word_mask = Bus::g_ram_mask / sizeof(uint32_t);
+  const uint32_t first_word = block->GetFirstRAMWord();
+  return ((word - first_word) & word_mask) < block->instructions.size() ||
+         ((first_word - word) & word_mask) < word_count;
+}
+
+void InvalidateCode(uint32_t ram_address, uint32_t word_count, bool allow_frame_invalidation)
+{
+  const uint32_t word_mask = Bus::g_ram_mask / sizeof(uint32_t);
+  uint32_t word = (ram_address & Bus::g_ram_mask) / sizeof(uint32_t);
+  while (word_count > 0)
+  {
+    const uint32_t page = word / WORDS_PER_PAGE;
+    const uint32_t count = std::min(word_count, WORDS_PER_PAGE - (word % WORDS_PER_PAGE));
+    if (Bus::m_ram_code_bits[page] && IsCode(word * sizeof(uint32_t), count))
+    {
+      // The blocks beside the written words stay.
+      std::vector<CodeBlock*>& blocks = m_ram_block_map[page];
+      size_t num_left = 0;
+      for (CodeBlock* block : blocks)
+      {
+        if (HasCodeInRange(block, word, count))
+        {
+          InvalidateBlock(block, allow_frame_invalidation);
+          RemoveBlockFromPageMap(block, page);
+        }
+        else
+        {
+          blocks[num_left++] = block;
+        }
+      }
+      blocks.resize(num_left);
+      UpdateCodePage(page);
+    }
+
+    word = (word + count) & word_mask;
+    word_count -= count;
+  }
+}
+
+// For a store that can only be done if the page is writable.
+[[maybe_unused]] static void InvalidateCodePage(uint32_t ram_address)
 {
   DEBUG_COUNT(CodePagesInvalidated);
-  auto& blocks = m_ram_block_map[page_index];
-  for (CodeBlock* block : blocks)
-    InvalidateBlock(block, allow_frame_invalidation);
-
-  // Block will be re-added next execution.
-  blocks.clear();
-  Bus::ClearRAMCodePage(page_index);
+  const uint32_t word = ram_address / sizeof(uint32_t);
+  const uint32_t page = word / WORDS_PER_PAGE;
+  for (CodeBlock* block : m_ram_block_map[page])
+  {
+    InvalidateBlock(block, HasCodeInRange(block, word, 1));
+    RemoveBlockFromPageMap(block, page);
+  }
+  m_ram_block_map[page].clear();
+  UpdateCodePage(page);
 }
 
 void InvalidateAll()
@@ -819,13 +922,14 @@ void InvalidateAll()
   }
 
   Bus::ClearRAMCodePageFlags();
+  s_ram_code_words.fill(0);
   for (auto& it : m_ram_block_map)
     it.clear();
 }
 
 void RemoveReferencesToBlock(CodeBlock* block)
 {
-  BlockMap::iterator iter = s_blocks.find(block->key.GetPC());
+  BlockMap::iterator iter = s_blocks.find(block->key.bits);
 
 #ifdef WITH_RECOMPILER
   SetFastMap(block->GetPC(), s_compile_entry);
@@ -849,28 +953,26 @@ void AddBlockToPageMap(CodeBlock* block)
   if (!block->IsInRAM())
     return;
 
-  const uint32_t start_page = block->GetStartPageIndex();
-  const uint32_t end_page = block->GetEndPageIndex();
-  for (uint32_t page = start_page; page <= end_page; page++)
-  {
+  SetCodeWords(block);
+  ForEachPage(block, [block](uint32_t page) {
     m_ram_block_map[page].push_back(block);
     Bus::SetRAMCodePage(page);
-  }
+  });
 }
 
-void RemoveBlockFromPageMap(CodeBlock* block)
+void RemoveBlockFromPageMap(CodeBlock* block, uint32_t page_to_skip)
 {
   if (!block->IsInRAM())
     return;
 
-  const uint32_t start_page = block->GetStartPageIndex();
-  const uint32_t end_page = block->GetEndPageIndex();
-  for (uint32_t page = start_page; page <= end_page; page++)
-  {
-    auto& page_blocks = m_ram_block_map[page];
-    auto page_block_iter = std::find(page_blocks.begin(), page_blocks.end(), block);
-    page_blocks.erase(page_block_iter);
-  }
+  ForEachPage(block, [block, page_to_skip](uint32_t page) {
+    if (page == page_to_skip)
+      return;
+
+    std::vector<CodeBlock*>& blocks = m_ram_block_map[page];
+    blocks.erase(std::find(blocks.begin(), blocks.end(), block));
+    UpdateCodePage(page);
+  });
 }
 
 void LinkBlock(CodeBlock* from, CodeBlock* to, void* host_pc, void* host_resolve_pc, uint32_t host_pc_size)
@@ -1033,7 +1135,7 @@ Common::PageFaultHandler::HandlerResult MMapPageFaultHandler(void* exception_pc,
         {
           if (++lbi.fault_count < CODE_WRITE_FAULT_THRESHOLD_FOR_SLOWMEM)
           {
-            InvalidateBlocksWithPageIndex(code_page_index);
+            InvalidateCodePage(fastmem_address & Bus::g_ram_mask);
             return Common::PageFaultHandler::HandlerResult::ContinueExecution;
           }
         }
@@ -1117,7 +1219,7 @@ void CPU::Recompiler::Thunks::SkipCountdown(const CountdownLoop* loop)
   const uint32_t* const regs = g_state.regs.r;
   const uint32_t address = regs[static_cast<uint32_t>(loop->base)] + loop->offset;
   if ((address & UINT32_C(0x7F800003)) != 0 || g_state.cop0_regs.sr.Isc ||
-      Bus::IsRAMCodePage(Bus::GetRAMCodePageIndex(address)))
+      CodeCache::IsCode(address & Bus::g_ram_mask))
   {
     return;
   }
