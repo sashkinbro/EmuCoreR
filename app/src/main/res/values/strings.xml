@@ -81,6 +81,8 @@
     <string name="emulation_save_failed">Failed to save the game state.</string>
     <string name="emulation_loaded">Loaded</string>
     <string name="emulation_load_failed">Failed to load save state.</string>
+    <string name="emulation_hardcore_no_load">Hardcore mode: saved states can\'t be loaded</string>
+    <string name="emulation_hardcore_limits">Hardcore mode: cheats and slow speeds are off</string>
     <string name="emulation_bios_missing">Add a BIOS file first.</string>
     <string name="emulation_patches_title">Patches active</string>
     <string name="emulation_patches_widescreen">Widescreen patches</string>

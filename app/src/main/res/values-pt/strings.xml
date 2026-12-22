@@ -59,6 +59,8 @@
     <string name="emulation_save_failed">Não foi possível salvar o save state.</string>
     <string name="emulation_loaded">Carregado</string>
     <string name="emulation_load_failed">Não foi possível carregar o save state.</string>
+    <string name="emulation_hardcore_no_load">Modo hardcore: não é possível carregar estados salvos</string>
+    <string name="emulation_hardcore_limits">Modo hardcore: trapaças e câmera lenta desativadas</string>
     <string name="emulation_bios_missing">Adicione um arquivo da BIOS primeiro.</string>
     <string name="emulation_patches_title">Patches ativos</string>
     <string name="emulation_patches_widescreen">Patches widescreen</string>

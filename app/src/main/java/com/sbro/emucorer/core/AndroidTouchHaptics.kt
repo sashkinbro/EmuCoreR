@@ -8,6 +8,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -53,7 +54,7 @@ object AndroidTouchHaptics {
     ) {
         val vibrator = findVibrator(context)
         val played = vibrator != null && runCatching {
-            vibrate(vibrator, createButtonEffect(vibrator, strengthPercent, preset, phase))
+            vibrate(vibrator, buttonEffect(vibrator, strengthPercent, preset, phase))
         }.isSuccess
         if (!played) {
             performViewHaptic(view, phase)
@@ -79,6 +80,20 @@ object AndroidTouchHaptics {
             }
         }
         val _ = runCatching { view.performHapticFeedback(feedback, flags) }
+    }
+
+    // Finding the motor and describing the pulse asks the system several times; both are the same
+    // for every press until the player changes the setting.
+    private data class ButtonFeel(val strengthPercent: Int, val preset: Int, val phase: ButtonPhase)
+
+    private val buttonEffects = ConcurrentHashMap<ButtonFeel, VibrationEffect>()
+
+    @Volatile
+    private var foundVibrator: Vibrator? = null
+
+    private fun buttonEffect(vibrator: Vibrator, strengthPercent: Int, preset: Int, phase: ButtonPhase): VibrationEffect {
+        val feel = ButtonFeel(strengthPercent, preset, phase)
+        return buttonEffects[feel] ?: createButtonEffect(vibrator, strengthPercent, preset, phase).also { buttonEffects[feel] = it }
     }
 
     private fun createButtonEffect(
@@ -172,7 +187,10 @@ object AndroidTouchHaptics {
         )
     }
 
-    private fun findVibrator(context: Context): Vibrator? {
+    private fun findVibrator(context: Context): Vibrator? =
+        foundVibrator ?: searchVibrator(context).also { foundVibrator = it }
+
+    private fun searchVibrator(context: Context): Vibrator? {
         val appContext = context.applicationContext
         val candidates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val manager = appContext.getSystemService(VibratorManager::class.java)

@@ -59,6 +59,8 @@
     <string name="emulation_save_failed">Impossible d\'enregistrer la sauvegarde.</string>
     <string name="emulation_loaded">Chargé</string>
     <string name="emulation_load_failed">Impossible de charger la sauvegarde.</string>
+    <string name="emulation_hardcore_no_load">Mode hardcore : impossible de charger une sauvegarde d\'état</string>
+    <string name="emulation_hardcore_limits">Mode hardcore : codes et ralenti désactivés</string>
     <string name="emulation_bios_missing">Ajoutez d\'abord un fichier BIOS.</string>
     <string name="emulation_patches_title">Patchs actifs</string>
     <string name="emulation_patches_widescreen">Patchs écran large</string>

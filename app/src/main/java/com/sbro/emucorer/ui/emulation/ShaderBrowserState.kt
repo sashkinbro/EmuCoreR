@@ -74,6 +74,8 @@ internal data class ShaderBrowserState(
     val loading: Boolean = false,
     val presets: List<RetroArchShaderPreset> = emptyList(),
     val installed: Boolean = false,
+    /** The presets were looked up already; only installing a pack changes them. */
+    val scanned: Boolean = false,
     val busy: Boolean = false,
     val progress: ShaderPackInstallProgress? = null,
     val message: ShaderPackMessage? = null,

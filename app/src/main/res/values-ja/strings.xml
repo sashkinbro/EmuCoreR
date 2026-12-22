@@ -78,6 +78,8 @@
     <string name="emulation_save_failed">セーブ状態の保存に失敗しました。</string>
     <string name="emulation_loaded">ロードしました</string>
     <string name="emulation_load_failed">セーブ状態のロードに失敗しました。</string>
+    <string name="emulation_hardcore_no_load">ハードコアモード：ステートはロードできません</string>
+    <string name="emulation_hardcore_limits">ハードコアモード：チートと減速は無効です</string>
     <string name="emulation_bios_missing">まずBIOSファイルを追加してください。</string>
     <string name="emulation_patches_title">パッチ有効</string>
     <string name="emulation_patches_widescreen">ワイドスクリーンパッチ</string>

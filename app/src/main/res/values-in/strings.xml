@@ -86,6 +86,8 @@
     <string name="emulation_save_failed">Gagal menyimpan status permainan.</string>
     <string name="emulation_loaded">Dimuat</string>
     <string name="emulation_load_failed">Gagal memuat status simpanan.</string>
+    <string name="emulation_hardcore_no_load">Mode hardcore: status tersimpan tidak bisa dimuat</string>
+    <string name="emulation_hardcore_limits">Mode hardcore: cheat dan gerak lambat dimatikan</string>
     <string name="emulation_bios_missing">Tambahkan file BIOS terlebih dahulu.</string>
     <string name="emulation_patches_title">Patch aktif</string>
     <string name="emulation_patches_widescreen">Patch layar lebar</string>

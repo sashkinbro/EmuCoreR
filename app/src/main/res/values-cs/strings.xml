@@ -86,6 +86,8 @@
     <string name="emulation_save_failed">Nepodařilo se uložit stav hry.</string>
     <string name="emulation_loaded">Načteno</string>
     <string name="emulation_load_failed">Nepodařilo se načíst uložený stav.</string>
+    <string name="emulation_hardcore_no_load">Režim hardcore: uložené stavy nelze načíst</string>
+    <string name="emulation_hardcore_limits">Režim hardcore: cheaty a zpomalení jsou vypnuté</string>
     <string name="emulation_bios_missing">Nejprve přidejte soubor BIOS.</string>
     <string name="emulation_patches_title">Aktivní patche</string>
     <string name="emulation_patches_widescreen">Widescreen patche</string>

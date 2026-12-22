@@ -1737,6 +1737,7 @@ extern void EmuCoreRAchievementsInitializeJava(JNIEnv* env);
 extern void EmuCoreRAchievementsSetJavaVm(JavaVM* vm);
 extern void EmuCoreRAchievementsOnFrame();
 extern void EmuCoreRAchievementsOnReset();
+extern bool EmuCoreRAchievementsTakeGameReset();
 extern void EmuCoreRAchievementsOnSessionEnd();
 
 // ---------------------------------------------------------------------------
@@ -1917,11 +1918,16 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_nativeSetOption(JNIEnv* env, jobjec
     const char* value_chars = env->GetStringUTFChars(value, nullptr);
     if (key_chars != nullptr && value_chars != nullptr) {
         std::lock_guard<std::mutex> lock(g_frontend.mutex);
-        g_frontend.options[key_chars] = value_chars;
-        g_frontend.options_dirty.store(true);
-        // Option changes can move the display crop or aspect, so the cached
-        // AV info has to be taken again from the core on the next frame.
-        g_frontend.av_info_refresh_pending.store(true);
+        const auto [option, added] = g_frontend.options.try_emplace(key_chars, value_chars);
+        // The same value again must not make the core read all of its settings and
+        // drop its run-ahead states.
+        if (added || option->second != value_chars) {
+            option->second = value_chars;
+            g_frontend.options_dirty.store(true);
+            // Option changes can move the display crop or aspect, so the cached
+            // AV info has to be taken again from the core on the next frame.
+            g_frontend.av_info_refresh_pending.store(true);
+        }
     }
     if (value_chars != nullptr) env->ReleaseStringUTFChars(value, value_chars);
     if (key_chars != nullptr) env->ReleaseStringUTFChars(key, key_chars);
@@ -2094,6 +2100,10 @@ JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_runFrame(JNIEnv*, jobject, jlong handle) {
     if (handle == 0) return;
     EnsureHardwareContext();
+    if (EmuCoreRAchievementsTakeGameReset()) {
+        retro_reset();
+        emucorer::shader_chain::ResetHistory();
+    }
     const int64_t beginNs = AdpfMonotonicNs();
     retro_run();
     EmuCoreRAchievementsOnFrame();

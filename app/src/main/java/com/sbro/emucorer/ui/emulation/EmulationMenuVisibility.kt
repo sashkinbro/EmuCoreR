@@ -1,6 +1,7 @@
 package com.sbro.emucorer.ui.emulation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -16,6 +17,7 @@ internal fun EmulationMenuVisibility(
     showControlsEditor: Boolean,
     motion: GameMenuMotionSpec = GameMenuMotionSpec(),
     modifier: Modifier = Modifier,
+    transition: MutableTransitionState<Boolean> = remember { MutableTransitionState(false) },
     content: @Composable (EmulationUiState) -> Unit
 ) {
     val visible = uiState.showMenu && !showControlsEditor
@@ -24,9 +26,10 @@ internal fun EmulationMenuVisibility(
     SideEffect {
         if (visible) lastVisibleState = uiState
     }
+    transition.targetState = visible
     // Shutdown clears the live game metadata while AnimatedVisibility is still drawing its exit.
     AnimatedVisibility(
-        visible = visible,
+        visibleState = transition,
         enter = motion.enterTransition(),
         exit = motion.exitTransition(),
         modifier = modifier

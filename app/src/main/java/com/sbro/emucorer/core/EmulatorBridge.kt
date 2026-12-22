@@ -71,6 +71,11 @@ object EmulatorBridge {
     @Volatile
     private var surfaceEventVersion: Long = 0
 
+    /** What the core draws to now; null when it has no surface or the last attempt failed. */
+    private data class BoundSurface(val surface: Surface, val width: Int, val height: Int)
+    @Volatile
+    private var boundSurface: BoundSurface? = null
+
     private val _presentationSurfaceGeneration = MutableStateFlow(0L)
     val presentationSurfaceGeneration: StateFlow<Long> =
         _presentationSurfaceGeneration.asStateFlow()
@@ -80,6 +85,7 @@ object EmulatorBridge {
     private var shutdownRequested: Boolean = false
 
     private var contextRef: WeakReference<Context>? = null
+    /** Values the core has. Used only on [serialDispatcher], so a check and the change after it are one step. */
     private val settingsCache = HashMap<String, String>()
     private var audioVolumeSetting: Int = AudioDefaults.VOLUME_DEFAULT
     private var audioMutedSetting: Boolean = false
@@ -170,9 +176,10 @@ object EmulatorBridge {
                             val key = op.fields.getOrNull(1) ?: return@forEach
                             val type = op.fields.getOrNull(2) ?: return@forEach
                             val value = op.fields.getOrNull(3) ?: return@forEach
-                            if (!applyAudioOutputSetting(section, key, value) &&
-                                !NativeApp.setSetting(section, key, type, value)
-                            ) succeeded = false
+                            val applied = applyAudioOutputSetting(section, key, value) ||
+                                NativeApp.setSetting(section, key, type, value)
+                            // Every way a value reaches the core counts, also a new session.
+                            if (applied) settingsCache["$section:$key"] = value else succeeded = false
                         }
                         "upscale" -> {
                             val value = op.fields.firstOrNull()?.toFloatOrNull() ?: return@forEach
@@ -353,7 +360,7 @@ object EmulatorBridge {
         val padVibrationEnabled = prefs.padVibration.first()
         val textureReplacementsEnabled = prefs.textureReplacementsEnabled.first()
         val textureReplacementsPrecache = prefs.textureReplacementsPrecache.first()
-        val runtimeApplied = performRuntimeOps(
+        performRuntimeOps(
             buildList {
                 addAll(rendererExecutionOps(resolvedRenderer))
                 add(upscaleOp(upscaleMultiplier))
@@ -388,9 +395,6 @@ object EmulatorBridge {
         // Crop is applied by the frontend presenter, not the core option set,
         // so it is pushed straight to the native bridge.
         NativeApp.setDisplayCrop(displayCrop.sanitized())
-        if (runtimeApplied) {
-            settingsCache["EmuCore/GS:Renderer"] = resolvedRenderer.toString()
-        }
     }
 
     suspend fun setMemoryCardAssignments(slot1: String?, slot2: String?) {
@@ -478,8 +482,10 @@ object EmulatorBridge {
     }
 
     suspend fun pause() {
-        if (!isNativeLoaded || !isVmActive) return
+        if (!isNativeLoaded) return
         runSerial {
+            // Asked here, after a start that may still have been running.
+            if (!isVmActive) return@runSerial
             try {
                 NativeApp.pause()
             } catch (_: Exception) { }
@@ -487,10 +493,11 @@ object EmulatorBridge {
     }
 
     suspend fun resume() {
-        if (!isNativeLoaded || !isVmActive) return
+        if (!isNativeLoaded) return
         runSerial {
+            if (!isVmActive) return@runSerial
             try {
-                rebindSurface()
+                bindSurfaceIfChanged()
                 NativeApp.resume()
             } catch (_: Exception) { }
         }
@@ -799,7 +806,7 @@ object EmulatorBridge {
             try {
                 val success = NativeApp.loadStateFromSlot(slot)
                 if (success) {
-                    val _ = runCatching { rebindSurface() }
+                    val _ = runCatching { bindSurfaceIfChanged() }
                     val _ = runCatching { NativeApp.resume() }
                 }
                 success
@@ -830,7 +837,7 @@ object EmulatorBridge {
         return rendererSwitchMutex.withLock {
             val resolvedRenderer = normalizeRenderer(gpuType)
             val cacheKey = "EmuCore/GS:Renderer"
-            val rendererChanged = settingsCache[cacheKey] != resolvedRenderer.toString()
+            val rendererChanged = runSerial { settingsCache[cacheKey] != resolvedRenderer.toString() }
             NativeApp.logCrashBreadcrumb(
                 "renderer change requested renderer=${rendererName(resolvedRenderer)}($resolvedRenderer) vmActive=$isVmActive"
             )
@@ -838,7 +845,6 @@ object EmulatorBridge {
             val switched = performRuntimeOps(rendererExecutionOps(resolvedRenderer))
             if (!switched) return@withLock false
 
-            settingsCache[cacheKey] = resolvedRenderer.toString()
             if (isVmActive && rendererChanged) {
                 // The software presenter reads frames through ANativeWindow_lock,
                 // which leaves the Surface's BufferQueue connected through the
@@ -855,6 +861,8 @@ object EmulatorBridge {
                 val restarted = runSerial { NativeApp.restartRenderer(resolvedRenderer) }
                 isVmActive = NativeApp.hasOwnedVm()
                 if (!restarted) {
+                    // Not what runs now: the next try must not be taken for "nothing changed".
+                    runSerial { settingsCache.remove(cacheKey) }
                     Log.e(TAG, "Renderer restart failed for ${rendererName(resolvedRenderer)}")
                     return@withLock false
                 }
@@ -901,11 +909,12 @@ object EmulatorBridge {
         if (!isNativeLoaded) return
         val value = enabled.toString()
         val cacheKey = "EmuCore/GS:FrameLimitEnable"
-        if (settingsCache[cacheKey] == value) return
         runSerial {
-            NativeApp.setFrameLimitEnabled(enabled)
+            if (settingsCache[cacheKey] != value) {
+                NativeApp.setFrameLimitEnabled(enabled)
+                settingsCache[cacheKey] = value
+            }
         }
-        settingsCache[cacheKey] = value
     }
 
     suspend fun setFrameSkip(value: Int) {
@@ -1019,7 +1028,7 @@ object EmulatorBridge {
                 return@launchSerial
             }
             try {
-                NativeApp.onNativeSurfaceChanged(surface, width, height)
+                bindSurface(BoundSurface(surface, width, height))
                 Log.i(TAG, "onSurfaceChanged: native callback done")
             } catch (e: Exception) {
                 Log.e(TAG, "onSurfaceChanged: native callback failed", e)
@@ -1038,6 +1047,8 @@ object EmulatorBridge {
         lastSurface = null
         lastSurfaceWidth = 0
         lastSurfaceHeight = 0
+        // The same Surface object may come back for another window.
+        boundSurface = null
         Log.i(TAG, "onSurfaceDestroyed: called, version $oldVersion -> $surfaceEventVersion")
         NativeApp.setCrashContextString("emu_surface_state", "destroyed")
         NativeApp.logCrashBreadcrumb("surfaceDestroyed")
@@ -1053,27 +1064,56 @@ object EmulatorBridge {
         }
     }
 
-    private fun rebindSurface() {
+    /**
+     * Gives the core the current surface if it doesn't have it. Binding makes Vulkan build its
+     * surface and swapchain again and wait for the GPU, so an unchanged one must be left alone.
+     */
+    private fun bindSurfaceIfChanged() {
         val surface = lastSurface ?: return
         val width = lastSurfaceWidth
         val height = lastSurfaceHeight
         if (!surface.isValid || width <= 0 || height <= 0) {
-            Log.w(TAG, "rebindSurface: skipped (valid=${surface.isValid} w=$width h=$height)")
+            Log.w(TAG, "bindSurfaceIfChanged: skipped (valid=${surface.isValid} w=$width h=$height)")
             return
         }
-        Log.i(TAG, "rebindSurface: width=$width height=$height")
+        val current = BoundSurface(surface, width, height)
+        if (boundSurface == current) return
         NativeApp.logCrashBreadcrumb("rebindSurface width=$width height=$height")
         try {
-            NativeApp.onNativeSurfaceChanged(surface, width, height)
+            bindSurface(current)
         } catch (_: Exception) { }
+    }
+
+    private fun bindSurface(target: BoundSurface) {
+        boundSurface = null
+        val version = surfaceEventVersion
+        val attached = NativeApp.onNativeSurfaceChanged(target.surface, target.width, target.height)
+        // Destroyed meanwhile: then it isn't bound any more.
+        if (attached && surfaceEventVersion == version) boundSurface = target
     }
 
     suspend fun setSetting(section: String, key: String, type: String, value: String) {
         if (!isNativeLoaded) return
         val cacheKey = "$section:$key"
-        if (settingsCache[cacheKey] == value) return
-        if (performRuntimeOps(listOf(settingOp(section, key, type, value))))
-            settingsCache[cacheKey] = value
+        withContext(serialDispatcher) {
+            if (settingsCache[cacheKey] != value) performRuntimeOps(listOf(settingOp(section, key, type, value)))
+        }
+    }
+
+    /** Options for the running session only. */
+    suspend fun applyCoreOptions(options: Map<String, String>) {
+        if (!isNativeLoaded || options.isEmpty()) return
+        runSerial { options.forEach { (key, value) -> NativeApp.applyCoreOption(key, value) } }
+    }
+
+    /** An option of the app, kept for every session. */
+    suspend fun setCoreOption(key: String, value: String) {
+        if (isNativeLoaded) runSerial { NativeApp.setCoreOption(key, value) }
+    }
+
+    /** Changes between two frames, so it must not be waited for on the main thread. */
+    fun setPadAnalogMode(padIndex: Int, enabled: Boolean) {
+        if (isNativeLoaded) launchSerial { val _ = runCatching { NativeApp.setPadAnalogMode(padIndex, enabled) } }
     }
 
     suspend fun reloadPatches() {

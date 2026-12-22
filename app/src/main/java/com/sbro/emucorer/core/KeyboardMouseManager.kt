@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -136,6 +137,13 @@ object KeyboardMouseManager {
     private val heldMouse = mutableMapOf<Int, HeldBinding>()
     private val aimRanges = mutableMapOf<Int, Int>()
     private var aimReleaseJob: Job? = null
+    private var aimMovedAt = 0L
+
+    /** Up, down, left, right. */
+    private val rightStickKeys by lazy { stickKeys("right_stick") }
+    private val leftStickKeys by lazy { stickKeys("left_stick") }
+    private fun stickKeys(stick: String) =
+        listOf("up", "down", "left", "right").mapNotNull { actionsById["${stick}_$it"]?.padKey }.toIntArray()
     private val wheelReleaseJobs = mutableMapOf<Int, Job>()
 
     private var lastAbsoluteX = Float.NaN
@@ -481,7 +489,14 @@ object KeyboardMouseManager {
             if (_settings.value.mouseAimMode == KeyboardMouseBindings.MOUSE_AIM_OFF) {
                 return false
             }
-            applyMouseDelta(event.x, event.y)
+            // A captured mouse reports how far it moved, and a fast one several times per event.
+            var dx = event.x
+            var dy = event.y
+            for (sample in 0 until event.historySize) {
+                dx += event.getHistoricalX(sample)
+                dy += event.getHistoricalY(sample)
+            }
+            applyMouseDelta(dx, dy)
             return true
         }
         return handleMouseButtonEvent(event, fromCapturedPointer = true)
@@ -574,25 +589,20 @@ object KeyboardMouseManager {
     }
 
     private fun dispatchAimAxes(x: Float, y: Float, aimMode: Int) {
-        val prefix = when (aimMode) {
-            KeyboardMouseBindings.MOUSE_AIM_RIGHT_STICK -> "right_stick"
-            KeyboardMouseBindings.MOUSE_AIM_LEFT_STICK -> "left_stick"
+        val keys = when (aimMode) {
+            KeyboardMouseBindings.MOUSE_AIM_RIGHT_STICK -> rightStickKeys
+            KeyboardMouseBindings.MOUSE_AIM_LEFT_STICK -> leftStickKeys
             else -> return
         }
         val padIndex = _settings.value.mouseTargetPad.coerceIn(0, 1)
-        val desired = mapOf(
-            "${prefix}_up" to (-y).coerceAtLeast(0f),
-            "${prefix}_down" to y.coerceAtLeast(0f),
-            "${prefix}_left" to (-x).coerceAtLeast(0f),
-            "${prefix}_right" to x.coerceAtLeast(0f)
-        )
-        val desiredByPadKey = buildMap {
-            for ((actionId, value) in desired) {
-                val padKey = actionsById[actionId]?.padKey ?: continue
-                put(padKey, value)
+        for (direction in keys.indices) {
+            val padKey = keys[direction]
+            val value = when (direction) {
+                0 -> -y
+                1 -> y
+                2 -> -x
+                else -> x
             }
-        }
-        for ((padKey, value) in desiredByPadKey) {
             val range = (value * 255f).roundToInt().coerceIn(0, 255)
             if (aimRanges[padKey] == range) continue
             aimRanges[padKey] = range
@@ -604,7 +614,9 @@ object KeyboardMouseManager {
                 KeyboardMouseBindings.PAD_SOURCE_MOUSE
             )
         }
-        val staleKeys = aimRanges.keys.filter { it !in desiredByPadKey }
+        // Only after the aim moved to the other stick.
+        if (aimRanges.size <= keys.size) return
+        val staleKeys = aimRanges.keys.filter { it !in keys }
         for (padKey in staleKeys) {
             if (aimRanges.remove(padKey) == null) continue
             EmulatorBridge.setPadButtonFromSource(
@@ -618,9 +630,14 @@ object KeyboardMouseManager {
     }
 
     private fun scheduleAimRelease() {
-        aimReleaseJob?.cancel()
+        aimMovedAt = SystemClock.uptimeMillis()
+        if (aimReleaseJob != null) return
         aimReleaseJob = scope.launch {
-            delay(MOUSE_AIM_IDLE_RELEASE_MS.milliseconds)
+            while (true) {
+                val left = aimMovedAt + MOUSE_AIM_IDLE_RELEASE_MS - SystemClock.uptimeMillis()
+                if (left <= 0) break
+                delay(left)
+            }
             releaseAimAxes()
         }
     }

@@ -78,6 +78,8 @@
     <string name="emulation_save_failed">فشل في حفظ حالة اللعبة.</string>
     <string name="emulation_loaded">تم التحميل</string>
     <string name="emulation_load_failed">فشل في تحميل حالة الحفظ.</string>
+    <string name="emulation_hardcore_no_load">وضع هاردكور: لا يمكن تحميل الحالات المحفوظة</string>
+    <string name="emulation_hardcore_limits">وضع هاردكور: الغش والإبطاء معطّلان</string>
     <string name="emulation_bios_missing">أضف ملف BIOS أولاً.</string>
     <string name="emulation_patches_title">التصحيحات نشطة</string>
     <string name="emulation_patches_widescreen">تصحيحات الشاشة العريضة</string>

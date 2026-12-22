@@ -415,17 +415,20 @@ object GamepadManager {
         }
         scope.launch {
             preferences.gamepadStickDeadzone.collectLatest { value ->
-                analogDeadzone = (value.coerceIn(0, 35) / 100f)
+                val normalized = value.coerceIn(0, 35) / 100f
+                if (perGameBindingsActive) savedGlobalAnalogDeadzone = normalized else analogDeadzone = normalized
             }
         }
         scope.launch {
             preferences.gamepadLeftStickSensitivity.collectLatest { value ->
-                leftStickSensitivity = value.coerceIn(50, 200) / 100f
+                val normalized = value.coerceIn(50, 200) / 100f
+                if (perGameBindingsActive) savedGlobalLeftStickSensitivity = normalized else leftStickSensitivity = normalized
             }
         }
         scope.launch {
             preferences.gamepadRightStickSensitivity.collectLatest { value ->
-                rightStickSensitivity = value.coerceIn(50, 200) / 100f
+                val normalized = value.coerceIn(50, 200) / 100f
+                if (perGameBindingsActive) savedGlobalRightStickSensitivity = normalized else rightStickSensitivity = normalized
             }
         }
         scope.launch {

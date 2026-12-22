@@ -84,6 +84,8 @@ struct AchievementsState
   std::string last_error;
   std::deque<std::string> events;
   std::atomic<bool> has_game{false};
+  // Hardcore was turned on in the middle of a game, so the game has to start over.
+  std::atomic<bool> game_reset_wanted{false};
 
   // HTTP worker.
   std::thread http_thread;
@@ -413,6 +415,7 @@ void EventHandler(const rc_client_event_t* event, rc_client_t* client)
     case RC_CLIENT_EVENT_RESET:
       // Enabling hardcore mode mid-game invalidates the current session.
       rc_client_reset(client);
+      g_state.game_reset_wanted.store(true, std::memory_order_release);
       PushSimpleEvent("hardcore_reset");
       break;
 
@@ -631,9 +634,17 @@ extern "C" void EmuCoreRAchievementsOnReset()
     rc_client_reset(g_state.client);
 }
 
+// True once after hardcore was turned on during a game; the caller then resets the console.
+extern "C" bool EmuCoreRAchievementsTakeGameReset()
+{
+  return g_state.game_reset_wanted.load(std::memory_order_relaxed) &&
+         g_state.game_reset_wanted.exchange(false, std::memory_order_acquire);
+}
+
 extern "C" void EmuCoreRAchievementsOnSessionEnd()
 {
   std::lock_guard<std::recursive_mutex> lock(g_state.mutex);
+  g_state.game_reset_wanted.store(false, std::memory_order_relaxed);
   g_state.has_game.store(false, std::memory_order_relaxed);
   if (g_state.client != nullptr)
     rc_client_unload_game(g_state.client);
@@ -672,6 +683,28 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsSetHardcore(JNIEnv*, jo
   g_state.hardcore = enabled == JNI_TRUE;
   if (g_state.client != nullptr)
     rc_client_set_hardcore_enabled(g_state.client, g_state.hardcore ? 1 : 0);
+}
+
+// Whether the running game counts for hardcore: 1 yes, 0 no, 2 the server is being asked about it,
+// -1 nobody has asked for this game yet.
+extern "C" JNIEXPORT jint JNICALL
+Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsHardcoreState(JNIEnv*, jobject)
+{
+  std::lock_guard<std::recursive_mutex> lock(g_state.mutex);
+  if (!g_state.enabled || !g_state.hardcore)
+    return 0;
+  if (g_state.client == nullptr || !g_state.has_game.load(std::memory_order_relaxed))
+    return -1;
+  switch (rc_client_get_load_game_state(g_state.client))
+  {
+    case RC_CLIENT_LOAD_GAME_STATE_NONE:
+    case RC_CLIENT_LOAD_GAME_STATE_ABORTED:
+      return 0;
+    case RC_CLIENT_LOAD_GAME_STATE_DONE:
+      return rc_client_is_processing_required(g_state.client) ? 1 : 0;
+    default:
+      return 2;
+  }
 }
 
 extern "C" JNIEXPORT void JNICALL

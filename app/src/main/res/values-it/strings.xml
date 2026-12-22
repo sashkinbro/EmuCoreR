@@ -70,6 +70,8 @@
     <string name="emulation_save_failed">Impossibile salvare lo stato di salvataggio.</string>
     <string name="emulation_loaded">Caricato</string>
     <string name="emulation_load_failed">Impossibile caricare lo stato di salvataggio.</string>
+    <string name="emulation_hardcore_no_load">Modalità hardcore: non si possono caricare gli stati salvati</string>
+    <string name="emulation_hardcore_limits">Modalità hardcore: trucchi e rallentamento disattivati</string>
     <string name="emulation_bios_missing">Aggiungi prima un file BIOS.</string>
     <string name="emulation_patches_title">Patch attive</string>
     <string name="emulation_patches_widescreen">Patch widescreen</string>

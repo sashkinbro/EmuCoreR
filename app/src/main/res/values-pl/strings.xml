@@ -86,6 +86,8 @@
     <string name="emulation_save_failed">Nie udało się zapisać stanu gry.</string>
     <string name="emulation_loaded">Wczytano</string>
     <string name="emulation_load_failed">Nie udało się wczytać stanu zapisu.</string>
+    <string name="emulation_hardcore_no_load">Tryb hardcore: nie można wczytać zapisanych stanów</string>
+    <string name="emulation_hardcore_limits">Tryb hardcore: kody i spowolnienie są wyłączone</string>
     <string name="emulation_bios_missing">Najpierw dodaj plik BIOS.</string>
     <string name="emulation_patches_title">Aktywne patche</string>
     <string name="emulation_patches_widescreen">Patche widescreen</string>

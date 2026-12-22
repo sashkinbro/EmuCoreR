@@ -69,6 +69,8 @@ internal object CoreRuntime {
     // Read by the frame worker for every frame, see updateSetting().
     @Volatile private var frameLimitEnabled = true
     @Volatile private var manualFrameRate = 0
+    /** For hardcore achievements the game never runs slower than the console. */
+    @Volatile var slowSpeedsAllowed = true
     @Volatile private var requestedRenderer = RendererDefaults.defaultForHardware()
     @Volatile private var activeCoreRenderer = RendererDefaults.toCoreRenderer(requestedRenderer)
     @Volatile private var currentGamePath: String? = null
@@ -736,6 +738,7 @@ internal object CoreRuntime {
     }
 
     fun loadState(path: String): Boolean = lifecycleLock.withLock lifecycle@{
+        if (NativeApp.achievementsHardcoreState() == 1) return@lifecycle false
         val file = File(path)
         if (!file.isFile) return@lifecycle false
         val wasPaused = paused
@@ -857,37 +860,45 @@ internal object CoreRuntime {
         true
     }
 
-    fun togglePadAnalogMode(port: Int): Boolean? = sessionLock.withLock {
-        if (session == 0L) return@withLock null
-        val state = bridge.getPadState(session, port)
-        val analog = (state >= 0) && (state and PAD_ANALOG_MODE_BIT) == 0
-        bridge.setPadAnalogMode(session, port, analog)
-        analog
+    /** Changes the mode between two frames, without making the caller wait for one. False without a session. */
+    fun postPadAnalogMode(port: Int, enabled: Boolean): Boolean {
+        if (session == 0L || worker?.isAlive != true) return false
+        frameTasks.add(FrameTask({ setPadAnalogMode(port, enabled) }, CountDownLatch(1)))
+        return true
     }
 
-    /** Whether the game drives the pad on [port] in analog mode; null without a session. */
-    fun isPadAnalogActive(port: Int): Boolean? = sessionLock.withLock {
-        if (session == 0L || port !in 0..1) return@withLock null
-        val state = bridge.getPadState(session, port)
-        if (state < 0) return@withLock null
-        (state and PAD_GAME_ANALOG_BIT) != 0
+    /**
+     * Whether the game drives the pad on [port] in analog mode; null without a session.
+     *
+     * The core publishes this and the rumble in atomics, so neither waits for the frame that is
+     * being emulated: the frame worker holds [sessionLock] all through it.
+     */
+    fun isPadAnalogActive(port: Int): Boolean? {
+        val handle = session
+        if (handle == 0L || port !in 0..1) return null
+        val state = bridge.getPadState(handle, port)
+        if (state < 0) return null
+        return (state and PAD_GAME_ANALOG_BIT) != 0
     }
 
     /** Strong/weak rumble latched by the core, as [strong, weak] in 0..1. */
-    fun getPadRumble(port: Int): FloatArray? = sessionLock.withLock {
-        if (session == 0L || port !in 0..1) return@withLock null
-        val state = bridge.getPadState(session, port)
-        if (state < 0) return@withLock null
-        floatArrayOf(((state shr 8) and 0xFF) / 255f, (state and 0xFF) / 255f)
+    fun getPadRumble(port: Int): FloatArray? {
+        val handle = session
+        if (handle == 0L || port !in 0..1) return null
+        val state = bridge.getPadState(handle, port)
+        if (state < 0) return null
+        return floatArrayOf(((state shr 8) and 0xFF) / 255f, (state and 0xFF) / 255f)
     }
 
-    fun attachSurface(value: Surface, width: Int, height: Int) {
+    fun attachSurface(value: Surface, width: Int, height: Int): Boolean {
         surface = value
         surfaceWidth = width
         surfaceHeight = height
-        sessionLock.withLock {
-            if (session != 0L && bridge.setSurface(session, value, activeCoreRenderer) != 0)
+        return sessionLock.withLock {
+            val attached = session == 0L || bridge.setSurface(session, value, activeCoreRenderer) == 0
+            if (!attached)
                 Log.e(TAG, "Failed to attach ${RendererDefaults.coreRendererName(activeCoreRenderer)} presentation surface")
+            attached
         }
     }
 
@@ -1024,7 +1035,8 @@ internal object CoreRuntime {
 
     /** The user's target rate, or else the one of the console. */
     private fun targetFrameRate(consoleRate: Double): Double =
-        if (manualFrameRate in 20..120) manualFrameRate.toDouble() else consoleRate
+        if (manualFrameRate in 20..120 && (slowSpeedsAllowed || manualFrameRate >= consoleRate)) manualFrameRate.toDouble()
+        else consoleRate
 
     /** Sleeps until [deadlineNanos], and runs the frame tasks that arrive meanwhile. */
     private fun waitUntil(deadlineNanos: Long) {
@@ -1339,7 +1351,6 @@ internal object CoreRuntime {
     }
 
     private const val BIOS_BYTES = 512L * 1024L
-    private const val PAD_ANALOG_MODE_BIT = 1 shl 16
     private const val PAD_GAME_ANALOG_BIT = 1 shl 17
     private const val FRAME_PACING_SPIN_NANOS = 300_000L
 

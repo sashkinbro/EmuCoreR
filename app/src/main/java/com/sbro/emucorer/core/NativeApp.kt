@@ -151,8 +151,8 @@ object NativeApp {
         if (padIndex !in 0..1) return
         if (index == PAD_ANALOG_TOGGLE) {
             if (pressed) {
-                val analog = CoreRuntime.togglePadAnalogMode(padIndex)
-                if (analog != null) {
+                val analog = !padAnalogMode[padIndex]
+                if (CoreRuntime.postPadAnalogMode(padIndex, analog)) {
                     padAnalogMode[padIndex] = analog
                     if (analog && derivedDpadButtons[padIndex] != 0xFFFF) {
                         derivedDpadButtons[padIndex] = 0xFFFF
@@ -164,7 +164,10 @@ object NativeApp {
         }
         val halfAxis = analogHalfAxisIndex(index)
         if (halfAxis != null) {
-            padAnalogHalfAxes[padIndex][halfAxis] = if (pressed) range.coerceIn(0, 255) else 0
+            val value = if (pressed) range.coerceIn(0, 255) else 0
+            // A stick sends all four directions for every move; mostly two of them stay at zero.
+            if (padAnalogHalfAxes[padIndex][halfAxis] == value) return
+            padAnalogHalfAxes[padIndex][halfAxis] = value
             dispatchPadAnalog(padIndex)
             return
         }
@@ -281,6 +284,9 @@ object NativeApp {
     // does not expose the rcheevos JNI surface.
     @JvmStatic fun achievementsSetEnabled(enabled: Boolean) =
         runCatching { CoreRuntime.bridge.achievementsSetEnabled(enabled) }
+    /** See [NativeCoreBridge.achievementsHardcoreState]. */
+    @JvmStatic fun achievementsHardcoreState(): Int =
+        runCatching { CoreRuntime.bridge.achievementsHardcoreState() }.getOrDefault(0)
     @JvmStatic fun achievementsSetHardcore(enabled: Boolean) =
         runCatching { CoreRuntime.bridge.achievementsSetHardcore(enabled) }
     @JvmStatic fun achievementsSetUnofficial(enabled: Boolean) =
@@ -306,7 +312,8 @@ object NativeApp {
     @JvmStatic fun achievementsPollEventsJson(): String =
         runCatching { CoreRuntime.bridge.achievementsPollEventsJson() }.getOrNull().orEmpty()
     @JvmStatic fun onNativeSurfaceCreated() = Unit
-    @JvmStatic fun onNativeSurfaceChanged(surface: Surface, width: Int, height: Int) = CoreRuntime.attachSurface(surface, width, height)
+    @JvmStatic fun onNativeSurfaceChanged(surface: Surface, width: Int, height: Int): Boolean =
+        CoreRuntime.attachSurface(surface, width, height)
     @JvmStatic fun onNativeSurfaceDestroyed() = CoreRuntime.detachSurface()
     @JvmStatic fun runVMThread(path: String): Boolean {
         currentGamePath = path
@@ -555,9 +562,13 @@ object NativeApp {
         else 128 - (((-delta) * 128 + 127) / 255)
     }
 
+    /** Only for [dispatchPadAnalog], whose callers hold the lock. */
+    private val mergedHalfAxes = IntArray(8)
+
     private fun dispatchPadAnalog(padIndex: Int) {
-        val axes = IntArray(8) { halfAxis ->
-            PadInputMerge.strongestHalfAxis(
+        val axes = mergedHalfAxes
+        for (halfAxis in axes.indices) {
+            axes[halfAxis] = PadInputMerge.strongestHalfAxis(
                 padAnalogHalfAxes[padIndex][halfAxis],
                 sourcePadAnalogHalfAxes,
                 padIndex,

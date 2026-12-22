@@ -157,6 +157,8 @@ class NativeCoreBridge {
     // ---------------------------------------------------------------------
     external fun achievementsSetEnabled(enabled: Boolean)
     external fun achievementsSetHardcore(enabled: Boolean)
+    /** 1 the game counts for hardcore, 0 it does not, 2 the server is being asked, -1 not asked yet. */
+    external fun achievementsHardcoreState(): Int
     external fun achievementsSetUnofficial(enabled: Boolean)
     external fun achievementsSetEncore(enabled: Boolean)
     external fun achievementsLoginWithPassword(user: String, password: String): String?

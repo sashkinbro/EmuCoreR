@@ -54,6 +54,8 @@
     <string name="emulation_save_failed">Не вдалося зберегти стан гри.</string>
     <string name="emulation_loaded">Завантажено</string>
     <string name="emulation_load_failed">Не вдалося завантажити збереження.</string>
+    <string name="emulation_hardcore_no_load">Хардкор-режим: завантажувати збереження стану не можна</string>
+    <string name="emulation_hardcore_limits">Хардкор-режим: чіти й сповільнення вимкнено</string>
     <string name="emulation_bios_missing">Спочатку додайте файл BIOS.</string>
     <string name="emulation_patches_title">Патчі активні</string>
     <string name="emulation_patches_widescreen">Патчі широкоекранного режиму</string>

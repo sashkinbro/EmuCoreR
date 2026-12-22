@@ -59,6 +59,8 @@
     <string name="emulation_save_failed">无法保存实时存档。</string>
     <string name="emulation_loaded">已加载</string>
     <string name="emulation_load_failed">无法加载实时存档。</string>
+    <string name="emulation_hardcore_no_load">硬核模式：无法载入即时存档</string>
+    <string name="emulation_hardcore_limits">硬核模式：作弊和减速已关闭</string>
     <string name="emulation_bios_missing">请先添加 BIOS 文件。</string>
     <string name="emulation_patches_title">补丁已启用</string>
     <string name="emulation_patches_widescreen">宽屏补丁</string>

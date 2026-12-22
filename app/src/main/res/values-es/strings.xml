@@ -59,6 +59,8 @@
     <string name="emulation_save_failed">No se pudo guardar la partida.</string>
     <string name="emulation_loaded">Cargado</string>
     <string name="emulation_load_failed">No se pudo cargar el guardado.</string>
+    <string name="emulation_hardcore_no_load">Modo hardcore: no se pueden cargar estados guardados</string>
+    <string name="emulation_hardcore_limits">Modo hardcore: trucos y cámara lenta desactivados</string>
     <string name="emulation_bios_missing">Añade primero un archivo BIOS.</string>
     <string name="emulation_patches_title">Parches activos</string>
     <string name="emulation_patches_widescreen">Parches panorámicos</string>

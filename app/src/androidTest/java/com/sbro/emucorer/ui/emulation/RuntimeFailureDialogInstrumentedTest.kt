@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -47,7 +48,7 @@ class RuntimeFailureDialogInstrumentedTest {
                 }
             }
             compose.onNodeWithTag("runtime-failure-detail")
-                .assertIsDisplayed().assertTextEquals("probe: graphics device lost")
+                .performScrollTo().assertIsDisplayed().assertTextEquals("probe: graphics device lost")
             val screenshot = instrumentation.uiAutomation.takeScreenshot()
             checkNotNull(screenshot)
             File(instrumentation.targetContext.getExternalFilesDir(null), "runtime-failure-dialog-test.png")

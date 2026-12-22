@@ -70,6 +70,8 @@
     <string name="emulation_save_failed">सेव स्थिति सहेजने में विफल।</string>
     <string name="emulation_loaded">लोड हो गया</string>
     <string name="emulation_load_failed">सेव स्थिति लोड करने में विफल।</string>
+    <string name="emulation_hardcore_no_load">हार्डकोर मोड: सेव स्टेट लोड नहीं किए जा सकते</string>
+    <string name="emulation_hardcore_limits">हार्डकोर मोड: चीट और धीमी गति बंद हैं</string>
     <string name="emulation_bios_missing">पहले एक BIOS फ़ाइल जोड़ें।</string>
     <string name="emulation_patches_title">सक्रिय पैच</string>
     <string name="emulation_patches_widescreen">वाइडस्क्रीन पैच</string>

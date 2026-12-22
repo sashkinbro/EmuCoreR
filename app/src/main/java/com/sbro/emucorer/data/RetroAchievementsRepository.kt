@@ -193,6 +193,12 @@ class RetroAchievementsRepository private constructor(context: Context) {
     fun hasStoredCredentials(): Boolean =
         !storedUsername.isNullOrBlank() && !storedToken.isNullOrBlank()
 
+    /** Whether the next game is meant to be played by the hardcore rules. */
+    suspend fun hardcoreWanted(): Boolean = preferences.retroAchievementsEnabled.first() &&
+        preferences.retroAchievementsHardcore.first() &&
+        !preferences.retroAchievementsUsername.first().isNullOrBlank() &&
+        !preferences.retroAchievementsToken.first().isNullOrBlank()
+
     fun ensureInitialized() {
         if (initialized) return
         synchronized(this) {

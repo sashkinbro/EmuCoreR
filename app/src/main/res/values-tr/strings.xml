@@ -78,6 +78,8 @@
     <string name="emulation_save_failed">Kayıt durumu kaydedilemedi.</string>
     <string name="emulation_loaded">Yüklendi</string>
     <string name="emulation_load_failed">Kayıt durumu yüklenemedi.</string>
+    <string name="emulation_hardcore_no_load">Hardcore modu: kayıtlı durumlar yüklenemez</string>
+    <string name="emulation_hardcore_limits">Hardcore modu: hileler ve yavaşlatma kapalı</string>
     <string name="emulation_bios_missing">Önce bir BIOS dosyası ekleyin.</string>
     <string name="emulation_patches_title">Yamalar etkin</string>
     <string name="emulation_patches_widescreen">Geniş ekran yamaları</string>

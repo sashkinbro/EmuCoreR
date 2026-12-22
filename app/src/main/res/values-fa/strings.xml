@@ -86,6 +86,8 @@
     <string name="emulation_save_failed">ذخیره وضعیت بازی با شکست مواجه شد.</string>
     <string name="emulation_loaded">بارگذاری شد</string>
     <string name="emulation_load_failed">بارگذاری وضعیت ذخیره شده با شکست مواجه شد.</string>
+    <string name="emulation_hardcore_no_load">حالت هاردکور: بارگذاری وضعیت‌های ذخیره‌شده ممکن نیست</string>
+    <string name="emulation_hardcore_limits">حالت هاردکور: تقلب‌ها و کاهش سرعت خاموش‌اند</string>
     <string name="emulation_bios_missing">ابتدا یک فایل BIOS اضافه کنید.</string>
     <string name="emulation_patches_title">وصله‌های فعال</string>
     <string name="emulation_patches_widescreen">وصله‌های صفحه‌عریض</string>

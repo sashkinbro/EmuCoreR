@@ -339,12 +339,12 @@ void HostInterface::CheckForSettingsChanges(const Settings& old_settings)
 
       OnControllerTypeChanged(i);
     }
+  }
 
-    if (!System::IsShutdown() && !controllers_updated)
-    {
-      System::UpdateControllerSettings();
-      UpdateSoftwareCursor();
-    }
+  if (!System::IsShutdown() && !controllers_updated)
+  {
+    System::UpdateControllerSettings();
+    UpdateSoftwareCursor();
   }
 
   if (g_settings.multitap_mode != old_settings.multitap_mode)
