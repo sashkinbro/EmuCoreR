@@ -4149,19 +4149,20 @@ object EcrCoreOptions {
             choices = listOf(
                 Choice("Disabled", "Disabled (Slower)"),
                 Choice("LUT", "LUT (Faster)"),
+                Choice("MMap", "MMap (Hardware, Faster, 64-Bit Only)"),
             ),
-            defaultValue = "LUT",
+            defaultValue = "MMap",
         ),
         Option(
             key = "ecr_CPU_FastmemRewrite",
             label = "CPU Recompiler Fast Memory Access Rewrite",
-            description = "Enables rewrites when CPU Recompiler Fast Memory Access is enabled. Can provide a measurable speed boost, but may cause the core to segfault on certain platforms.",
+            description = "Uses fast memory access for every load and store, not only for those with a known address, and rewrites the ones that turn out to need the slow path. A large speed boost. Turn it off if a game crashes.",
             category = "advanced",
             choices = listOf(
                 Choice("true", "Enabled"),
                 Choice("false", "Disabled"),
             ),
-            defaultValue = "false",
+            defaultValue = "true",
         ),
         Option(
             key = "ecr_TextureReplacements_EnableVRAMWriteReplacements",

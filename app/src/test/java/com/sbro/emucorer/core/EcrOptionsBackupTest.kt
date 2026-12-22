@@ -36,6 +36,16 @@ class EcrOptionsBackupTest {
         assertNull(EcrOptions.persistedEntries()["not_a_core_option"])
     }
 
+    @Test fun oldFastmemChoiceBecomesTheModeTheCoreUsedForIt() {
+        EcrOptions.initialize(context)
+        EcrOptions.importJson(context, JSONObject().put("ecr_CPU_FastmemMode", "Enabled"))
+        assertEquals("MMap", EcrOptions.value("ecr_CPU_FastmemMode"))
+
+        val choices = EcrOptions.all.single { it.key == "ecr_CPU_FastmemMode" }.choices.map { it.value }
+        assertEquals(listOf("Disabled", "LUT", "MMap"), choices)
+        assertEquals(choices, EcrCoreOptions.option("ecr_CPU_FastmemMode")?.choices?.map { it.value })
+    }
+
     @Test fun importSurvivesARestartFromSharedPreferences() {
         EcrOptions.initialize(context)
         EcrOptions.importJson(context, JSONObject().put("ecr_GPU_TrueColor", "false"))

@@ -30,6 +30,7 @@ enum class Trait : uint32_t
   ForceRecompilerMemoryExceptions,
   ForceRecompilerICache,
   ForceRecompilerLUTFastmem,
+  DisableFastmemRewrite,
   ForceOldAudioHook,
 
   Count

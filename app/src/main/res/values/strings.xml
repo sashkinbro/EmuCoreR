@@ -1453,6 +1453,7 @@
     <string name="ecr_choice_cpu_recompiler">Recompiler (Fast)</string>
     <string name="ecr_choice_cpu_cached_interp">Cached Interpreter</string>
     <string name="ecr_choice_cpu_interp">Interpreter (Slow)</string>
+    <string name="ecr_choice_fastmem_lut" translatable="false">LUT</string>
     <string name="ecr_choice_fastmem_mmap">MMap (Fastest)</string>
     <string name="ecr_choice_value_8">8</string>
     <string name="ecr_choice_value_16">16</string>

@@ -26,7 +26,7 @@ struct Settings
   bool cpu_recompiler_block_linking = true;
   bool cpu_recompiler_icache = false;
   CPUFastmemMode cpu_fastmem_mode = CPUFastmemMode::Disabled;
-  bool cpu_fastmem_rewrite = false;
+  bool cpu_fastmem_rewrite = true;
 
   bool apply_game_settings = true;
   SaveStateCompressionMode save_state_compression = DEFAULT_SAVE_STATE_COMPRESSION_MODE;

@@ -306,6 +306,16 @@ void Entry::ApplySettings(bool display_osd_messages) const
     g_settings.cpu_fastmem_mode = CPUFastmemMode::LUT;
   }
 
+  if (g_settings.cpu_fastmem_rewrite && HasTrait(Trait::DisableFastmemRewrite))
+  {
+    if (g_settings.cpu_execution_mode == CPUExecutionMode::Recompiler)
+    {
+      gamesettings_message.append("Fastmem rewrite disabled by game settings. ", 43);
+    }
+
+    g_settings.cpu_fastmem_rewrite = false;
+  }
+
   if (HasTrait(Trait::ForceOldAudioHook))
   {
     if (g_settings.audio_fast_hook)

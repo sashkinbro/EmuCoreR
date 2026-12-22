@@ -2029,13 +2029,17 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #endif
      {NULL, NULL},
    },
+#if defined(CPU_X64) || defined(CPU_AARCH64)
+    "MMap"
+#else
     "LUT"
+#endif
   },
   {"ecr_CPU_FastmemRewrite",
    "CPU Recompiler Fast Memory Access Rewrite",
    NULL,
-   "Enables rewrites when CPU Recompiler Fast Memory Access is enabled. Can provide a measurable speed boost, "
-   "but may cause the core to segfault on certain platforms.",
+   "Uses fast memory access for every load and store, not only for those with a known address, and rewrites the ones "
+   "that turn out to need the slow path. A large speed boost. Turn it off if a game crashes.",
    NULL,
    "advanced",
    {
@@ -2043,7 +2047,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
      {"false", "Disabled"},
      {NULL, NULL},
    },
-   "false"},
+   "true"},
   {"ecr_TextureReplacements_EnableVRAMWriteReplacements",
    "Enable VRAM Write Texture Replacement",
    NULL,

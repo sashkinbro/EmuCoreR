@@ -91,7 +91,7 @@ void Settings::Load(LibecrSettingsInterface& si)
   cpu_fastmem_mode = ParseCPUFastmemMode(
                        si.GetStringValue("CPU", "FastmemMode", GetCPUFastmemModeName(DEFAULT_CPU_FASTMEM_MODE)).c_str())
                        .value_or(DEFAULT_CPU_FASTMEM_MODE);
-  cpu_fastmem_rewrite = si.GetBoolValue("CPU", "FastmemRewrite", false);
+  cpu_fastmem_rewrite = si.GetBoolValue("CPU", "FastmemRewrite", true);
 
   gpu_renderer = ParseRendererName(si.GetStringValue("GPU", "Renderer", GetRendererName(DEFAULT_GPU_RENDERER)).c_str())
                    .value_or(DEFAULT_GPU_RENDERER);

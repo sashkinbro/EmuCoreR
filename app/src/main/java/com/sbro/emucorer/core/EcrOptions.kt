@@ -45,6 +45,10 @@ object EcrOptions {
     fun normalizeOptionKey(key: String): String =
         if (key.startsWith(LEGACY_KEY_PREFIX)) KEY_PREFIX + key.removePrefix(LEGACY_KEY_PREFIX) else key
 
+    /** "Enabled" was offered once, but the core never knew it and used its default, MMap. */
+    internal fun normalizeOptionValue(key: String, value: String): String =
+        if (key == "ecr_CPU_FastmemMode" && value == "Enabled") "MMap" else value
+
     private fun enabledDisabled() = listOf(
         EcrChoice(R.string.ecr_choice_enabled, "true"),
         EcrChoice(R.string.ecr_choice_disabled, "false"),
@@ -142,7 +146,7 @@ object EcrOptions {
                 R.string.ecr_opt_fastmem_desc, EcrCategory.EMULATION,
                 listOf(
                     EcrChoice(R.string.ecr_choice_disabled, "Disabled"),
-                    EcrChoice(R.string.ecr_choice_enabled, "Enabled"),
+                    EcrChoice(R.string.ecr_choice_fastmem_lut, "LUT"),
                     EcrChoice(R.string.ecr_choice_fastmem_mmap, "MMap"),
                 ),
                 default = "MMap",
@@ -250,7 +254,9 @@ object EcrOptions {
             json.keys().forEach { rawKey ->
                 val value = json.opt(rawKey) as? String ?: return@forEach
                 val key = normalizeOptionKey(rawKey)
-                if (isKnownOptionKey(key) && value.length <= MAX_IMPORTED_VALUE_LENGTH) put(key, value)
+                if (isKnownOptionKey(key) && value.length <= MAX_IMPORTED_VALUE_LENGTH) {
+                    put(key, normalizeOptionValue(key, value))
+                }
             }
         }
         val stale = cache.keys.filter { it !in incoming }
@@ -309,7 +315,8 @@ object EcrOptions {
         cache.clear()
         targetPrefs.all.forEach { (key, value) ->
             if (!key.startsWith("__") && value is String) {
-                cache[normalizeOptionKey(key)] = value
+                val normalizedKey = normalizeOptionKey(key)
+                cache[normalizedKey] = normalizeOptionValue(normalizedKey, value)
             }
         }
     }
