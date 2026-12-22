@@ -181,6 +181,11 @@ android {
             )
         }
     }
+    androidResources {
+        // What an SQLite editor leaves next to the catalogue.
+        ignoreAssetsPatterns += listOf("!*.db-shm", "!*.db-wal")
+    }
+
     packaging {
         jniLibs {
             // Keep the shared libraries stored uncompressed in the APK and load
