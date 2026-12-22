@@ -9,6 +9,7 @@
 #include "common/vulkan/shader_cache.h"
 #include "common/vulkan/staging_texture.h"
 #include "common/vulkan/util.h"
+#include "core/system/debug_stats.h"
 #include "core/system/host_display.h"
 #include "core/system/host_interface.h"
 #include "core/system/system.h"
@@ -1192,13 +1193,49 @@ void GPU_HW_Vulkan::BeginRenderPass(VkRenderPass render_pass, VkFramebuffer fram
   InvalidateBatchState();
 }
 
-void GPU_HW_Vulkan::BeginVRAMRenderPass()
+static bool Contains(const Common::Rectangle<uint32_t>& outer, const Common::Rectangle<uint32_t>& inner)
 {
-  if (m_current_render_pass == m_vram_render_pass)
+  return outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom;
+}
+
+void GPU_HW_Vulkan::BeginVRAMRenderPass(const Common::Rectangle<uint32_t>& area)
+{
+  m_vram_frame_area.Include(area);
+  if (m_current_render_pass == m_vram_render_pass && Contains(m_vram_render_area, area))
     return;
 
   EndRenderPass();
-  BeginRenderPass(m_vram_render_pass, m_vram_framebuffer, 0, 0, m_vram_texture.GetWidth(), m_vram_texture.GetHeight());
+
+  m_vram_render_area = m_vram_frame_area;
+  for (const Common::Rectangle<uint32_t>& last_area : m_vram_last_frame_areas)
+  {
+    if (last_area.right > last_area.left)
+      m_vram_render_area.Include(last_area);
+  }
+
+  const uint32_t width = m_vram_texture.GetWidth(), height = m_vram_texture.GetHeight();
+  const uint32_t granularity = m_vram_render_area_granularity;
+  m_vram_render_area.left -= m_vram_render_area.left % granularity;
+  m_vram_render_area.right = std::min((m_vram_render_area.right + granularity - 1u) / granularity * granularity, width);
+  m_vram_render_area.top = 0;
+  m_vram_render_area.bottom = height;
+
+  DEBUG_COUNT(VRAMRenderPasses);
+  DEBUG_COUNT_ADD(VRAMRenderPassPercent, static_cast<uint32_t>(static_cast<uint64_t>(m_vram_render_area.GetWidth()) *
+                                                               m_vram_render_area.GetHeight() * 100u / (width * height)));
+  BeginRenderPass(m_vram_render_pass, m_vram_framebuffer, m_vram_render_area.left, m_vram_render_area.top,
+                  m_vram_render_area.GetWidth(), m_vram_render_area.GetHeight());
+}
+
+void GPU_HW_Vulkan::EndVRAMRenderAreaFrame()
+{
+  // Games that draw every other frame have nothing in between.
+  if (m_vram_frame_area.right <= m_vram_frame_area.left)
+    return;
+
+  m_vram_last_frame_areas[1] = m_vram_last_frame_areas[0];
+  m_vram_last_frame_areas[0] = m_vram_frame_area;
+  m_vram_frame_area = Common::Rectangle<uint32_t>();
 }
 
 void GPU_HW_Vulkan::EndRenderPass()
@@ -1567,6 +1604,13 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
   m_vram_framebuffer = fbb.Create(g_vulkan_context->GetDevice());
   if (m_vram_framebuffer == VK_NULL_HANDLE)
     return false;
+
+  // in pixels, so nothing from another resolution scale may stay
+  m_vram_frame_area = Common::Rectangle<uint32_t>();
+  m_vram_last_frame_areas = {};
+  VkExtent2D granularity;
+  vkGetRenderAreaGranularity(g_vulkan_context->GetDevice(), m_vram_render_pass, &granularity);
+  m_vram_render_area_granularity = std::max(granularity.width, 1u);
 
   m_vram_update_depth_framebuffer = m_vram_depth_texture.CreateFramebuffer(m_vram_update_depth_render_pass);
   m_vram_readback_framebuffer = m_vram_readback_texture.CreateFramebuffer(m_vram_readback_render_pass);
@@ -3359,7 +3403,12 @@ void GPU_HW_Vulkan::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
   if (!used_page_cache)
     UpdateVRAMReadTextureForBatch();
 
-  BeginVRAMRenderPass();
+  {
+    int left, top, right, bottom;
+    CalcScissorRect(&left, &top, &right, &bottom);
+    BeginVRAMRenderPass(Common::Rectangle<uint32_t>(left, top, right, bottom)
+                          .Clamped(0, 0, m_vram_texture.GetWidth(), m_vram_texture.GetHeight()));
+  }
 
   VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
 
@@ -3438,6 +3487,7 @@ void GPU_HW_Vulkan::UpdateDisplay()
 {
   GPU_HW::UpdateDisplay();
   EndRenderPass();
+  EndVRAMRenderAreaFrame();
 
   m_page_decodes_this_frame = 0;
 
@@ -3720,7 +3770,8 @@ void GPU_HW_Vulkan::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
 
   GPU_HW::FillVRAM(x, y, width, height, color);
 
-  BeginVRAMRenderPass();
+  const Common::Rectangle<uint32_t> bounds(GetVRAMTransferBounds(x, y, width, height));
+  BeginVRAMRenderPass(bounds * m_resolution_scale);
 
   VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
 
@@ -3731,7 +3782,6 @@ void GPU_HW_Vulkan::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
                     GetVRAMFillPipeline(static_cast<uint8_t>(IsVRAMFillOversized(x, y, width, height)),
                                         static_cast<uint8_t>(IsInterlacedRenderingEnabled())));
 
-  const Common::Rectangle<uint32_t> bounds(GetVRAMTransferBounds(x, y, width, height));
   Vulkan::Util::SetViewportAndScissor(cmdbuf, bounds.left * m_resolution_scale, bounds.top * m_resolution_scale,
                                       bounds.GetWidth() * m_resolution_scale, bounds.GetHeight() * m_resolution_scale);
   vkCmdDraw(cmdbuf, 3, 1, 0, 0);
@@ -3780,7 +3830,8 @@ void GPU_HW_Vulkan::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t 
 
   VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
 
-  BeginVRAMRenderPass();
+  const Common::Rectangle<uint32_t> scaled_bounds = bounds * m_resolution_scale;
+  BeginVRAMRenderPass(scaled_bounds);
 
   const VRAMWriteUBOData uniforms = GetVRAMWriteUBOData(x, y, width, height, start_index, set_mask, check_mask);
   vkCmdPushConstants(cmdbuf, m_vram_write_pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(uniforms),
@@ -3791,7 +3842,6 @@ void GPU_HW_Vulkan::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t 
                           &m_vram_write_descriptor_set, 0, nullptr);
 
   // the viewport should already be set to the full vram, so just adjust the scissor
-  const Common::Rectangle<uint32_t> scaled_bounds = bounds * m_resolution_scale;
   Vulkan::Util::SetScissor(cmdbuf, scaled_bounds.left, scaled_bounds.top, scaled_bounds.GetWidth(),
                            scaled_bounds.GetHeight());
   vkCmdDraw(cmdbuf, 3, 1, 0, 0);
@@ -3827,7 +3877,7 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
     const VRAMCopyUBOData uniforms(GetVRAMCopyUBOData(src_x, src_y, dst_x, dst_y, width, height));
     const Common::Rectangle<uint32_t> dst_bounds_scaled(dst_bounds * m_resolution_scale);
 
-    BeginVRAMRenderPass();
+    BeginVRAMRenderPass(dst_bounds_scaled);
 
     vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS,
                       GetVRAMCopyPipeline(static_cast<uint8_t>(m_GPUSTAT.check_mask_before_draw && !m_pgxp_depth_buffer)));
@@ -4061,7 +4111,7 @@ bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* 
   {
     m_vram_write_replacement_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    BeginVRAMRenderPass();
+    BeginVRAMRenderPass(Common::Rectangle<uint32_t>(0, 0, vram_width, vram_height));
     const float uniforms[4] = {0.0f, 0.0f,
       static_cast<float>(tex->GetWidth()) / m_vram_write_replacement_texture.GetWidth(),
       static_cast<float>(tex->GetHeight()) / m_vram_write_replacement_texture.GetHeight()};

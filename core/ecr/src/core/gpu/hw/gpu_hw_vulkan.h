@@ -146,7 +146,9 @@ private:
   }
   void BeginRenderPass(VkRenderPass render_pass, VkFramebuffer framebuffer, uint32_t x, uint32_t y, uint32_t width, uint32_t height,
                        const VkClearValue* clear_value = nullptr);
-  void BeginVRAMRenderPass();
+  /// Keeps the open pass if it covers the area, which is in pixels of the VRAM texture.
+  void BeginVRAMRenderPass(const Common::Rectangle<uint32_t>& area);
+  void EndVRAMRenderAreaFrame();
   void EndRenderPass();
   void ExecuteCommandBuffer(bool wait_for_completion, bool restore_state);
 
@@ -349,6 +351,14 @@ private:
   void DownsampleFramebufferAdaptive(Vulkan::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);
 
   VkRenderPass m_current_render_pass = VK_NULL_HANDLE;
+
+  // Tiled GPUs load and store all of the render area for every pass, so it only has the columns that are drawn to. A pass
+  // can't grow once it has begun, and breaking it costs more than a larger area saves: the areas of the last two frames
+  // (games with two frame buffers take turns) tell what to expect, and the area always has the full height.
+  Common::Rectangle<uint32_t> m_vram_render_area;
+  Common::Rectangle<uint32_t> m_vram_frame_area;
+  std::array<Common::Rectangle<uint32_t>, 2> m_vram_last_frame_areas;
+  uint32_t m_vram_render_area_granularity = 1;
 
   VkRenderPass m_vram_render_pass = VK_NULL_HANDLE;
   VkRenderPass m_vram_clear_render_pass = VK_NULL_HANDLE;

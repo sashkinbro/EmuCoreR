@@ -531,6 +531,12 @@ bool LibecrOpenGLHostDisplay::Render()
   glEnable(GL_SCISSOR_TEST);
   glScissor(0, 0, display_width, display_height);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+  if (fbo != 0)
+  {
+    // Nothing of the last frame is needed, and the clear only covers a part, which would make tiled GPUs load it.
+    static constexpr GLenum attachment = GL_COLOR_ATTACHMENT0;
+    glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, 1, &attachment);
+  }
   glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
   glClear(GL_COLOR_BUFFER_BIT);
   glDisable(GL_SCISSOR_TEST);

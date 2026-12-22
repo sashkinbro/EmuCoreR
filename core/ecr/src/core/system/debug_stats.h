@@ -17,6 +17,8 @@ enum class Counter : uint32_t
   StateCodePagesKept,
   StateCodePagesChanged,
   IdleTicksSkipped,
+  VRAMRenderPasses,
+  VRAMRenderPassPercent,
   Count
 };
 
