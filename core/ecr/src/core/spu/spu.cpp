@@ -3,6 +3,7 @@
 #include "libecr/libecr_audio_stream.h"
 #include "common/platform.h"
 #include "common/state_wrapper.h"
+#include "cpu_core.h"
 #include "dma.h"
 #include "host_interface.h"
 #include "interrupt_controller.h"
@@ -181,6 +182,26 @@ bool SPU::DoState(StateWrapper& sw)
 
   if (sw.IsReading())
   {
+    /* A carry under a different overclock is kept modulo the current divider. */
+    if (m_ticks_carry < 0)
+      return false;
+    m_ticks_carry %= std::max<TickCount>(m_cpu_tick_divider, SYSCLK_TICKS_PER_SPU_TICK);
+
+    if (m_transfer_address >= RAM_SIZE || (m_transfer_address & 1u) != 0 ||
+        static_cast<uint32_t>(m_reverb_resample_buffer_position) > 0x3F || !m_main_volume_left.IsValid() ||
+        !m_main_volume_right.IsValid())
+    {
+      return false;
+    }
+    for (const Voice& v : m_voices)
+    {
+      if (v.counter.sample_index >= NUM_SAMPLES_PER_ADPCM_BLOCK || !v.left_volume.IsValid() ||
+          !v.right_volume.IsValid() || !v.adsr_envelope.IsValid())
+      {
+        return false;
+      }
+    }
+
     UpdateEventInterval();
     UpdateTransferEvent();
   }
@@ -751,7 +772,7 @@ void SPU::ExecuteTransfer(TickCount ticks)
       ExecuteFIFOReadFromRAM(ticks);
 
       // this can result in the FIFO being emptied, hence double the while loop
-      UpdateDMARequest();
+      UpdateDMARequestInTransfer(&ticks);
     }
 
     // we're done if we have no more data to read
@@ -775,7 +796,7 @@ void SPU::ExecuteTransfer(TickCount ticks)
       ExecuteFIFOWriteToRAM(ticks);
 
       // similar deal here, the FIFO can be written out in a long slice
-      UpdateDMARequest();
+      UpdateDMARequestInTransfer(&ticks);
     }
 
     // we're done if we have no more data to write
@@ -827,6 +848,14 @@ void SPU::UpdateTransferEvent()
   }
 
   m_SPUSTAT.transfer_busy = m_transfer_event->IsActive();
+}
+
+void SPU::UpdateDMARequestInTransfer(TickCount* ticks)
+{
+  /* Time a DMA spends on the bus comes out of this slice, or an oversized block size never lets the loop finish. */
+  const TickCount pending_before = CPU::GetPendingTicks();
+  UpdateDMARequest();
+  *ticks -= CPU::GetPendingTicks() - pending_before;
 }
 
 void SPU::UpdateDMARequest()
@@ -1068,6 +1097,24 @@ void SPU::VolumeEnvelope::Reset(uint8_t rate_, bool decreasing_, bool exponentia
 
   const ADSRTableEntry& table_entry = s_adsr_table[static_cast<uint8_t>(decreasing)][rate];
   counter = table_entry.ticks;
+}
+
+/* Raw bytes from a save state: a bool must be 0 or 1, the rate must index the table. */
+static bool IsValidBool(const bool& value)
+{
+  uint8_t byte;
+  std::memcpy(&byte, &value, sizeof(byte));
+  return byte <= 1;
+}
+
+bool SPU::VolumeEnvelope::IsValid() const
+{
+  return rate < NUM_ADSR_TABLE_ENTRIES && IsValidBool(decreasing) && IsValidBool(exponential);
+}
+
+bool SPU::VolumeSweep::IsValid() const
+{
+  return envelope.IsValid() && IsValidBool(envelope_active);
 }
 
 int16_t SPU::VolumeEnvelope::Tick(int16_t current_level)
@@ -1667,9 +1714,17 @@ void SPU::Execute(TickCount ticks)
 
   while (remaining_frames > 0)
   {
+    /* With the output buffer full the SPU still has to run; those frames are dropped. */
+    int16_t discard_frames[64 * 2];
     int16_t* output_frame_start;
     uint32_t output_frame_space = remaining_frames;
     m_audio_stream->BeginWrite(&output_frame_start, &output_frame_space);
+    const bool discard = (output_frame_space == 0);
+    if (discard)
+    {
+      output_frame_start = discard_frames;
+      output_frame_space = 64;
+    }
 
     int16_t* output_frame = output_frame_start;
     const uint32_t frames_in_this_batch = std::min(remaining_frames, output_frame_space);
@@ -1780,7 +1835,8 @@ void SPU::Execute(TickCount ticks)
       }
     }
 
-    m_audio_stream->EndWrite(frames_in_this_batch);
+    if (!discard)
+      m_audio_stream->EndWrite(frames_in_this_batch);
     remaining_frames -= frames_in_this_batch;
   }
 }

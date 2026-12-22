@@ -65,6 +65,7 @@ private:
   TickCount GetTransferSliceTicks(Channel channel) const;
   TickCount GetTransferHaltTicks() const;
   bool TransferChannel(Channel channel);
+  bool DoTransferChannel(Channel channel);
   bool TransferGPUToDevice();
   void HaltTransfer(TickCount duration);
   void UnhaltTransfer(TickCount ticks);
@@ -84,7 +85,10 @@ private:
   TickCount m_halt_ticks_remaining = 0;
   uint32_t m_gpu_words_remaining = 0;
   uint32_t m_gpu_next_address = 0;
-  bool m_gpu_transfer_active = false;
+
+  /* A device can raise a request from inside a transfer; that transfer runs after the current one. */
+  bool m_transfer_in_progress = false;
+  bool m_transfer_deferred = false;
 
   struct ChannelState
   {

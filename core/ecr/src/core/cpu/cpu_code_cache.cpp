@@ -47,7 +47,11 @@ alignas(Recompiler::CODE_STORAGE_ALIGNMENT) static uint8_t
 
 static JitCodeBuffer s_code_buffer;
 static FastMapTable s_fast_map[FAST_MAP_TABLE_COUNT];
-static std::unique_ptr<CodeBlock::HostCodePointer[]> s_fast_map_pointers;
+
+// Most 64 KiB slots never hold a block, so they share one of two tables that are never written once filled: every
+// entry of the first interprets, every entry of the second compiles. A slot gets a table of its own with its first block.
+static std::unique_ptr<CodeBlock::HostCodePointer[]> s_fast_map_shared_tables;
+static std::unordered_map<uint32_t, std::unique_ptr<CodeBlock::HostCodePointer[]>> s_fast_map_tables;
 
 static DispatcherFunction s_asm_dispatcher;
 static SingleBlockDispatcherFunction s_single_block_asm_dispatcher;
@@ -80,22 +84,14 @@ static void CompileDispatcher();
 static void FastCompileBlockFunction();
 static void InvalidCodeFunction();
 
-static constexpr uint32_t GetTableCount(uint32_t start, uint32_t end)
+static FastMapTable GetInvalidFastMapTable()
 {
-  return ((end >> FAST_MAP_TABLE_SHIFT) - (start >> FAST_MAP_TABLE_SHIFT)) + 1;
+  return s_fast_map_shared_tables.get();
 }
 
-static void AllocateFastMapTables(uint32_t start, uint32_t end, FastMapTable& table_ptr)
+static FastMapTable GetCompileFastMapTable()
 {
-  const uint32_t start_slot = start >> FAST_MAP_TABLE_SHIFT;
-  const uint32_t count = GetTableCount(start, end);
-  for (uint32_t i = 0; i < count; i++)
-  {
-    const uint32_t slot = start_slot + i;
-
-    s_fast_map[slot] = EncodeFastMapPointer(slot, table_ptr);
-    table_ptr += FAST_MAP_TABLE_SIZE;
-  }
+  return s_fast_map_shared_tables.get() + FAST_MAP_TABLE_SIZE;
 }
 
 static void AllocateFastMap()
@@ -114,66 +110,61 @@ static void AllocateFastMap()
     {0xBFC00000, 0xBFC80000}  // BIOS
   };
 
-  uint32_t num_tables = 1; // unreachable table
-  for (uint32_t i = 0; i < countof(ranges); i++)
-    num_tables += GetTableCount(ranges[i][0], ranges[i][1]);
+  if (!s_fast_map_shared_tables)
+  {
+    s_fast_map_shared_tables = std::make_unique<CodeBlock::HostCodePointer[]>(FAST_MAP_TABLE_SIZE * 2);
+    std::fill_n(GetInvalidFastMapTable(), FAST_MAP_TABLE_SIZE, InvalidCodeFunction);
+    std::fill_n(GetCompileFastMapTable(), FAST_MAP_TABLE_SIZE, FastCompileBlockFunction);
+  }
 
-  const uint32_t num_slots = FAST_MAP_TABLE_SIZE * num_tables;
-  if (!s_fast_map_pointers)
-    s_fast_map_pointers = std::make_unique<CodeBlock::HostCodePointer[]>(num_slots);
-
-  FastMapTable table_ptr = s_fast_map_pointers.get();
-
-  // Fill the first table with invalid/unreachable.
-  for (uint32_t i = 0; i < FAST_MAP_TABLE_SIZE; i++)
-    table_ptr[i] = InvalidCodeFunction;
-
-  // And the remaining with block compile pointers.
-  for (uint32_t i = FAST_MAP_TABLE_SIZE; i < num_slots; i++)
-    table_ptr[i] = FastCompileBlockFunction;
-
-  // Mark everything as unreachable to begin with.
+  // Everything outside the ranges is unreachable.
+  s_fast_map_tables.clear();
   for (uint32_t i = 0; i < FAST_MAP_TABLE_COUNT; i++)
-    s_fast_map[i] = EncodeFastMapPointer(i, table_ptr);
-  table_ptr += FAST_MAP_TABLE_SIZE;
+    s_fast_map[i] = EncodeFastMapPointer(i, GetInvalidFastMapTable());
 
-  // Allocate ranges.
-  for (uint32_t i = 0; i < countof(ranges); i++)
-    AllocateFastMapTables(ranges[i][0], ranges[i][1], table_ptr);
+  for (const auto& range : ranges)
+  {
+    for (uint32_t slot = range[0] >> FAST_MAP_TABLE_SHIFT; slot <= (range[1] >> FAST_MAP_TABLE_SHIFT); slot++)
+      s_fast_map[slot] = EncodeFastMapPointer(slot, GetCompileFastMapTable());
+  }
 }
 
 static void ResetFastMap()
 {
-  if (!s_fast_map_pointers)
-    return;
-
-  for (uint32_t i = 0; i < FAST_MAP_TABLE_COUNT; i++)
-  {
-    FastMapTable ptr = DecodeFastMapPointer(i, s_fast_map[i]);
-    if (ptr == s_fast_map_pointers.get())
-      continue;
-
-    for (uint32_t j = 0; j < FAST_MAP_TABLE_SIZE; j++)
-      ptr[j] = FastCompileBlockFunction;
-  }
+  for (const auto& it : s_fast_map_tables)
+    s_fast_map[it.first] = EncodeFastMapPointer(it.first, GetCompileFastMapTable());
+  s_fast_map_tables.clear();
 }
 
 static void FreeFastMap()
 {
   std::memset(s_fast_map, 0, sizeof(s_fast_map));
-  s_fast_map_pointers.reset();
+  s_fast_map_tables.clear();
+  s_fast_map_shared_tables.reset();
 }
 
 static void SetFastMap(uint32_t pc, CodeBlock::HostCodePointer function)
 {
-  if (!s_fast_map_pointers)
+  if (!s_fast_map_shared_tables)
     return;
 
   const uint32_t slot = pc >> FAST_MAP_TABLE_SHIFT;
-  FastMapTable encoded_ptr = s_fast_map[slot];
+  const FastMapTable table = DecodeFastMapPointer(slot, s_fast_map[slot]);
+  if (table == GetInvalidFastMapTable())
+    return;
 
-  CodeBlock::HostCodePointer* ptr = OffsetFastMapPointer(encoded_ptr, pc);
-  *ptr = function;
+  if (table == GetCompileFastMapTable())
+  {
+    if (function == FastCompileBlockFunction)
+      return;
+
+    std::unique_ptr<CodeBlock::HostCodePointer[]> new_table(new CodeBlock::HostCodePointer[FAST_MAP_TABLE_SIZE]);
+    std::fill_n(new_table.get(), FAST_MAP_TABLE_SIZE, FastCompileBlockFunction);
+    s_fast_map[slot] = EncodeFastMapPointer(slot, new_table.get());
+    s_fast_map_tables[slot] = std::move(new_table);
+  }
+
+  *OffsetFastMapPointer(s_fast_map[slot], pc) = function;
 }
 
 #endif
@@ -578,6 +569,8 @@ recompile:
   return true;
 }
 
+static constexpr size_t MAX_BLOCK_INSTRUCTIONS = 1024;
+
 bool CompileBlock(CodeBlock* block, bool allow_flush)
 {
   uint32_t pc = block->GetPC();
@@ -653,6 +646,11 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
 
     // is this a non-branchy exit? (e.g. syscall)
     if (IsExitBlockInstruction(cbi.instruction))
+      break;
+
+    /* Code without branches has to end somewhere: a jump into zero-filled RAM runs megabytes of NOPs,
+     * more than the code buffer holds. The next block carries on from here. */
+    if (!is_branch_delay_slot && block->instructions.size() >= MAX_BLOCK_INSTRUCTIONS)
       break;
   }
 

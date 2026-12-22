@@ -38,8 +38,11 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
     {
       Value result = m_register_cache.AllocateScratch(size);
 
-      if (g_settings.IsUsingFastmem() && Bus::IsRAMAddress(static_cast<uint32_t>(address.constant_value)))
+      if (g_settings.IsUsingFastmem() && g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap &&
+          Bus::IsRAMAddress(CPU::VirtualAddressToPhysical(static_cast<uint32_t>(address.constant_value))))
       {
+        // Shorter than loading the pointer. RAM can be read at any time through the fastmem base, code pages and an
+        // isolated cache included, so this never faults.
         // have to mask away the high bits for mirrors, since we don't map them in fastmem
         EmitLoadGuestRAMFastmem(Value::FromConstantU32(static_cast<uint32_t>(address.constant_value) & Bus::g_ram_mask),
                                 size, result, sign_extend);
@@ -61,6 +64,8 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
       return result;
     }
   }
+
+  PrepareForUnknownTicks();
 
   Value result = m_register_cache.AllocateScratch(HostPointerSize);
 

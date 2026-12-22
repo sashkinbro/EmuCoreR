@@ -3,6 +3,7 @@
 #include "cpu_core.h"
 #include "cpu_core_private.h"
 #include "system.h"
+#include <limits>
 
 namespace TimingEvents {
 
@@ -295,19 +296,36 @@ bool DoState(StateWrapper& sw)
 
     for (uint32_t i = 0; i < event_count; i++)
     {
-      std::string event_name;
+      char event_name[64];
       TickCount downcount, time_since_last_run, period, interval;
-      sw.Do(&event_name);
+      sw.DoCString(event_name, sizeof(event_name));
       sw.Do(&downcount);
       sw.Do(&time_since_last_run);
       sw.Do(&period);
       sw.Do(&interval);
-      if (sw.HasError())
+      /* States are saved with every due event run, so each is pending; one already due never runs, as the CPU
+       * would not advance. Real states are late by a CPU slice at most; a crafted one could stall for minutes. */
+      static constexpr TickCount MAX_LATENESS = System::MASTER_CLOCK / 60;
+      static constexpr TickCount MAX_TICKS = std::numeric_limits<TickCount>::max() / 2;
+      if (sw.HasError() || period <= 0 || interval <= 0 || downcount <= 0 || downcount > MAX_TICKS ||
+          time_since_last_run < -MAX_LATENESS || time_since_last_run > MAX_TICKS ||
+          static_cast<int64_t>(downcount) + static_cast<int64_t>(time_since_last_run) < 0)
+      {
         return false;
+      }
 
-      TimingEvent* event = FindActiveEvent(event_name.c_str());
+      TimingEvent* event = FindActiveEvent(event_name);
       if (!event)
         continue;
+
+      /* The CRTC event is recalculated from the restored GPU state and must run regularly to finish a frame. */
+      /* A second bounds it at every overclock, including a state saved under a different one. */
+      if (event->GetName() == "GPU CRTC Tick" &&
+          (downcount > System::MASTER_CLOCK || time_since_last_run > System::MASTER_CLOCK || period != 1 ||
+           interval != 1))
+      {
+        return false;
+      }
 
       // Using reschedule is safe here since we call sort afterwards.
       event->m_downcount = downcount;

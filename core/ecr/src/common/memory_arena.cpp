@@ -6,6 +6,7 @@ Log_SetChannel(Common::MemoryArena);
 #if defined(_WIN32)
 #include "common/windows_headers.h"
 #elif defined(__ANDROID__)
+#include <cerrno>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <linux/ashmem.h>
@@ -65,32 +66,37 @@ MemoryArena::~MemoryArena()
   Destroy();
 }
 
-void* MemoryArena::FindBaseAddressForMapping(size_t size)
+void* MemoryArena::Reserve(size_t size)
 {
-  void* base_address;
 #if defined(_WIN32)
-  base_address = VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_READWRITE);
-  if (base_address)
-    VirtualFree(base_address, 0, MEM_RELEASE);
-#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
-  base_address = mmap(nullptr, size, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
-  if (base_address)
-    munmap(base_address, size);
-#elif defined(__ANDROID__)
-  base_address = mmap(nullptr, size, PROT_NONE, MAP_ANON | MAP_SHARED, -1, 0);
-  if (base_address)
-    munmap(base_address, size);
+  /* A view cannot replace part of a VirtualAlloc reservation. */
+  return nullptr;
 #else
-  base_address = nullptr;
-#endif
-
-  if (!base_address)
+  void* const address = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (address == MAP_FAILED)
   {
-    Log_ErrorPrintf("Failed to get base address for memory mapping of size %zu", size);
+    Log_ErrorPrintf("Failed to reserve %zu bytes of address space: %d", size, errno);
     return nullptr;
   }
+  return address;
+#endif
+}
 
-  return base_address;
+bool MemoryArena::ReserveAgain(void* address, size_t size)
+{
+#if defined(_WIN32)
+  return false;
+#else
+  return mmap(address, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) == address;
+#endif
+}
+
+void MemoryArena::ReleaseReservation(void* address, size_t size)
+{
+#if !defined(_WIN32)
+  if (munmap(address, size) != 0)
+    Log_ErrorPrintf("Failed to release the reservation at %p: %d", address, errno);
+#endif
 }
 
 bool MemoryArena::IsValid() const
@@ -224,25 +230,6 @@ void MemoryArena::Destroy()
 #endif
 }
 
-std::optional<MemoryArena::View> MemoryArena::CreateView(size_t offset, size_t size, bool writable, bool executable,
-                                                         void* fixed_address)
-{
-  void* base_pointer = CreateViewPtr(offset, size, writable, executable, fixed_address);
-  if (!base_pointer)
-    return std::nullopt;
-
-  return View(this, base_pointer, offset, size, writable);
-}
-
-std::optional<MemoryArena::View> MemoryArena::CreateReservedView(size_t size, void* fixed_address /*= nullptr*/)
-{
-  void* base_pointer = CreateReservedPtr(size, fixed_address);
-  if (!base_pointer)
-    return std::nullopt;
-
-  return View(this, base_pointer, View::RESERVED_REGION_OFFSET, size, false);
-}
-
 void* MemoryArena::CreateViewPtr(size_t offset, size_t size, bool writable, bool executable,
                                  void* fixed_address /*= nullptr*/)
 {
@@ -263,19 +250,7 @@ void* MemoryArena::CreateViewPtr(size_t offset, size_t size, bool writable, bool
   return nullptr;
 #endif
 
-  m_num_views.fetch_add(1);
   return base_pointer;
-}
-
-bool MemoryArena::FlushViewPtr(void* address, size_t size)
-{
-#if defined(_WIN32)
-  return FlushViewOfFile(address, size);
-#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
-  return (msync(address, size, 0) >= 0);
-#else
-  return false;
-#endif
 }
 
 bool MemoryArena::ReleaseViewPtr(void* address, size_t size)
@@ -295,47 +270,6 @@ bool MemoryArena::ReleaseViewPtr(void* address, size_t size)
     return false;
   }
 
-  m_num_views.fetch_sub(1);
-  return true;
-}
-
-void* MemoryArena::CreateReservedPtr(size_t size, void* fixed_address /*= nullptr*/)
-{
-  void* base_pointer;
-#if defined(_WIN32)
-  base_pointer = VirtualAlloc(fixed_address, size, MEM_RESERVE, PAGE_NOACCESS);
-#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
-  const int flags =
-    (fixed_address != nullptr) ? (MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED) : (MAP_PRIVATE | MAP_ANONYMOUS);
-  base_pointer = mmap(fixed_address, size, PROT_NONE, flags, -1, 0);
-  if (base_pointer == reinterpret_cast<void*>(-1))
-    return nullptr;
-#else
-  return nullptr;
-#endif
-
-  m_num_views.fetch_add(1);
-  return base_pointer;
-}
-
-bool MemoryArena::ReleaseReservedPtr(void* address, size_t size)
-{
-  bool result;
-#if defined(_WIN32)
-  result = static_cast<bool>(VirtualFree(address, 0, MEM_RELEASE));
-#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
-  result = (munmap(address, size) >= 0);
-#else
-  result = false;
-#endif
-
-  if (!result)
-  {
-    Log_ErrorPrintf("Failed to release previously-created view at %p", address);
-    return false;
-  }
-
-  m_num_views.fetch_sub(1);
   return true;
 }
 
@@ -357,37 +291,4 @@ bool MemoryArena::SetPageProtection(void* address, size_t length, bool readable,
 #endif
 }
 
-MemoryArena::View::View(MemoryArena* parent, void* base_pointer, size_t arena_offset, size_t mapping_size,
-                        bool writable)
-  : m_parent(parent), m_base_pointer(base_pointer), m_arena_offset(arena_offset), m_mapping_size(mapping_size),
-    m_writable(writable)
-{
-}
-
-MemoryArena::View::View(View&& view)
-  : m_parent(view.m_parent), m_base_pointer(view.m_base_pointer), m_arena_offset(view.m_arena_offset),
-    m_mapping_size(view.m_mapping_size)
-{
-  view.m_parent = nullptr;
-  view.m_base_pointer = nullptr;
-  view.m_arena_offset = 0;
-  view.m_mapping_size = 0;
-}
-
-MemoryArena::View::~View()
-{
-  if (m_parent)
-  {
-    if (m_arena_offset != RESERVED_REGION_OFFSET)
-    {
-      if (m_writable)
-        m_parent->FlushViewPtr(m_base_pointer, m_mapping_size);
-      m_parent->ReleaseViewPtr(m_base_pointer, m_mapping_size);
-    }
-    else
-    {
-      m_parent->ReleaseReservedPtr(m_base_pointer, m_mapping_size);
-    }
-  }
-}
 } // namespace Common

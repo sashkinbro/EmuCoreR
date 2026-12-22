@@ -222,6 +222,55 @@ bool GPU::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool upda
 
   if (sw.IsReading())
   {
+    /* Rederive what the registers determine; a crafted state must not reach outside VRAM. */
+    m_draw_mode.mode_reg.bits &= GPUDrawModeReg::MASK;
+    m_draw_mode.texture_page_x = m_draw_mode.mode_reg.GetTexturePageBaseX();
+    m_draw_mode.texture_page_y = m_draw_mode.mode_reg.GetTexturePageBaseY();
+    const uint16_t palette = m_draw_mode.palette_reg & DrawMode::PALETTE_MASK;
+    const uint32_t window = m_draw_mode.texture_window_value & DrawMode::TEXTURE_WINDOW_MASK;
+    /* Force the setters to recompute. */
+    m_draw_mode.palette_reg = static_cast<uint16_t>(~palette);
+    m_draw_mode.texture_window_value = ~window;
+    SetTexturePalette(palette);
+    SetTextureWindow(window);
+    m_drawing_area.left &= VRAM_WIDTH_MASK;
+    m_drawing_area.top &= VRAM_HEIGHT_MASK;
+    m_drawing_area.right &= VRAM_WIDTH_MASK;
+    m_drawing_area.bottom &= VRAM_HEIGHT_MASK;
+
+    bool valid = m_crtc_state.current_tick_in_scanline >= 0 && m_crtc_state.fractional_ticks >= 0 &&
+                 m_crtc_state.fractional_dot_ticks >= 0 &&
+                 m_drawing_offset.x == TruncateGPUVertexPosition(m_drawing_offset.x) &&
+                 m_drawing_offset.y == TruncateGPUVertexPosition(m_drawing_offset.y) &&
+                 m_blitter_state <= BlitterState::DrawingPolyLine;
+
+    /* Only a VRAM write or a poly-line in progress holds words in the blit buffer; a poly-line
+     * holds at least its first vertex, and its terminator dispatches the saved command. */
+    if (m_blitter_state == BlitterState::DrawingPolyLine)
+      valid = valid && m_render_command.primitive == GPUPrimitive::Line && m_render_command.polyline &&
+              !m_blit_buffer.empty() && m_blit_buffer.size() <= (MAX_POLYLINE_VERTICES * 2u + MAX_FIFO_SIZE);
+    else if (m_blitter_state != BlitterState::WritingVRAM)
+      m_blit_buffer.clear();
+
+    if (m_blitter_state == BlitterState::WritingVRAM)
+    {
+      const VRAMTransfer& vt = m_vram_transfer;
+      valid = valid && vt.x <= VRAM_WIDTH_MASK && vt.y <= VRAM_HEIGHT_MASK && vt.width != 0 &&
+              vt.width <= VRAM_WIDTH && vt.height != 0 && vt.height <= VRAM_HEIGHT &&
+              m_blit_buffer.size() + m_blit_remaining_words ==
+                (static_cast<uint32_t>(vt.width) * static_cast<uint32_t>(vt.height) + 1) / 2;
+    }
+
+    if (!valid)
+    {
+      /* The next reset finishes a pending VRAM write; do not leave it one of these sizes. */
+      m_blitter_state = BlitterState::Idle;
+      m_blit_buffer.clear();
+      m_blit_remaining_words = 0;
+      m_vram_transfer = {};
+      return false;
+    }
+
     m_draw_mode.texture_page_changed = true;
     m_draw_mode.texture_window_changed = true;
     m_drawing_area_changed = true;
@@ -770,6 +819,9 @@ void GPU::UpdateCRTCDisplayParameters()
   cs.display_vram_width -= std::min(cs.display_vram_width, horizontal_skip_pixels);
 
   // Apply crop from the end by shrinking VRAM rectangle width if display would end outside the visible area.
+  /* A display start past the visible area must not put the origin outside the output, or the host buffer
+   * size, which subtracts it, wraps around. */
+  cs.display_origin_left = std::min<uint16_t>(cs.display_origin_left, cs.display_width);
   cs.display_vram_width = std::min<uint16_t>(cs.display_vram_width, cs.display_width - cs.display_origin_left);
 
   if (vertical_display_start >= cs.vertical_visible_start)
@@ -797,6 +849,9 @@ void GPU::UpdateCRTCDisplayParameters()
        std::min(cs.vertical_visible_end, std::max(vertical_display_start, cs.vertical_visible_start)))
       << height_shift;
   }
+
+  cs.display_origin_top = std::min<uint16_t>(cs.display_origin_top, cs.display_height);
+  cs.display_vram_height = std::min<uint16_t>(cs.display_vram_height, cs.display_height - cs.display_origin_top);
 }
 
 TickCount GPU::GetPendingCRTCTicks() const
@@ -841,9 +896,11 @@ void GPU::UpdateCRTCTickEvent()
   if (g_timers.IsExternalIRQEnabled(DOT_TIMER_INDEX))
   {
     const TickCount dots_until_irq = g_timers.GetTicksUntilIRQ(DOT_TIMER_INDEX);
-    const TickCount ticks_until_irq =
-      (dots_until_irq * m_crtc_state.dot_clock_divider) - m_crtc_state.fractional_dot_ticks;
-    ticks_until_event = std::min(ticks_until_event, std::max<TickCount>(ticks_until_irq, 0));
+    /* dots_until_irq is INT_MAX when the timer never fires; widen so it cannot overflow. */
+    const int64_t ticks_until_irq = (static_cast<int64_t>(dots_until_irq) * m_crtc_state.dot_clock_divider) -
+                                    m_crtc_state.fractional_dot_ticks;
+    if (ticks_until_irq < ticks_until_event)
+      ticks_until_event = static_cast<TickCount>(std::max<int64_t>(ticks_until_irq, 0));
   }
 
   m_crtc_tick_event->Schedule(CRTCTicksToSystemTicks(ticks_until_event, m_crtc_state.fractional_ticks));

@@ -57,7 +57,20 @@ bool MDEC::DoState(StateWrapper& sw)
   bool block_copy_out_pending = HasPendingBlockCopyOut();
   sw.Do(&block_copy_out_pending);
   if (sw.IsReading())
+  {
+    /* A block write-out is only ever in progress with its copy-out scheduled. */
+    const bool valid_state =
+      m_state <= State::NoCommand && (m_state == State::WritingMacroblock) == block_copy_out_pending &&
+      (m_state != State::SetIqTable || m_remaining_halfwords == 32 || m_remaining_halfwords == 64) &&
+      (m_state != State::SetScaleTable || m_remaining_halfwords == 64);
+    if (!valid_state)
+    {
+      SoftReset();
+      return false;
+    }
+
     m_block_copy_out_event->SetState(block_copy_out_pending);
+  }
 
   return !sw.HasError();
 }
@@ -121,7 +134,7 @@ void MDEC::DMARead(uint32_t* words, uint32_t word_count)
 
 void MDEC::DMAWrite(const uint32_t* words, uint32_t word_count)
 {
-  const uint32_t halfwords_to_write = std::min(word_count * 2, m_data_in_fifo.GetSpace() & ~uint32_t(2));
+  const uint32_t halfwords_to_write = std::min(word_count * 2, m_data_in_fifo.GetSpace() & ~uint32_t(1));
   m_data_in_fifo.PushRange(reinterpret_cast<const uint16_t*>(words), halfwords_to_write);
   Execute();
 }
@@ -182,6 +195,11 @@ uint32_t MDEC::ReadDataRegister()
     if (!HasPendingBlockCopyOut())
       return UINT32_C(0xFFFFFFFF);
     CPU::AddPendingTicks(m_block_copy_out_event->GetTicksUntilNextExecution());
+
+    /* The copy-out event only runs with the next events; run it now so there is data to pop. */
+    m_block_copy_out_event->InvokeEarly(true);
+    if (m_data_out_fifo.IsEmpty())
+      return UINT32_C(0xFFFFFFFF);
   }
 
   const uint32_t value = m_data_out_fifo.Pop();

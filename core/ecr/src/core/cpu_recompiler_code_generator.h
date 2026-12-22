@@ -209,6 +209,7 @@ private:
   void AddPendingCycles(bool commit);
   void AddGTETicks(TickCount ticks);
   void StallUntilGTEComplete();
+  void PrepareForUnknownTicks();
 
   Value CalculatePC(uint32_t offset = 0);
   Value GetCurrentInstructionPC(uint32_t offset = 0);

@@ -81,6 +81,7 @@ static std::string GetExecutableNameForImage(CDImage* cdi);
 static void UpdatePerGameMemoryCards();
 
 static bool DoLoadState(ByteStream* stream, bool force_software_renderer, bool update_display, bool preserve_code_cache);
+static bool DoSaveState(ByteStream* state, SaveStateCompressionMode compression);
 static bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display, bool is_memory_state,
                     bool preserve_code_cache = false);
 static void DoRunFrame();
@@ -968,9 +969,8 @@ static constexpr uint32_t SAVE_STATE_COMPRESSION_TYPE_NONE = 0;
 static constexpr uint32_t SAVE_STATE_COMPRESSION_TYPE_DEFLATE = 1;
 
 static bool CompressStateData(const uint8_t* uncompressed_data, uint32_t uncompressed_size,
-                              std::vector<uint8_t>* out_data)
+                              SaveStateCompressionMode mode, std::vector<uint8_t>* out_data)
 {
-  const SaveStateCompressionMode mode = g_settings.save_state_compression;
   if (mode == SaveStateCompressionMode::Uncompressed)
   {
     out_data->assign(uncompressed_data, uncompressed_data + uncompressed_size);
@@ -1039,12 +1039,28 @@ static bool DecompressStateData(const uint8_t* compressed_data, uint32_t compres
   return false;
 }
 
-bool LoadState(ByteStream* state, bool preserve_code_cache)
+bool LoadState(ByteStream* state, bool preserve_code_cache, bool restore_on_failure)
 {
   if (IsShutdown())
     return false;
 
-  return DoLoadState(state, false, false, preserve_code_cache);
+  if (!restore_on_failure)
+    return DoLoadState(state, false, false, preserve_code_cache);
+
+  /* A state rejected part way through leaves the sections before it loaded and the failing one half
+   * loaded; save the running state first so a failed load leaves it untouched. */
+  static constexpr uint32_t BACKUP_INITIAL_SIZE = 8 * 1024 * 1024;
+  std::unique_ptr<GrowableMemoryByteStream> backup =
+    ByteStream_CreateGrowableMemoryStream(nullptr, BACKUP_INITIAL_SIZE);
+  const bool have_backup = backup && DoSaveState(backup.get(), SaveStateCompressionMode::Uncompressed);
+
+  if (DoLoadState(state, false, false, preserve_code_cache))
+    return true;
+
+  Log_ErrorPrintf("Save state rejected, restoring the running state");
+  if (!have_backup || !backup->SeekAbsolute(0) || !DoLoadState(backup.get(), false, false, false))
+    Reset();
+  return false;
 }
 
 bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_display, bool preserve_code_cache)
@@ -1079,6 +1095,9 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
   std::unique_ptr<CDImage> media;
   if (header.media_filename_length > 0)
   {
+    if (header.media_filename_length > state->GetSize())
+      return false;
+
     media_filename.resize(header.media_filename_length);
     if (!state->SeekAbsolute(header.offset_to_media_filename) ||
         !state->Read2(media_filename.data(), header.media_filename_length))
@@ -1094,7 +1113,11 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
     }
     else
     {
-      media = OpenCDImage(media_filename.c_str(), &error, false, ShouldCheckForImagePatches());
+      /* The path comes from the state file; only open content the frontend gave us. */
+      if (media_filename.find('\0') == std::string::npos && g_host_interface->IsKnownMediaPath(media_filename))
+        media = OpenCDImage(media_filename.c_str(), &error, false, ShouldCheckForImagePatches());
+      else
+        error.SetMessage("not part of the loaded content");
       if (!media)
       {
         if (old_media)
@@ -1201,6 +1224,11 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
 
 bool SaveState(ByteStream* state)
 {
+  return DoSaveState(state, g_settings.save_state_compression);
+}
+
+bool DoSaveState(ByteStream* state, SaveStateCompressionMode compression)
+{
   if (IsShutdown())
     return false;
 
@@ -1250,9 +1278,9 @@ bool SaveState(ByteStream* state)
     header.data_uncompressed_size = uncompressed_size;
 
     std::vector<uint8_t> compressed_data;
-    if (g_settings.save_state_compression != SaveStateCompressionMode::Uncompressed)
+    if (compression != SaveStateCompressionMode::Uncompressed)
     {
-      if (!CompressStateData(uncompressed_data.data(), uncompressed_size, &compressed_data))
+      if (!CompressStateData(uncompressed_data.data(), uncompressed_size, compression, &compressed_data))
         return false;
 
       // Only use the compressed payload if it actually makes the state smaller.

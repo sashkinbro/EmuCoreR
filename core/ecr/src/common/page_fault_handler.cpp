@@ -1,11 +1,11 @@
 #include "page_fault_handler.h"
 #include "log.h"
 #include "platform.h"
-#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cerrno>
 #include <cstring>
-#include <mutex>
 #include <optional>
-#include <vector>
 Log_SetChannel(Common::PageFaultHandler);
 
 #if defined(_WIN32)
@@ -23,16 +23,57 @@ Log_SetChannel(Common::PageFaultHandler);
 
 namespace Common::PageFaultHandler {
 
-struct RegisteredHandler
+// Walked from inside the signal handler, which must not take a lock: the faulting thread could already own it.
+// A slot is live while its callback is set; the owner is written before the callback is published. Installing and
+// removing handlers happens on the emulation thread only.
+struct HandlerSlot
 {
-  Callback callback;
-  const void* owner;
-  void* start_pc;
-  uint32_t code_size;
+  std::atomic<Callback> callback{nullptr};
+  std::atomic<const void*> owner{nullptr};
 };
-static std::vector<RegisteredHandler> m_handlers;
-static std::mutex m_handler_lock;
+static std::array<HandlerSlot, 8> s_handlers;
 static thread_local bool s_in_handler;
+
+static HandlerSlot* FindHandlerSlot(const void* owner)
+{
+  for (HandlerSlot& slot : s_handlers)
+  {
+    if (slot.callback.load(std::memory_order_acquire) && slot.owner.load(std::memory_order_relaxed) == owner)
+      return &slot;
+  }
+  return nullptr;
+}
+
+static HandlerSlot* FindFreeHandlerSlot()
+{
+  for (HandlerSlot& slot : s_handlers)
+  {
+    if (!slot.callback.load(std::memory_order_acquire))
+      return &slot;
+  }
+  return nullptr;
+}
+
+static bool HasHandlers()
+{
+  for (const HandlerSlot& slot : s_handlers)
+  {
+    if (slot.callback.load(std::memory_order_acquire))
+      return true;
+  }
+  return false;
+}
+
+static bool DispatchFault(void* exception_pc, void* exception_address, bool is_write)
+{
+  for (const HandlerSlot& slot : s_handlers)
+  {
+    const Callback callback = slot.callback.load(std::memory_order_acquire);
+    if (callback && callback(exception_pc, exception_address, is_write) == HandlerResult::ContinueExecution)
+      return true;
+  }
+  return false;
+}
 
 #if defined(CPU_AARCH32)
 static bool IsStoreInstruction(const void* ptr)
@@ -151,14 +192,10 @@ static LONG ExceptionHandler(PEXCEPTION_POINTERS exi)
   void* const exception_address = reinterpret_cast<void*>(exi->ExceptionRecord->ExceptionInformation[1]);
   bool const is_write = exi->ExceptionRecord->ExceptionInformation[0] == 1;
 
-  std::lock_guard<std::mutex> guard(m_handler_lock);
-  for (const RegisteredHandler& rh : m_handlers)
+  if (DispatchFault(exception_pc, exception_address, is_write))
   {
-    if (rh.callback(exception_pc, exception_address, is_write) == HandlerResult::ContinueExecution)
-    {
-      s_in_handler = false;
-      return EXCEPTION_CONTINUE_EXECUTION;
-    }
+    s_in_handler = false;
+    return EXCEPTION_CONTINUE_EXECUTION;
   }
 
   s_in_handler = false;
@@ -240,15 +277,8 @@ static void SIGSEGVHandler(int sig, siginfo_t* info, void* ctx)
 
 #endif
 
-  std::lock_guard<std::mutex> guard(m_handler_lock);
-  for (const RegisteredHandler& rh : m_handlers)
-  {
-    if (rh.callback(exception_pc, exception_address, is_write) == HandlerResult::ContinueExecution)
-    {
-      s_in_handler = false;
-      return;
-    }
-  }
+  if (DispatchFault(exception_pc, exception_address, is_write))
+    return;
 
   // call old signal handler
 #if !defined(__APPLE__) && !defined(__aarch64__)
@@ -282,19 +312,11 @@ uint32_t GetHandlerCodeSize()
 
 bool InstallHandler(const void* owner, void* start_pc, uint32_t code_size, Callback callback)
 {
-  bool was_empty;
-  {
-    std::lock_guard<std::mutex> guard(m_handler_lock);
-    if (std::find_if(m_handlers.begin(), m_handlers.end(),
-                     [owner](const RegisteredHandler& rh) { return rh.owner == owner; }) != m_handlers.end())
-    {
-      return false;
-    }
+  HandlerSlot* const slot = FindHandlerSlot(owner) ? nullptr : FindFreeHandlerSlot();
+  if (!slot)
+    return false;
 
-    was_empty = m_handlers.empty();
-  }
-
-  if (was_empty)
+  if (!HasHandlers())
   {
 #if defined(_WIN32) && (defined(CPU_X64) || defined(CPU_AARCH64))
     s_veh_handle = AddVectoredExceptionHandler(1, ExceptionHandler);
@@ -328,21 +350,20 @@ bool InstallHandler(const void* owner, void* start_pc, uint32_t code_size, Callb
 #endif
   }
 
-  m_handlers.push_back(RegisteredHandler{callback, owner, start_pc, code_size});
+  slot->owner.store(owner, std::memory_order_relaxed);
+  slot->callback.store(callback, std::memory_order_release);
   return true;
 }
 
 bool RemoveHandler(const void* owner)
 {
-  std::lock_guard<std::mutex> guard(m_handler_lock);
-  auto it = std::find_if(m_handlers.begin(), m_handlers.end(),
-                         [owner](const RegisteredHandler& rh) { return rh.owner == owner; });
-  if (it == m_handlers.end())
+  HandlerSlot* const slot = FindHandlerSlot(owner);
+  if (!slot)
     return false;
 
-  m_handlers.erase(it);
+  slot->callback.store(nullptr, std::memory_order_release);
 
-  if (m_handlers.empty())
+  if (!HasHandlers())
   {
 #if defined(_WIN32) && (defined(CPU_X64) || defined(CPU_AARCH64))
     RemoveVectoredExceptionHandler(s_veh_handle);

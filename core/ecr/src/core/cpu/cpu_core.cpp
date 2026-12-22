@@ -112,6 +112,16 @@ bool DoState(StateWrapper& sw)
 
   if (sw.IsReading())
   {
+    /* Execution never leaves the PC unaligned (a jump there raises an address error first); the
+     * recompiler's block lookup relies on it. Pending ticks are consumed at every event, so they
+     * never go negative or reach a second of cycles; the run loop would otherwise spin to catch up. */
+    if (g_state.load_delay_reg > Reg::count || g_state.next_load_delay_reg > Reg::count ||
+        (g_state.regs.pc & 3u) != 0 || (g_state.regs.npc & 3u) != 0 || g_state.pending_ticks < 0 ||
+        g_state.pending_ticks > System::MASTER_CLOCK)
+    {
+      return false;
+    }
+
     UpdateFastmemBase();
     g_state.gte_completion_tick = 0;
   }
@@ -121,10 +131,7 @@ bool DoState(StateWrapper& sw)
 
 void UpdateFastmemBase()
 {
-  if (g_state.cop0_regs.sr.Isc)
-    g_state.fastmem_base = nullptr;
-  else
-    g_state.fastmem_base = Bus::GetFastmemBase();
+  g_state.fastmem_base = Bus::GetFastmemBase(g_state.cop0_regs.sr.Isc);
 }
 
 ALWAYS_INLINE_RELEASE void SetPC(uint32_t new_pc)

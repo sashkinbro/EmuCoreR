@@ -1,6 +1,7 @@
 #include "bus.h"
 #include "cdrom.h"
 #include "common/align.h"
+#include "common/log.h"
 #include "common/make_array.h"
 #include "common/state_wrapper.h"
 #include "cpu_code_cache.h"
@@ -16,9 +17,11 @@
 #include "spu.h"
 #include "timers.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <tuple>
 #include <utility>
+Log_SetChannel(Bus);
 // Disable MSVC unreachable code warnings for code that actually get reached
 #ifdef _MSC_VER
 #pragma warning(push)
@@ -74,7 +77,6 @@ union MEMCTRL
 };
 
 std::bitset<RAM_8MB_CODE_PAGE_COUNT> m_ram_code_bits{};
-static uint32_t m_ram_code_page_count = 0;
 uint8_t* g_ram = nullptr; // 2MB RAM
 uint32_t g_ram_size = 0;
 uint32_t g_ram_mask = 0;
@@ -98,15 +100,16 @@ static Common::MemoryArena m_memory_arena;
 static CPUFastmemMode m_fastmem_mode = CPUFastmemMode::Disabled;
 
 #ifdef WITH_MMAP_FASTMEM
+// FASTMEM_ARENA_SIZE bytes, reserved for as long as the mode is in use. Whatever is not RAM stays inaccessible, so a
+// stray access faults instead of reaching some other allocation of the process.
 static uint8_t* m_fastmem_base = nullptr;
-static std::vector<Common::MemoryArena::View> m_fastmem_ram_views;
-static std::vector<Common::MemoryArena::View> m_fastmem_reserved_views;
 #endif
 
+// FASTMEM_LUT_NUM_SLOTS slots for normal use, then the same again for use while the data cache is isolated.
 static uint8_t** m_fastmem_lut = nullptr;
-static constexpr auto m_fastmem_ram_mirrors =
-  make_array(0x00000000u, 0x00200000u, 0x00400000u, 0x00600000u, 0x80000000u, 0x80200000u, 0x80400000u, 0x80600000u,
-             0xA0000000u, 0xA0200000u, 0xA0400000u, 0xA0600000u);
+
+// KUSEG, KSEG0, KSEG1
+static constexpr auto m_fastmem_segments = make_array(0x00000000u, 0x80000000u, 0xA0000000u);
 
 static std::tuple<TickCount, TickCount, TickCount> CalculateMemoryTiming(MEMDELAY mem_delay, COMDELAY common_delay);
 static void RecalculateMemoryTimings();
@@ -142,16 +145,8 @@ bool Initialize()
 
 void Shutdown()
 {
-  std::free(m_fastmem_lut);
-  m_fastmem_lut = nullptr;
-
-#ifdef WITH_MMAP_FASTMEM
-  m_fastmem_base = nullptr;
-  m_fastmem_ram_views.clear();
-#endif
-
+  UpdateFastmemViews(CPUFastmemMode::Disabled);
   CPU::g_state.fastmem_base = nullptr;
-  m_fastmem_mode = CPUFastmemMode::Disabled;
 
   ReleaseMemory();
 }
@@ -272,7 +267,6 @@ bool AllocateMemory(bool enable_8mb_ram)
 
   g_ram_mask = ram_mask;
   g_ram_size = ram_size;
-  m_ram_code_page_count = enable_8mb_ram ? RAM_8MB_CODE_PAGE_COUNT : RAM_2MB_CODE_PAGE_COUNT;
   return true;
 }
 
@@ -289,148 +283,126 @@ void ReleaseMemory()
   m_memory_arena.Destroy();
 }
 
-static ALWAYS_INLINE uint32_t FastmemAddressToLUTPageIndex(uint32_t address)
+// Sets the table entries of a host page of RAM, in every segment and RAM mirror.
+static void SetLUTRAMPage(uint32_t page_index, bool writable)
 {
-  return address >> 12;
+  const uint32_t ram_address = page_index * HOST_PAGE_SIZE;
+  uint8_t** const isolated_lut = m_fastmem_lut + FASTMEM_LUT_NUM_SLOTS;
+  for (uint32_t segment : m_fastmem_segments)
+  {
+    for (uint32_t mirror = ram_address; mirror < RAM_MIRROR_END; mirror += g_ram_size)
+    {
+      for (uint32_t offset = 0; offset < HOST_PAGE_SIZE; offset += FASTMEM_LUT_PAGE_SIZE)
+      {
+        const uint32_t index = (segment + mirror + offset) / FASTMEM_LUT_PAGE_SIZE;
+        uint8_t* const ptr = &g_ram[ram_address + offset];
+        m_fastmem_lut[index] = ptr;
+        m_fastmem_lut[FASTMEM_LUT_NUM_PAGES + index] = writable ? ptr : nullptr;
+        isolated_lut[index] = ptr;
+      }
+    }
+  }
 }
 
-static ALWAYS_INLINE_RELEASE void SetLUTFastmemPage(uint32_t address, uint8_t* ptr, bool writable)
-{
-  m_fastmem_lut[FastmemAddressToLUTPageIndex(address)] = ptr;
-  m_fastmem_lut[FASTMEM_LUT_NUM_PAGES + FastmemAddressToLUTPageIndex(address)] = writable ? ptr : nullptr;
-}
-
-uint8_t* GetFastmemBase()
+uint8_t* GetFastmemBase(bool cache_isolated)
 {
 #ifdef WITH_MMAP_FASTMEM
   if (m_fastmem_mode == CPUFastmemMode::MMap)
-    return m_fastmem_base;
+    return m_fastmem_base + (cache_isolated ? FASTMEM_REGION_SIZE : 0);
 #endif
   if (m_fastmem_mode == CPUFastmemMode::LUT)
-    return reinterpret_cast<uint8_t*>(m_fastmem_lut);
+    return reinterpret_cast<uint8_t*>(m_fastmem_lut + (cache_isolated ? FASTMEM_LUT_NUM_SLOTS : 0));
 
   return nullptr;
 }
 
-void UpdateFastmemViews(CPUFastmemMode mode)
-{
 #ifdef WITH_MMAP_FASTMEM
-  m_fastmem_ram_views.clear();
-  m_fastmem_reserved_views.clear();
-#endif
 
-  m_fastmem_mode = mode;
-  if (mode == CPUFastmemMode::Disabled)
-  {
-#ifdef WITH_MMAP_FASTMEM
-    m_fastmem_base = nullptr;
-#endif
-    std::free(m_fastmem_lut);
-    m_fastmem_lut = nullptr;
+static void ReleaseFastmemArena()
+{
+  if (!m_fastmem_base)
     return;
+
+  // Takes the RAM views inside with it.
+  Common::MemoryArena::ReleaseReservation(m_fastmem_base, FASTMEM_ARENA_SIZE);
+  m_fastmem_base = nullptr;
+}
+
+static bool MapFastmemArena()
+{
+  if (!m_fastmem_base)
+  {
+    m_fastmem_base = static_cast<uint8_t*>(Common::MemoryArena::Reserve(FASTMEM_ARENA_SIZE));
+    if (!m_fastmem_base)
+      return false;
   }
 
+  // Mirrors are not mapped, so there are fewer pages to protect when code is compiled.
+  for (uint32_t segment : m_fastmem_segments)
+  {
+    uint8_t* const view = m_fastmem_base + segment;
+    uint8_t* const isolated_view = view + FASTMEM_REGION_SIZE;
+
+    // The RAM may have been larger before.
+    if (!Common::MemoryArena::ReserveAgain(view, RAM_8MB_SIZE) ||
+        !Common::MemoryArena::ReserveAgain(isolated_view, RAM_8MB_SIZE) ||
+        !m_memory_arena.CreateViewPtr(MEMORY_ARENA_RAM_OFFSET, g_ram_size, true, false, view) ||
+        !m_memory_arena.CreateViewPtr(MEMORY_ARENA_RAM_OFFSET, g_ram_size, false, false, isolated_view))
+    {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+#endif
+
+void UpdateFastmemViews(CPUFastmemMode mode)
+{
+  m_fastmem_mode = mode;
+
+  if (mode != CPUFastmemMode::LUT)
+  {
+    std::free(m_fastmem_lut);
+    m_fastmem_lut = nullptr;
+  }
+#ifdef WITH_MMAP_FASTMEM
+  if (mode != CPUFastmemMode::MMap)
+    ReleaseFastmemArena();
+#endif
+  if (mode == CPUFastmemMode::Disabled)
+    return;
+
+  bool result;
 #ifdef WITH_MMAP_FASTMEM
   if (mode == CPUFastmemMode::MMap)
   {
-    std::free(m_fastmem_lut);
-    m_fastmem_lut = nullptr;
-
-    if (!m_fastmem_base)
-    {
-      m_fastmem_base = static_cast<uint8_t*>(m_memory_arena.FindBaseAddressForMapping(FASTMEM_REGION_SIZE));
-      if (!m_fastmem_base)
-        return;
-    }
-
-    auto MapRAM = [](uint32_t base_address) {
-      uint8_t* map_address = m_fastmem_base + base_address;
-      auto view = m_memory_arena.CreateView(MEMORY_ARENA_RAM_OFFSET, g_ram_size, true, false, map_address);
-      if (!view)
-        return;
-
-      // mark all pages with code as non-writable
-      for (uint32_t i = 0; i < m_ram_code_page_count; i++)
-      {
-        if (m_ram_code_bits[i])
-        {
-          uint8_t* page_address = map_address + (i * HOST_PAGE_SIZE);
-          if (!m_memory_arena.SetPageProtection(page_address, HOST_PAGE_SIZE, true, false, false))
-            return;
-        }
-      }
-
-      m_fastmem_ram_views.push_back(std::move(view.value()));
-    };
-
-    auto ReserveRegion = [](uint32_t start_address, uint32_t end_address_inclusive) {
-    // We don't reserve memory regions on Android because the app could be subject to address space size limitations.
-#ifndef __ANDROID__
-      uint8_t* map_address = m_fastmem_base + start_address;
-      auto view = m_memory_arena.CreateReservedView(end_address_inclusive - start_address + 1, map_address);
-      if (!view)
-        return;
-
-      m_fastmem_reserved_views.push_back(std::move(view.value()));
+    result = MapFastmemArena();
+  }
+  else
 #endif
-    };
+  {
+    if (!m_fastmem_lut)
+      m_fastmem_lut = static_cast<uint8_t**>(std::calloc(FASTMEM_LUT_NUM_SLOTS * 2, sizeof(uint8_t*)));
+    result = (m_fastmem_lut != nullptr);
+  }
 
-    // KUSEG - cached
-    MapRAM(0x00000000);
-    ReserveRegion(0x00000000 + g_ram_size, 0x80000000 - 1);
-
-    // KSEG0 - cached
-    MapRAM(0x80000000);
-    ReserveRegion(0x80000000 + g_ram_size, 0xA0000000 - 1);
-
-    // KSEG1 - uncached
-    MapRAM(0xA0000000);
-    ReserveRegion(0xA0000000 + g_ram_size, 0xFFFFFFFF);
-
+  if (!result)
+  {
+    // Generated code relies on the mode it was compiled for, so the recompiler has to know too.
+    Log_ErrorPrintf("Fastmem is not available, running without it");
+    g_settings.cpu_fastmem_mode = CPUFastmemMode::Disabled;
+    UpdateFastmemViews(CPUFastmemMode::Disabled);
     return;
   }
-#endif
 
-#ifdef WITH_MMAP_FASTMEM
-  m_fastmem_base = nullptr;
-#endif
-
-  if (!m_fastmem_lut)
+  // Pages with code are not writable.
+  for (uint32_t i = 0; i < (g_ram_size / HOST_PAGE_SIZE); i++)
   {
-    m_fastmem_lut = static_cast<uint8_t**>(std::calloc(FASTMEM_LUT_NUM_SLOTS, sizeof(uint8_t*)));
-    if (!m_fastmem_lut)
-    {
-      // fastmem cannot function without its lookup table; fall back to disabled
-      m_fastmem_mode = CPUFastmemMode::Disabled;
-      return;
-    }
+    if (mode == CPUFastmemMode::LUT || m_ram_code_bits[i])
+      SetCodePageFastmemProtection(i, !m_ram_code_bits[i]);
   }
-
-  auto MapRAM = [](uint32_t base_address) {
-    for (uint32_t address = 0; address < g_ram_size; address += HOST_PAGE_SIZE)
-    {
-      SetLUTFastmemPage(base_address + address, &g_ram[address],
-                        !m_ram_code_bits[FastmemAddressToLUTPageIndex(address)]);
-    }
-  };
-
-  // KUSEG - cached
-  MapRAM(0x00000000);
-  MapRAM(0x00200000);
-  MapRAM(0x00400000);
-  MapRAM(0x00600000);
-
-  // KSEG0 - cached
-  MapRAM(0x80000000);
-  MapRAM(0x80200000);
-  MapRAM(0x80400000);
-  MapRAM(0x80600000);
-
-  // KSEG1 - uncached
-  MapRAM(0xA0000000);
-  MapRAM(0xA0200000);
-  MapRAM(0xA0400000);
-  MapRAM(0xA0600000);
 }
 
 bool CanUseFastmemForAddress(VirtualMemoryAddress address)
@@ -486,27 +458,23 @@ void ClearRAMCodePage(uint32_t index)
 
 void SetCodePageFastmemProtection(uint32_t page_index, bool writable)
 {
+  // A block that ends with the RAM counts the page after it as well.
+  const uint32_t ram_address = page_index * HOST_PAGE_SIZE;
+  if (ram_address >= g_ram_size)
+    return;
+
 #ifdef WITH_MMAP_FASTMEM
   if (m_fastmem_mode == CPUFastmemMode::MMap)
   {
-    // unprotect fastmem pages
-    for (const auto& view : m_fastmem_ram_views)
-    {
-      uint8_t* page_address = static_cast<uint8_t*>(view.GetBasePointer()) + (page_index * HOST_PAGE_SIZE);
-      m_memory_arena.SetPageProtection(page_address, HOST_PAGE_SIZE, true, writable, false);
-    }
+    for (uint32_t segment : m_fastmem_segments)
+      m_memory_arena.SetPageProtection(m_fastmem_base + segment + ram_address, HOST_PAGE_SIZE, true, writable, false);
 
     return;
   }
 #endif
 
   if (m_fastmem_mode == CPUFastmemMode::LUT)
-  {
-    // mirrors...
-    const uint32_t ram_address = page_index * HOST_PAGE_SIZE;
-    for (uint32_t mirror_start : m_fastmem_ram_mirrors)
-      SetLUTFastmemPage(mirror_start + ram_address, &g_ram[ram_address], writable);
-  }
+    SetLUTRAMPage(page_index, writable);
 }
 
 void ClearRAMCodePageFlags()
@@ -516,20 +484,15 @@ void ClearRAMCodePageFlags()
 #ifdef WITH_MMAP_FASTMEM
   if (m_fastmem_mode == CPUFastmemMode::MMap)
   {
-    // unprotect fastmem pages
-    for (const auto& view : m_fastmem_ram_views)
-      m_memory_arena.SetPageProtection(view.GetBasePointer(), view.GetMappingSize(), true, true, false);
+    for (uint32_t segment : m_fastmem_segments)
+      m_memory_arena.SetPageProtection(m_fastmem_base + segment, g_ram_size, true, true, false);
   }
 #endif
 
   if (m_fastmem_mode == CPUFastmemMode::LUT)
   {
-    for (uint32_t i = 0; i < m_ram_code_page_count; i++)
-    {
-      const uint32_t addr = (i * HOST_PAGE_SIZE);
-      for (uint32_t mirror_start : m_fastmem_ram_mirrors)
-        SetLUTFastmemPage(mirror_start + addr, &g_ram[addr], true);
-    }
+    for (uint32_t i = 0; i < (g_ram_size / HOST_PAGE_SIZE); i++)
+      SetLUTRAMPage(i, true);
   }
 }
 

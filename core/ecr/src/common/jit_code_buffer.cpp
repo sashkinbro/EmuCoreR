@@ -109,9 +109,10 @@ bool JitCodeBuffer::Initialize(void* buffer, uint32_t size, uint32_t far_code_si
   m_code_size = size - far_code_size - (guard_size * 2);
   m_code_used = 0;
 
-  m_far_code_ptr = static_cast<uint8_t*>(m_code_ptr) + m_code_size;
+  // Right after the near code, which starts past the first guard; the last guard follows.
+  m_far_code_ptr = m_free_code_ptr + m_code_size;
   m_free_far_code_ptr = m_far_code_ptr;
-  m_far_code_size = far_code_size - guard_size;
+  m_far_code_size = far_code_size;
   m_far_code_used = 0;
 
   m_guard_size = guard_size;
@@ -191,19 +192,27 @@ void JitCodeBuffer::CommitFarCode(uint32_t length)
 
 void JitCodeBuffer::Reset()
 {
+  /* Nothing allocated when running the interpreter. */
+  if (!m_code_ptr)
+    return;
+
   WriteProtect(false);
 
+  // Only what was written since the last reset; touching all of the buffer would make every page of it resident.
   m_free_code_ptr = m_code_ptr + m_guard_size + m_code_reserve_size;
-  m_code_used = 0;
-  std::memset(m_free_code_ptr, 0, m_code_size);
-  FlushInstructionCache(m_free_code_ptr, m_code_size);
+  if (m_code_used > 0)
+  {
+    std::memset(m_free_code_ptr, 0, m_code_used);
+    FlushInstructionCache(m_free_code_ptr, m_code_used);
+    m_code_used = 0;
+  }
 
-  if (m_far_code_size > 0)
+  if (m_far_code_used > 0)
   {
     m_free_far_code_ptr = m_far_code_ptr;
+    std::memset(m_free_far_code_ptr, 0, m_far_code_used);
+    FlushInstructionCache(m_free_far_code_ptr, m_far_code_used);
     m_far_code_used = 0;
-    std::memset(m_free_far_code_ptr, 0, m_far_code_size);
-    FlushInstructionCache(m_free_far_code_ptr, m_far_code_size);
   }
 
   WriteProtect(true);

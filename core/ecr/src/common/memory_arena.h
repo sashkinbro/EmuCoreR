@@ -1,37 +1,19 @@
 #pragma once
 #include "types.h"
-#include <atomic>
-#include <limits>
-#include <optional>
 
 namespace Common {
 class MemoryArena
 {
 public:
-  class View
-  {
-  public:
-    static constexpr size_t RESERVED_REGION_OFFSET = std::numeric_limits<size_t>::max();
-
-    View(MemoryArena* parent, void* base_pointer, size_t arena_offset, size_t mapping_size, bool writable);
-    View(View&& view);
-    ~View();
-
-    void* GetBasePointer() const { return m_base_pointer; }
-    size_t GetMappingSize() const { return m_mapping_size; }
-
-  private:
-    MemoryArena* m_parent;
-    void* m_base_pointer;
-    size_t m_arena_offset;
-    size_t m_mapping_size;
-    bool m_writable;
-  };
-
   MemoryArena();
   ~MemoryArena();
 
-  static void* FindBaseAddressForMapping(size_t size);
+  /// Reserves inaccessible address space. It stays reserved until ReleaseReservation(); views placed inside with a
+  /// fixed address replace part of it, and ReserveAgain() puts the reservation back without ever leaving a hole
+  /// another thread's allocation could land in.
+  static void* Reserve(size_t size);
+  static bool ReserveAgain(void* address, size_t size);
+  static void ReleaseReservation(void* address, size_t size);
 
   ALWAYS_INLINE size_t GetSize() const { return m_size; }
 
@@ -39,17 +21,8 @@ public:
   bool Create(size_t size, bool writable, bool executable);
   void Destroy();
 
-  std::optional<View> CreateView(size_t offset, size_t size, bool writable, bool executable,
-                                 void* fixed_address = nullptr);
-
-  std::optional<View> CreateReservedView(size_t size,  void* fixed_address = nullptr);
-
   void* CreateViewPtr(size_t offset, size_t size, bool writable, bool executable, void* fixed_address = nullptr);
-  bool FlushViewPtr(void* address, size_t size);
   bool ReleaseViewPtr(void* address, size_t size);
-
-  void* CreateReservedPtr(size_t size, void* fixed_address = nullptr);
-  bool ReleaseReservedPtr(void* address, size_t size);
 
   static bool SetPageProtection(void* address, size_t length, bool readable, bool writable, bool executable);
 
@@ -60,7 +33,6 @@ private:
   int m_shmem_fd = -1;
 #endif
 
-  std::atomic_size_t m_num_views{0};
   size_t m_size = 0;
   bool m_writable = false;
   bool m_executable = false;

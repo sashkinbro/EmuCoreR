@@ -42,22 +42,30 @@ inline constexpr size_t
 #ifdef WITH_MMAP_FASTMEM
   // Fastmem region size is 4GB to cover the entire 32-bit address space.
   ,
-  FASTMEM_REGION_SIZE = UINT64_C(0x100000000)
+  FASTMEM_REGION_SIZE = UINT64_C(0x100000000),
+
+  // Two regions back to back: the normal one, and the one used while the data cache is isolated.
+  FASTMEM_ARENA_SIZE = FASTMEM_REGION_SIZE * 2
 #endif
   ;
 
 inline constexpr uint32_t RAM_2MB_CODE_PAGE_COUNT = (RAM_2MB_SIZE + (HOST_PAGE_SIZE + 1)) / HOST_PAGE_SIZE,
                      RAM_8MB_CODE_PAGE_COUNT = (RAM_8MB_SIZE + (HOST_PAGE_SIZE + 1)) / HOST_PAGE_SIZE,
 
+                     // The table always has 4 KiB pages, whatever the host page size is: the generated code indexes it so.
+                     FASTMEM_LUT_PAGE_SIZE = 0x1000,
                      FASTMEM_LUT_NUM_PAGES = 0x100000, // 0x100000000 >> 12
-  FASTMEM_LUT_NUM_SLOTS = FASTMEM_LUT_NUM_PAGES * 2;
+  FASTMEM_LUT_NUM_SLOTS = FASTMEM_LUT_NUM_PAGES * 2; // read pointers, then write pointers
 
 bool Initialize();
 void Shutdown();
 void Reset();
 bool DoState(StateWrapper& sw);
 
-uint8_t* GetFastmemBase();
+/// Base for generated code. While the data cache is isolated RAM reads work and every store faults into the slow path.
+uint8_t* GetFastmemBase(bool cache_isolated);
+
+/// Sets the fastmem mode up. If the host cannot provide it, fastmem is turned off in the settings as well.
 void UpdateFastmemViews(CPUFastmemMode mode);
 bool CanUseFastmemForAddress(VirtualMemoryAddress address);
 

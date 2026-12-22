@@ -49,6 +49,15 @@ bool CodeGenerator::CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* o
 
   if (!m_block_linked)
   {
+    /* A block that stops in straight-line code (too long, or before an instruction it cannot compile)
+     * carries on at the next instruction; branches and exceptions have set the PC themselves. */
+    const CodeBlockInstruction& last = *(m_block_end - 1);
+    if (m_pc_valid && !last.is_branch_instruction && !last.is_branch_delay_slot &&
+        !IsExitBlockInstruction(last.instruction))
+    {
+      WriteNewPC(CalculatePC(), true);
+    }
+
     BlockEpilogue();
     EmitEndBlock(true, true);
   }
@@ -1255,6 +1264,18 @@ void CodeGenerator::AddPendingCycles(bool commit)
 void CodeGenerator::AddGTETicks(TickCount ticks)
 {
   m_gte_done_cycle = m_delayed_cycles_add + ticks;
+}
+
+void CodeGenerator::PrepareForUnknownTicks()
+{
+  // The GTE is still busy and the next access takes a time only known when it runs, so the length of the stall can't
+  // be worked out here any more. Store when the GTE will be done, and compare against that.
+  if (m_gte_done_cycle > m_delayed_cycles_add)
+  {
+    AddPendingCycles(true);
+    m_gte_done_cycle = 0;
+    m_gte_busy_cycles_dirty = true;
+  }
 }
 
 void CodeGenerator::StallUntilGTEComplete()
@@ -2517,8 +2538,9 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
 
     // we don't need to test the address of constant branches unless they're definitely misaligned, which would be
     // strange.
-    if (g_settings.cpu_recompiler_memory_exceptions &&
-        (!branch_target.IsConstant() || (branch_target.constant_value & 0x3) != 0))
+    /* Checked even without memory exceptions: the dispatcher indexes its block table with the PC, and a
+     * misaligned one (jr to a pointer read from unmapped memory, say) makes it read outside the table. */
+    if (!branch_target.IsConstant() || (branch_target.constant_value & 0x3) != 0)
     {
       LabelType branch_okay;
 
@@ -3240,8 +3262,12 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
 {
   if (cbi.instruction.op == InstructionOp::lwc2 || cbi.instruction.op == InstructionOp::swc2)
   {
-    StallUntilGTEComplete();
-    InstructionPrologue(cbi, 1);
+    // lwc2 needs the GTE only once the word has arrived, so the read overlaps with whatever the GTE is doing. Its own
+    // cycle is added after the wait, as the wait is measured up to the start of an instruction.
+    const bool is_load = (cbi.instruction.op == InstructionOp::lwc2);
+    if (!is_load)
+      StallUntilGTEComplete();
+    InstructionPrologue(cbi, is_load ? 0 : 1);
     EmitCOP2EnabledCheck(cbi);
 
     const uint32_t reg = static_cast<uint32_t>(cbi.instruction.i.rt.GetValue());
@@ -3251,9 +3277,11 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
     if (spec_address)
       spec_address = *spec_address + cbi.instruction.i.imm_sext32();
 
-    if (cbi.instruction.op == InstructionOp::lwc2)
+    if (is_load)
     {
       Value value = EmitLoadGuestMemory(cbi, address, spec_address, RegSize_32);
+      StallUntilGTEComplete();
+      m_delayed_cycles_add += 1;
       DoGTERegisterWrite(reg, value);
 
       if (g_settings.gpu_pgxp_enable)

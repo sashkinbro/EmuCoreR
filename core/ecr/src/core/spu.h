@@ -206,6 +206,7 @@ private:
 
     void Reset(uint8_t rate_, bool decreasing_, bool exponential_);
     int16_t Tick(int16_t current_level);
+    bool IsValid() const;
   };
 
   struct VolumeSweep
@@ -216,6 +217,7 @@ private:
 
     void Reset(VolumeRegister reg);
     void Tick();
+    bool IsValid() const;
   };
 
   enum class ADSRPhase : uint8_t
@@ -350,6 +352,7 @@ private:
   void ManualTransferWrite(uint16_t value);
   void UpdateTransferEvent();
   void UpdateDMARequest();
+  void UpdateDMARequestInTransfer(TickCount* ticks);
 
   std::unique_ptr<TimingEvent> m_tick_event;
   std::unique_ptr<TimingEvent> m_transfer_event;
