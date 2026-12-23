@@ -2,6 +2,7 @@
 #include "common/util/bitfield.h"
 #include "core/input/controller.h"
 #include "core/system/memory_card_image.h"
+#include <future>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -40,11 +41,23 @@ public:
 
   void Format();
 
+  /// Called between frames, tells how the write that was going on ended.
+  void CheckSave()
+  {
+    if (m_save_result.valid())
+      FinishSave(false);
+  }
+
+  /// Writes a changed card without the usual delay when the game is done with it. A paused game can be closed by the
+  /// system at any time.
+  void SaveWhilePaused();
+
 private:
   // long enough for everything to finish writing
   static constexpr uint32_t SAVE_DELAY_IN_SECONDS = 5;
 
   static constexpr uint32_t REPLUG_FRAMES = 60;
+  static constexpr uint32_t QUIET_FRAMES = 30; // without a write, then the game is done with the card
 
   union FLAG
   {
@@ -88,7 +101,11 @@ private:
 
   bool LoadFromFile();
   bool IsUnplugged() const;
+  bool HasUnsavedContents();
   bool SaveIfChanged(bool display_osd_message);
+  void StartSave();
+  void FinishSave(bool wait);
+  bool OnSaved(bool saved, bool display_osd_message);
   void QueueFileSave();
 
   std::unique_ptr<TimingEvent> m_save_event;
@@ -103,6 +120,11 @@ private:
   bool m_save_failed = false;
   bool m_replugging = false;
   uint32_t m_replug_start_frame = 0;
+  uint32_t m_last_write_frame = 0;
+
+  // What the file has, or gets from the thread behind the result.
+  std::shared_ptr<const MemoryCardImage::DataArray> m_saved_data;
+  std::future<bool> m_save_result;
 
   MemoryCardImage::DataArray m_data{};
 

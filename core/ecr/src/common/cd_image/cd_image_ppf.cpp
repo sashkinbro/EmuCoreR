@@ -287,6 +287,7 @@ bool CDImagePPF::ReadV3Patch(const uint8_t* data, uint32_t len)
   uint32_t idlen = ReadFileIDDiz(data, len, 3);
 
   const uint8_t block_check = data[57];
+  const bool has_undo_data = (data[58] != 0);
 
   // TODO: Blockcheck
 
@@ -339,6 +340,18 @@ bool CDImagePPF::ReadV3Patch(const uint8_t* data, uint32_t len)
 
     pos += chunk_size;
     count -= chunk_size;
+
+    // What was there before follows, for taking the patch away again.
+    if (has_undo_data)
+    {
+      if (count < chunk_size)
+      {
+        Log_ErrorPrintf("Failed to read undo data");
+        return false;
+      }
+      pos += chunk_size;
+      count -= chunk_size;
+    }
   }
 
   Log_InfoPrintf("Loaded %zu replacement sectors from version 3 PPF", m_replacement_map.size());

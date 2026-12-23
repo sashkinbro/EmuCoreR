@@ -6,6 +6,7 @@
 #include "core/system/host_interface.h"
 #include "core/system/system.h"
 #include <array>
+#include <chrono>
 
 #include <file/file_path.h>
 #include <streams/file_stream.h>
@@ -17,7 +18,7 @@ MemoryCard::MemoryCard()
 
   m_save_event = TimingEvents::CreateTimingEvent(
     "Memory Card Host Flush", GetSaveDelayInTicks(), GetSaveDelayInTicks(),
-    [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<MemoryCard*>(param)->SaveIfChanged(true); },
+    [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<MemoryCard*>(param)->StartSave(); },
     this, false);
 }
 
@@ -95,6 +96,7 @@ bool MemoryCard::DoState(StateWrapper& sw, bool is_memory_state)
   {
     // The time left until the file is written comes with the other events.
     m_save_event->Deactivate();
+    m_changed |= m_save_failed;
     if (m_changed)
       QueueFileSave();
   }
@@ -210,6 +212,7 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
       const uint32_t offset = static_cast<uint32_t>(m_address) * MemoryCardImage::FRAME_SIZE + m_sector_offset;
       m_changed |= (m_data[offset] != data_in);
       m_data[offset] = data_in;
+      m_last_write_frame = System::GetFrameNumber();
 
       *data_out = m_last_byte;
       ack = true;
@@ -363,20 +366,65 @@ bool MemoryCard::LoadFromFile()
   return MemoryCardImage::LoadFromFile(&m_data, m_filename.c_str());
 }
 
+bool MemoryCard::HasUnsavedContents()
+{
+  // Runahead comes back to the time before a save, whose contents are in the file already.
+  if (m_changed && (m_filename.empty() || (m_saved_data && *m_saved_data == m_data)))
+    m_changed = false;
+
+  return m_changed;
+}
+
 bool MemoryCard::SaveIfChanged(bool display_osd_message)
 {
+  FinishSave(true);
   m_save_event->Deactivate();
 
-  if (!m_changed)
+  if (!HasUnsavedContents())
     return true;
 
-  if (m_filename.empty())
+  m_changed = false;
+  m_saved_data = std::make_shared<const MemoryCardImage::DataArray>(m_data);
+  return OnSaved(MemoryCardImage::SaveToFile(m_data, m_filename.c_str()), display_osd_message);
+}
+
+void MemoryCard::StartSave()
+{
+  m_save_event->Deactivate();
+  FinishSave(false);
+
+  // A storage that is this slow gets the next contents when it is done with the last ones.
+  if (m_save_result.valid())
   {
-    m_changed = false;
-    return false;
+    QueueFileSave();
+    return;
   }
 
-  if (!MemoryCardImage::SaveToFile(m_data, m_filename.c_str()))
+  if (!HasUnsavedContents())
+    return;
+
+  // The storage takes from a few milliseconds to a few frames until it has the contents, and the game goes on.
+  m_changed = false;
+  m_saved_data = std::make_shared<const MemoryCardImage::DataArray>(m_data);
+  m_save_result = std::async(std::launch::async, [data = m_saved_data, filename = m_filename]() {
+    return MemoryCardImage::SaveToFile(*data, filename.c_str());
+  });
+}
+
+void MemoryCard::FinishSave(bool wait)
+{
+  if (!m_save_result.valid() ||
+      (!wait && m_save_result.wait_for(std::chrono::seconds(0)) != std::future_status::ready))
+  {
+    return;
+  }
+
+  OnSaved(m_save_result.get(), true);
+}
+
+bool MemoryCard::OnSaved(bool saved, bool display_osd_message)
+{
+  if (!saved)
   {
     if (!m_save_failed)
     {
@@ -385,18 +433,29 @@ bool MemoryCard::SaveIfChanged(bool display_osd_message)
     }
 
     // tried again until it works, the storage could be full for now
+    m_saved_data.reset();
+    m_changed = true;
     m_save_failed = true;
     QueueFileSave();
     return false;
   }
 
-  m_changed = false;
   m_save_failed = false;
 
   if (display_osd_message)
     g_host_interface->OnMemoryCardEvent(m_filename, HostInterface::MemoryCardEvent::Saved);
 
   return true;
+}
+
+void MemoryCard::SaveWhilePaused()
+{
+  FinishSave(false);
+  if (m_changed && !m_save_failed && !m_save_result.valid() &&
+      (System::GetFrameNumber() - m_last_write_frame) >= QUIET_FRAMES)
+  {
+    StartSave();
+  }
 }
 
 void MemoryCard::QueueFileSave()

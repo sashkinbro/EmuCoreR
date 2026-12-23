@@ -41,6 +41,8 @@ bool File::Load(const char* path)
   const uint32_t file_size = static_cast<uint32_t>(file_data->size());
 
   PSFHeader header;
+  if (file_size < sizeof(header))
+    return false;
   std::memcpy(&header, file_pointer, sizeof(header));
   file_pointer += sizeof(header);
   if (header.id[0] != 'P' || header.id[1] != 'S' || header.id[2] != 'F' || header.version != 0x01 ||
@@ -108,7 +110,7 @@ bool File::Load(const char* path)
   m_region = BIOS::GetPSExeDiscRegion(*reinterpret_cast<const BIOS::PSEXEHeader*>(m_program_data.data()));
 
   // _refresh tag takes precedence.
-  const int refresh_tag = GetTagInt("_region", 0);
+  const int refresh_tag = GetTagInt("_refresh", 0);
   if (refresh_tag == 60)
     m_region = DiscRegion::NTSC_U;
   else if (refresh_tag == 50)

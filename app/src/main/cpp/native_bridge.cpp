@@ -1743,6 +1743,9 @@ extern bool EmuCoreRHasDiscMedia();
 extern int EmuCoreRGetPadAnalogState(int port);
 extern bool EmuCoreRChangeDisc(const char* path);
 
+// Implemented by the core: the memory cards a game has just written to go to their files without the usual delay.
+extern void EmuCoreRSaveCardsWhilePaused();
+
 // Implemented by the core: reads the game serial from a disc image.
 extern const char* EmuCoreRGetDiscGameCode(const char* path);
 extern const char* EmuCoreRGetDiscGameCodeFromFd(int fd);
@@ -2131,7 +2134,9 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_runFrame(JNIEnv*, jobject, jlong ha
 
 JNIEXPORT jboolean JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_redrawFrame(JNIEnv*, jobject, jlong handle) {
-    if (handle == 0 || !g_frontend.redraw_wanted.load(std::memory_order_relaxed)) return JNI_FALSE;
+    if (handle == 0) return JNI_FALSE;
+    EmuCoreRSaveCardsWhilePaused();
+    if (!g_frontend.redraw_wanted.load(std::memory_order_relaxed)) return JNI_FALSE;
     {
         std::lock_guard<std::mutex> lock(g_frontend.mutex);
         if (g_frontend.window == nullptr) return JNI_FALSE;

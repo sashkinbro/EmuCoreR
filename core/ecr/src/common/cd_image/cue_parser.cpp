@@ -50,7 +50,9 @@ bool File::Parse(RFILE* fp, Common::Error* error)
   uint32_t line_number = 1;
   while (rfgets(line, sizeof(line), fp))
   {
-    if (!ParseLine(line, line_number, error))
+    // Editors put a mark in front of a text in UTF-8.
+    const bool has_mark = (line_number == 1 && std::strncmp(line, "\xEF\xBB\xBF", 3) == 0);
+    if (!ParseLine(has_mark ? &line[3] : line, line_number, error))
       return false;
 
     line_number++;
@@ -190,7 +192,7 @@ bool File::ParseLine(const char* line, uint32_t line_number, Common::Error* erro
 
   if (TokenMatch(command, "POSTGAP"))
   {
-    Log_WarningPrintf("Ignoring '%*s' command", static_cast<int>(command.size()), command.data());
+    Log_WarningPrintf("Ignoring '%.*s' command", static_cast<int>(command.size()), command.data());
     return true;
   }
 
@@ -205,8 +207,10 @@ bool File::ParseLine(const char* line, uint32_t line_number, Common::Error* erro
     return true;
   }
 
-  SetError(line_number, error, "Invalid command '%*s'", static_cast<int>(command.size()), command.data());
-  return false;
+  // What the tracks are is said by the commands above. A file that isn't a sheet at all has none.
+  Log_WarningPrintf("Ignoring unknown command '%.*s' in line %u", static_cast<int>(command.size()), command.data(),
+                    line_number);
+  return true;
 }
 
 bool File::HandleFileCommand(const char* line, uint32_t line_number, Common::Error* error)
@@ -275,7 +279,7 @@ bool File::HandleTrackCommand(const char* line, uint32_t line_number, Common::Er
     mode = TrackMode::Mode2Raw;
   else
   {
-    SetError(line_number, error, "Invalid mode: '%*s'", static_cast<int>(mode_str.length()), mode_str.data());
+    SetError(line_number, error, "Invalid mode: '%.*s'", static_cast<int>(mode_str.length()), mode_str.data());
     return false;
   }
 
@@ -324,7 +328,7 @@ bool File::HandleIndexCommand(const char* line, uint32_t line_number, Common::Er
   const std::optional<MSF> msf(GetMSF(msf_str));
   if (!msf.has_value())
   {
-    SetError(line_number, error, "Invalid index location '%*s'", static_cast<int>(msf_str.size()), msf_str.data());
+    SetError(line_number, error, "Invalid index location '%.*s'", static_cast<int>(msf_str.size()), msf_str.data());
     return false;
   }
 
@@ -356,7 +360,7 @@ bool File::HandlePregapCommand(const char* line, uint32_t line_number, Common::E
   const std::optional<MSF> msf(GetMSF(msf_str));
   if (!msf.has_value())
   {
-    SetError(line_number, error, "Invalid pregap location '%*s'", static_cast<int>(msf_str.size()), msf_str.data());
+    SetError(line_number, error, "Invalid pregap location '%.*s'", static_cast<int>(msf_str.size()), msf_str.data());
     return false;
   }
 
@@ -387,7 +391,7 @@ bool File::HandleFlagCommand(const char* line, uint32_t line_number, Common::Err
     else if (TokenMatch(token, "SCMS"))
       m_current_track->SetFlag(TrackFlag::SerialCopyManagement);
     else
-      Log_WarningPrintf("Unknown track flag '%*s'", static_cast<int>(token.size()), token.data());
+      Log_WarningPrintf("Unknown track flag '%.*s'", static_cast<int>(token.size()), token.data());
   }
 
   return true;

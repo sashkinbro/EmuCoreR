@@ -153,6 +153,7 @@ private:
                       STAT_ID_ERROR = (1 << 3), STAT_SHELL_OPEN = (1 << 4), STAT_READING = (1 << 5),
                       STAT_SEEKING = (1 << 6), STAT_PLAYING_CDDA = (1 << 7);
 
+  static constexpr uint32_t MAX_FAILED_SECTOR_READS = 8;
   static constexpr uint8_t ERROR_REASON_INVALID_ARGUMENT = 0x10, ERROR_REASON_INCORRECT_NUMBER_OF_PARAMETERS = 0x20,
                       ERROR_REASON_INVALID_COMMAND = 0x40, ERROR_REASON_NOT_READY = 0x80;
 
@@ -343,6 +344,7 @@ private:
   uint8_t m_play_track_number_bcd = 0xFF;
   uint8_t m_async_command_parameter = 0x00;
   int8_t m_fast_forward_rate = 0;
+  uint32_t m_failed_sector_reads = 0; // of the same sector, one after the other
 
   std::array<std::array<uint8_t, 2>, 2> m_cd_audio_volume_matrix{};
   std::array<std::array<uint8_t, 2>, 2> m_next_cd_audio_volume_matrix{};

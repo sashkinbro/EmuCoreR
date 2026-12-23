@@ -487,6 +487,8 @@ bool CDImageEcm::Open(const char* filename, Common::Error* error)
   m_tracks.push_back(
     Track{static_cast<uint32_t>(1), data_index.start_lba_on_disc, static_cast<uint32_t>(0), m_lba_count, mode, control});
 
+  // Of the whole disc, like in the other formats.
+  m_lba_count += pregap_frames;
   AddLeadOutIndex();
 
   m_sbi.LoadSBIFromImagePath(filename);

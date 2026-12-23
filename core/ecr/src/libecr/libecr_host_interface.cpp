@@ -105,6 +105,18 @@ extern "C" __attribute__((visibility("default"))) int EmuCoreRGetGpuThreadId()
   return GPUBackend::GetGPUThreadId();
 }
 
+extern "C" __attribute__((visibility("default"))) void EmuCoreRSaveCardsWhilePaused()
+{
+  if (System::IsShutdown())
+    return;
+
+  for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
+  {
+    if (MemoryCard* const card = g_pad.GetMemoryCard(i))
+      card->SaveWhilePaused();
+  }
+}
+
 extern "C" __attribute__((visibility("default"))) bool EmuCoreRChangeDisc(const char* path)
 {
   return g_host_interface_storage.ChangeDisc(path);
@@ -1174,6 +1186,12 @@ void HostInterface::ecr_run_frame()
   UpdateControllers();
 
   System::RunFrame();
+
+  for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
+  {
+    if (MemoryCard* const card = g_pad.GetMemoryCard(i))
+      card->CheckSave();
+  }
 
   // Detect post-frame timing changes from the PSX side. The CRTC config
   // can change mid-game (NTSC <-> PAL detection, interlace toggle,

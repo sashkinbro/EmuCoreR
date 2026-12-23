@@ -171,8 +171,8 @@ bool Pad::DoState(StateWrapper& sw, bool is_memory_state)
   if (sw.IsReading() && m_active_device > ActiveDevice::Multitap)
     return false;
 
-  if (sw.IsReading() && IsTransmitting())
-    m_transfer_event->Activate();
+  if (sw.IsReading())
+    m_transfer_event->SetState(IsTransmitting());
 
   return !sw.HasError();
 }

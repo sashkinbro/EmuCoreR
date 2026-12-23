@@ -2,6 +2,7 @@
 #include "core/cdrom/xa_math.h"
 #include "common/cd_image/cd_image.h"
 #include "common/io/state_wrapper.h"
+#include "common/util/log.h"
 #include "core/spu/spu.h"
 #include "core/system/dma.h"
 #include "core/system/interrupt_controller.h"
@@ -9,6 +10,7 @@
 #include "core/system/system.h"
 #include <cmath>
 #include <cstring>
+Log_SetChannel(CDROM);
 
 struct CommandInfo
 {
@@ -306,8 +308,17 @@ bool CDROM::DoState(StateWrapper& sw)
         return false;
     }
 
+    m_failed_sector_reads = 0;
     if (m_reader.HasMedia())
+    {
       m_reader.QueueReadSector(m_requested_lba);
+    }
+    else if (IsReadingOrPlaying() || IsSeeking())
+    {
+      // There is no sector to wait for.
+      m_drive_state = DriveState::Idle;
+      m_secondary_status.ClearActiveBits();
+    }
     UpdateCommandEvent();
     m_drive_event->SetState(!IsDriveIdle());
 
@@ -582,6 +593,9 @@ void CDROM::DMARead(uint32_t* words, uint32_t word_count)
 
   const uint32_t bytes_to_read = std::min<uint32_t>(word_count * sizeof(uint32_t), m_data_fifo.GetSize());
   m_data_fifo.PopRange(reinterpret_cast<uint8_t*>(words), bytes_to_read);
+
+  // The request line follows with the next update, the DMA is in the middle of its transfer here.
+  m_status.DRQSTS = !m_data_fifo.IsEmpty();
 }
 
 void CDROM::SetInterrupt(Interrupt interrupt)
@@ -950,6 +964,10 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
       SendACKAndStat();
       EndCommand();
 
+      // The sectors after this one already come at the new speed.
+      if (IsReadingOrPlaying())
+        m_drive_event->SetInterval(GetTicksForRead());
+
       if (speed_change)
       {
         if (m_drive_state == DriveState::ChangingSpeedOrTOCRead)
@@ -1163,10 +1181,11 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
         m_read_after_seek = false;
         m_play_after_seek = false;
         CompleteSeek();
+        m_secondary_status.ClearActiveBits();
       }
-      else
+      else if (m_drive_state != DriveState::SpinningUp && m_drive_state != DriveState::ShellOpening)
       {
-        // Stop reading.
+        // Stop reading. A drive that gets a disc goes on with that, nothing else would start its motor.
         m_drive_state = DriveState::Idle;
         m_drive_event->Deactivate();
         m_secondary_status.ClearActiveBits();
@@ -1639,6 +1658,9 @@ void CDROM::BeginReading(TickCount ticks_late /* = 0 */, bool after_seek /* = fa
 
   ResetAudioDecoder();
 
+  // With the track of an earlier play, the auto pause would stop in the first sector.
+  m_play_track_number_bcd = 0;
+
   m_drive_state = DriveState::Reading;
   m_drive_event->SetInterval(ticks);
   m_drive_event->Schedule(first_sector_ticks);
@@ -2059,13 +2081,32 @@ void CDROM::StopMotor()
 void CDROM::DoSectorRead()
 {
   // TODO: Queue the next read here and swap the buffer.
-  if (!m_reader.WaitForReadToComplete() && m_reader.HasSeekFailed())
+  if (!m_reader.WaitForReadToComplete())
   {
-    // Past the end of the lead-out, there is no sector to look at.
-    StopReadingWithDataEnd();
-    StopMotor();
+    if (m_reader.HasSeekFailed())
+    {
+      // Past the end of the lead-out, there is no sector to look at.
+      StopReadingWithDataEnd();
+      StopMotor();
+      return;
+    }
+
+    // The storage didn't give the sector. The drive turns once more for it, and tells the game when that doesn't help.
+    if (++m_failed_sector_reads <= MAX_FAILED_SECTOR_READS)
+    {
+      m_reader.QueueReadSector(m_requested_lba);
+      return;
+    }
+
+    Log_ErrorPrintf("Sector %u can't be read", m_requested_lba);
+    m_failed_sector_reads = 0;
+    ClearDriveState();
+    ClearAsyncInterrupt();
+    m_secondary_status.ClearActiveBits();
+    SendAsyncErrorResponse(STAT_ERROR, 0x04);
     return;
   }
+  m_failed_sector_reads = 0;
 
   m_current_lba = m_reader.GetLastReadSector();
   m_physical_lba = m_current_lba;

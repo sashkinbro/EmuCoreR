@@ -24,6 +24,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <fcntl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -344,7 +345,12 @@ int FileSector(uint16_t sector) {
   const Bytes card = ReadFile(CardPath());
   return card.size() == 128 * 1024 ? card[sector * 128u] : -1;
 }
-constexpr uint32_t kSaveFrames = 330;  // the card is written five seconds after the last change
+// The card is written five seconds after the last change, on a thread of its own.
+void RunUntilSaved() {
+  Run(320);
+  usleep(200000);
+  Run(10);
+}
 
 // ---- Memory cards
 void CardWrite() {
@@ -354,7 +360,7 @@ void CardWrite() {
   Check(ReadSector(70) == 0xFF, "the new card isn't empty");
   Check(WriteSector(70, 0xA1), "write");
   Check(ReadSector(70) == 0xA1, "read back");
-  Run(kSaveFrames);
+  RunUntilSaved();
   Check(FileSector(70) == 0xA1, "the file has %d", FileSector(70));
   Check(g_card_saves == 1, "%u saves", g_card_saves);
   Stop();
@@ -382,10 +388,10 @@ void CardKeepsNewerSaves() {
   MustStart();
   Run(5);
   WriteSector(70, 0xA1);
-  Run(kSaveFrames);
+  RunUntilSaved();
   const Bytes state = Save();
   WriteSector(70, 0xB2);
-  Run(kSaveFrames);
+  RunUntilSaved();
   Check(FileSector(70) == 0xB2, "the file has %d", FileSector(70));
   Check(Load(state), "the state is refused");
   Run(2);
@@ -393,7 +399,7 @@ void CardKeepsNewerSaves() {
   Run(90);
   Check(ReadSector(70) == 0xB2, "the card went back to %d", ReadSector(70));
   Check(WriteSector(71, 0xC3), "write");
-  Run(kSaveFrames);
+  RunUntilSaved();
   Check(FileSector(70) == 0xB2 && FileSector(71) == 0xC3, "the file has %d and %d", FileSector(70), FileSector(71));
 
   // Nothing changed since this one, so the card stays in.
@@ -412,7 +418,7 @@ void CardPendingWriteAndState() {
   WriteSector(70, 0xD4);
   Run(3);
   Check(Load(state), "the state is refused");
-  Run(kSaveFrames);
+  RunUntilSaved();
   Check(FileSector(70) == 0xD4, "the file has %d", FileSector(70));
   Stop();
 }
@@ -439,7 +445,7 @@ void CardUnreadableIsKept() {
   MustStart();
   Run(5);
   WriteSector(70, 0xA1);
-  Run(kSaveFrames);
+  RunUntilSaved();
   Stop();
   bool kept = false;
   for (const auto& file : std::filesystem::directory_iterator(g_dir))
@@ -456,13 +462,13 @@ void CardStorageComesBack() {
   WriteSector(70, 0xA1);
   g_card_saves = 0;
   chmod(g_dir.c_str(), 0555);
-  Run(kSaveFrames);
+  RunUntilSaved();
   const bool refused = FileSector(70) != 0xA1;
   chmod(g_dir.c_str(), 0755);
   Check(refused, "this user writes to a read-only folder, so nothing is tested");
   Check(g_card_events[EMUCORER_MEMORY_CARD_NOT_SAVED] == 1 && g_card_saves == 0, "told %u times that it isn't saved, %u that it is",
         g_card_events[EMUCORER_MEMORY_CARD_NOT_SAVED], g_card_saves);
-  Run(kSaveFrames);
+  RunUntilSaved();
   Check(FileSector(70) == 0xA1, "the file has %d", FileSector(70));
   Check(g_card_saves == 1, "not told that it is saved now");
   Stop();
@@ -474,7 +480,7 @@ void CardStorageFull() {
   Run(5);
   WriteSector(70, 0xB2);
   WriteSector(900, 0xB3);
-  Run(kSaveFrames);
+  RunUntilSaved();
   Check(FileSector(70) == 0xB2 && FileSector(900) == 0xB3, "the card isn't saved, so nothing is tested");
   const auto files = [] {
     size_t count = 0;
@@ -489,7 +495,7 @@ void CardStorageFull() {
   const rlimit small = {64 * 1024, limit.rlim_max};
   Check(setrlimit(RLIMIT_FSIZE, &small) == 0, "no limit to set");
   WriteSector(70, 0xA1);
-  Run(kSaveFrames);
+  RunUntilSaved();
   const int first = FileSector(70), last = FileSector(900);
   const size_t files_after = files();
   Check(setrlimit(RLIMIT_FSIZE, &limit) == 0, "the limit stays");
@@ -497,7 +503,7 @@ void CardStorageFull() {
   Check(files_after == files_before, "%zu files, %zu before", files_after, files_before);
   Check(g_card_events[EMUCORER_MEMORY_CARD_NOT_SAVED] == 1 && g_card_saves == 0, "told %u times that it isn't saved, %u that it is",
         g_card_events[EMUCORER_MEMORY_CARD_NOT_SAVED], g_card_saves);
-  Run(kSaveFrames);
+  RunUntilSaved();
   Check(FileSector(70) == 0xA1 && FileSector(900) == 0xB3, "the file has %d and %d", FileSector(70), FileSector(900));
   Stop();
 }
@@ -513,10 +519,60 @@ void CardWithRunahead() {
     g_buttons[0] ^= 1u << (i % 4u);
     Run(3);
   }
+  usleep(200000);
+  Run(2);
   Check(FileSector(70) == 0xA1, "the file has %d", FileSector(70));
   Check(g_card_saves == 1, "%u saves of one change", g_card_saves);
   Check(ReadSector(70) == 0xA1, "the card has %d", ReadSector(70));
   Stop();
+}
+
+// A player saves, goes to the menu at once, and the system closes the app.
+void CardSavedWhilePaused() {
+  const auto paused = [] {
+    for (uint32_t i = 0; i < 60; i++) { Symbol<void (*)()>("EmuCoreRSaveCardsWhilePaused")(); usleep(5000); }
+  };
+  if (Symbol<void (*)()>("EmuCoreRSaveCardsWhilePaused") == nullptr) { Check(false, "a paused game isn't saved"); return; }
+  MustStart();
+  Run(5);
+  g_card_saves = 0;
+  WriteSector(70, 0xA1);
+  paused();
+  Check(FileSector(70) != 0xA1, "a card in the middle of a save is written");
+  Run(40);
+  paused();
+  Check(FileSector(70) == 0xA1, "the file has %d", FileSector(70));
+  Check(g_card_saves == 1, "%u saves", g_card_saves);
+  RunUntilSaved();
+  Check(g_card_saves == 1, "%u saves of one change", g_card_saves);
+  Stop();
+}
+
+// The file the card is written to is a pipe that nobody reads yet: a storage that takes its time.
+void CardOnSlowStorage() {
+  MustStart();
+  Run(5);
+  WriteSector(70, 0xA1);
+  const std::string pipe = CardPath() + ".tmp";
+  Check(mkfifo(pipe.c_str(), 0666) == 0, "no pipe");
+  signal(SIGALRM, [](int) { constexpr char text[] = "  the game waits for the storage\nFAIL card_on_slow_storage\n"; (void)!write(1, text, sizeof(text) - 1); _exit(1); });
+  alarm(20);
+  Run(700);
+  Check(WriteSector(71, 0xC3) && ReadSector(71) == 0xC3, "the card can't be used meanwhile");
+  alarm(0);
+  const int reader = open(pipe.c_str(), O_RDWR | O_NONBLOCK);
+  size_t size = 0;
+  for (uint32_t i = 0; i < 400 && size < 128 * 1024; i++) {
+    char data[4096];
+    const ssize_t got = read(reader, data, sizeof(data));
+    if (got > 0) { size += static_cast<size_t>(got); i = 0; } else usleep(5000);
+  }
+  Check(size == 128 * 1024, "%zu bytes came", size);
+  usleep(100000);
+  RunUntilSaved();
+  Check(FileSector(71) == 0xC3 && FileSector(70) == 0xA1, "the file has %d and %d", FileSector(70), FileSector(71));
+  Stop();
+  close(reader);
 }
 
 // ---- Controllers
@@ -860,11 +916,41 @@ void DiscFormats() {
   WriteFile(g_dir + "/lzma.chd", MakeChd(raw, kChdLzma));
   WriteFile(g_dir + "/zstd.chd", MakeChd(raw, kChdZstd));
   WriteFile(g_dir + "/stored.chd", MakeChd(raw, kChdStored));
+  WriteFile(g_dir + "/mark.cue", std::string("\xEF\xBB\xBF" "FILE \"raw.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n"));
+  WriteFile(g_dir + "/more.cue", std::string("DATE 1999\nFILE \"raw.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"));
+  WriteFile(g_dir + "/text.cue", std::string("This isn't a sheet\nat all\n"));
+  Check(CodeOf(g_dir + "/text.cue") != "SLUS-12345", "any text is taken for a sheet");
   WriteFile(g_dir + "/list.m3u", std::string("\xEF\xBB\xBF# a list\r\nraw.bin\r\n"));
-  for (const char* name : {"raw.bin", "raw.cue", "data.iso", "data.cue", "data2336.cue", "one.pbp", "raw.ecm", "list.m3u", "none.chd",
+  for (const char* name : {"raw.bin", "raw.cue", "mark.cue", "more.cue", "data.iso", "data.cue", "data2336.cue", "one.pbp", "raw.ecm", "list.m3u", "none.chd",
                            "zlib.chd", "lzma.chd", "zstd.chd", "stored.chd"}) {
     const std::string code = CodeOf(g_dir + "/" + name);
     Check(code == "SLUS-12345", "%s: %s", name, code.c_str());
+  }
+}
+
+// A patch next to the image, which also has what was there before.
+void DiscPatch() {
+  g_options["ecr_CDROM_LoadImagePatches"] = "true";
+  const Bytes data = MakeDiscData("SLUS_123.45"), raw = MakeRaw(data);
+  for (const bool undo : {false, true}) {
+    Bytes ppf(60);
+    std::memcpy(&ppf[0], "PPF30\x02", 6);
+    ppf[58] = undo;
+    uint32_t places = 0;
+    for (size_t i = 0; i + 11 <= raw.size(); i++) {
+      if (std::memcmp(&raw[i], "SLUS_123.45", 11) != 0) continue;
+      const uint64_t offset = i + 5;
+      Append(ppf, &offset, 8);
+      ppf.push_back(3);
+      Append(ppf, "987", 3);
+      if (undo) Append(ppf, "123", 3);
+      places++;
+    }
+    Check(places >= 2, "the code is on the disc %u times", places);
+    WriteFile(g_dir + "/patched.bin", raw);
+    WriteFile(g_dir + "/patched.ppf", ppf);
+    const std::string code = CodeOf(g_dir + "/patched.bin");
+    Check(code == "SLUS-98745", "%s: the game is %s", undo ? "with the old bytes" : "plain", code.c_str());
   }
 }
 
@@ -1065,6 +1151,9 @@ void Cheats() {
   play("word at an odd address", "90012001 12345678", 0, 0, 0x34567800, 0x12);
   play("incomplete", "F6000000 1F0000FF D0012008 0000", 0, 0, 0, 0);
   play("incomplete range", "A5012000 00050001", 0, 0, 0, 0);
+  // A condition that isn't met leaves out all the lines of the code after it.
+  play("slide after a condition, true", "D0012008 0001 50000204 0001 80012000 0011 80012008 0055", 1, 0, 0x11, 0x12);
+  play("slide after a condition, false", "D0012008 0001 50000204 0001 80012000 0011", 0, 0, 0, 0);
   Stop();
 }
 
@@ -2204,6 +2293,154 @@ void DriveDelivery() {
   Stop();
 }
 
+// What the drive says about itself around a pause, and how fast it goes on after another speed is set.
+void DriveStatus() {
+  WriteFile(g_dir + "/drive.bin", MakeRaw(MakeDiscData("SLUS_123.45")));
+  MustStart(g_dir + "/drive.bin");
+  Run(3);
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0xBF801800u);
+    DriveAcknowledge(b);
+    DriveCommand(b, 0x0E, {0x00});
+    DriveCommand(b, 0x02, {0x00, 0x02, 0x30});
+    DriveCommand(b, 0x15, {});
+    DriveCommand(b, 0x09, {});  // in the middle of the seek
+    DriveWait(b);
+    DriveAcknowledge(b);
+    DriveCommand(b, 0x01, {});
+    b.Li32(T2, 0u);
+    DriveBytes(b, 1, 4);
+
+    // Sectors at the single speed, then at the double one. The timer counts lines.
+    DriveCommand(b, 0x02, {0x00, 0x02, 0x00});
+    DriveCommand(b, 0x06, {});
+    b.Li32(T4, 0xBF801110u);
+    b.Li32(T1, 0x100u);
+    b.Sw(T1, 4, T4);
+    for (uint32_t i = 0; i < 9; i++) {
+      if (i == 4) DriveCommand(b, 0x0E, {0x80});
+      DriveWait(b);
+      b.Lw(T1, 0, T4);
+      b.Nop();
+      b.Sw(T1, 0, A0);
+      b.Addiu(A0, A0, 4);
+      DriveAcknowledge(b);
+    }
+    DriveCommand(b, 0x09, {});
+    DriveWait(b);
+    DriveAcknowledge(b);
+  }, 200);
+  Check(((Result(0) >> 24) & 0xEFu) == 0x02, "after a pause in a seek the status is %02X", Result(0) >> 24);
+  const uint32_t slow = (Result(4) - Result(3)) & 0xFFFFu, fast = (Result(9) - Result(8)) & 0xFFFFu;
+  Check(slow > 190 && slow < 225, "%u lines from one sector to the next at the single speed", slow);
+  Check(fast > 90 && fast < 115, "%u lines from one sector to the next at the double speed", fast);
+
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0xBF801800u);
+    DriveAcknowledge(b);
+    DriveCommand(b, 0x02, {0x00, 0x02, 0x00});
+    DriveCommand(b, 0x06, {});
+    DriveWait(b);
+    DriveBank(b, 0);
+    b.Li32(T1, 0x80u);
+    b.Sb(T1, 3, T0);
+    b.Lbu(T1, 0, T0);
+    b.Nop();
+    b.Sw(T1, 0, A0);
+    b.Li32(T4, 0xBF8010F0u);
+    b.Li32(T1, 0x00008000u);
+    b.Sw(T1, 0, T4);
+    b.Li32(T4, 0xBF8010B0u);
+    b.Li32(T1, 0x00030000u);
+    b.Sw(T1, 0, T4);
+    b.Li32(T1, 0x00010200u);
+    b.Sw(T1, 4, T4);
+    b.Li32(T1, 0x11000000u);
+    b.Sw(T1, 8, T4);
+    b.Nop();
+    b.Lbu(T1, 0, T0);
+    b.Nop();
+    b.Sw(T1, 4, A0);
+    b.Lw(T1, 8, T4);
+    b.Nop();
+    b.Sw(T1, 8, A0);
+    b.Addiu(A0, A0, 12);
+    DriveAcknowledge(b);
+    DriveCommand(b, 0x09, {});
+    DriveWait(b);
+    DriveAcknowledge(b);
+    DriveCommand(b, 0x14, {0});
+    b.Li32(T2, 0u);
+    DriveBytes(b, 1, 4);
+  }, 60);
+  Check(((Result(3) >> 8) & 0xFFFFu) == 0x0002u, "the disc ends at %04X", (Result(3) >> 8) & 0xFFFFu);
+  Check((Result(0) & 0x40u) != 0, "a sector was asked for and the status is %02X", Result(0));
+  Check((Result(1) & 0x40u) == 0, "the DMA took all of the sector and the status is %02X", Result(1));
+  Check((Result(2) & 0x01000000u) == 0, "the DMA isn't done: %08X", Result(2));
+  Stop();
+}
+
+// One block of the image can't be read. The sectors of it don't come as if they were good, and the ones before are right.
+void DriveUnreadableSector() {
+  const Bytes raw = MakeRaw(MakeDiscData("SLUS_123.45"));
+  ChdLayout at;
+  Bytes d = MakeChd(raw, kChdStored, &at);
+  constexpr uint32_t kBadHunk = 4;
+  const size_t bad = at.map - (kDiscSectors / kChdFrames - kBadHunk) * kChdHunk;
+  for (size_t i = 0; i < 2000; i++) d[bad + i] ^= 0x5A;
+  WriteFile(g_dir + "/bad.chd", d);
+  MustStart(g_dir + "/bad.chd");
+  Run(3);
+  constexpr uint32_t kGood = 2, kFrom = kBadHunk * kChdFrames - kGood;
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0xBF801800u);
+    DriveAcknowledge(b);
+    DriveCommand(b, 0x0E, {0xA0});
+    DriveCommand(b, 0x02, {0x00, 0x02, kFrom / 10 * 16 + kFrom % 10});
+    DriveCommand(b, 0x06, {});
+    for (uint32_t i = 0; i < kGood + 1; i++) {
+      DriveWait(b);
+      b.Sw(V0, 0, A0);  // which interrupt
+      b.Addiu(A0, A0, 4);
+      if (i == kGood) {
+        b.Li32(T2, 0u);
+        DriveBytes(b, 1, 4);
+      }
+      DriveAcknowledge(b);
+    }
+    DriveCommand(b, 0x01, {});
+    b.Li32(T2, 0u);
+    DriveBytes(b, 1, 4);
+  }, 120);
+  for (uint32_t i = 0; i < kGood; i++) Check(Result(i) == 1, "sector %u gives interrupt %u", i, Result(i));
+  Check(Result(kGood) == 5, "the unreadable sector gives interrupt %u", Result(kGood));
+  Check(((Result(kGood + 2) >> 24) & 0xEFu) == 0x02, "then the drive says %02X", Result(kGood + 2) >> 24);
+  Stop();
+}
+
+// The analog button while the core runs ahead: the states it goes back to have the other mode.
+void AnalogWithRunahead() {
+  g_controllers[0] = ECR_DEVICE_SUBCLASS(ECR_DEVICE_ANALOG, 0);
+  g_options["ecr_Main_RunaheadFrameCount"] = "2";
+  g_options["ecr_Controller_AnalogCombo"] = "3";
+  const uint16_t combo = (1u << ECR_DEVICE_ID_JOYPAD_L) | (1u << ECR_DEVICE_ID_JOYPAD_R) | (1u << ECR_DEVICE_ID_JOYPAD_SELECT);
+  MustStart();
+  Run(5);
+  Check(ReadPad(0).size() == 5 && ReadPad(0)[1] == 0x41, "it doesn't start digital");
+  g_buttons[0] = combo;
+  Run(2);
+  g_buttons[0] = 0;
+  for (uint32_t i = 0; i < 12; i++) {
+    g_buttons[0] ^= 1u << ECR_DEVICE_ID_JOYPAD_UP;
+    Run(2);
+  }
+  g_buttons[0] = 0;
+  Run(4);
+  const Bytes pad = ReadPad(0);
+  Check(pad.size() >= 2 && pad[1] == 0x73, "after the button it is %02X", pad.size() > 1 ? pad[1] : 0);
+  Stop();
+}
+
 struct Test {
   const char* name;
   void (*run)();
@@ -2218,6 +2455,8 @@ constexpr Test kTests[] = {
   {"card_storage_comes_back", CardStorageComesBack},
   {"card_storage_full", CardStorageFull},
   {"card_with_runahead", CardWithRunahead},
+  {"card_saved_while_paused", CardSavedWhilePaused},
+  {"card_on_slow_storage", CardOnSlowStorage},
   {"pad_mode_in_state", PadModeInState},
   {"multitap_second_port", MultitapSecondPort},
   {"movie_routines", MovieRoutines},
@@ -2227,6 +2466,10 @@ constexpr Test kTests[] = {
   {"chd_damaged_at_random", ChdDamagedAtRandom},
   {"state_of_another_disc", StateOfAnotherDisc},
   {"cheats", Cheats},
+  {"disc_patch", DiscPatch},
+  {"drive_status", DriveStatus},
+  {"drive_unreadable_sector", DriveUnreadableSector},
+  {"analog_with_runahead", AnalogWithRunahead},
   {"psf_is_whole", PsfIsWhole},
   {"spu_transfer_stopped", SpuTransferStopped},
   {"jump_to_nothing", JumpToNothing},

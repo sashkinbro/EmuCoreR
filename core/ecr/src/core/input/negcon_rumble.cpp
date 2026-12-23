@@ -159,6 +159,9 @@ void NeGconRumble::SetButtonState(Button button, bool pressed)
     // analog toggle
     if (pressed)
     {
+      // The states to go back to have the other mode.
+      System::ClearMemorySaveStates();
+
       if (m_command == Command::Idle)
         ProcessAnalogModeToggle();
       else

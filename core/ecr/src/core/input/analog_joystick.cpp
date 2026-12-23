@@ -83,7 +83,12 @@ void AnalogJoystick::SetButtonState(Button button, bool pressed)
   if (button == Button::Mode)
   {
     if (pressed)
+    {
+      // The states to go back to have the other mode.
+      System::ClearMemorySaveStates();
+
       ToggleAnalogMode();
+    }
 
     return;
   }
