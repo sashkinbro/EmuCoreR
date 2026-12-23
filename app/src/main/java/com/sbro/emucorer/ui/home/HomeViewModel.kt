@@ -74,6 +74,8 @@ enum class HomeLibraryViewMode {
 
 data class HomeUiState(
     val games: List<GameItem> = emptyList(),
+    /** The folders open, but have no games at all; [games] can also be empty because of a search. */
+    val isLibraryEmpty: Boolean = false,
     val recentGames: List<GameItem> = emptyList(),
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -413,6 +415,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             sourceChecks.update { it + 1 }
             wait = (wait * 2).coerceAtMost(MISSING_SOURCE_CHECK_MAX_DELAY)
         }
+    }
+
+    /** Coming back to a library without games: some may have been copied into its folders meanwhile. */
+    fun rescanEmptyLibrary() {
+        val state = _uiState.value
+        if (!libraryInitialized || allGames.isNotEmpty() || state.isLoading || state.isRefreshing) return
+        if (scanMutex.isLocked) return
+        requestLibraryScan(currentLibraryPaths)
     }
 
     fun refreshGames() {
@@ -779,6 +789,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             .takeIf { state.showRecentGames }.orEmpty()
         _uiState.value = _uiState.value.copy(
             games = sorted,
+            isLibraryEmpty = valid.isEmpty(),
             recentGames = recentGames
         )
     }

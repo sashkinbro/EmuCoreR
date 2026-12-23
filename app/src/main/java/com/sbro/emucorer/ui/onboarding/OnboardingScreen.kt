@@ -510,12 +510,11 @@ fun OnboardingScreen(
 
                                         OnboardingSetupContent(
                                             biosPath = uiState.biosPath,
-                                            gamePath = uiState.gamePath,
                                             gamePaths = uiState.gamePaths,
                                             emulatorDataPath = uiState.emulatorDataPath,
                                             sdCardDataPath = uiState.sdCardDataPath,
                                             biosValid = uiState.biosValid,
-                                            gamePathValid = uiState.gamePathValid,
+                                            gameFolderStatus = uiState.gameFolderStatus,
                                             launchBiosPicker = launchBiosPicker,
                                             launchGamePicker = launchGamePicker,
                                             onRemoveGamePath = viewModel::removeGamePath,
@@ -664,12 +663,11 @@ fun OnboardingScreen(
                                     Spacer(modifier = Modifier.height(32.dp))
                                     OnboardingSetupContent(
                                         biosPath = uiState.biosPath,
-                                        gamePath = uiState.gamePath,
                                         gamePaths = uiState.gamePaths,
                                         emulatorDataPath = uiState.emulatorDataPath,
                                         sdCardDataPath = uiState.sdCardDataPath,
                                         biosValid = uiState.biosValid,
-                                        gamePathValid = uiState.gamePathValid,
+                                        gameFolderStatus = uiState.gameFolderStatus,
                                         launchBiosPicker = launchBiosPicker,
                                         launchGamePicker = launchGamePicker,
                                         onRemoveGamePath = viewModel::removeGamePath,
@@ -1283,12 +1281,11 @@ private fun OnboardingNavigation(
 @Composable
 private fun OnboardingSetupContent(
     biosPath: String?,
-    gamePath: String?,
     gamePaths: List<String>,
     emulatorDataPath: String?,
     sdCardDataPath: String?,
     biosValid: Boolean,
-    gamePathValid: Boolean,
+    gameFolderStatus: GameFolderStatus,
     launchBiosPicker: () -> Unit,
     launchGamePicker: () -> Unit,
     onRemoveGamePath: (String) -> Unit,
@@ -1308,7 +1305,7 @@ private fun OnboardingSetupContent(
             val _ = runCatching { firstSetupFocusRequester.requestFocus() }
         }
     }
-    val completionProgress = listOf(biosValid, gamePathValid).count { it }
+    val completionProgress = listOf(biosValid, gameFolderStatus.canContinue).count { it }
     Row(
         modifier = modifier.padding(end = endInset),
         verticalAlignment = Alignment.Top
@@ -1348,20 +1345,23 @@ private fun OnboardingSetupContent(
             SetupCard(
                 icon = Icons.Rounded.FolderOpen,
                 title = stringResource(R.string.onboarding_games_title),
-                description = if (gamePaths.isEmpty()) {
-                    stringResource(R.string.onboarding_games_desc)
-                } else {
-                    stringResource(R.string.onboarding_games_selected_count, gamePaths.size)
+                description = when {
+                    gamePaths.isEmpty() -> stringResource(R.string.onboarding_games_desc)
+                    gameFolderStatus == GameFolderStatus.NO_GAMES ->
+                        stringResource(R.string.onboarding_games_empty_desc)
+                    else -> stringResource(R.string.onboarding_games_selected_count, gamePaths.size)
                 },
-                status = when {
-                    gamePath == null -> stringResource(R.string.onboarding_status_required)
-                    gamePathValid -> stringResource(R.string.onboarding_status_ready)
-                    else -> stringResource(R.string.onboarding_status_invalid_folder)
+                status = when (gameFolderStatus) {
+                    GameFolderStatus.NOT_CHOSEN -> stringResource(R.string.onboarding_status_required)
+                    GameFolderStatus.UNREACHABLE -> stringResource(R.string.onboarding_status_invalid_folder)
+                    GameFolderStatus.NO_GAMES -> stringResource(R.string.home_empty_title)
+                    GameFolderStatus.CHECKING, GameFolderStatus.READY ->
+                        stringResource(R.string.onboarding_status_ready)
                 },
-                statusColor = when {
-                    gamePath == null -> MaterialTheme.colorScheme.tertiary
-                    gamePathValid -> Color(0xFF1B8A5A)
-                    else -> MaterialTheme.colorScheme.error
+                statusColor = when (gameFolderStatus) {
+                    GameFolderStatus.NOT_CHOSEN, GameFolderStatus.NO_GAMES -> MaterialTheme.colorScheme.tertiary
+                    GameFolderStatus.UNREACHABLE -> MaterialTheme.colorScheme.error
+                    GameFolderStatus.CHECKING, GameFolderStatus.READY -> Color(0xFF1B8A5A)
                 },
                 onClick = launchGamePicker
             )

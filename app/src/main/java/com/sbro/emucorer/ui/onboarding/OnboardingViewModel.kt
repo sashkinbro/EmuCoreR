@@ -21,20 +21,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class OnboardingUiState(
     val biosPath: String? = null,
-    val gamePath: String? = null,
     val gamePaths: List<String> = emptyList(),
     val emulatorDataPath: String? = null,
     val sdCardDataPath: String? = null,
     val biosValid: Boolean = false,
-    val gamePathValid: Boolean = false,
-    val canContinue: Boolean = false,
+    val gameFolderStatus: GameFolderStatus = GameFolderStatus.NOT_CHOSEN,
     val currentPage: Int = 0,
     val totalPages: Int = 5,
     val isProUnlocked: Boolean = false,
@@ -46,12 +47,15 @@ data class OnboardingUiState(
     val isProProductAvailable: Boolean = false,
     val isProPurchaseInProgress: Boolean = false,
     val proPurchaseMessageResId: Int? = null
-)
+) {
+    val canContinue: Boolean get() = biosValid && gameFolderStatus.canContinue
+}
 
 class OnboardingViewModel(application: Application) : AndroidViewModel(application) {
 
     private val preferences = AppPreferences(application)
     private val proPurchaseManager = ProPurchaseManager.getInstance(application)
+    private val gameFolderRecheck = MutableStateFlow(0)
     private val _uiState = MutableStateFlow(OnboardingUiState())
     val uiState: StateFlow<OnboardingUiState> = _uiState.asStateFlow()
 
@@ -84,16 +88,23 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
             launch {
-                preferences.gamePaths.distinctUntilChanged().collect { paths ->
-                    val gamePathValid = withContext(Dispatchers.IO) {
-                        SetupValidator.hasCoreReadableGameFile(getApplication(), paths)
+                // Choosing the same folder again does not change its path, so the check has its own trigger.
+                combine(preferences.gamePaths.distinctUntilChanged(), gameFolderRecheck) { paths, _ -> paths }
+                    .collectLatest { paths ->
+                        val opens = withContext(Dispatchers.IO) {
+                            paths.any { SetupValidator.isGameFolderAccessible(getApplication(), it) }
+                        }
+                        fun publish(hasGames: Boolean?) = updateState(
+                            gamePaths = paths,
+                            gameFolderStatus = GameFolderStatus.of(paths.isNotEmpty(), opens, hasGames)
+                        )
+                        publish(hasGames = null)
+                        if (opens) {
+                            publish(withContext(Dispatchers.IO) {
+                                SetupValidator.hasCoreReadableGameFile(getApplication(), paths)
+                            })
+                        }
                     }
-                    updateState(
-                        gamePath = paths.firstOrNull(),
-                        gamePaths = paths,
-                        gamePathValid = gamePathValid
-                    )
-                }
             }
             launch {
                 preferences.emulatorDataPath.collect { path ->
@@ -159,6 +170,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
             // Persist the user's valid SAF selection immediately. Game discovery runs in
             // the gamePaths collector on Dispatchers.IO and must not make the selection vanish.
             preferences.addGamePath(rawPath)
+            gameFolderRecheck.update { it + 1 }
         }
     }
 
@@ -214,12 +226,11 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun updateState(
         biosPath: String? = _uiState.value.biosPath,
-        gamePath: String? = _uiState.value.gamePath,
         gamePaths: List<String> = _uiState.value.gamePaths,
         emulatorDataPath: String? = _uiState.value.emulatorDataPath,
         sdCardDataPath: String? = _uiState.value.sdCardDataPath,
         biosValid: Boolean = _uiState.value.biosValid,
-        gamePathValid: Boolean = _uiState.value.gamePathValid,
+        gameFolderStatus: GameFolderStatus = _uiState.value.gameFolderStatus,
         currentPage: Int = _uiState.value.currentPage,
         isProUnlocked: Boolean = _uiState.value.isProUnlocked,
         proPrice: String? = _uiState.value.proPrice,
@@ -233,13 +244,11 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
     ) {
         _uiState.value = OnboardingUiState(
             biosPath = biosPath,
-            gamePath = gamePath,
             gamePaths = gamePaths,
             emulatorDataPath = emulatorDataPath,
             sdCardDataPath = sdCardDataPath,
             biosValid = biosValid,
-            gamePathValid = gamePathValid,
-            canContinue = biosValid && gamePathValid,
+            gameFolderStatus = gameFolderStatus,
             currentPage = currentPage.coerceIn(0, 4),
             totalPages = 5,
             isProUnlocked = isProUnlocked,
