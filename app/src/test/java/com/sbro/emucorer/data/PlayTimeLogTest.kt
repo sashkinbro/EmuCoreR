@@ -12,7 +12,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [29])
+@Config(manifest = Config.NONE, sdk = [35])
 class PlayTimeLogTest {
 
     private fun session(id: String, key: String = "SLUS-20946", startedAt: Long = 1_000_000L) =

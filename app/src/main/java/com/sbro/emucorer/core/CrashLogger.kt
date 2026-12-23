@@ -169,20 +169,34 @@ object CrashLogger {
         )
     }
 
-    private fun installUncaughtExceptionHandler() {
-        previousHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            try {
-                writeEntry(
-                    "CRASH",
-                    "Thread: ${thread.name}\n${throwable.stackTraceString()}",
-                    sync = true
-                )
-            } catch (_: Throwable) {
-                // Don't let logger crash prevent the original crash from propagating
-            }
-            previousHandler?.uncaughtException(thread, throwable)
+    private val handling = ThreadLocal<Boolean>()
+
+    private val handler = Thread.UncaughtExceptionHandler { thread, throwable ->
+        // Another library may have put its handler around this one, and this one around that when it was set up again.
+        if (handling.get() == true) return@UncaughtExceptionHandler
+        handling.set(true)
+        try {
+            writeEntry(
+                "CRASH",
+                "Thread: ${thread.name}\n${throwable.stackTraceString()}",
+                sync = true
+            )
+        } catch (_: Throwable) {
+            // Don't let logger crash prevent the original crash from propagating
         }
+        try {
+            previousHandler?.uncaughtException(thread, throwable)
+        } finally {
+            handling.remove()
+        }
+    }
+
+    private fun installUncaughtExceptionHandler() {
+        val current = Thread.getDefaultUncaughtExceptionHandler()
+        // Installed twice, it would pass a crash on to itself without end.
+        if (current === handler) return
+        previousHandler = current
+        Thread.setDefaultUncaughtExceptionHandler(handler)
     }
 
     private fun writeEntry(level: String, body: String, sync: Boolean = false) {

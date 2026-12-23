@@ -81,7 +81,7 @@ class GameStatsKeyTest {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [29])
+@Config(manifest = Config.NONE, sdk = [35])
 class GameStatsQueueTest {
 
     private val day = 1_800_000_000_000L

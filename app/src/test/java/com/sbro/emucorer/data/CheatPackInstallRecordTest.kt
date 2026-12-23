@@ -20,6 +20,7 @@ import org.robolectric.annotation.Config
  * without touching blocks from other packs.
  */
 @RunWith(RobolectricTestRunner::class)
+// From API 30 on AtomicFile renames over the old file, which Java can't do on Windows.
 @Config(manifest = Config.NONE, sdk = [29])
 class CheatPackInstallRecordTest {
     private val context = RuntimeEnvironment.getApplication()

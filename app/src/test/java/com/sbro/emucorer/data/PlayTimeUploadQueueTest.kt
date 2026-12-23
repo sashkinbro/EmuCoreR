@@ -11,7 +11,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [29])
+@Config(manifest = Config.NONE, sdk = [35])
 class PlayTimeUploadQueueTest {
 
     // A new repository each time: the app may have been killed in between.

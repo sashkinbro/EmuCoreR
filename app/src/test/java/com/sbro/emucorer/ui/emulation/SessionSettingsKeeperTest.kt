@@ -25,10 +25,12 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
 
 /** What the player changes in the menu of a game, from the switch to the file. */
 @RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, sdk = [35])
 class SessionSettingsKeeperTest {
     @get:Rule
     val folder = TemporaryFolder()

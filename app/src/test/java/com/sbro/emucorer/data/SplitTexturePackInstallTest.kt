@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
  * used to wipe part 1 and forget that it was installed.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [29])
+@Config(manifest = Config.NONE, sdk = [35])
 class SplitTexturePackInstallTest {
     private val context = RuntimeEnvironment.getApplication()
     private val serial = "SLUS-00664"

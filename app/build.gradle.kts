@@ -165,6 +165,10 @@ android {
             // attributes, so keep them available; without this the whole build fails
             // at configuration time instead of at any preview-specific task.
             isIncludeAndroidResources = true
+            all {
+                // Robolectric keeps the resources of Android, some 100 MB, for each API level and graphics mode.
+                it.maxHeapSize = "1g"
+            }
         }
     }
     externalNativeBuild {

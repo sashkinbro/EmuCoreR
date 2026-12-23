@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 
 /** System back must still reach the app's BackHandlers once it is routed through [UniformInAppBack]. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [34])
+@Config(manifest = Config.NONE, sdk = [35])
 class UniformInAppBackTest {
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
