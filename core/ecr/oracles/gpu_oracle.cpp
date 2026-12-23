@@ -250,7 +250,14 @@ VKAPI_ATTR VkResult VKAPI_CALL CountedQueueSubmit(VkQueue queue, uint32_t count,
   }
   return VK_ERROR_DEVICE_LOST;
 }
+uint32_t g_draws = 0;  // for scenes with a limit
+
+VKAPI_ATTR void VKAPI_CALL CountedDraw(VkCommandBuffer buffer, uint32_t vertices, uint32_t instances, uint32_t first, uint32_t first_instance) {
+  g_draws++;
+  vkCmdDraw(buffer, vertices, instances, first, first_instance);
+}
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL CountedDeviceProcAddr(VkDevice device, const char* name) {
+  if (std::strcmp(name, "vkCmdDraw") == 0) return reinterpret_cast<PFN_vkVoidFunction>(&CountedDraw);
   if (std::strcmp(name, "vkQueueSubmit") == 0) return reinterpret_cast<PFN_vkVoidFunction>(&CountedQueueSubmit);
   return vkGetDeviceProcAddr(device, name);
 }
@@ -1182,6 +1189,7 @@ struct GpuScene {
   bool real_time = false;
   bool no_dual_source = false;
   uint32_t max_submits = 0;  // of Vulkan, in all frames together
+  uint32_t max_draws = 0;
 };
 
 // Pictures of a pack instead of uploads, with mask checks around them, past the edge of VRAM, and drawn from.
@@ -2173,6 +2181,26 @@ std::vector<GpuScene> BuildScenes() {
     scenes.push_back(std::move(without));
   }
 
+  // The triangles of a leaning net only touch each other, so all of it can be one batch.
+  scenes.push_back({"transparent_net_in_two_passes", 1, false, 30.0, 97.0, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x506050u);
+    EmitUploadGradient(b, 640, 0, 64, 64, 7, true);
+    const uint32_t page = PackTexpage(10u, 0u, 2u, 1u);
+    for (int16_t row = 0; row < 7; row++) {
+      for (int16_t column = 0; column < 7; column++) {
+        const auto point = [&](int16_t i, int16_t j) { return PackXY(static_cast<int16_t>(40 + i * 23 + j * 11), static_cast<int16_t>(20 + j * 19 + i * 9)); };
+        Gp0(b, 0x2E606060u);
+        Gp0(b, point(column, row)); Gp0(b, PackUVPal(0, 0, 0));
+        Gp0(b, point(column + 1, row)); Gp0(b, PackUVPal(32, 0, static_cast<uint16_t>(page)));
+        Gp0(b, point(column, row + 1)); Gp0(b, PackUVPal(0, 32, 0));
+        Gp0(b, point(column + 1, row + 1)); Gp0(b, PackUVPal(32, 32, 0));
+      }
+    }
+    b.HaltLoop();
+  }});
+  scenes.back().no_dual_source = true;
+  scenes.back().max_draws = 60;
+
   // To an interlaced mode and back between draws that have all else in common.
   scenes.push_back({"display_mode_between_draws", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
     EmitScenePrologue(b, 0x202028u);
@@ -2293,6 +2321,7 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
   g_submits_left = g_lose_device;
   g_no_dual_source = scene.no_dual_source;
   g_submits = 0;
+  g_draws = 0;
 
   const bool is_gl = (opts.renderer == "OpenGL");
   const bool is_vk = (opts.renderer == "Vulkan");
@@ -2483,6 +2512,10 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
     api.ecr_deinit();
   }
 
+  if (is_vk && scene.max_draws != 0 && g_draws > scene.max_draws && g_lose_device == 0) {
+    std::printf("CORE ERROR: %u draws in %s, not more than %u are needed\n", g_draws, scene.name, scene.max_draws);
+    g_core_errors++;
+  }
   if (is_vk && scene.max_submits != 0 && g_submits > scene.max_submits && g_lose_device == 0) {
     std::printf("CORE ERROR: %u submissions to the GPU in %s, not more than %u are needed\n", g_submits, scene.name, scene.max_submits);
     g_core_errors++;

@@ -944,11 +944,10 @@ void GPU_HW::LoadVertices()
 
       if (NeedsTwoPassRendering())
       {
-        // both triangles of a quad, and the precise positions can be a pixel away
-        const auto& last = native_vertex_positions[num_vertices - 1u];
-        const int32_t margin = g_settings.gpu_pgxp_enable ? 1 : 0;
-        BreakTwoPassBatchOnOverlap(std::min(min_x, last[0]) - margin, std::max(max_x, last[0]) + margin,
-                                   std::min(min_y, last[1]) - margin, std::max(max_y, last[1]) + margin);
+        const TwoPassShape triangles[2] = {TwoPassShape::Triangle(vertices[0], vertices[1], vertices[2]),
+                                           rc.quad_polygon ? TwoPassShape::Triangle(vertices[2], vertices[1], vertices[3]) :
+                                                             TwoPassShape()};
+        BreakTwoPassBatchOnOverlap(triangles, rc.quad_polygon ? 2u : 1u);
       }
 
       if ((max_x - min_x) >= MAX_PRIMITIVE_WIDTH || (max_y - min_y) >= MAX_PRIMITIVE_HEIGHT)
@@ -1079,7 +1078,12 @@ void GPU_HW::LoadVertices()
                                texcoord_y + static_cast<uint32_t>(rectangle_height) - 1u);
       }
       if (NeedsTwoPassRendering())
-        BreakTwoPassBatchOnOverlap(pos_x, pos_x + rectangle_width, pos_y, pos_y + rectangle_height);
+      {
+        const TwoPassShape rect =
+          TwoPassShape::Rectangle(static_cast<float>(pos_x), static_cast<float>(pos_y),
+                                  static_cast<float>(pos_x + rectangle_width), static_cast<float>(pos_y + rectangle_height));
+        BreakTwoPassBatchOnOverlap(&rect, 1u);
+      }
 
       // Split the rectangle into multiple quads if it's greater than 256x256, as the texture page should repeat.
       uint16_t tex_top = orig_tex_top;
@@ -1383,23 +1387,86 @@ GPU_HW::VRAMCopyUBOData GPU_HW::GetVRAMCopyUBOData(uint32_t src_x, uint32_t src_
   return uniforms;
 }
 
-void GPU_HW::BreakTwoPassBatchOnOverlap(int32_t left, int32_t right, int32_t top, int32_t bottom)
+GPU_HW::TwoPassShape GPU_HW::TwoPassShape::Triangle(const BatchVertex& a, const BatchVertex& b, const BatchVertex& c)
 {
-  const Common::Rectangle<int32_t> rect(left, top, right, bottom);
-  for (uint32_t i = 0; i < m_num_two_pass_rects; i++)
+  TwoPassShape shape;
+  shape.left = std::min({a.x, b.x, c.x});
+  shape.top = std::min({a.y, b.y, c.y});
+  shape.right = std::max({a.x, b.x, c.x});
+  shape.bottom = std::max({a.y, b.y, c.y});
+  shape.x = {a.x, b.x, c.x, a.x};
+  shape.y = {a.y, b.y, c.y, a.y};
+  shape.num_points = 3;
+  return shape;
+}
+
+GPU_HW::TwoPassShape GPU_HW::TwoPassShape::Rectangle(float left, float top, float right, float bottom)
+{
+  return TwoPassShape{left, top, right, bottom, {left, right, left, right}, {top, top, bottom, bottom}, 4};
+}
+
+/// Whether all of the other shape is on the outer side of one edge of this triangle.
+bool GPU_HW::TwoPassShape::HasEdgeBefore(const TwoPassShape& rhs, float tolerance) const
+{
+  if (num_points != 3)
+    return false; // the sides of a rectangle are those of its bounds
+
+  for (uint32_t i = 0; i < 3; i++)
   {
-    if (m_two_pass_rects[i].Intersects(rect))
+    const float edge_x = x[i + 1] - x[i], edge_y = y[i + 1] - y[i];
+    const uint32_t opposite = (i + 2) % 3;
+    const float inside = (edge_x * (y[opposite] - y[i])) - (edge_y * (x[opposite] - x[i]));
+    if (inside == 0.0f)
+      return true; // without an area nothing is drawn
+
+    const float limit = tolerance * (std::abs(edge_x) + std::abs(edge_y));
+    bool outside = true;
+    for (uint32_t j = 0; j < rhs.num_points; j++)
     {
-      FlushRender();
-      EnsureVertexBufferSpaceForCurrentCommand();
-      break;
+      const float side = (edge_x * (rhs.y[j] - y[i])) - (edge_y * (rhs.x[j] - x[i]));
+      outside &= ((inside > 0.0f) ? side : -side) <= limit;
     }
+    if (outside)
+      return true;
+  }
+  return false;
+}
+
+bool GPU_HW::TwoPassShape::Overlaps(const TwoPassShape& rhs, float tolerance) const
+{
+  return left < rhs.right && right > rhs.left && top < rhs.bottom && bottom > rhs.top && !HasEdgeBefore(rhs, tolerance) &&
+         !rhs.HasEdgeBefore(*this, tolerance);
+}
+
+void GPU_HW::BreakTwoPassBatchOnOverlap(const TwoPassShape* shapes, uint32_t num_shapes)
+{
+  // Whole positions are compared exactly. The precise ones of a shared vertex are the same, but their products get rounded.
+  const float tolerance = g_settings.gpu_pgxp_enable ? (1.0f / 256.0f) : 0.0f;
+  bool overlaps = false;
+  for (uint32_t i = 0; i < m_num_two_pass_shapes && !overlaps; i++)
+  {
+    for (uint32_t j = 0; j < num_shapes; j++)
+      overlaps |= m_two_pass_shapes[i].Overlaps(shapes[j], tolerance);
+  }
+  if (overlaps)
+  {
+    FlushRender();
+    EnsureVertexBufferSpaceForCurrentCommand();
   }
 
-  if (m_num_two_pass_rects < m_two_pass_rects.size())
-    m_two_pass_rects[m_num_two_pass_rects++] = rect;
-  else
-    m_two_pass_rects.back().Include(rect);
+  for (uint32_t j = 0; j < num_shapes; j++)
+  {
+    if (m_num_two_pass_shapes < m_two_pass_shapes.size())
+    {
+      m_two_pass_shapes[m_num_two_pass_shapes++] = shapes[j];
+      continue;
+    }
+
+    // no place for more: a rectangle around the last ones
+    TwoPassShape& last = m_two_pass_shapes.back();
+    last = TwoPassShape::Rectangle(std::min(last.left, shapes[j].left), std::min(last.top, shapes[j].top),
+                                   std::max(last.right, shapes[j].right), std::max(last.bottom, shapes[j].bottom));
+  }
 }
 
 void GPU_HW::IncludeBatchDrawnRectangle(int32_t left, int32_t right, int32_t top, int32_t bottom)
@@ -2013,7 +2080,7 @@ void GPU_HW::FlushRender()
 
   const Common::Rectangle<uint32_t> drawn_rect = m_batch_drawn_rect;
   m_batch_drawn_rect = Common::Rectangle<uint32_t>();
-  m_num_two_pass_rects = 0;
+  m_num_two_pass_shapes = 0;
 
   if (NeedsTwoPassRendering())
   {

@@ -404,8 +404,20 @@ protected:
   void EnsureVertexBufferSpaceForCurrentCommand();
 
   /// The opaque pixels of all primitives come before the transparent ones of any when a batch is drawn in two passes. That
-  /// is only the right order for primitives which don't overlap, so one that does begins a new batch.
-  void BreakTwoPassBatchOnOverlap(int32_t left, int32_t right, int32_t top, int32_t bottom);
+  /// is only the right order for primitives which don't overlap, so one that does begins a new batch. The triangles of a
+  /// model share their edges and don't overlap, but the rectangles around them do.
+  struct TwoPassShape
+  {
+    static TwoPassShape Triangle(const BatchVertex& a, const BatchVertex& b, const BatchVertex& c);
+    static TwoPassShape Rectangle(float left, float top, float right, float bottom);
+    bool Overlaps(const TwoPassShape& rhs, float tolerance) const;
+    bool HasEdgeBefore(const TwoPassShape& rhs, float tolerance) const;
+
+    float left, top, right, bottom;
+    std::array<float, 4> x, y; // a rectangle has all four
+    uint32_t num_points;
+  };
+  void BreakTwoPassBatchOnOverlap(const TwoPassShape* shapes, uint32_t num_shapes);
   void ResetBatchVertexDepth();
 
   /// The depth buffer mirrors the mask bits of VRAM, for draws and writes that check them. Most games never do, so it is
@@ -734,8 +746,8 @@ protected:
   Common::Rectangle<uint32_t> m_batch_drawn_rect; // what the batch that is being collected draws to
 
   /// Where the primitives of a batch that is drawn in two passes are, see BreakTwoPassBatchOnOverlap().
-  std::array<Common::Rectangle<int32_t>, 16> m_two_pass_rects;
-  uint32_t m_num_two_pass_rects = 0;
+  std::array<TwoPassShape, 64> m_two_pass_shapes;
+  uint32_t m_num_two_pass_shapes = 0;
   uint8_t m_batch_vram_read_rects = 0;            // to copy if it doesn't use a decoded page
 
   // Changed state
