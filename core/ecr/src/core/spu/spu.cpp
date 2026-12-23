@@ -90,7 +90,7 @@ void SPU::Reset()
   m_pitch_modulation_enable_register = 0;
 
   m_noise_mode_register = 0;
-  m_noise_count = 0;
+  m_noise_phase = 0;
   m_noise_level = 1;
 
   m_reverb_on_register = 0;
@@ -115,7 +115,7 @@ void SPU::Reset()
     v.left_volume = {};
     v.right_volume = {};
     v.adsr_envelope = {};
-    v.adsr_envelope.Reset(0, false, false);
+    v.adsr_envelope.Reset(0, false, false, 0);
     v.adsr_phase = ADSRPhase::Off;
     v.adsr_target = 0;
     v.has_samples = false;
@@ -151,7 +151,7 @@ bool SPU::DoState(StateWrapper& sw)
   sw.Do(&m_endx_register);
   sw.Do(&m_pitch_modulation_enable_register);
   sw.Do(&m_noise_mode_register);
-  sw.Do(&m_noise_count);
+  sw.Do(&m_noise_phase);
   sw.Do(&m_noise_level);
   sw.Do(&m_reverb_on_register);
   sw.Do(&m_reverb_base_address);
@@ -196,6 +196,22 @@ bool SPU::DoState(StateWrapper& sw)
 
   if (sw.IsReading())
   {
+    // Older versions counted both of these in another way, and had longer times between the steps.
+    m_noise_phase %= 0x20000;
+    const auto limit_counter = [](VolumeEnvelope& envelope) {
+      envelope.counter = std::max(envelope.counter, 0);
+      if (envelope.rate != VolumeEnvelope::RATE_NEVER)
+        envelope.counter = std::min(envelope.counter, 0x8000);
+    };
+    limit_counter(m_main_volume_left.envelope);
+    limit_counter(m_main_volume_right.envelope);
+    for (Voice& v : m_voices)
+    {
+      limit_counter(v.left_volume.envelope);
+      limit_counter(v.right_volume.envelope);
+      limit_counter(v.adsr_envelope);
+    }
+
     /* A carry under a different overclock is kept modulo the current divider. */
     if (m_ticks_carry < 0)
       return false;
@@ -1090,55 +1106,29 @@ SPU::ADSRPhase SPU::GetNextADSRPhase(ADSRPhase phase)
   return ADSRPhase::Off;
 }
 
-struct ADSRTableEntry
+int32_t SPU::VolumeEnvelope::GetFramesUntilStep(int16_t current_level) const
 {
-  int32_t ticks;
-  int32_t step;
-};
-constexpr uint32_t NUM_ADSR_TABLE_ENTRIES = 128,
-              NUM_ADSR_DIRECTIONS = 2; // increasing, decreasing
-using ADSRTableEntries = std::array<std::array<ADSRTableEntry, NUM_ADSR_TABLE_ENTRIES>, NUM_ADSR_DIRECTIONS>;
+  static constexpr int32_t MAX_FRAMES = 0x8000;
+  if (rate == RATE_NEVER)
+    return std::numeric_limits<int32_t>::max();
 
-static constexpr ADSRTableEntries ComputeADSRTableEntries()
-{
-  ADSRTableEntries entries = {};
-  for (uint32_t decreasing = 0; decreasing < 2; decreasing++)
-  {
-    for (uint32_t rate = 0; rate < NUM_ADSR_TABLE_ENTRIES; rate++)
-    {
-      if (rate < 48)
-      {
-        entries[decreasing][rate].ticks = 1;
-        if (decreasing != 0)
-          entries[decreasing][rate].step =
-            static_cast<int32_t>(static_cast<uint32_t>(-8 + static_cast<int32_t>(rate & 3)) << (11 - (rate >> 2)));
-        else
-          entries[decreasing][rate].step = (7 - static_cast<int32_t>(rate & 3)) << (11 - (rate >> 2));
-      }
-      else
-      {
-        entries[decreasing][rate].ticks = 1 << (static_cast<int32_t>(rate >> 2) - 11);
-        if (decreasing != 0)
-          entries[decreasing][rate].step = (-8 + static_cast<int32_t>(rate & 3));
-        else
-          entries[decreasing][rate].step = (7 - static_cast<int32_t>(rate & 3));
-      }
-    }
-  }
+  // The hardware adds this to a counter in each frame and steps when that gets to bit 15; it is never less than one.
+  const int32_t shift = rate >> 2;
+  int32_t frames = (shift > 11) ? std::min(1 << std::min(shift - 11, 15), MAX_FRAMES) : 1;
 
-  return entries;
+  // An exponential increase is a linear one that gets slower near the top: smaller steps for the fast rates, and more
+  // time between them for the others.
+  if (exponential && !decreasing && current_level >= 0x6000 && shift >= 10)
+    frames = (shift == 10) ? 2 : std::min(frames * 4, MAX_FRAMES);
+  return frames;
 }
 
-static constexpr ADSRTableEntries s_adsr_table = ComputeADSRTableEntries();
-
-void SPU::VolumeEnvelope::Reset(uint8_t rate_, bool decreasing_, bool exponential_)
+void SPU::VolumeEnvelope::Reset(uint8_t rate_, bool decreasing_, bool exponential_, int16_t current_level)
 {
   rate = rate_;
   decreasing = decreasing_;
   exponential = exponential_;
-
-  const ADSRTableEntry& table_entry = s_adsr_table[static_cast<uint8_t>(decreasing)][rate];
-  counter = table_entry.ticks;
+  counter = GetFramesUntilStep(current_level);
 }
 
 /* Raw bytes from a save state: a bool must be 0 or 1, the rate must index the table. */
@@ -1151,7 +1141,7 @@ static bool IsValidBool(const bool& value)
 
 bool SPU::VolumeEnvelope::IsValid() const
 {
-  return rate < NUM_ADSR_TABLE_ENTRIES && IsValidBool(decreasing) && IsValidBool(exponential);
+  return rate <= RATE_NEVER && IsValidBool(decreasing) && IsValidBool(exponential);
 }
 
 bool SPU::VolumeSweep::IsValid() const
@@ -1159,39 +1149,36 @@ bool SPU::VolumeSweep::IsValid() const
   return envelope.IsValid() && IsValidBool(envelope_active);
 }
 
-int16_t SPU::VolumeEnvelope::Tick(int16_t current_level, int16_t min_level)
+int16_t SPU::VolumeEnvelope::Tick(int16_t current_level, int16_t min_level, int16_t max_level, bool inverted)
 {
   counter--;
   if (counter > 0)
     return current_level;
 
-  const ADSRTableEntry& table_entry = s_adsr_table[static_cast<uint8_t>(decreasing)][rate];
-  int32_t this_step = table_entry.step;
-  counter = table_entry.ticks;
+  if (rate == RATE_NEVER)
+  {
+    counter = GetFramesUntilStep(current_level);
+    return current_level;
+  }
+
+  const int32_t shift = rate >> 2;
+  int32_t step = 7 - (rate & 3);
+  if (decreasing != inverted)
+    step = ~step;
+  step *= 1 << std::max(11 - shift, 0);
 
   if (exponential)
   {
     if (decreasing)
-      this_step = (this_step * current_level) >> 15;
-    else
-    {
-      if (current_level >= 0x6000)
-      {
-        if (rate < 40)
-          this_step >>= 2;
-        else if (rate >= 44)
-          counter >>= 2;
-        else
-        {
-          this_step >>= 1;
-          counter >>= 1;
-        }
-      }
-    }
+      step = (step * current_level) >> 15;
+    else if (current_level >= 0x6000 && shift <= 10)
+      step >>= (shift < 10) ? 2 : 1;
   }
 
-  return static_cast<int16_t>(
-    std::clamp<int32_t>(static_cast<int32_t>(current_level) + this_step, min_level, ENVELOPE_MAX_VOLUME));
+  const int16_t new_level =
+    static_cast<int16_t>(std::clamp<int32_t>(static_cast<int32_t>(current_level) + step, min_level, max_level));
+  counter = GetFramesUntilStep(new_level);
+  return new_level;
 }
 
 void SPU::VolumeSweep::Reset(VolumeRegister reg)
@@ -1203,8 +1190,8 @@ void SPU::VolumeSweep::Reset(VolumeRegister reg)
     return;
   }
 
-  envelope.Reset(reg.sweep_rate, reg.sweep_direction_decrease, reg.sweep_exponential);
-  envelope_active = true;
+  envelope.Reset(reg.sweep_rate, reg.sweep_direction_decrease, reg.sweep_exponential, current_level);
+  envelope_active = (envelope.rate != VolumeEnvelope::RATE_NEVER);
 }
 
 void SPU::VolumeSweep::Tick(VolumeRegister reg)
@@ -1213,30 +1200,25 @@ void SPU::VolumeSweep::Tick(VolumeRegister reg)
     return;
 
   static constexpr int16_t LOWEST = std::numeric_limits<int16_t>::min();
-  if (envelope.decreasing && envelope.exponential && reg.sweep_phase_negative)
+  static constexpr int16_t HIGHEST = std::numeric_limits<int16_t>::max();
+  const bool inverted = reg.sweep_phase_negative;
+  if (!envelope.decreasing)
   {
-    // A part of the level is taken off, so it nears zero from either side.
-    current_level = envelope.Tick(current_level, LOWEST);
-    envelope_active = (current_level != 0);
+    // Away from zero, to the side that the phase says. A level on the other side goes through zero.
+    current_level = envelope.Tick(current_level, LOWEST, HIGHEST, inverted);
+    envelope_active = (current_level != (inverted ? LOWEST : HIGHEST));
     return;
   }
 
-  // With the negative phase the same happens on the other side of zero. A level that starts on the wrong side goes
-  // through zero when increasing, and is at the end already when decreasing.
-  const int16_t flip = reg.sweep_phase_negative ? -1 : 0;
-  int16_t level = current_level ^ flip;
-  if (envelope.decreasing)
-  {
-    level = (level > 0) ? envelope.Tick(level) : static_cast<int16_t>(0);
-    envelope_active = (level > 0);
-    current_level = envelope_active ? static_cast<int16_t>(level ^ flip) : static_cast<int16_t>(0);
-  }
+  // A part of the level is taken off when exponential, so with the negative phase it nears zero from either side.
+  // Everything else ends at once when it starts on the wrong side of zero.
+  if (envelope.exponential && inverted)
+    current_level = envelope.Tick(current_level, LOWEST, HIGHEST);
+  else if (inverted)
+    current_level = (current_level < 0) ? envelope.Tick(current_level, LOWEST, 0, true) : int16_t(0);
   else
-  {
-    level = envelope.Tick(level, LOWEST);
-    envelope_active = (level < ENVELOPE_MAX_VOLUME);
-    current_level = level ^ flip;
-  }
+    current_level = (current_level > 0) ? envelope.Tick(current_level, 0, HIGHEST) : int16_t(0);
+  envelope_active = (current_level != 0);
 }
 
 void SPU::Voice::UpdateADSREnvelope()
@@ -1245,28 +1227,32 @@ void SPU::Voice::UpdateADSREnvelope()
   {
     case ADSRPhase::Off:
       adsr_target = 0;
-      adsr_envelope.Reset(0, false, false);
+      adsr_envelope.Reset(0, false, false, 0);
       return;
 
     case ADSRPhase::Attack:
       adsr_target = 32767; // 0 -> max
-      adsr_envelope.Reset(regs.adsr.attack_rate, false, regs.adsr.attack_exponential);
+      adsr_envelope.Reset(regs.adsr.attack_rate, false, regs.adsr.attack_exponential, regs.adsr_volume);
       break;
 
     case ADSRPhase::Decay:
       adsr_target = static_cast<int16_t>(std::min<int32_t>((uint32_t(regs.adsr.sustain_level.GetValue()) + 1) * 0x800,
                                                    ENVELOPE_MAX_VOLUME)); // max -> sustain level
-      adsr_envelope.Reset(regs.adsr.decay_rate_shr2 << 2, true, true);
+      adsr_envelope.Reset(regs.adsr.decay_rate_shr2 << 2, true, true, regs.adsr_volume);
       break;
 
     case ADSRPhase::Sustain:
       adsr_target = 0;
-      adsr_envelope.Reset(regs.adsr.sustain_rate, regs.adsr.sustain_direction_decrease, regs.adsr.sustain_exponential);
+      adsr_envelope.Reset(regs.adsr.sustain_rate, regs.adsr.sustain_direction_decrease, regs.adsr.sustain_exponential,
+                          regs.adsr_volume);
       break;
 
     case ADSRPhase::Release:
       adsr_target = 0;
-      adsr_envelope.Reset(regs.adsr.release_rate_shr2 << 2, true, regs.adsr.release_exponential);
+      // Only the shift can be set here, and all bits of that are enough to stop.
+      adsr_envelope.Reset((regs.adsr.release_rate_shr2 == 0x1F) ? VolumeEnvelope::RATE_NEVER :
+                                                                  static_cast<uint8_t>(regs.adsr.release_rate_shr2 << 2),
+                          true, regs.adsr.release_exponential, regs.adsr_volume);
       break;
 
     default:
@@ -1276,7 +1262,7 @@ void SPU::Voice::UpdateADSREnvelope()
 
 void SPU::Voice::TickADSR()
 {
-  regs.adsr_volume = adsr_envelope.Tick(regs.adsr_volume);
+  regs.adsr_volume = adsr_envelope.Tick(regs.adsr_volume, ENVELOPE_MIN_VOLUME, ENVELOPE_MAX_VOLUME);
 
   if (adsr_phase != ADSRPhase::Sustain)
   {
@@ -1474,7 +1460,8 @@ void SPU::ReadADPCMBlock(uint16_t address, ADPCMBlock* block)
 
 ALWAYS_INLINE_RELEASE std::tuple<int32_t, int32_t> SPU::SampleVoice(Voice& voice, uint32_t voice_index, bool noise_enabled,
                                                                    bool pitch_modulation_enabled, bool irq9_enabled,
-                                                                   int32_t previous_voice_last_volume)
+                                                                   int32_t previous_voice_last_volume,
+                                                                   int16_t noise_level)
 {
   if (!voice.IsOn() && !irq9_enabled)
   {
@@ -1500,7 +1487,7 @@ ALWAYS_INLINE_RELEASE std::tuple<int32_t, int32_t> SPU::SampleVoice(Voice& voice
     // interpolate/sample and apply ADSR volume
     int32_t sample;
     if (noise_enabled)
-      sample = GetVoiceNoiseLevel();
+      sample = noise_level;
     else
       sample = voice.Interpolate();
 
@@ -1543,7 +1530,8 @@ ALWAYS_INLINE_RELEASE std::tuple<int32_t, int32_t> SPU::SampleVoice(Voice& voice
       m_endx_register |= (uint32_t(1) << voice_index);
       voice.current_address = voice.regs.adpcm_repeat_address & ~uint16_t(1);
 
-      if (!voice.current_block_flags.loop_repeat)
+      // Noise goes on after a block that ends the voice.
+      if (!voice.current_block_flags.loop_repeat && !noise_enabled)
         voice.ForceOff();
     }
   }
@@ -1556,32 +1544,181 @@ ALWAYS_INLINE_RELEASE std::tuple<int32_t, int32_t> SPU::SampleVoice(Voice& voice
   return std::make_tuple(left, right);
 }
 
-void SPU::UpdateNoise()
+std::pair<uint32_t, uint32_t> SPU::GetStableRAM() const
 {
-  // Dr Hell's noise waveform, implementation borrowed from pcsx-r.
-  // constexpr to avoid the C++11 thread-safe-static-init guard the
-  // compiler would otherwise emit; this function runs once per SPU
-  // tick (44100 Hz) while audio is enabled.
-  static constexpr uint8_t noise_wave_add[64] = {
-    1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0,
-     0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1};
-  static constexpr uint8_t noise_freq_add[5]  = {0, 84, 140, 180, 210};
+  static constexpr uint32_t CAPTURE_BUFFERS_SIZE = CAPTURE_BUFFER_SIZE_PER_CHANNEL * 4;
+  if (!m_SPUCNT.reverb_master_enable)
+    return {CAPTURE_BUFFERS_SIZE, RAM_SIZE};
 
-  const uint32_t noise_clock        = m_SPUCNT.noise_clock;
-  const uint32_t level              = (0x8000u >> (noise_clock >> 2)) << 16;
-
-  m_noise_count += 0x10000u + noise_freq_add[noise_clock & 3u];
-  if ((m_noise_count & 0xFFFFu) >= noise_freq_add[4])
+  // An offset past the size of the work area comes back to its start only once, and then goes on from address zero.
+  const uint32_t size = (RAM_SIZE / 2) - m_reverb_base_address;
+  for (uint32_t i = 0; i < 2; i++)
   {
-    m_noise_count += 0x10000;
-    m_noise_count -= noise_freq_add[noise_clock & 3u];
+    const uint32_t offset = std::max({m_reverb_registers.IIR_DEST_A[i], m_reverb_registers.IIR_DEST_B[i],
+                                      m_reverb_registers.MIX_DEST_A[i], m_reverb_registers.MIX_DEST_B[i]});
+    if ((offset << 2) > size)
+      return {0, 0};
+  }
+  return {CAPTURE_BUFFERS_SIZE, std::min(m_reverb_base_address, m_reverb_current_address) * 2};
+}
+
+bool SPU::MixVoices(uint32_t num_frames, VoiceMix& mix)
+{
+  const auto [stable_start, stable_end] = GetStableRAM();
+  std::array<Voice, NUM_VOICES> saved_voices;
+  uint32_t saved_mask = 0;
+  const uint32_t saved_endx_register = m_endx_register;
+  const uint32_t saved_noise_phase = m_noise_phase;
+  const uint32_t saved_noise_level = m_noise_level;
+
+  std::array<int16_t, VoiceMix::MAX_FRAMES> noise_levels;
+  for (uint32_t i = 0; i < num_frames; i++)
+  {
+    noise_levels[i] = GetVoiceNoiseLevel();
+    UpdateNoise();
   }
 
-  if (m_noise_count < level)
+  std::fill_n(mix.left.begin(), num_frames, 0);
+  std::fill_n(mix.right.begin(), num_frames, 0);
+  std::fill_n(mix.reverb_left.begin(), num_frames, 0);
+  std::fill_n(mix.reverb_right.begin(), num_frames, 0);
+
+  for (uint32_t voice_index = 0; voice_index < NUM_VOICES; voice_index++)
+  {
+    Voice& voice = m_voices[voice_index];
+    int32_t* const volumes = mix.volumes[VoiceMix::GetVolumeIndex(voice_index)].data();
+    if (!voice.IsOn())
+    {
+      voice.last_volume = 0;
+      std::fill_n(volumes, num_frames, 0);
+      continue;
+    }
+
+    saved_voices[voice_index] = voice;
+    saved_mask |= uint32_t(1) << voice_index;
+
+    const bool noise_enabled = ((m_noise_mode_register >> voice_index) & 1u) != 0;
+    const bool pitch_modulation_enabled = IsPitchModulationEnabled(voice_index);
+    const bool reverb_enabled = ((m_reverb_on_register >> voice_index) & 1u) != 0;
+    const int32_t* const previous_volumes =
+      (voice_index > 0) ? mix.volumes[VoiceMix::GetVolumeIndex(voice_index - 1)].data() : nullptr;
+
+    uint32_t frame = 0;
+    while (frame < num_frames)
+    {
+      if (!voice.IsOn())
+      {
+        voice.last_volume = 0;
+        std::fill_n(&volumes[frame], num_frames - frame, 0);
+        break;
+      }
+
+      const uint32_t block_address = (static_cast<uint32_t>(voice.current_address) * 8) & RAM_MASK;
+      if (!voice.has_samples && (block_address < stable_start || (block_address + sizeof(ADPCMBlock)) > stable_end))
+      {
+        for (uint32_t i = 0; i < NUM_VOICES; i++)
+        {
+          if ((saved_mask >> i) & 1u)
+            m_voices[i] = saved_voices[i];
+        }
+        m_endx_register = saved_endx_register;
+        m_noise_phase = saved_noise_phase;
+        m_noise_level = saved_noise_level;
+        return false;
+      }
+
+      // The frames up to the next one where anything but the position in the block changes.
+      uint32_t run = 0;
+      const uint32_t step = std::min<uint32_t>(voice.regs.adpcm_sample_rate, 0x3FFF);
+      if (voice.has_samples && !noise_enabled && !pitch_modulation_enabled && !voice.left_volume.envelope_active &&
+          !voice.right_volume.envelope_active)
+      {
+        const bool phase_ends = voice.adsr_phase != ADSRPhase::Sustain &&
+                                (voice.adsr_envelope.decreasing ? (voice.regs.adsr_volume <= voice.adsr_target) :
+                                                                  (voice.regs.adsr_volume >= voice.adsr_target));
+        static constexpr uint32_t BLOCK_END = NUM_SAMPLES_PER_ADPCM_BLOCK << 12;
+        if (!phase_ends && voice.adsr_envelope.counter > 1 && voice.counter.bits < BLOCK_END)
+        {
+          run = std::min(num_frames - frame, static_cast<uint32_t>(voice.adsr_envelope.counter - 1));
+          if (step != 0)
+            run = std::min(run, (BLOCK_END - 1 - voice.counter.bits) / step);
+          run &= ~3u;
+        }
+      }
+
+      if (run == 0)
+      {
+        const auto [left, right] =
+          SampleVoice(voice, voice_index, noise_enabled, pitch_modulation_enabled, false,
+                      pitch_modulation_enabled ? previous_volumes[frame] : 0, noise_levels[frame]);
+        mix.left[frame] += left;
+        mix.right[frame] += right;
+        if (reverb_enabled)
+        {
+          mix.reverb_left[frame] += left;
+          mix.reverb_right[frame] += right;
+        }
+        volumes[frame] = voice.last_volume;
+        frame++;
+        continue;
+      }
+
+      const int32_t adsr_volume = voice.regs.adsr_volume;
+      const int32_t left_volume = voice.left_volume.current_level;
+      const int32_t right_volume = voice.right_volume.current_level;
+      const int16_t* const samples = voice.current_block_samples.data();
+      uint32_t position = voice.counter.bits;
+      const auto taps = [&]() {
+        // As in Interpolate(). The window starts three samples before the current one, which the array does as well.
+        const int16x4_t window = vld1_s16(&samples[position >> 12]);
+        const int16x4_t weights = vld1_s16(s_interpolation_coefficients[(position >> 4) & 0xFFu].data());
+        position += step;
+        return vmull_s16(window, weights);
+      };
+      const auto add = [](int32_t* sum, int32x4_t value) { vst1q_s32(sum, vaddq_s32(vld1q_s32(sum), value)); };
+
+      for (const uint32_t end = frame + run; frame < end; frame += 4)
+      {
+        const int32x4_t taps_0 = taps();
+        const int32x4_t taps_1 = taps();
+        const int32x4_t taps_2 = taps();
+        const int32x4_t taps_3 = taps();
+        const int32x4_t sample =
+          vshrq_n_s32(vpaddq_s32(vpaddq_s32(taps_0, taps_1), vpaddq_s32(taps_2, taps_3)), 15);
+        const int32x4_t volume = vshrq_n_s32(vmulq_n_s32(sample, adsr_volume), 15);
+        const int32x4_t left = vshrq_n_s32(vmulq_n_s32(volume, left_volume), 15);
+        const int32x4_t right = vshrq_n_s32(vmulq_n_s32(volume, right_volume), 15);
+        vst1q_s32(&volumes[frame], volume);
+        add(&mix.left[frame], left);
+        add(&mix.right[frame], right);
+        if (reverb_enabled)
+        {
+          add(&mix.reverb_left[frame], left);
+          add(&mix.reverb_right[frame], right);
+        }
+      }
+
+      voice.counter.bits = position;
+      voice.adsr_envelope.counter -= static_cast<int32_t>(run);
+      voice.last_volume = volumes[frame - 1];
+    }
+  }
+
+  return true;
+}
+
+void SPU::UpdateNoise()
+{
+  // A new level comes after (20000h >> shift) / (4 + step) frames. This counts in parts that don't depend on the rate,
+  // so that another rate has its effect at once and not when the time of the last one is over.
+  static constexpr uint32_t PERIOD = 0x20000;
+  m_noise_phase += (4u + (m_SPUCNT.noise_clock & 3u)) << (m_SPUCNT.noise_clock >> 2);
+  if (m_noise_phase < PERIOD)
     return;
 
-  m_noise_count %= level;
-  m_noise_level = (m_noise_level << 1) | noise_wave_add[(m_noise_level >> 10) & 63u];
+  m_noise_phase %= PERIOD;
+  const uint32_t parity = ~((m_noise_level >> 15) ^ (m_noise_level >> 12) ^ (m_noise_level >> 11) ^ (m_noise_level >> 10));
+  m_noise_level = (m_noise_level << 1) | (parity & 1u);
 }
 
 /************************************************************************/
@@ -1623,12 +1760,18 @@ static constexpr int16_t s_reverb_resample_coefficients[20] = {
 
 ALWAYS_INLINE static int32_t Reverb4422(const int16_t* src)
 {
-  int32_t out = 0; // 32-bits is adequate(it won't overflow)
-  for (uint32_t i = 0; i < 20; i++)
-    out += s_reverb_resample_coefficients[i] * src[i * 2];
+  // 32-bits is adequate(it won't overflow)
+  int32x4_t sum = vdupq_n_s32(0);
+  for (uint32_t i = 0; i < 16; i += 8)
+  {
+    const int16x8_t coefficients = vld1q_s16(&s_reverb_resample_coefficients[i]);
+    const int16x8_t samples = vld2q_s16(&src[i * 2]).val[0];
+    sum = vmlal_high_s16(vmlal_s16(sum, vget_low_s16(coefficients), vget_low_s16(samples)), coefficients, samples);
+  }
+  sum = vmlal_s16(sum, vld1_s16(&s_reverb_resample_coefficients[16]), vld2_s16(&src[32]).val[0]);
 
   // Middle non-zero
-  out += 0x4000 * src[19];
+  int32_t out = vaddvq_s32(sum) + 0x4000 * src[19];
   out >>= 15;
   return std::clamp<int32_t>(out, -32768, 32767);
 }
@@ -1636,13 +1779,19 @@ ALWAYS_INLINE static int32_t Reverb4422(const int16_t* src)
 template<bool phase>
 ALWAYS_INLINE static int32_t Reverb2244(const int16_t* src)
 {
-  int32_t out = 0; // 32-bits is adequate(it won't overflow)
   // Middle non-zero
   if (phase)
     return src[9];
-  for (uint32_t i = 0; i < 20; i++)
-    out += s_reverb_resample_coefficients[i] * src[i];
-  out >>= 14;
+  // 32-bits is adequate(it won't overflow)
+  int32x4_t sum = vdupq_n_s32(0);
+  for (uint32_t i = 0; i < 16; i += 8)
+  {
+    const int16x8_t coefficients = vld1q_s16(&s_reverb_resample_coefficients[i]);
+    const int16x8_t samples = vld1q_s16(&src[i]);
+    sum = vmlal_high_s16(vmlal_s16(sum, vget_low_s16(coefficients), vget_low_s16(samples)), coefficients, samples);
+  }
+  sum = vmlal_s16(sum, vld1_s16(&s_reverb_resample_coefficients[16]), vld1_s16(&src[16]));
+  int32_t out = vaddvq_s32(sum) >> 14;
   out = std::clamp<int32_t>(out, -32768, 32767);
   return out;
 }
@@ -1789,8 +1938,23 @@ void SPU::Execute(TickCount ticks)
 
     int16_t* output_frame = output_frame_start;
     const uint32_t frames_in_this_batch = std::min(remaining_frames, output_frame_space);
+    // With the RAM interrupt on, all reads and writes have to come in their order.
+    const bool can_mix = !m_SPUCNT.irq9_enable && !g_settings.spu_mix_every_frame;
+    VoiceMix mix;
+    uint32_t mix_start = 0, mix_end = 0;
+    bool mixed = false;
     for (uint32_t i = 0; i < frames_in_this_batch; i++)
     {
+      if (i == mix_end)
+      {
+        mix_start = i;
+        // The keys take effect after the first frame.
+        const bool keys_pending = i == 0 && (m_key_off_register != 0 || m_key_on_register != 0);
+        const uint32_t num_frames = std::min(frames_in_this_batch - i, VoiceMix::MAX_FRAMES);
+        mixed = can_mix && !keys_pending && num_frames >= VoiceMix::MIN_FRAMES && MixVoices(num_frames, mix);
+        mix_end = i + (keys_pending ? 1 : num_frames);
+      }
+
 #ifndef NDEBUG
       const bool irq_possible = IsRAMIRQTriggerable();
 #endif
@@ -1805,28 +1969,48 @@ void SPU::Execute(TickCount ticks)
       uint32_t pitch_modulation_enable = m_pitch_modulation_enable_register & ~1u;
       uint32_t reverb_on_register = m_reverb_on_register;
       const bool irq9_enabled = m_SPUCNT.irq9_enable;
-      int32_t previous_voice_last_volume = 0;
-      uint32_t voice_index = 0;
+      int32_t voice_1_volume, voice_3_volume;
 
-      for (Voice& voice : m_voices)
+      if (mixed)
       {
-        const auto [left, right] =
-          SampleVoice(voice, voice_index, (noise_mode & 1u) != 0, (pitch_modulation_enable & 1u) != 0, irq9_enabled,
-                      previous_voice_last_volume);
-        left_sum += left;
-        right_sum += right;
-
-        if (reverb_on_register & 1u)
+        const uint32_t frame = i - mix_start;
+        left_sum = mix.left[frame];
+        right_sum = mix.right[frame];
+        reverb_in_left = mix.reverb_left[frame];
+        reverb_in_right = mix.reverb_right[frame];
+        voice_1_volume = mix.volumes[1][frame];
+        voice_3_volume = mix.volumes[3][frame];
+      }
+      else
+      {
+        const int16_t noise_level = GetVoiceNoiseLevel();
+        int32_t previous_voice_last_volume = 0;
+        uint32_t voice_index = 0;
+        for (Voice& voice : m_voices)
         {
-          reverb_in_left += left;
-          reverb_in_right += right;
+          const auto [left, right] =
+            SampleVoice(voice, voice_index, (noise_mode & 1u) != 0, (pitch_modulation_enable & 1u) != 0, irq9_enabled,
+                        previous_voice_last_volume, noise_level);
+          left_sum += left;
+          right_sum += right;
+
+          if (reverb_on_register & 1u)
+          {
+            reverb_in_left += left;
+            reverb_in_right += right;
+          }
+
+          previous_voice_last_volume = voice.last_volume;
+          noise_mode >>= 1;
+          pitch_modulation_enable >>= 1;
+          reverb_on_register >>= 1;
+          voice_index++;
         }
 
-        previous_voice_last_volume = voice.last_volume;
-        noise_mode >>= 1;
-        pitch_modulation_enable >>= 1;
-        reverb_on_register >>= 1;
-        voice_index++;
+        // Update noise once per frame.
+        UpdateNoise();
+        voice_1_volume = m_voices[1].last_volume;
+        voice_3_volume = m_voices[3].last_volume;
       }
 
       if (!m_SPUCNT.mute_n)
@@ -1834,9 +2018,6 @@ void SPU::Execute(TickCount ticks)
         left_sum = 0;
         right_sum = 0;
       }
-
-      // Update noise once per frame.
-      UpdateNoise();
 
       // Mix in CD audio.
       const auto [cd_audio_left, cd_audio_right] = g_cdrom.GetAudioFrame();
@@ -1871,8 +2052,8 @@ void SPU::Execute(TickCount ticks)
       m_main_volume_right.Tick(m_main_volume_right_reg);
 
       // Write to capture buffers.
-      WriteToCaptureBuffers(cd_audio_left, cd_audio_right, static_cast<int16_t>(Clamp16(m_voices[1].last_volume)),
-                            static_cast<int16_t>(Clamp16(m_voices[3].last_volume)));
+      WriteToCaptureBuffers(cd_audio_left, cd_audio_right, static_cast<int16_t>(Clamp16(voice_1_volume)),
+                            static_cast<int16_t>(Clamp16(voice_3_volume)));
 #ifndef NDEBUG
       if (frames_before_irq > 0)
         frames_before_irq--;

@@ -3342,7 +3342,7 @@ Value CodeGenerator::DoGTERegisterRead(uint32_t index)
     case 28: // IRGB
     case 29: // ORGB
     {
-      EmitFunctionCall(&value, &GTE::ReadRegister, Value::FromConstantU32(index));
+      EmitReadGTEColor(value.host_reg);
     }
     break;
 
@@ -3615,8 +3615,7 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
     InstructionPrologue(cbi, 1);
     EmitCOP2EnabledCheck(cbi);
 
-    Value instruction_bits = Value::FromConstantU32(cbi.instruction.bits & GTE::Instruction::REQUIRED_BITS_MASK);
-    EmitFunctionCall(nullptr, func, instruction_bits);
+    EmitGTECommand(GTE::Instruction{cbi.instruction.bits & GTE::Instruction::REQUIRED_BITS_MASK}, func);
     AddGTETicks(func_ticks);
 
     InstructionEpilogue(cbi);

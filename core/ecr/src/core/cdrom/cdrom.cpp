@@ -1,4 +1,5 @@
 #include "core/cdrom/cdrom.h"
+#include "core/cdrom/xa_math.h"
 #include "common/cd_image/cd_image.h"
 #include "common/io/state_wrapper.h"
 #include "core/spu/spu.h"
@@ -267,6 +268,12 @@ bool CDROM::DoState(StateWrapper& sw)
   sw.Do(&m_cd_audio_volume_matrix);
   sw.Do(&m_next_cd_audio_volume_matrix);
   sw.Do(&m_xa_last_samples);
+  if (sw.IsReading())
+  {
+    // Older versions kept them without the limit.
+    for (int32_t& sample : m_xa_last_samples)
+      sample = std::clamp<int32_t>(sample, -0x8000, 0x7FFF);
+  }
   sw.Do(&m_xa_resample_ring_buffer);
   sw.Do(&m_xa_resample_p);
   sw.Do(&m_xa_resample_sixstep);
@@ -2133,15 +2140,13 @@ void CDROM::ProcessDataSector(const uint8_t* raw_sector, const CDImage::SubChann
 {
   const uint32_t sb_num = (m_current_write_sector_buffer + 1) % NUM_SECTOR_BUFFERS;
 
-  if (m_mode.xa_enable && m_last_sector_header.sector_mode == 2)
+  // Audio+realtime sectors go to the decoder. The CPU gets them only with both that and the filter switched off.
+  if ((m_mode.xa_enable || m_mode.xa_filter) && m_last_sector_header.sector_mode == 2 &&
+      m_last_sector_subheader.submode.realtime && m_last_sector_subheader.submode.audio)
   {
-    if (m_last_sector_subheader.submode.realtime && m_last_sector_subheader.submode.audio)
-    {
+    if (m_mode.xa_enable)
       ProcessXAADPCMSector(raw_sector, subq);
-
-      // Audio+realtime sectors aren't delivered to the CPU.
-      return;
-    }
+    return;
   }
 
   // TODO: How does XA relate to this buffering?
@@ -2172,7 +2177,7 @@ void CDROM::ProcessDataSector(const uint8_t* raw_sector, const CDImage::SubChann
   SetAsyncInterrupt(Interrupt::DataReady);
 }
 
-static std::array<std::array<int16_t, 29>, 7> s_zigzag_table = {
+static constexpr std::array<std::array<int16_t, XAMath::NUM_TAPS>, XAMath::NUM_PHASES> s_zigzag_table = {
   {{0,      0x0,     0x0,     0x0,    0x0,     -0x0002, 0x000A,  -0x0022, 0x0041, -0x0054,
     0x0034, 0x0009,  -0x010A, 0x0400, -0x0A78, 0x234C,  0x6794,  -0x1780, 0x0BCD, -0x0623,
     0x0350, -0x016D, 0x006B,  0x000A, -0x0010, 0x0011,  -0x0008, 0x0003,  -0x0001},
@@ -2195,14 +2200,7 @@ static std::array<std::array<int16_t, 29>, 7> s_zigzag_table = {
     0x3C07,  0x53E0,  -0x16FA, 0x0AFA, -0x0548, 0x027B,  -0x00EB, 0x001A,  0x002B, -0x0023,
     0x0010,  -0x0008, 0x0002,  0x0,    0x0,     0x0,     0x0,     0x0,     0x0}}};
 
-static int16_t ZigZagInterpolate(const int16_t* ringbuf, const int16_t* table, uint8_t p)
-{
-  int32_t sum = 0;
-  for (uint8_t i = 0; i < 29; i++)
-    sum += (int32_t(ringbuf[(p - i) & 0x1F]) * int32_t(table[i])) / 0x8000;
-
-  return static_cast<int16_t>(std::clamp<int32_t>(sum, -0x8000, 0x7FFF));
-}
+static constexpr XAMath::Phases s_zigzag_phases = XAMath::OrderPhases(s_zigzag_table);
 
 template<bool STEREO, bool SAMPLE_RATE>
 void CDROM::ResampleXAADPCM(const int16_t* frames_in, uint32_t num_frames_in)
@@ -2212,8 +2210,8 @@ void CDROM::ResampleXAADPCM(const int16_t* frames_in, uint32_t num_frames_in)
   if (m_audio_fifo.GetSize() > AUDIO_FIFO_LOW_WATERMARK)
     return;
 
-  int16_t* left_ringbuf = m_xa_resample_ring_buffer[0].data();
-  int16_t* right_ringbuf = m_xa_resample_ring_buffer[1].data();
+  XAMath::Ring left_ring(m_xa_resample_ring_buffer[0].data());
+  XAMath::Ring right_ring(m_xa_resample_ring_buffer[1].data());
   uint8_t p = m_xa_resample_p;
   uint8_t sixstep = m_xa_resample_sixstep;
   for (uint32_t in_sample_index = 0; in_sample_index < num_frames_in; in_sample_index++)
@@ -2228,25 +2226,27 @@ void CDROM::ResampleXAADPCM(const int16_t* frames_in, uint32_t num_frames_in)
 
     for (uint32_t sample_dup = 0; sample_dup < (SAMPLE_RATE ? 2 : 1); sample_dup++)
     {
-      left_ringbuf[p] = left;
+      left_ring.Set(p, left);
       if constexpr (STEREO)
-        right_ringbuf[p] = right;
+        right_ring.Set(p, right);
       p = (p + 1) % 32;
       sixstep--;
 
       if (sixstep == 0)
       {
         sixstep = 6;
-        for (uint32_t j = 0; j < 7; j++)
+        for (const XAMath::PhaseWeights& weights : s_zigzag_phases)
         {
-          const int16_t left_interp = ZigZagInterpolate(left_ringbuf, s_zigzag_table[j].data(), p);
-          const int16_t right_interp = STEREO ? ZigZagInterpolate(right_ringbuf, s_zigzag_table[j].data(), p) : left_interp;
+          const int16_t left_interp = XAMath::Interpolate(left_ring.From(p), weights);
+          const int16_t right_interp = STEREO ? XAMath::Interpolate(right_ring.From(p), weights) : left_interp;
           AddCDAudioFrame(left_interp, right_interp);
         }
       }
     }
   }
 
+  left_ring.Store(m_xa_resample_ring_buffer[0].data());
+  right_ring.Store(m_xa_resample_ring_buffer[1].data());
   m_xa_resample_p = p;
   m_xa_resample_sixstep = sixstep;
 }
@@ -2333,17 +2333,17 @@ static int16_t GetPeakVolume(const uint8_t* raw_sector, uint8_t channel)
   static constexpr uint32_t NUM_SAMPLES = CDImage::RAW_SECTOR_SIZE / sizeof(int16_t);
 
   const uint8_t* current_ptr = raw_sector + (channel * sizeof(int16_t));
-  int16_t peak = 0;
+  int32_t peak = 0;
 
   for (uint32_t i = 0; i < NUM_SAMPLES; i += 2)
   {
     int16_t sample;
     std::memcpy(&sample, current_ptr, sizeof(sample));
-    peak = std::max(peak, sample);
+    peak = std::max(peak, std::abs(static_cast<int32_t>(sample)));
     current_ptr += sizeof(int16_t) * 2;
   }
 
-  return peak;
+  return static_cast<int16_t>(std::min<int32_t>(peak, 0x7FFF));
 }
 
 void CDROM::ProcessCDDASector(const uint8_t* raw_sector, const CDImage::SubChannelQ& subq)
@@ -2377,7 +2377,7 @@ void CDROM::ProcessCDDASector(const uint8_t* raw_sector, const CDImage::SubChann
       }
 
       const uint8_t channel = subq.absolute_second_bcd & 1u;
-      const int16_t peak_volume = std::min<int16_t>(GetPeakVolume(raw_sector, channel), 32767);
+      const int16_t peak_volume = GetPeakVolume(raw_sector, channel);
       const uint16_t peak_value = (static_cast<uint16_t>(channel) << 15) | peak_volume;
 
       m_async_response_fifo.Push(static_cast<uint8_t>(peak_value));      // peak low

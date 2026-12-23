@@ -3,15 +3,18 @@
 #include "common/util/bitutils.h"
 #include "core/cpu/cpu_core.h"
 #include "core/cpu/cpu_core_private.h"
+#include "core/cpu/gte_math.h"
 #include "core/cpu/pgxp.h"
 #include "core/system/host_display.h"
 #include "core/system/host_interface.h"
 #include "core/system/settings.h"
 #include "core/system/timing_event.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <numeric>
+#include <utility>
 namespace GTE {
 
 static constexpr int64_t MAC0_MIN_VALUE = -(INT64_C(1) << 31);
@@ -175,24 +178,6 @@ ALWAYS_INLINE static void TruncateAndSetMACAndIR(int64_t value, uint8_t shift, b
 
   // set IR
   TruncateAndSetIR<index>(value32, lm);
-}
-
-template<uint32_t index>
-ALWAYS_INLINE static uint32_t TruncateRGB(int32_t value)
-{
-  if (value < 0 || value > 0xFF)
-  {
-    if constexpr (index == 0)
-      REGS.FLAG.color_r_saturated = true;
-    else if constexpr (index == 1)
-      REGS.FLAG.color_g_saturated = true;
-    else
-      REGS.FLAG.color_b_saturated = true;
-
-    return (value < 0) ? 0 : 0xFF;
-  }
-
-  return static_cast<uint32_t>(value);
 }
 
 void Initialize()
@@ -444,13 +429,7 @@ ALWAYS_INLINE static void PushSZ(int32_t value)
 
 static void PushRGBFromMAC()
 {
-  // Note: SHR 4 used instead of /16 as the results are different.
-  const uint32_t r = TruncateRGB<0>(static_cast<uint32_t>(REGS.MAC1 >> 4));
-  const uint32_t g = TruncateRGB<1>(static_cast<uint32_t>(REGS.MAC2 >> 4));
-  const uint32_t b = TruncateRGB<2>(static_cast<uint32_t>(REGS.MAC3 >> 4));
-  const uint32_t c = static_cast<uint32_t>(REGS.RGBC[3]);
-
-  const uint32_t color = r | (g << 8) | (b << 16) | (c << 24);
+  const uint32_t color = Math::ColorFromMAC(REGS);
   if (g_settings.gpu_pgxp_enable)
     PGXP::GTE_PushDataFIFO(20, 3, color);
   REGS.dr32[20] = REGS.dr32[21];                        // RGB0 <- RGB1
@@ -458,75 +437,18 @@ static void PushRGBFromMAC()
   REGS.dr32[22] = color;                               // RGB2 <- Value
 }
 
-ALWAYS_INLINE static uint32_t UNRDivide(uint32_t lhs, uint32_t rhs)
+static void MulMatVec(const int16_t M[3][3], const int32_t* T, int16x4_t V, uint8_t shift, bool lm)
 {
-  if (rhs * 2 <= lhs)
-  {
-    REGS.FLAG.divide_overflow = true;
-    return 0x1FFFF;
-  }
+  if (shift == 12 && Math::Transform(REGS, M, T, V, lm))
+    return;
 
-  const uint32_t shift = (rhs == 0) ? 16 : CountLeadingZeros(static_cast<uint16_t>(rhs));
-  lhs <<= shift;
-  rhs <<= shift;
-
-  // constexpr eliminates the C++11 thread-safe-static-init guard.
-  // UNRDivide is called from RTPS / RTPT / DPCS / DPCT / DCPL / GPF /
-  // GPL / SQR - effectively the entire 3D transform path - so this
-  // is one of the hotter functions in the GTE.
-  static constexpr uint8_t unr_table[257] = {
-    0xFF, 0xFD, 0xFB, 0xF9, 0xF7, 0xF5, 0xF3, 0xF1, 0xEF, 0xEE, 0xEC, 0xEA, 0xE8, 0xE6, 0xE4, 0xE3, //
-    0xE1, 0xDF, 0xDD, 0xDC, 0xDA, 0xD8, 0xD6, 0xD5, 0xD3, 0xD1, 0xD0, 0xCE, 0xCD, 0xCB, 0xC9, 0xC8, //  00h..3Fh
-    0xC6, 0xC5, 0xC3, 0xC1, 0xC0, 0xBE, 0xBD, 0xBB, 0xBA, 0xB8, 0xB7, 0xB5, 0xB4, 0xB2, 0xB1, 0xB0, //
-    0xAE, 0xAD, 0xAB, 0xAA, 0xA9, 0xA7, 0xA6, 0xA4, 0xA3, 0xA2, 0xA0, 0x9F, 0x9E, 0x9C, 0x9B, 0x9A, //
-    0x99, 0x97, 0x96, 0x95, 0x94, 0x92, 0x91, 0x90, 0x8F, 0x8D, 0x8C, 0x8B, 0x8A, 0x89, 0x87, 0x86, //
-    0x85, 0x84, 0x83, 0x82, 0x81, 0x7F, 0x7E, 0x7D, 0x7C, 0x7B, 0x7A, 0x79, 0x78, 0x77, 0x75, 0x74, //  40h..7Fh
-    0x73, 0x72, 0x71, 0x70, 0x6F, 0x6E, 0x6D, 0x6C, 0x6B, 0x6A, 0x69, 0x68, 0x67, 0x66, 0x65, 0x64, //
-    0x63, 0x62, 0x61, 0x60, 0x5F, 0x5E, 0x5D, 0x5D, 0x5C, 0x5B, 0x5A, 0x59, 0x58, 0x57, 0x56, 0x55, //
-    0x54, 0x53, 0x53, 0x52, 0x51, 0x50, 0x4F, 0x4E, 0x4D, 0x4D, 0x4C, 0x4B, 0x4A, 0x49, 0x48, 0x48, //
-    0x47, 0x46, 0x45, 0x44, 0x43, 0x43, 0x42, 0x41, 0x40, 0x3F, 0x3F, 0x3E, 0x3D, 0x3C, 0x3C, 0x3B, //  80h..BFh
-    0x3A, 0x39, 0x39, 0x38, 0x37, 0x36, 0x36, 0x35, 0x34, 0x33, 0x33, 0x32, 0x31, 0x31, 0x30, 0x2F, //
-    0x2E, 0x2E, 0x2D, 0x2C, 0x2C, 0x2B, 0x2A, 0x2A, 0x29, 0x28, 0x28, 0x27, 0x26, 0x26, 0x25, 0x24, //
-    0x24, 0x23, 0x22, 0x22, 0x21, 0x20, 0x20, 0x1F, 0x1E, 0x1E, 0x1D, 0x1D, 0x1C, 0x1B, 0x1B, 0x1A, //
-    0x19, 0x19, 0x18, 0x18, 0x17, 0x16, 0x16, 0x15, 0x15, 0x14, 0x14, 0x13, 0x12, 0x12, 0x11, 0x11, //  C0h..FFh
-    0x10, 0x0F, 0x0F, 0x0E, 0x0E, 0x0D, 0x0D, 0x0C, 0x0C, 0x0B, 0x0A, 0x0A, 0x09, 0x09, 0x08, 0x08, //
-    0x07, 0x07, 0x06, 0x06, 0x05, 0x05, 0x04, 0x04, 0x03, 0x03, 0x02, 0x02, 0x01, 0x01, 0x00, 0x00, //
-    0x00 // <-- one extra table entry (for "(d-7FC0h)/80h"=100h)
-  };
-
-  const uint32_t divisor = rhs | 0x8000;
-  const int32_t x       = static_cast<int32_t>(0x101 + static_cast<uint32_t>(unr_table[((divisor & 0x7FFF) + 0x40) >> 7]));
-  const int32_t d       = ((static_cast<int32_t>(divisor) * -x) + 0x80) >> 8;
-  const uint32_t recip   = static_cast<uint32_t>(((x * (0x20000 + d)) + 0x80) >> 8);
-
-  const uint32_t result  = static_cast<uint32_t>((static_cast<uint64_t>(lhs) * static_cast<uint64_t>(recip) + uint64_t(0x8000)) >> 16);
-
-  // The min(1FFFFh) limit is needed for cases like FE3Fh/7F20h, F015h/780Bh, etc. (these do produce UNR result 20000h,
-  // and are saturated to 1FFFFh, but without setting overflow FLAG bits).
-  return std::min<uint32_t>(0x1FFFF, result);
-}
-
-static void MulMatVec(const int16_t M[3][3], const int16_t Vx, const int16_t Vy, const int16_t Vz, uint8_t shift, bool lm)
-{
-#define dot3(i)                                                                                                        \
-  TruncateAndSetMACAndIR<i + 1>(SignExtendMACResult<i + 1>((int64_t(M[i][0]) * int64_t(Vx)) + (int64_t(M[i][1]) * int64_t(Vy))) +      \
-                                  (int64_t(M[i][2]) * int64_t(Vz)),                                                            \
-                                shift, lm)
-
-  dot3(0);
-  dot3(1);
-  dot3(2);
-
-#undef dot3
-}
-
-static void MulMatVec(const int16_t M[3][3], const int32_t T[3], const int16_t Vx, const int16_t Vy, const int16_t Vz, uint8_t shift, bool lm)
-{
+  const int16_t Vx = vget_lane_s16(V, 0), Vy = vget_lane_s16(V, 1), Vz = vget_lane_s16(V, 2);
 #define dot3(i)                                                                                                        \
   TruncateAndSetMACAndIR<i + 1>(                                                                                       \
-    SignExtendMACResult<i + 1>(SignExtendMACResult<i + 1>((int64_t(T[i]) << 12) + (int64_t(M[i][0]) * int64_t(Vx))) +              \
-                               (int64_t(M[i][1]) * int64_t(Vy))) +                                                             \
-      (int64_t(M[i][2]) * int64_t(Vz)),                                                                                        \
+    SignExtendMACResult<i + 1>(                                                                                        \
+      SignExtendMACResult<i + 1>((T ? (int64_t(T[i]) << 12) : 0) + (int64_t(M[i][0]) * int64_t(Vx))) +                 \
+      (int64_t(M[i][1]) * int64_t(Vy))) +                                                                              \
+      (int64_t(M[i][2]) * int64_t(Vz)),                                                                                \
     shift, lm)
 
   dot3(0);
@@ -536,9 +458,9 @@ static void MulMatVec(const int16_t M[3][3], const int32_t T[3], const int16_t V
 #undef dot3
 }
 
-static void MulMatVecBuggy(const int16_t M[3][3], const int32_t T[3], const int16_t Vx, const int16_t Vy, const int16_t Vz, uint8_t shift,
-                           bool lm)
+static void MulMatVecBuggy(const int16_t M[3][3], const int32_t T[3], int16x4_t V, uint8_t shift, bool lm)
 {
+  const int16_t Vx = vget_lane_s16(V, 0), Vy = vget_lane_s16(V, 1), Vz = vget_lane_s16(V, 2);
 #define dot3(i)                                                                                                        \
   do                                                                                                                   \
   {                                                                                                                    \
@@ -562,7 +484,7 @@ static void Execute_MVMVA(Instruction inst)
   REGS.FLAG.Clear();
 
   const int16_t (*M_ptr)[3];
-  int16_t buggy_M[3][3];
+  int16_t buggy_M[4][3]; // one row more, as three columns are loaded at once
   switch (inst.mvmva_multiply_matrix)
   {
     case 0:
@@ -591,45 +513,21 @@ static void Execute_MVMVA(Instruction inst)
     break;
   }
 
-  int16_t Vx, Vy, Vz;
-  switch (inst.mvmva_multiply_vector)
-  {
-    case 0:
-      Vx = REGS.V0[0];
-      Vy = REGS.V0[1];
-      Vz = REGS.V0[2];
-      break;
-    case 1:
-      Vx = REGS.V1[0];
-      Vy = REGS.V1[1];
-      Vz = REGS.V1[2];
-      break;
-    case 2:
-      Vx = REGS.V2[0];
-      Vy = REGS.V2[1];
-      Vz = REGS.V2[2];
-      break;
-    default:
-      Vx = REGS.IR1;
-      Vy = REGS.IR2;
-      Vz = REGS.IR3;
-      break;
-  }
-
-  static const int32_t zero_T[3] = {};
+  const int16x4_t V =
+    (inst.mvmva_multiply_vector == 3) ? Math::LoadIR(REGS) : Math::LoadVector(REGS, inst.mvmva_multiply_vector);
   switch (inst.mvmva_translation_vector)
   {
     case 0:
-      MulMatVec(M_ptr, REGS.TR, Vx, Vy, Vz, inst.GetShift(), inst.lm);
+      MulMatVec(M_ptr, REGS.TR, V, inst.GetShift(), inst.lm);
       break;
     case 1:
-      MulMatVec(M_ptr, REGS.BK, Vx, Vy, Vz, inst.GetShift(), inst.lm);
+      MulMatVec(M_ptr, REGS.BK, V, inst.GetShift(), inst.lm);
       break;
     case 2:
-      MulMatVecBuggy(M_ptr, REGS.FC, Vx, Vy, Vz, inst.GetShift(), inst.lm);
+      MulMatVecBuggy(M_ptr, REGS.FC, V, inst.GetShift(), inst.lm);
       break;
     default:
-      MulMatVec(M_ptr, zero_T, Vx, Vy, Vz, inst.GetShift(), inst.lm);
+      MulMatVec(M_ptr, nullptr, V, inst.GetShift(), inst.lm);
       break;
   }
 
@@ -680,6 +578,32 @@ static void Execute_OP(Instruction inst)
   REGS.FLAG.UpdateError();
 }
 
+/// Makes the picture narrower for a wider screen.
+ALWAYS_INLINE static int64_t ScaleProjectedX(int64_t x)
+{
+  if (s_default_aspect_ratio)
+    return x;
+
+  switch (s_aspect_ratio)
+  {
+    case DisplayAspectRatio::R16_9:
+      return (x * 3) / 4;
+
+    case DisplayAspectRatio::R19_9:
+      return (x * 12) / 19;
+
+    case DisplayAspectRatio::R20_9:
+      return (x * 3) / 5;
+
+    case DisplayAspectRatio::Custom:
+    case DisplayAspectRatio::MatchWindow:
+      return (x * int64_t(s_custom_aspect_ratio_numerator)) / int64_t(s_custom_aspect_ratio_denominator);
+
+    default:
+      return x;
+  }
+}
+
 template<bool pgxp_enable>
 static void RTPS(const int16_t V[3], uint8_t shift, bool lm, bool last)
 {
@@ -714,43 +638,10 @@ static void RTPS(const int16_t V[3], uint8_t shift, bool lm, bool last)
 
   // MAC0=(((H*20000h/SZ3)+1)/2)*IR1+OFX, SX2=MAC0/10000h ;ScrX FIFO -400h..+3FFh
   // MAC0=(((H*20000h/SZ3)+1)/2)*IR2+OFY, SY2=MAC0/10000h ;ScrY FIFO -400h..+3FFh
-  const int64_t result = static_cast<int64_t>(UNRDivide(REGS.H, REGS.SZ3));
+  const int64_t result = static_cast<int64_t>(Math::Divide(REGS.H, REGS.SZ3, REGS.FLAG.bits));
   const int64_t base_sx = result * int64_t(REGS.IR1);
 
-  int64_t Sx;
-  if (s_default_aspect_ratio)
-  {
-    Sx = base_sx + int64_t(REGS.OFX);
-  }
-  else
-  {
-    switch (s_aspect_ratio)
-    {
-      case DisplayAspectRatio::R16_9:
-        Sx = ((base_sx * int64_t(3)) / int64_t(4)) + int64_t(REGS.OFX);
-        break;
-
-      case DisplayAspectRatio::R19_9:
-        Sx = ((base_sx * int64_t(12)) / int64_t(19)) + int64_t(REGS.OFX);
-        break;
-
-      case DisplayAspectRatio::R20_9:
-        Sx = ((base_sx * int64_t(3)) / int64_t(5)) + int64_t(REGS.OFX);
-        break;
-
-      case DisplayAspectRatio::Custom:
-      case DisplayAspectRatio::MatchWindow:
-        Sx = ((base_sx * int64_t(s_custom_aspect_ratio_numerator)) /
-              int64_t(s_custom_aspect_ratio_denominator)) +
-             int64_t(REGS.OFX);
-        break;
-
-      default:
-        Sx = base_sx + int64_t(REGS.OFX);
-        break;
-    }
-  }
-
+  const int64_t Sx = ScaleProjectedX(base_sx) + int64_t(REGS.OFX);
   const int64_t Sy = result * int64_t(REGS.IR2) + int64_t(REGS.OFY);
   CheckMACOverflow<0>(Sx);
   CheckMACOverflow<0>(Sy);
@@ -830,6 +721,7 @@ static void RTPS(const int16_t V[3], uint8_t shift, bool lm, bool last)
 template<bool pgxp_enable>
 static void Execute_RTPS(Instruction inst)
 {
+  // For one vertex the plain code is as fast.
   REGS.FLAG.Clear();
   RTPS<pgxp_enable>(REGS.V0, inst.GetShift(), inst.lm, true);
   REGS.FLAG.UpdateError();
@@ -838,6 +730,12 @@ static void Execute_RTPS(Instruction inst)
 template<bool pgxp_enable>
 static void Execute_RTPT(Instruction inst)
 {
+  if constexpr (!pgxp_enable)
+  {
+    if (inst.sf && !inst.lm && Math::ProjectTriangle(REGS, ScaleProjectedX))
+      return;
+  }
+
   REGS.FLAG.Clear();
 
   const uint8_t shift = inst.GetShift();
@@ -853,14 +751,9 @@ static void Execute_RTPT(Instruction inst)
 static void Execute_NCLIP(Instruction inst)
 {
   // MAC0 =   SX0*SY1 + SX1*SY2 + SX2*SY0 - SX0*SY2 - SX1*SY0 - SX2*SY1
-  REGS.FLAG.Clear();
-
-  TruncateAndSetMAC<0>(int64_t(REGS.SXY0[0]) * int64_t(REGS.SXY1[1]) + int64_t(REGS.SXY1[0]) * int64_t(REGS.SXY2[1]) +
-                         int64_t(REGS.SXY2[0]) * int64_t(REGS.SXY0[1]) - int64_t(REGS.SXY0[0]) * int64_t(REGS.SXY2[1]) -
-                         int64_t(REGS.SXY1[0]) * int64_t(REGS.SXY0[1]) - int64_t(REGS.SXY2[0]) * int64_t(REGS.SXY1[1]),
-                       0);
-
-  REGS.FLAG.UpdateError();
+  Math::ClipNormal(REGS);
+  if (g_settings.gpu_pgxp_enable)
+    PGXP::GTE_SetDataRegister(24, REGS.dr32[24]);
 }
 
 static void Execute_NCLIP_PGXP(Instruction inst)
@@ -912,8 +805,18 @@ static void Execute_AVSZ4(Instruction inst)
   REGS.FLAG.UpdateError();
 }
 
-static ALWAYS_INLINE void InterpolateColor(int64_t in_MAC1, int64_t in_MAC2, int64_t in_MAC3, uint8_t shift, bool lm)
+/// The commands for colours have a quick way for these, as long as nobody wants the precise values of PGXP.
+ALWAYS_INLINE static bool IsUsual(Instruction inst)
 {
+  return inst.sf && !g_settings.gpu_pgxp_enable;
+}
+
+static ALWAYS_INLINE void InterpolateColor(int32x4_t in_MAC, uint8_t shift, bool lm)
+{
+  const int64_t in_MAC1 = vgetq_lane_s32(in_MAC, 0);
+  const int64_t in_MAC2 = vgetq_lane_s32(in_MAC, 1);
+  const int64_t in_MAC3 = vgetq_lane_s32(in_MAC, 2);
+
   // [MAC1,MAC2,MAC3] = MAC+(FC-MAC)*IR0
   //   [IR1,IR2,IR3] = (([RFC,GFC,BFC] SHL 12) - [MAC1,MAC2,MAC3]) SAR (sf*12)
   TruncateAndSetMACAndIR<1>((int64_t(REGS.FC[0]) << 12) - in_MAC1, shift, false);
@@ -927,13 +830,13 @@ static ALWAYS_INLINE void InterpolateColor(int64_t in_MAC1, int64_t in_MAC2, int
   TruncateAndSetMACAndIR<3>(int64_t(int32_t(REGS.IR3) * int32_t(REGS.IR0)) + in_MAC3, shift, lm);
 }
 
-static void NCS(const int16_t V[3], uint8_t shift, bool lm)
+static void NCS(uint32_t vector, uint8_t shift, bool lm)
 {
   // [IR1,IR2,IR3] = [MAC1,MAC2,MAC3] = (LLM*V0) SAR (sf*12)
-  MulMatVec(REGS.LLM, V[0], V[1], V[2], shift, lm);
+  MulMatVec(REGS.LLM, nullptr, Math::LoadVector(REGS, vector), shift, lm);
 
   // [IR1,IR2,IR3] = [MAC1,MAC2,MAC3] = (BK*1000h + LCM*IR) SAR (sf*12)
-  MulMatVec(REGS.LCM, REGS.BK, REGS.IR1, REGS.IR2, REGS.IR3, shift, lm);
+  MulMatVec(REGS.LCM, REGS.BK, Math::LoadIR(REGS), shift, lm);
 
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
@@ -941,9 +844,12 @@ static void NCS(const int16_t V[3], uint8_t shift, bool lm)
 
 static void Execute_NCS(Instruction inst)
 {
+  if (IsUsual(inst) && Math::Shade<Math::Shading::Light, 1>(REGS, inst.lm))
+    return;
+
   REGS.FLAG.Clear();
 
-  NCS(REGS.V0, inst.GetShift(), inst.lm);
+  NCS(0, inst.GetShift(), inst.lm);
 
   SyncPGXPArithmeticRegisters();
   REGS.FLAG.UpdateError();
@@ -951,32 +857,33 @@ static void Execute_NCS(Instruction inst)
 
 static void Execute_NCT(Instruction inst)
 {
+  if (IsUsual(inst) && Math::Shade<Math::Shading::Light, 3>(REGS, inst.lm))
+    return;
+
   REGS.FLAG.Clear();
 
   const uint8_t shift = inst.GetShift();
   const bool lm = inst.lm;
 
-  NCS(REGS.V0, shift, lm);
-  NCS(REGS.V1, shift, lm);
-  NCS(REGS.V2, shift, lm);
+  NCS(0, shift, lm);
+  NCS(1, shift, lm);
+  NCS(2, shift, lm);
 
   SyncPGXPArithmeticRegisters();
   REGS.FLAG.UpdateError();
 }
 
-static void NCCS(const int16_t V[3], uint8_t shift, bool lm)
+static void NCCS(uint32_t vector, uint8_t shift, bool lm)
 {
   // [IR1,IR2,IR3] = [MAC1,MAC2,MAC3] = (LLM*V0) SAR (sf*12)
-  MulMatVec(REGS.LLM, V[0], V[1], V[2], shift, lm);
+  MulMatVec(REGS.LLM, nullptr, Math::LoadVector(REGS, vector), shift, lm);
 
   // [IR1,IR2,IR3] = [MAC1,MAC2,MAC3] = (BK*1000h + LCM*IR) SAR (sf*12)
-  MulMatVec(REGS.LCM, REGS.BK, REGS.IR1, REGS.IR2, REGS.IR3, shift, lm);
+  MulMatVec(REGS.LCM, REGS.BK, Math::LoadIR(REGS), shift, lm);
 
   // [MAC1,MAC2,MAC3] = [R*IR1,G*IR2,B*IR3] SHL 4          ;<--- for NCDx/NCCx
   // [MAC1,MAC2,MAC3] = [MAC1,MAC2,MAC3] SAR (sf*12)       ;<--- for NCDx/NCCx
-  TruncateAndSetMACAndIR<1>(int64_t(int32_t(static_cast<uint32_t>(REGS.RGBC[0])) * int32_t(REGS.IR1)) << 4, shift, lm);
-  TruncateAndSetMACAndIR<2>(int64_t(int32_t(static_cast<uint32_t>(REGS.RGBC[1])) * int32_t(REGS.IR2)) << 4, shift, lm);
-  TruncateAndSetMACAndIR<3>(int64_t(int32_t(static_cast<uint32_t>(REGS.RGBC[2])) * int32_t(REGS.IR3)) << 4, shift, lm);
+  Math::SetMACAndIR(REGS, vshlq_s32(Math::MultiplyColor(REGS), vdupq_n_s32(-shift)), lm);
 
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
@@ -984,9 +891,12 @@ static void NCCS(const int16_t V[3], uint8_t shift, bool lm)
 
 static void Execute_NCCS(Instruction inst)
 {
+  if (IsUsual(inst) && Math::Shade<Math::Shading::Color, 1>(REGS, inst.lm))
+    return;
+
   REGS.FLAG.Clear();
 
-  NCCS(REGS.V0, inst.GetShift(), inst.lm);
+  NCCS(0, inst.GetShift(), inst.lm);
 
   SyncPGXPArithmeticRegisters();
   REGS.FLAG.UpdateError();
@@ -994,35 +904,36 @@ static void Execute_NCCS(Instruction inst)
 
 static void Execute_NCCT(Instruction inst)
 {
+  if (IsUsual(inst) && Math::Shade<Math::Shading::Color, 3>(REGS, inst.lm))
+    return;
+
   REGS.FLAG.Clear();
 
   const uint8_t shift = inst.GetShift();
   const bool lm = inst.lm;
 
-  NCCS(REGS.V0, shift, lm);
-  NCCS(REGS.V1, shift, lm);
-  NCCS(REGS.V2, shift, lm);
+  NCCS(0, shift, lm);
+  NCCS(1, shift, lm);
+  NCCS(2, shift, lm);
 
   SyncPGXPArithmeticRegisters();
   REGS.FLAG.UpdateError();
 }
 
-static void NCDS(const int16_t V[3], uint8_t shift, bool lm)
+static void NCDS(uint32_t vector, uint8_t shift, bool lm)
 {
   // [IR1,IR2,IR3] = [MAC1,MAC2,MAC3] = (LLM*V0) SAR (sf*12)
-  MulMatVec(REGS.LLM, V[0], V[1], V[2], shift, lm);
+  MulMatVec(REGS.LLM, nullptr, Math::LoadVector(REGS, vector), shift, lm);
 
   // [IR1,IR2,IR3] = [MAC1,MAC2,MAC3] = (BK*1000h + LCM*IR) SAR (sf*12)
-  MulMatVec(REGS.LCM, REGS.BK, REGS.IR1, REGS.IR2, REGS.IR3, shift, lm);
+  MulMatVec(REGS.LCM, REGS.BK, Math::LoadIR(REGS), shift, lm);
 
   // No need to assign these to MAC[1-3], as it'll never overflow.
   // [MAC1,MAC2,MAC3] = [R*IR1,G*IR2,B*IR3] SHL 4          ;<--- for NCDx/NCCx
-  const int32_t in_MAC1 = (int32_t(static_cast<uint32_t>(REGS.RGBC[0])) * int32_t(REGS.IR1)) << 4;
-  const int32_t in_MAC2 = (int32_t(static_cast<uint32_t>(REGS.RGBC[1])) * int32_t(REGS.IR2)) << 4;
-  const int32_t in_MAC3 = (int32_t(static_cast<uint32_t>(REGS.RGBC[2])) * int32_t(REGS.IR3)) << 4;
+  const int32x4_t in_MAC = Math::MultiplyColor(REGS);
 
   // [MAC1,MAC2,MAC3] = MAC+(FC-MAC)*IR0                   ;<--- for NCDx only
-  InterpolateColor(in_MAC1, in_MAC2, in_MAC3, shift, lm);
+  InterpolateColor(in_MAC, shift, lm);
 
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
@@ -1030,9 +941,12 @@ static void NCDS(const int16_t V[3], uint8_t shift, bool lm)
 
 static void Execute_NCDS(Instruction inst)
 {
+  if (IsUsual(inst) && Math::Shade<Math::Shading::Depth, 1>(REGS, inst.lm))
+    return;
+
   REGS.FLAG.Clear();
 
-  NCDS(REGS.V0, inst.GetShift(), inst.lm);
+  NCDS(0, inst.GetShift(), inst.lm);
 
   SyncPGXPArithmeticRegisters();
   REGS.FLAG.UpdateError();
@@ -1040,14 +954,17 @@ static void Execute_NCDS(Instruction inst)
 
 static void Execute_NCDT(Instruction inst)
 {
+  if (IsUsual(inst) && Math::Shade<Math::Shading::Depth, 3>(REGS, inst.lm))
+    return;
+
   REGS.FLAG.Clear();
 
   const uint8_t shift = inst.GetShift();
   const bool lm = inst.lm;
 
-  NCDS(REGS.V0, shift, lm);
-  NCDS(REGS.V1, shift, lm);
-  NCDS(REGS.V2, shift, lm);
+  NCDS(0, shift, lm);
+  NCDS(1, shift, lm);
+  NCDS(2, shift, lm);
 
   SyncPGXPArithmeticRegisters();
   REGS.FLAG.UpdateError();
@@ -1055,19 +972,20 @@ static void Execute_NCDT(Instruction inst)
 
 static void Execute_CC(Instruction inst)
 {
+  if (IsUsual(inst) && Math::Shade<Math::Shading::Color, 0>(REGS, inst.lm))
+    return;
+
   REGS.FLAG.Clear();
 
   const uint8_t shift = inst.GetShift();
   const bool lm = inst.lm;
 
   // [IR1,IR2,IR3] = [MAC1,MAC2,MAC3] = (BK*1000h + LCM*IR) SAR (sf*12)
-  MulMatVec(REGS.LCM, REGS.BK, REGS.IR1, REGS.IR2, REGS.IR3, shift, lm);
+  MulMatVec(REGS.LCM, REGS.BK, Math::LoadIR(REGS), shift, lm);
 
   // [MAC1,MAC2,MAC3] = [R*IR1,G*IR2,B*IR3] SHL 4
   // [MAC1,MAC2,MAC3] = [MAC1,MAC2,MAC3] SAR (sf*12)
-  TruncateAndSetMACAndIR<1>(int64_t(int32_t(static_cast<uint32_t>(REGS.RGBC[0])) * int32_t(REGS.IR1)) << 4, shift, lm);
-  TruncateAndSetMACAndIR<2>(int64_t(int32_t(static_cast<uint32_t>(REGS.RGBC[1])) * int32_t(REGS.IR2)) << 4, shift, lm);
-  TruncateAndSetMACAndIR<3>(int64_t(int32_t(static_cast<uint32_t>(REGS.RGBC[2])) * int32_t(REGS.IR3)) << 4, shift, lm);
+  Math::SetMACAndIR(REGS, vshlq_s32(Math::MultiplyColor(REGS), vdupq_n_s32(-shift)), lm);
 
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
@@ -1078,23 +996,24 @@ static void Execute_CC(Instruction inst)
 
 static void Execute_CDP(Instruction inst)
 {
+  if (IsUsual(inst) && Math::Shade<Math::Shading::Depth, 0>(REGS, inst.lm))
+    return;
+
   REGS.FLAG.Clear();
 
   const uint8_t shift = inst.GetShift();
   const bool lm = inst.lm;
 
   // [IR1,IR2,IR3] = [MAC1,MAC2,MAC3] = (BK*1000h + LCM*IR) SAR (sf*12)
-  MulMatVec(REGS.LCM, REGS.BK, REGS.IR1, REGS.IR2, REGS.IR3, shift, lm);
+  MulMatVec(REGS.LCM, REGS.BK, Math::LoadIR(REGS), shift, lm);
 
   // No need to assign these to MAC[1-3], as it'll never overflow.
   // [MAC1,MAC2,MAC3] = [R*IR1,G*IR2,B*IR3] SHL 4
-  const int32_t in_MAC1 = (int32_t(static_cast<uint32_t>(REGS.RGBC[0])) * int32_t(REGS.IR1)) << 4;
-  const int32_t in_MAC2 = (int32_t(static_cast<uint32_t>(REGS.RGBC[1])) * int32_t(REGS.IR2)) << 4;
-  const int32_t in_MAC3 = (int32_t(static_cast<uint32_t>(REGS.RGBC[2])) * int32_t(REGS.IR3)) << 4;
+  const int32x4_t in_MAC = Math::MultiplyColor(REGS);
 
   // [MAC1,MAC2,MAC3] = MAC+(FC-MAC)*IR0                   ;<--- for CDP only
   // [MAC1, MAC2, MAC3] = [MAC1, MAC2, MAC3] SAR(sf * 12)
-  InterpolateColor(in_MAC1, in_MAC2, in_MAC3, shift, lm);
+  InterpolateColor(in_MAC, shift, lm);
 
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
@@ -1112,7 +1031,7 @@ static void DPCS(const uint8_t color[3], uint8_t shift, bool lm)
   TruncateAndSetMAC<3>((int64_t(static_cast<uint64_t>(color[2])) << 16), 0);
 
   // [MAC1,MAC2,MAC3] = MAC+(FC-MAC)*IR0
-  InterpolateColor(REGS.MAC1, REGS.MAC2, REGS.MAC3, shift, lm);
+  InterpolateColor(Math::Load3(&REGS.MAC1), shift, lm);
 
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
@@ -1120,6 +1039,9 @@ static void DPCS(const uint8_t color[3], uint8_t shift, bool lm)
 
 static void Execute_DPCS(Instruction inst)
 {
+  if (IsUsual(inst) && Math::InterpolateToFarColor(REGS, 1, inst.lm, [] { return Math::ExpandColor(REGS.dr32[6]); }))
+    return;
+
   REGS.FLAG.Clear();
 
   DPCS(REGS.RGBC, inst.GetShift(), inst.lm);
@@ -1130,6 +1052,9 @@ static void Execute_DPCS(Instruction inst)
 
 static void Execute_DPCT(Instruction inst)
 {
+  if (IsUsual(inst) && Math::InterpolateToFarColor(REGS, 3, inst.lm, [] { return Math::ExpandColor(REGS.dr32[20]); }))
+    return;
+
   REGS.FLAG.Clear();
 
   const uint8_t shift = inst.GetShift();
@@ -1144,6 +1069,9 @@ static void Execute_DPCT(Instruction inst)
 
 static void Execute_DCPL(Instruction inst)
 {
+  if (IsUsual(inst) && Math::InterpolateToFarColor(REGS, 1, inst.lm, [] { return Math::MultiplyColor(REGS); }))
+    return;
+
   REGS.FLAG.Clear();
 
   const uint8_t shift = inst.GetShift();
@@ -1151,12 +1079,10 @@ static void Execute_DCPL(Instruction inst)
 
   // No need to assign these to MAC[1-3], as it'll never overflow.
   // [MAC1,MAC2,MAC3] = [R*IR1,G*IR2,B*IR3] SHL 4          ;<--- for DCPL only
-  const int32_t in_MAC1 = (int32_t(static_cast<uint32_t>(REGS.RGBC[0])) * int32_t(REGS.IR1)) << 4;
-  const int32_t in_MAC2 = (int32_t(static_cast<uint32_t>(REGS.RGBC[1])) * int32_t(REGS.IR2)) << 4;
-  const int32_t in_MAC3 = (int32_t(static_cast<uint32_t>(REGS.RGBC[2])) * int32_t(REGS.IR3)) << 4;
+  const int32x4_t in_MAC = Math::MultiplyColor(REGS);
 
   // [MAC1,MAC2,MAC3] = MAC+(FC-MAC)*IR0
-  InterpolateColor(in_MAC1, in_MAC2, in_MAC3, shift, lm);
+  InterpolateColor(in_MAC, shift, lm);
 
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
@@ -1167,6 +1093,9 @@ static void Execute_DCPL(Instruction inst)
 
 static void Execute_INTPL(Instruction inst)
 {
+  if (IsUsual(inst) && Math::InterpolateToFarColor(REGS, 1, inst.lm, [] { return vshll_n_s16(Math::LoadIR(REGS), 12); }))
+    return;
+
   REGS.FLAG.Clear();
 
   const uint8_t shift = inst.GetShift();
@@ -1175,7 +1104,7 @@ static void Execute_INTPL(Instruction inst)
   // No need to assign these to MAC[1-3], as it'll never overflow.
   // [MAC1,MAC2,MAC3] = [IR1,IR2,IR3] SHL 12               ;<--- for INTPL only
   // [MAC1,MAC2,MAC3] = MAC+(FC-MAC)*IR0
-  InterpolateColor(int32_t(REGS.IR1) << 12, int32_t(REGS.IR2) << 12, int32_t(REGS.IR3) << 12, shift, lm);
+  InterpolateColor(vshll_n_s16(Math::LoadIR(REGS), 12), shift, lm);
 
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
@@ -1193,9 +1122,12 @@ static void Execute_GPL(Instruction inst)
 
   // [MAC1,MAC2,MAC3] = [MAC1,MAC2,MAC3] SHL (sf*12)       ;<--- for GPL only
   // [MAC1,MAC2,MAC3] = (([IR1,IR2,IR3] * IR0) + [MAC1,MAC2,MAC3]) SAR (sf*12)
-  TruncateAndSetMACAndIR<1>((int64_t(int32_t(REGS.IR1) * int32_t(REGS.IR0)) + (int64_t(REGS.MAC1) << shift)), shift, lm);
-  TruncateAndSetMACAndIR<2>((int64_t(int32_t(REGS.IR2) * int32_t(REGS.IR0)) + (int64_t(REGS.MAC2) << shift)), shift, lm);
-  TruncateAndSetMACAndIR<3>((int64_t(int32_t(REGS.IR3) * int32_t(REGS.IR0)) + (int64_t(REGS.MAC3) << shift)), shift, lm);
+  if (shift != 12 || !Math::AddScaledIR(REGS, true, lm))
+  {
+    TruncateAndSetMACAndIR<1>((int64_t(int32_t(REGS.IR1) * int32_t(REGS.IR0)) + (int64_t(REGS.MAC1) << shift)), shift, lm);
+    TruncateAndSetMACAndIR<2>((int64_t(int32_t(REGS.IR2) * int32_t(REGS.IR0)) + (int64_t(REGS.MAC2) << shift)), shift, lm);
+    TruncateAndSetMACAndIR<3>((int64_t(int32_t(REGS.IR3) * int32_t(REGS.IR0)) + (int64_t(REGS.MAC3) << shift)), shift, lm);
+  }
 
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
@@ -1213,9 +1145,12 @@ static void Execute_GPF(Instruction inst)
 
   // [MAC1,MAC2,MAC3] = [0,0,0]                            ;<--- for GPF only
   // [MAC1,MAC2,MAC3] = (([IR1,IR2,IR3] * IR0) + [MAC1,MAC2,MAC3]) SAR (sf*12)
-  TruncateAndSetMACAndIR<1>(int64_t(int32_t(REGS.IR1) * int32_t(REGS.IR0)), shift, lm);
-  TruncateAndSetMACAndIR<2>(int64_t(int32_t(REGS.IR2) * int32_t(REGS.IR0)), shift, lm);
-  TruncateAndSetMACAndIR<3>(int64_t(int32_t(REGS.IR3) * int32_t(REGS.IR0)), shift, lm);
+  if (shift != 12 || !Math::AddScaledIR(REGS, false, lm))
+  {
+    TruncateAndSetMACAndIR<1>(int64_t(int32_t(REGS.IR1) * int32_t(REGS.IR0)), shift, lm);
+    TruncateAndSetMACAndIR<2>(int64_t(int32_t(REGS.IR2) * int32_t(REGS.IR0)), shift, lm);
+    TruncateAndSetMACAndIR<3>(int64_t(int32_t(REGS.IR3) * int32_t(REGS.IR0)), shift, lm);
+  }
 
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
@@ -1355,6 +1290,36 @@ void ExecuteInstruction(uint32_t inst_bits)
   }
 }
 
+/// A command whose bits are known when the core is built, so that nothing has to look at them.
+template<InstructionImpl IMPL, uint32_t BITS>
+static void ExecuteFixed(Instruction)
+{
+  [[clang::always_inline]] IMPL(Instruction{BITS});
+}
+
+static constexpr uint32_t SF_BIT = 1u << 19, LM_BIT = 1u << 10;
+
+template<InstructionImpl IMPL>
+static InstructionImpl GetUsualImpl(Instruction inst)
+{
+  if (!inst.sf)
+    return IMPL;
+  return inst.lm ? &ExecuteFixed<IMPL, SF_BIT | LM_BIT> : &ExecuteFixed<IMPL, SF_BIT>;
+}
+
+/// The matrix and the two vectors of MVMVA are in bits 13 to 18.
+template<size_t... I>
+static constexpr std::array<InstructionImpl, sizeof...(I)> MakeMVMVAImpls(std::index_sequence<I...>)
+{
+  return {&ExecuteFixed<&Execute_MVMVA, SF_BIT | (static_cast<uint32_t>(I & 63) << 13) | ((I & 64) ? LM_BIT : 0)>...};
+}
+
+static InstructionImpl GetMVMVAImpl(Instruction inst)
+{
+  static constexpr auto impls = MakeMVMVAImpls(std::make_index_sequence<128>());
+  return inst.sf ? impls[((inst.bits >> 13) & 63) | (inst.lm ? 64 : 0)] : &Execute_MVMVA;
+}
+
 InstructionImpl GetInstructionImpl(uint32_t inst_bits, TickCount* ticks)
 {
   const Instruction inst{inst_bits};
@@ -1362,7 +1327,7 @@ InstructionImpl GetInstructionImpl(uint32_t inst_bits, TickCount* ticks)
   {
     case 0x01:
       *ticks = 15;
-      return g_settings.gpu_pgxp_enable ? &Execute_RTPS<true> : &Execute_RTPS<false>;
+      return g_settings.gpu_pgxp_enable ? &Execute_RTPS<true> : GetUsualImpl<&Execute_RTPS<false>>(inst);
 
     case 0x06:
     {
@@ -1375,59 +1340,59 @@ InstructionImpl GetInstructionImpl(uint32_t inst_bits, TickCount* ticks)
 
     case 0x0C:
       *ticks = 6;
-      return &Execute_OP;
+      return GetUsualImpl<&Execute_OP>(inst);
 
     case 0x10:
       *ticks = 8;
-      return &Execute_DPCS;
+      return GetUsualImpl<&Execute_DPCS>(inst);
 
     case 0x11:
       *ticks = 8;
-      return &Execute_INTPL;
+      return GetUsualImpl<&Execute_INTPL>(inst);
 
     case 0x12:
       *ticks = 8;
-      return &Execute_MVMVA;
+      return GetMVMVAImpl(inst);
 
     case 0x13:
       *ticks = 19;
-      return &Execute_NCDS;
+      return GetUsualImpl<&Execute_NCDS>(inst);
 
     case 0x14:
       *ticks = 13;
-      return &Execute_CDP;
+      return GetUsualImpl<&Execute_CDP>(inst);
 
     case 0x16:
       *ticks = 44;
-      return &Execute_NCDT;
+      return GetUsualImpl<&Execute_NCDT>(inst);
 
     case 0x1B:
       *ticks = 17;
-      return &Execute_NCCS;
+      return GetUsualImpl<&Execute_NCCS>(inst);
 
     case 0x1C:
       *ticks = 11;
-      return &Execute_CC;
+      return GetUsualImpl<&Execute_CC>(inst);
 
     case 0x1E:
       *ticks = 14;
-      return &Execute_NCS;
+      return GetUsualImpl<&Execute_NCS>(inst);
 
     case 0x20:
       *ticks = 30;
-      return &Execute_NCT;
+      return GetUsualImpl<&Execute_NCT>(inst);
 
     case 0x28:
       *ticks = 5;
-      return &Execute_SQR;
+      return GetUsualImpl<&Execute_SQR>(inst);
 
     case 0x29:
       *ticks = 8;
-      return &Execute_DCPL;
+      return GetUsualImpl<&Execute_DCPL>(inst);
 
     case 0x2A:
       *ticks = 17;
-      return &Execute_DPCT;
+      return GetUsualImpl<&Execute_DPCT>(inst);
 
     case 0x2D:
       *ticks = 5;
@@ -1439,19 +1404,19 @@ InstructionImpl GetInstructionImpl(uint32_t inst_bits, TickCount* ticks)
 
     case 0x30:
       *ticks = 23;
-      return g_settings.gpu_pgxp_enable ? &Execute_RTPT<true> : &Execute_RTPT<false>;
+      return g_settings.gpu_pgxp_enable ? &Execute_RTPT<true> : GetUsualImpl<&Execute_RTPT<false>>(inst);
 
     case 0x3D:
       *ticks = 5;
-      return &Execute_GPF;
+      return GetUsualImpl<&Execute_GPF>(inst);
 
     case 0x3E:
       *ticks = 5;
-      return &Execute_GPL;
+      return GetUsualImpl<&Execute_GPL>(inst);
 
     case 0x3F:
       *ticks = 39;
-      return &Execute_NCCT;
+      return GetUsualImpl<&Execute_NCCT>(inst);
 
     default:
       break;

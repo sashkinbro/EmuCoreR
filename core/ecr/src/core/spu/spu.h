@@ -198,13 +198,19 @@ private:
 
   struct VolumeEnvelope
   {
-    int32_t counter;
+    // With all bits of the rate set, the level stays where it is.
+    static constexpr uint8_t RATE_NEVER = 0x7F;
+
+    int32_t counter; // frames until the next step
     uint8_t rate;
     bool decreasing;
     bool exponential;
 
-    void Reset(uint8_t rate_, bool decreasing_, bool exponential_);
-    int16_t Tick(int16_t current_level, int16_t min_level = ENVELOPE_MIN_VOLUME);
+    void Reset(uint8_t rate_, bool decreasing_, bool exponential_, int16_t current_level);
+    int32_t GetFramesUntilStep(int16_t current_level) const;
+
+    /// The steps go the other way when inverted.
+    int16_t Tick(int16_t current_level, int16_t min_level, int16_t max_level, bool inverted = false);
     bool IsValid() const;
   };
 
@@ -325,7 +331,29 @@ private:
   void ReadADPCMBlock(uint16_t address, ADPCMBlock* block);
   std::tuple<int32_t, int32_t> SampleVoice(Voice& voice, uint32_t voice_index, bool noise_enabled,
                                            bool pitch_modulation_enabled, bool irq9_enabled,
-                                           int32_t previous_voice_last_volume);
+                                           int32_t previous_voice_last_volume, int16_t noise_level);
+
+  /// What the voices give for some frames, before the volumes of the whole SPU.
+  struct VoiceMix
+  {
+    static constexpr uint32_t MAX_FRAMES = 64;
+    static constexpr uint32_t MIN_FRAMES = 4;
+
+    std::array<int32_t, MAX_FRAMES> left, right;
+    std::array<int32_t, MAX_FRAMES> reverb_left, reverb_right;
+    // By voice, for the capture buffers and pitch modulation: voices 0 to 3 have their own, the others take turns.
+    std::array<std::array<int32_t, MAX_FRAMES>, 6> volumes;
+
+    static constexpr uint32_t GetVolumeIndex(uint32_t voice) { return (voice < 4) ? voice : (4 + (voice & 1)); }
+  };
+
+  /// Runs every voice for all of the frames, one voice after the other. Changes nothing and returns false when a voice
+  /// reads memory that the frames in between write.
+  bool MixVoices(uint32_t num_frames, VoiceMix& mix);
+
+  /// Every frame writes to the capture buffers, and with the reverb on to its work area at the end of the memory.
+  /// Gives the part that keeps its contents, which is empty when the reverb can write anywhere.
+  std::pair<uint32_t, uint32_t> GetStableRAM() const;
 
   void UpdateNoise();
 
@@ -388,7 +416,7 @@ private:
   uint32_t m_pitch_modulation_enable_register = 0;
 
   uint32_t m_noise_mode_register = 0;
-  uint32_t m_noise_count = 0;
+  uint32_t m_noise_phase = 0;
   uint32_t m_noise_level = 0;
 
   uint32_t m_reverb_on_register = 0;

@@ -7,6 +7,7 @@
 
 #include "core/cpu/cpu_code_cache.h"
 #include "core/cpu/cpu_types.h"
+#include "core/cpu/gte.h"
 #include "core/cpu/recompiler/cpu_recompiler_register_cache.h"
 #include "core/cpu/recompiler/cpu_recompiler_thunks.h"
 #include "core/cpu/recompiler/cpu_recompiler_types.h"
@@ -75,6 +76,8 @@ public:
   void EmitTest(HostReg to_reg, const Value& value);
   void EmitNot(HostReg to_reg, RegSize size);
   void EmitCountLeadingSignBits(HostReg to_reg, HostReg from_reg);
+  void EmitGTECommand(const GTE::Instruction inst, GTE::InstructionImpl func);
+  void EmitReadGTEColor(HostReg to_reg);
   void EmitSetConditionResult(HostReg to_reg, RegSize to_size, Condition condition);
 
   void EmitLoadGuestRegister(HostReg host_reg, Reg guest_reg);

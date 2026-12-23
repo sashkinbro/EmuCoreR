@@ -47,6 +47,7 @@ struct Settings
   bool gpu_pgxp_enable = false;
   bool gpu_pgxp_keep_with_software = false; // for the test programs, which check the CPU's part of it without a GPU
   bool spu_irq_every_frame = false;         // for the test programs: look for the SPU's RAM interrupt at 44.1 kHz
+  bool spu_mix_every_frame = false;         // for the test programs: never mix a voice for many frames at once
   bool gpu_pgxp_culling = true;
   bool gpu_pgxp_texture_correction = true;
   bool gpu_pgxp_color_correction = false;

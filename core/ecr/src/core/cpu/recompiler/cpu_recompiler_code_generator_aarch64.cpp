@@ -966,6 +966,95 @@ void CodeGenerator::EmitCountLeadingSignBits(HostReg to_reg, HostReg from_reg)
   m_emit->add(GetHostReg32(to_reg), GetHostReg32(to_reg), 1);
 }
 
+void CodeGenerator::EmitGTECommand(const GTE::Instruction inst, GTE::InstructionImpl func)
+{
+  const Value bits = Value::FromConstantU32(inst.bits);
+  const bool is_nclip = (inst.command == 0x06), is_avsz3 = (inst.command == 0x2D), is_avsz4 = (inst.command == 0x2E);
+  if (g_settings.gpu_pgxp_enable || (!is_nclip && !is_avsz3 && !is_avsz4))
+  {
+    EmitFunctionCall(nullptr, func, bits);
+    return;
+  }
+
+  // The short commands are done here as long as they give no flags. The function does everything again otherwise. The
+  // registers for arguments are free between instructions.
+  const auto gte = [](uint32_t index) { return a64::MemOperand(GetCPUPtrReg(), State::GTERegisterOffset(index)); };
+  const a64::XRegister result = GetHostReg64(RSCRATCH);
+  a64::Label usual;
+  if (is_nclip)
+  {
+    // MAC0 = SX0 * (SY1 - SY2) + SX1 * (SY2 - SY0) + SX2 * (SY0 - SY1)
+    const a64::WRegister xy0 = a64::w0, xy1 = a64::w1, xy2 = a64::w2, dy = a64::w3;
+    m_emit->Ldr(xy0, gte(12));
+    m_emit->Ldr(xy1, gte(13));
+    m_emit->Ldr(xy2, gte(14));
+    m_emit->asr(dy, xy1, 16);
+    m_emit->sub(dy, dy, a64::Operand(xy2, a64::ASR, 16));
+    m_emit->sxth(result.W(), xy0);
+    m_emit->smull(result, result.W(), dy);
+    m_emit->asr(xy0, xy0, 16);
+    m_emit->sub(dy, xy0, a64::Operand(xy1, a64::ASR, 16));
+    m_emit->sub(xy0, xy0, a64::Operand(xy2, a64::ASR, 16));
+    m_emit->sxth(xy1, xy1);
+    m_emit->smsubl(result, xy1, xy0, result);
+    m_emit->sxth(xy2, xy2);
+    m_emit->smaddl(result, xy2, dy, result);
+    m_emit->cmp(result, a64::Operand(result.W(), a64::SXTW));
+    m_emit->B(&usual, a64::eq);
+  }
+  else
+  {
+    // MAC0 = ZSF3 * (SZ1 + SZ2 + SZ3) or ZSF4 * (SZ0 + SZ1 + SZ2 + SZ3), OTZ = MAC0 / 1000h
+    m_emit->Ldr(a64::w0, gte(17));
+    m_emit->Ldr(a64::w1, gte(18));
+    m_emit->Ldr(a64::w2, gte(19));
+    m_emit->add(a64::w0, a64::w0, a64::w1);
+    m_emit->add(a64::w0, a64::w0, a64::w2);
+    if (is_avsz4)
+    {
+      m_emit->Ldr(a64::w1, gte(16));
+      m_emit->add(a64::w0, a64::w0, a64::w1);
+    }
+    m_emit->Ldrsh(a64::w1, gte(is_avsz4 ? 62 : 61));
+    m_emit->smull(result, a64::w0, a64::w1);
+    m_emit->lsr(a64::x0, result, 28);
+    m_emit->Cbz(a64::x0, &usual);
+  }
+
+  EmitBranch(GetCurrentFarCodePointer());
+  m_emit->Bind(&usual);
+  m_emit->Str(result.W(), gte(24));
+  if (!is_nclip)
+  {
+    m_emit->lsr(a64::w0, result.W(), 12);
+    m_emit->Str(a64::w0, gte(7));
+  }
+  m_emit->Str(a64::wzr, gte(63));
+
+  SwitchToFarCode();
+  EmitFunctionCall(nullptr, func, bits);
+  EmitBranch(GetCurrentNearCodePointer(), false);
+  SwitchToNearCode();
+}
+
+void CodeGenerator::EmitReadGTEColor(HostReg to_reg)
+{
+  // IR1 to IR3 divided by 80h and limited to five bits each, as in GTE::ReadRegister().
+  const a64::VRegister color = a64::v0.V4S(), limit = a64::v1.V4S();
+  const a64::WRegister to = GetHostReg32(to_reg), part = GetHostReg32(RSCRATCH);
+  m_emit->Ldr(a64::q0, a64::MemOperand(GetCPUPtrReg(), State::GTERegisterOffset(9)));
+  m_emit->sshr(color, color, 7);
+  m_emit->movi(limit, 0);
+  m_emit->smax(color, color, limit);
+  m_emit->movi(limit, 0x1F);
+  m_emit->smin(color, color, limit);
+  m_emit->umov(to, color, 0);
+  m_emit->umov(part, color, 1);
+  m_emit->orr(to, to, a64::Operand(part, a64::LSL, 5));
+  m_emit->umov(part, color, 2);
+  m_emit->orr(to, to, a64::Operand(part, a64::LSL, 10));
+}
+
 void CodeGenerator::EmitSetConditionResult(HostReg to_reg, RegSize to_size, Condition condition)
 {
   if (condition == Condition::Always)
