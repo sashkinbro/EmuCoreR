@@ -163,6 +163,22 @@ file(WRITE "${_lrs_framebuffer}" "${_lrs_framebuffer_source}")
 set(_lrs_out_dir "${CMAKE_CURRENT_BINARY_DIR}/cargo")
 set(_lrs_lib "${_lrs_out_dir}/${_lrs_rust_target}/release/liblibrashader_capi.so")
 
+# The messages of the library name source files. Without this they carry the folders of the computer that built it.
+# The encoded form of the flags is split at the unit separator, so a folder may have spaces.
+if(DEFINED ENV{CARGO_HOME})
+    file(TO_NATIVE_PATH "$ENV{CARGO_HOME}" _lrs_cargo_home)
+elseif(CMAKE_HOST_WIN32)
+    file(TO_NATIVE_PATH "$ENV{USERPROFILE}/.cargo" _lrs_cargo_home)
+else()
+    set(_lrs_cargo_home "$ENV{HOME}/.cargo")
+endif()
+file(TO_NATIVE_PATH "${librashader_src_SOURCE_DIR}" _lrs_native_src)
+string(ASCII 31 _lrs_sep)
+string(JOIN "${_lrs_sep}" _lrs_rustflags
+    "-C" "link-arg=-Wl,-soname,liblibrashader_capi.so"
+    "--remap-path-prefix=${_lrs_cargo_home}=cargo"
+    "--remap-path-prefix=${_lrs_native_src}=librashader")
+
 add_custom_command(
     OUTPUT "${_lrs_lib}"
     COMMAND ${CMAKE_COMMAND} -E env
@@ -172,7 +188,7 @@ add_custom_command(
         "CXX_${_lrs_target_under}=${_lrs_cxx}"
         "AR_${_lrs_target_under}=${_lrs_tc}/bin/llvm-ar"
         "RANLIB_${_lrs_target_under}=${_lrs_tc}/bin/llvm-ranlib"
-        "RUSTFLAGS=-C link-arg=-Wl,-soname,liblibrashader_capi.so"
+        "CARGO_ENCODED_RUSTFLAGS=${_lrs_rustflags}"
         ${_lrs_cargo_command} build --release
             --manifest-path "${librashader_src_SOURCE_DIR}/librashader-capi/Cargo.toml"
             --target ${_lrs_rust_target}
