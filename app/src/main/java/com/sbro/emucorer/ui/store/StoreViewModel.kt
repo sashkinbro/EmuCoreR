@@ -170,8 +170,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         if (paths.isEmpty()) return@mapLatest emptyMap()
         withContext(Dispatchers.IO) {
             runCatching {
-                val games = GameLibraryCacheRepository(application)
-                    .loadSnapshot(GameLibraryCacheRepository.libraryKey(paths), english).games
+                val games = GameLibraryCacheRepository(application).loadLibrary(paths, english)
                 Ps1CatalogRepository(application).libraryGenreCounts(games)
             }.getOrDefault(emptyMap())
         }

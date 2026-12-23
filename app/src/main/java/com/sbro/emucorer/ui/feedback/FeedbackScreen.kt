@@ -135,14 +135,7 @@ fun FeedbackScreen(onBackClick: () -> Unit) {
     LaunchedEffect(libraryPaths, preferEnglishTitles) {
         isLoadingLibrary = true
         libraryGames = withContext(Dispatchers.IO) {
-            libraryPaths.takeIf { it.isNotEmpty() }
-                ?.let { paths ->
-                    libraryCacheRepository.loadSnapshot(
-                        GameLibraryCacheRepository.libraryKey(paths),
-                        preferEnglishTitles
-                    ).games
-                }
-                .orEmpty()
+            libraryCacheRepository.loadLibrary(libraryPaths, preferEnglishTitles)
                 .distinctBy { it.path }
                 .sortedBy { it.title.lowercase(Locale.getDefault()) }
         }

@@ -4,6 +4,7 @@ import android.content.Context
 import com.sbro.emucorer.core.BiosValidator
 import com.sbro.emucorer.core.DocumentPathResolver
 import com.sbro.emucorer.core.EmulatorBridge
+import com.sbro.emucorer.core.SetupValidator
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -14,7 +15,10 @@ data class GameLibraryCacheSnapshot(
     val preferEnglishTitles: Boolean = false
 )
 
-class GameLibraryCacheRepository(context: Context) {
+class GameLibraryCacheRepository(
+    context: Context,
+    private val isReachable: (String) -> Boolean = { SetupValidator.isGameFolderAccessible(context.applicationContext, it) }
+) {
 
     companion object {
         private const val CACHE_SCHEMA_VERSION = 2
@@ -27,6 +31,18 @@ class GameLibraryCacheRepository(context: Context) {
     private val customCovers = CustomGameCoverRepository(appContext)
     private val cacheFile = File(appContext.filesDir, "library/game_library_cache.json")
     private val lock = Any()
+
+    /**
+     * The games of the chosen folders, as the home screen shows them. It keeps the library under the folders
+     * it could reach, so with a folder gone (a card taken out, a folder deleted) the key of all of them finds
+     * nothing, or an old list. Without any of the folders the last list of all of them is better than none.
+     * Asks the storage: not for the main thread.
+     */
+    fun loadLibrary(paths: List<String>, preferEnglishTitles: Boolean? = null): List<GameItem> {
+        if (paths.isEmpty()) return emptyList()
+        return loadSnapshot(libraryKey(paths.filter(isReachable)), preferEnglishTitles).games
+            .ifEmpty { loadSnapshot(libraryKey(paths), preferEnglishTitles).games }
+    }
 
     fun loadSnapshot(rootPath: String, preferEnglishTitles: Boolean? = null): GameLibraryCacheSnapshot {
         synchronized(lock) {

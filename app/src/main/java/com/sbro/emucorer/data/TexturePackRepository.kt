@@ -257,11 +257,7 @@ class TexturePackRepository(
     }
 
     private suspend fun loadLibraryTitlesBySerial(): Map<String, String> {
-        val paths = preferences.gamePaths.first()
-        if (paths.isEmpty()) return emptyMap()
-        return libraryCacheRepository
-            .loadSnapshot(GameLibraryCacheRepository.libraryKey(paths))
-            .games
+        return libraryCacheRepository.loadLibrary(preferences.gamePaths.first())
             .mapNotNull { game ->
                 val serial = game.serial?.let(::normalizeSerial) ?: return@mapNotNull null
                 val title = game.title.trim().takeIf { it.isNotBlank() && !it.equals(serial, ignoreCase = true) }

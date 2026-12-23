@@ -576,11 +576,7 @@ class SaveStateRepository(private val context: Context) {
     }
 
     private suspend fun loadLibraryIndex(): LibraryIndex {
-        val libraryPaths = preferences.gamePaths.first()
-        val cachedLibraryGames = when {
-            libraryPaths.isEmpty() -> emptyList()
-            else -> gameLibraryCacheRepository.loadSnapshot(GameLibraryCacheRepository.libraryKey(libraryPaths)).games
-        }
+        val cachedLibraryGames = gameLibraryCacheRepository.loadLibrary(preferences.gamePaths.first())
         val recentGames = preferences.recentGames.first().map { recent ->
             GameItem(
                 title = recent.title.ifBlank { recent.path.substringAfterLast('/').substringBeforeLast('.') },

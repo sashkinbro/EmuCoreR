@@ -565,13 +565,7 @@ class RetroAchievementsRepository private constructor(context: Context) {
     }
 
     private suspend fun scanLibraryGames(): List<GameItem> {
-        val roots = preferences.gamePaths.first()
-        if (roots.isEmpty()) return emptyList()
-        val cacheRepository = GameLibraryCacheRepository(appContext)
-        return roots
-            .flatMap { root ->
-                runCatching { cacheRepository.loadSnapshot(root).games }.getOrDefault(emptyList())
-            }
+        return GameLibraryCacheRepository(appContext).loadLibrary(preferences.gamePaths.first())
             .distinctBy { it.path }
             .sortedBy { it.title.lowercase() }
     }

@@ -67,8 +67,7 @@ internal class GameSettingsManagerState(private val context: Context) {
 
     suspend fun loadLibrary(rootPaths: List<String>, preferEnglishTitles: Boolean) {
         libraryGames = withContext(Dispatchers.IO) {
-            if (rootPaths.isEmpty()) emptyList()
-            else library.loadSnapshot(GameLibraryCacheRepository.libraryKey(rootPaths), preferEnglishTitles).games
+            library.loadLibrary(rootPaths, preferEnglishTitles)
         }
     }
 

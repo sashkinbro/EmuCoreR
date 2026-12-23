@@ -167,12 +167,8 @@ class PlayTimeViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun loadLibrary(): Map<String, GameItem> = runCatching {
-        val roots = preferences.gamePaths.first()
-        if (roots.isEmpty()) return@runCatching emptyMap()
-        val preferEnglish = preferences.preferEnglishGameTitles.first()
         libraryCacheRepository
-            .loadSnapshot(GameLibraryCacheRepository.libraryKey(roots), preferEnglish)
-            .games
+            .loadLibrary(preferences.gamePaths.first(), preferences.preferEnglishGameTitles.first())
             .associateBy { game -> profilePlayTimeGameKey(game.serial?.takeIf(String::isNotBlank), game.path) }
     }.getOrDefault(emptyMap())
 
