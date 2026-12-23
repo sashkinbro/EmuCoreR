@@ -437,16 +437,12 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
                             }
                             Text(
                                 text = when {
-                                    resolvingIdentity -> serial ?: stringResource(R.string.content_serial_unknown)
-                                    crc != null -> stringResource(
+                                    !resolvingIdentity && crc != null -> stringResource(
                                         R.string.cheat_manager_detected_identity,
                                         serial.orEmpty(),
                                         crc
                                     )
-                                    else -> stringResource(
-                                        R.string.cheat_manager_crc_unavailable,
-                                        serial.orEmpty()
-                                    )
+                                    else -> serial ?: stringResource(R.string.content_serial_unknown)
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface

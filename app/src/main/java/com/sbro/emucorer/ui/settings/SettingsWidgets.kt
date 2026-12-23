@@ -693,8 +693,10 @@ internal fun CoreOptionSettingsRows(
     onValueChange: (String, String) -> Unit
 ) {
     version
+    val valueOf: (EcrCoreOptions.Option) -> String = { NativeApp.getCoreOption(it.key) ?: it.defaultValue }
     options.forEach { option ->
-        val current = NativeApp.getCoreOption(option.key) ?: option.defaultValue
+        val current = valueOf(option)
+        val enabled = EcrCoreOptions.hasEffect(option.key, valueOf)
         val titleRes = EcrCoreOptionStrings.optionLabelRes[option.key]
         val title = if (titleRes != null) stringResource(titleRes) else option.label
         val descRes = EcrCoreOptionStrings.optionDescriptionRes[option.key]
@@ -709,7 +711,8 @@ internal fun CoreOptionSettingsRows(
                 title = title,
                 subtitle = "",
                 checked = current.equals("true", ignoreCase = true),
-                onCheckedChange = { enabled -> onValueChange(option.key, enabled.toString()) },
+                enabled = enabled,
+                onCheckedChange = { on -> onValueChange(option.key, on.toString()) },
                 helpText = help,
                 onResetToDefault = { onValueChange(option.key, option.defaultValue) }
             )
@@ -721,6 +724,7 @@ internal fun CoreOptionSettingsRows(
                     choice.value to (if (choiceRes != null) stringResource(choiceRes) else choice.label)
                 },
                 selectedValue = current,
+                enabled = enabled,
                 onSelect = { value -> onValueChange(option.key, value) },
                 helpText = help,
                 onResetToDefault = { onValueChange(option.key, option.defaultValue) }
@@ -734,6 +738,7 @@ private fun CoreStringChoiceSection(
     title: String,
     options: List<Pair<String, String>>,
     selectedValue: String,
+    enabled: Boolean,
     onSelect: (String) -> Unit,
     helpText: String? = null,
     onResetToDefault: (() -> Unit)? = null
@@ -761,7 +766,7 @@ private fun CoreStringChoiceSection(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = {},
-                    onLongClick = onResetToDefault?.let {
+                    onLongClick = onResetToDefault.takeIf { enabled }?.let {
                         {
                             it()
                             Toast.makeText(context, resetToast, Toast.LENGTH_SHORT).show()
@@ -777,7 +782,7 @@ private fun CoreStringChoiceSection(
                 focusRequester = helpFocusRequester,
                 returnFocusRequester = titleFocusRequester,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.5f),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -798,6 +803,7 @@ private fun CoreStringChoiceSection(
                     ),
                     shape = neonChipShape(),
                     selected = selectedValue == value,
+                    enabled = enabled,
                     onClick = { onSelect(value) },
                     interactionSource = optionInteractionSource,
                     colors = premiumFilterChipColors(),

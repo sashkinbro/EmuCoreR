@@ -69,6 +69,7 @@ import com.sbro.emucorer.data.RemoteCheatPack
 import com.sbro.emucorer.ui.cheats.CheatCatalogEmptyState
 import com.sbro.emucorer.ui.cheats.ContentCompatibilityBadge
 import com.sbro.emucorer.ui.cheats.InstalledStatusLabel
+import com.sbro.emucorer.ui.cheats.cheatPackSummary
 import com.sbro.emucorer.ui.common.shimmer
 import com.sbro.emucorer.ui.theme.neon.neonButtonShape
 import com.sbro.emucorer.ui.theme.neon.neonShape
@@ -364,7 +365,7 @@ private fun CheatPackIdentity(state: CheatPackBrowserState) {
             state.serial,
             state.crc
         )
-        state.serial.isNotEmpty() -> stringResource(R.string.cheat_manager_crc_unavailable, state.serial)
+        state.serial.isNotEmpty() -> state.serial
         state.crc.isNotEmpty() -> "CRC ${state.crc}"
         else -> null
     } ?: return
@@ -483,7 +484,7 @@ private fun CheatPackCard(
                 }
             }
             Text(
-                text = stringResource(R.string.cheat_manager_pack_meta, pack.crc, pack.blockCount),
+                text = cheatPackSummary(pack.crc, pack.blockCount),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -668,7 +669,7 @@ private fun CheatPackOtherVersionCard(pack: RemoteCheatPack, onSource: () -> Uni
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = stringResource(R.string.cheat_manager_pack_meta, pack.crc, pack.blockCount),
+                    text = cheatPackSummary(pack.crc, pack.blockCount),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

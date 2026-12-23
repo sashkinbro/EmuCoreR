@@ -963,7 +963,6 @@
     <string name="cheat_manager_enable_desc">गेम शुरू होने पर चालू चीट कोड लागू करता है।</string>
     <string name="cheat_manager_import_pnach">चुने गए गेम के लिए चीट फ़ाइल आयात करें</string>
     <string name="cheat_manager_detected_identity">%1$s • CRC %2$s</string>
-    <string name="cheat_manager_crc_unavailable">%1$s • CRC नहीं मिला। उपलब्ध संशोधन सीरियल और शीर्षक से मिलाए जाते हैं।</string>
     <string name="cheat_manager_import_success">चीट फ़ाइल आयात हुई। नीचे चालू करने वाले चीट चुनें।</string>
     <string name="cheat_manager_import_failed">चुनी गई फ़ाइल में समर्थित चीट कोड नहीं हैं।</string>
     <string name="cheat_manager_download_success">चीट इंस्टॉल हो गए। नीचे चुनें कि किन्हें चालू करना है।</string>
@@ -974,6 +973,7 @@
     <string name="cheat_manager_installed">इंस्टॉल किए गए चीट</string>
     <string name="cheat_manager_installed_packs">इंस्टॉल किए गए पैक</string>
     <string name="cheat_manager_pack_meta">CRC %1$s • %2$d चीट ब्लॉक</string>
+    <string name="cheat_manager_pack_blocks">%1$d चीट ब्लॉक</string>
     <string name="cheat_manager_pack_remove_failed">यह पैक हटाया नहीं जा सका। इसे फिर से इंस्टॉल करके दोबारा कोशिश करें।</string>
     <string name="cheat_manager_remove_pack_title">“%1$s” हटाएँ?</string>
     <string name="cheat_manager_remove_pack_body">केवल इस पैक की चीट हटाई जाएगी। अन्य इंस्टॉल किए गए पैक और चालू चीट बने रहेंगे।</string>

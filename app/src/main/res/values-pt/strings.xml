@@ -965,7 +965,6 @@
     <string name="cheat_manager_enable_desc">Permite aplicar os códigos de cheat ativados ao iniciar um jogo.</string>
     <string name="cheat_manager_import_pnach">Importar ficheiro de cheats para o jogo selecionado</string>
     <string name="cheat_manager_detected_identity">%1$s • CRC %2$s</string>
-    <string name="cheat_manager_crc_unavailable">%1$s • Não foi possível detetar o CRC. As revisões são associadas pelo número de série e título.</string>
     <string name="cheat_manager_import_success">Ficheiro de cheats importado. Escolha abaixo os cheats que pretende ativar.</string>
     <string name="cheat_manager_import_failed">O ficheiro selecionado não contém cheats suportados.</string>
     <string name="cheat_manager_download_success">Cheats instalados. Escolha abaixo quais pretende ativar.</string>
@@ -976,6 +975,7 @@
     <string name="cheat_manager_installed">Cheats instalados</string>
     <string name="cheat_manager_installed_packs">Pacotes instalados</string>
     <string name="cheat_manager_pack_meta">CRC %1$s • %2$d blocos de cheats</string>
+    <string name="cheat_manager_pack_blocks">%1$d blocos de cheats</string>
     <string name="cheat_manager_pack_remove_failed">Não foi possível remover o pacote. Reinstale-o e tente novamente.</string>
     <string name="cheat_manager_remove_pack_title">Remover “%1$s”?</string>
     <string name="cheat_manager_remove_pack_body">Apenas os cheats deste pacote serão removidos. Os outros pacotes instalados e os cheats ativados permanecem.</string>

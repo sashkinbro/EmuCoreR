@@ -21,6 +21,7 @@ import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.AppPreferences.Companion.FPS_OVERLAY_MODE_DETAILED
 import com.sbro.emucorer.data.AppPreferences.Companion.FPS_OVERLAY_MODE_SIMPLE
 import com.sbro.emucorer.ui.common.fpsOverlayMetricOptions
+import kotlin.math.roundToInt
 
 internal fun LazyListScope.emulationTab(state: SettingsUiState, viewModel: SettingsViewModel) {
     settingsPart("emulation-performance") { PerformanceSection(state, viewModel) }
@@ -102,8 +103,8 @@ private fun PerformanceSection(state: SettingsUiState, viewModel: SettingsViewMo
             value = state.fpsOverlayScale.toFloat(),
             range = AppPreferences.MIN_FPS_OVERLAY_SCALE.toFloat()..AppPreferences.MAX_FPS_OVERLAY_SCALE.toFloat(),
             steps = 24,
-            onValueChange = { viewModel.setFpsOverlayScale(it.toInt()) },
-            valueLabel = { "${it.toInt()}%" },
+            onValueChange = { viewModel.setFpsOverlayScale(it.roundToInt()) },
+            valueLabel = { "${it.roundToInt()}%" },
             helpText = stringResource(R.string.settings_help_fps_overlay_scale),
             onResetToDefault = { viewModel.setFpsOverlayScale(SettingsDefaults.fpsOverlayScale) }
         )

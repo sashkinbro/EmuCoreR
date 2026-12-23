@@ -986,7 +986,6 @@
     <string name="cheat_manager_enable_desc">Umožňuje použít povolené cheaty při spuštění hry.</string>
     <string name="cheat_manager_import_pnach">Importovat soubor cheatů pro vybranou hru</string>
     <string name="cheat_manager_detected_identity">%1$s • CRC %2$s</string>
-    <string name="cheat_manager_crc_unavailable">%1$s • CRC se nepodařilo detekovat. Dostupné revize jsou spárovány podle sériového čísla a názvu.</string>
     <string name="cheat_manager_import_success">Soubor cheatů byl importován. Níže vyberte, které cheaty chcete povolit.</string>
     <string name="cheat_manager_import_failed">Vybraný soubor neobsahuje podporované cheaty.</string>
     <string name="cheat_manager_download_success">Cheaty byly nainstalovány. Níže vyberte, které z nich chcete povolit.</string>
@@ -997,6 +996,7 @@
     <string name="cheat_manager_installed">Nainstalované cheaty</string>
     <string name="cheat_manager_installed_packs">Nainstalované balíčky</string>
     <string name="cheat_manager_pack_meta">CRC %1$s • cheat bloků: %2$d</string>
+    <string name="cheat_manager_pack_blocks">Cheat bloků: %1$d</string>
     <string name="cheat_manager_pack_remove_failed">Balíček se nepodařilo odebrat. Nainstalujte jej znovu a zkuste to znovu.</string>
     <string name="cheat_manager_remove_pack_title">Odebrat „%1$s“?</string>
     <string name="cheat_manager_remove_pack_body">Odebrány budou pouze cheaty tohoto balíčku. Ostatní nainstalované balíčky a zapnuté cheaty zůstanou.</string>

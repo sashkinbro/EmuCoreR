@@ -480,7 +480,7 @@ private fun CheatCatalogCard(
                 }
             }
             Text(
-                text = stringResource(R.string.cheat_manager_pack_meta, pack.crc, pack.blockCount),
+                text = cheatPackSummary(pack.crc, pack.blockCount),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

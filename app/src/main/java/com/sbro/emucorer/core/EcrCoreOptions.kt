@@ -4306,6 +4306,18 @@ object EcrCoreOptions {
 
     fun option(key: String): Option? = optionsByKey[key]
 
+    /** The switches that must be on for the core to look at an option at all. */
+    private fun requiredOptions(key: String): List<String> = when (key) {
+        "ecr_GPU_PGXPEnable" -> emptyList()
+        "ecr_GPU_PGXPTransparentDepthTest", "ecr_GPU_PGXPDepthClearThreshold" ->
+            listOf("ecr_GPU_PGXPEnable", "ecr_GPU_PGXPDepthBuffer")
+        else -> if (key.startsWith("ecr_GPU_PGXP")) listOf("ecr_GPU_PGXPEnable") else emptyList()
+    }
+
+    /** False while the option changes nothing because of another one that is off. */
+    fun hasEffect(key: String, value: (Option) -> String): Boolean =
+        requiredOptions(key).all { required -> option(required)?.let(value).equals("true", ignoreCase = true) }
+
     /** Graphics tab: visual enhancements and display geometry. */
     fun graphicsOptions(): List<Option> =
         (forCategory("enhancement") + forCategory("display"))

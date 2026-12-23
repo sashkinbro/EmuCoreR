@@ -703,15 +703,15 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setShaderChainEnabled(enabled: Boolean) = viewModelScope.launch {
         val preset = _uiState.value.shaderChainPreset
         preferences.setShaderChain(enabled, preset)
-        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "bool", enabled.toString())
         EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "string", preset)
+        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "bool", enabled.toString())
     }
 
     fun setShaderChainPreset(path: String) = viewModelScope.launch {
         val enabled = path.isNotBlank() && _uiState.value.shaderChainEnabled
         preferences.setShaderChain(enabled, path)
-        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "bool", enabled.toString())
         EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "string", path)
+        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "bool", enabled.toString())
     }
 
     suspend fun removeShaderPresets(paths: Set<String>): Boolean {

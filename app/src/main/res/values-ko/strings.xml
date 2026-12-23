@@ -962,7 +962,6 @@
     <string name="cheat_manager_enable_desc">게임 시작 시 활성화된 치트 코드를 적용합니다.</string>
     <string name="cheat_manager_import_pnach">선택한 게임의 치트 파일 가져오기</string>
     <string name="cheat_manager_detected_identity">%1$s • CRC %2$s</string>
-    <string name="cheat_manager_crc_unavailable">%1$s • CRC를 찾지 못했습니다. 시리얼과 제목으로 리비전을 일치시킵니다.</string>
     <string name="cheat_manager_import_success">치트 파일을 가져왔습니다. 아래에서 활성화할 치트를 선택하세요.</string>
     <string name="cheat_manager_import_failed">선택한 파일에 지원되는 치트 코드가 없습니다.</string>
     <string name="cheat_manager_download_success">치트를 설치했습니다. 아래에서 활성화할 항목을 선택하세요.</string>
@@ -973,6 +972,7 @@
     <string name="cheat_manager_installed">설치된 치트</string>
     <string name="cheat_manager_installed_packs">설치된 팩</string>
     <string name="cheat_manager_pack_meta">CRC %1$s • 치트 블록 %2$d개</string>
+    <string name="cheat_manager_pack_blocks">치트 블록 %1$d개</string>
     <string name="cheat_manager_pack_remove_failed">이 팩을 제거할 수 없습니다. 다시 설치한 후 다시 시도하세요.</string>
     <string name="cheat_manager_remove_pack_title">“%1$s”을(를) 제거할까요?</string>
     <string name="cheat_manager_remove_pack_body">이 팩의 치트만 제거됩니다. 다른 설치된 팩과 활성화된 치트는 유지됩니다.</string>

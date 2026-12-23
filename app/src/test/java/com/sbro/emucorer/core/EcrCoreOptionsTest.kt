@@ -92,4 +92,28 @@ class EcrCoreOptionsTest {
         assertFalse(migrated.containsKey("__internal"))
         assertFalse(migrated.containsKey("__migrated_from_swanstation"))
     }
+
+    @Test
+    fun `an option has an effect only with the switches it needs`() {
+        val on = mutableSetOf<String>()
+        fun works(name: String): Boolean {
+            assertNotNull("$name must be in the catalogue", EcrCoreOptions.option("ecr_GPU_$name"))
+            return EcrCoreOptions.hasEffect("ecr_GPU_$name") { option -> (option.key in on).toString() }
+        }
+        val alone = listOf("PGXPEnable", "MSAA", "TextureFilter")
+        val withPgxp = EcrCoreOptions.gameMenuGraphicsOptions().map { it.key.removePrefix("ecr_GPU_") }
+            .filter { it.startsWith("PGXP") } - alone.toSet() - setOf("PGXPTransparentDepthTest", "PGXPDepthClearThreshold")
+        val withDepth = listOf("PGXPTransparentDepthTest", "PGXPDepthClearThreshold")
+        assertEquals(9, withPgxp.size)
+
+        assertTrue(alone.all(::works))
+        assertFalse((withPgxp + withDepth).any(::works))
+        on += "ecr_GPU_PGXPDepthBuffer"
+        assertFalse((withPgxp + withDepth).any(::works))
+        on += "ecr_GPU_PGXPEnable"
+        assertTrue((alone + withPgxp + withDepth).all(::works))
+        on -= "ecr_GPU_PGXPDepthBuffer"
+        assertTrue(withPgxp.all(::works))
+        assertFalse(withDepth.any(::works))
+    }
 }

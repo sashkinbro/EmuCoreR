@@ -42,6 +42,12 @@ import com.sbro.emucorer.ui.theme.neon.neonShape
  * than to a wrapper, so chips can scroll under both screen edges while the first
  * and last chip line up with the rest of the screen.
  */
+/** How many cheats a pack has; its checksum too, which only packs made for one build of a game have. */
+@Composable
+internal fun cheatPackSummary(crc: String, blockCount: Int): String =
+    if (crc.isBlank()) stringResource(R.string.cheat_manager_pack_blocks, blockCount)
+    else stringResource(R.string.cheat_manager_pack_meta, crc, blockCount)
+
 @Composable
 internal fun InstalledCheatPacksRow(
     packs: List<InstalledCheatPack>,
@@ -119,9 +125,9 @@ private fun InstalledCheatPackChip(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (pack.crc.isNotBlank() && pack.blockCount > 0) {
+                if (pack.blockCount > 0) {
                     Text(
-                        text = stringResource(R.string.cheat_manager_pack_meta, pack.crc, pack.blockCount),
+                        text = cheatPackSummary(pack.crc, pack.blockCount),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

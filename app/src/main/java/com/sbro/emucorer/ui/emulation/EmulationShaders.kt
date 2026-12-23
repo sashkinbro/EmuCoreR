@@ -82,14 +82,14 @@ internal class EmulationShaders(
 
     fun importPack(uri: Uri) = install(ShaderPackInstallStage.INSTALLING) { repository.importArchive(uri) }
 
-    private fun install(stage: ShaderPackInstallStage, action: suspend () -> Unit) {
+    private fun install(stage: ShaderPackInstallStage, action: () -> Result<Int>) {
         if (installJob?.isActive == true || _state.value.busy) return
         _state.update { it.copy(busy = true, progress = ShaderPackInstallProgress(stage), message = null) }
         val scan = scanJob
         installJob = scope.launch(Dispatchers.IO) {
             // A scan of the presets from before the installation must not finish after it.
             scan?.join()
-            val succeeded = runCatching { action() }.isSuccess
+            val succeeded = action().onFailure { Log.w("EmulationShaders", "Could not install the shader pack", it) }.isSuccess
             scanPresets()
             refreshSelection()
             _state.update {
@@ -110,14 +110,14 @@ internal class EmulationShaders(
 
     fun useGlobal() = apply(ShaderChainUpdate.InheritGlobal)
 
-    /** Turning shaders off keeps the preset of the game, so turning them on brings it back. */
+    /** Turning shaders off keeps the preset, so turning them on brings it back. */
     fun setEnabled(enabled: Boolean) {
         val selection = _state.value.selection
         val hasGamePreset = selection.gamePreset.isNotEmpty()
         val hasGlobalPreset = selection.globalPreset.isNotEmpty()
         apply(
             when {
-                !enabled -> ShaderChainUpdate(overrideEnabled = false, preset = selection.gamePreset)
+                !enabled -> ShaderChainUpdate(false, if (hasGame()) selection.gamePreset else selection.globalPreset)
                 selection.usesGameProfile && hasGamePreset -> ShaderChainUpdate.gameEnabled(selection.gamePreset)
                 hasGlobalPreset && selection.globalEnabled -> ShaderChainUpdate.InheritGlobal
                 hasGlobalPreset -> ShaderChainUpdate.gameEnabled(selection.globalPreset)
@@ -153,15 +153,16 @@ internal class EmulationShaders(
                         when (update.overrideEnabled) {
                             null -> Unit
                             true -> preferences.setShaderChain(true, update.preset)
-                            false -> preferences.setShaderChain(false, "")
+                            false -> preferences.setShaderChain(false, update.preset)
                         }
                     }
                     val selection = loadSelection()
                     _state.update { it.copy(selection = selection, message = null) }
+                    // The preset first: with the switch first the core would load the one from before.
+                    EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "string", selection.effectivePreset)
                     EmulatorBridge.setSetting(
                         "EmuCore/GS", "ShaderChainEnabled", "bool", selection.effectiveEnabled.toString()
                     )
-                    EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "string", selection.effectivePreset)
                 }.onFailure { Log.w("EmulationShaders", "Could not apply the shader", it) }
             }
         }

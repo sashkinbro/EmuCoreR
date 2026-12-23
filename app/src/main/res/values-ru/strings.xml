@@ -967,7 +967,6 @@
     <string name="cheat_manager_enable_desc">Разрешает применять включённые коды читов при запуске игры.</string>
     <string name="cheat_manager_import_pnach">Импортировать файл читов для выбранной игры</string>
     <string name="cheat_manager_detected_identity">%1$s • CRC %2$s</string>
-    <string name="cheat_manager_crc_unavailable">%1$s • Не удалось определить CRC. Доступные ревизии сопоставляются по серийному номеру и названию.</string>
     <string name="cheat_manager_import_success">Файл читов импортирован. Ниже выберите читы, которые нужно включить.</string>
     <string name="cheat_manager_import_failed">Выбранный файл не содержит поддерживаемых читов.</string>
     <string name="cheat_manager_download_success">Читы установлены. Ниже выберите, какие из них включить.</string>
@@ -978,6 +977,7 @@
     <string name="cheat_manager_installed">Установленные читы</string>
     <string name="cheat_manager_installed_packs">Установленные паки</string>
     <string name="cheat_manager_pack_meta">CRC %1$s • блоков читов: %2$d</string>
+    <string name="cheat_manager_pack_blocks">Блоков читов: %1$d</string>
     <string name="cheat_manager_pack_remove_failed">Не удалось удалить пак. Переустановите его и попробуйте снова.</string>
     <string name="cheat_manager_remove_pack_title">Удалить «%1$s»?</string>
     <string name="cheat_manager_remove_pack_body">Будут удалены только читы этого пака. Остальные установленные паки и включённые читы останутся.</string>

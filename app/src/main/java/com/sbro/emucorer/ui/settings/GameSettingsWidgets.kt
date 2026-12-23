@@ -92,11 +92,13 @@ internal fun CoreOptionManagerRows(
     draft: PerGameSettings,
     onDraftChange: (PerGameSettings) -> Unit
 ) {
+    val valueOf: (EcrCoreOptions.Option) -> String = { option ->
+        draft.coreOptions[option.key] ?: EcrOptions.value(option.key) ?: option.defaultValue
+    }
     options.forEach { option ->
         val values = option.choices.map { it.value }
-        val current = draft.coreOptions[option.key]
-            ?: EcrOptions.value(option.key)
-            ?: option.defaultValue
+        val current = valueOf(option)
+        val enabled = EcrCoreOptions.hasEffect(option.key, valueOf)
         val index = values.indexOf(current).let { if (it >= 0) it else 0 }
         val titleRes = EcrCoreOptionStrings.optionLabelRes[option.key]
         val title = if (titleRes != null) stringResource(titleRes) else option.label
@@ -110,8 +112,9 @@ internal fun CoreOptionManagerRows(
             ToggleRow(
                 title = title,
                 checked = current.equals("true", ignoreCase = true),
-                onCheckedChange = { enabled ->
-                    onDraftChange(draft.copy(coreOptions = draft.coreOptions + (option.key to enabled.toString())))
+                enabled = enabled,
+                onCheckedChange = { on ->
+                    onDraftChange(draft.copy(coreOptions = draft.coreOptions + (option.key to on.toString())))
                 },
                 helpText = help,
                 onResetToDefault = {
@@ -126,6 +129,7 @@ internal fun CoreOptionManagerRows(
                     choiceIndex to (if (choiceRes != null) stringResource(choiceRes) else choice.label)
                 },
                 selectedValue = index,
+                enabled = enabled,
                 onSelected = { selected ->
                     values.getOrNull(selected)?.let { value ->
                         onDraftChange(draft.copy(coreOptions = draft.coreOptions + (option.key to value)))
@@ -149,7 +153,8 @@ internal fun SelectionRow(
     onSelected: (Int) -> Unit,
     helpText: String? = null,
     onResetToDefault: (() -> Unit)? = null,
-    alwaysScroll: Boolean = false
+    alwaysScroll: Boolean = false,
+    enabled: Boolean = true
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
@@ -160,7 +165,7 @@ internal fun SelectionRow(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {},
-                onLongClick = onResetToDefault?.let {
+                onLongClick = onResetToDefault.takeIf { enabled }?.let {
                     {
                         it()
                         Toast.makeText(context, resetToast, Toast.LENGTH_SHORT).show()
@@ -174,7 +179,7 @@ internal fun SelectionRow(
                 text = title,
                 helpText = helpText,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.5f),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -197,6 +202,7 @@ internal fun SelectionRow(
                         ),
                         shape = neonChipShape(),
                         selected = selectedValue == value,
+                        enabled = enabled,
                         onClick = { onSelected(value) },
                         interactionSource = optionInteractionSource,
                         colors = premiumFilterChipColors(),
@@ -220,6 +226,7 @@ internal fun SelectionRow(
                         ),
                         shape = neonChipShape(),
                         selected = selectedValue == value,
+                        enabled = enabled,
                         onClick = { onSelected(value) },
                         interactionSource = optionInteractionSource,
                         colors = premiumFilterChipColors(),
@@ -302,7 +309,8 @@ internal fun ToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     helpText: String? = null,
-    onResetToDefault: (() -> Unit)? = null
+    onResetToDefault: (() -> Unit)? = null,
+    enabled: Boolean = true
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
@@ -314,8 +322,9 @@ internal fun ToggleRow(
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
+                enabled = enabled,
                 onClick = { onCheckedChange(!checked) },
-                onLongClick = onResetToDefault?.let {
+                onLongClick = onResetToDefault.takeIf { enabled }?.let {
                     {
                         it()
                         Toast.makeText(context, resetToast, Toast.LENGTH_SHORT).show()
@@ -340,12 +349,13 @@ internal fun ToggleRow(
                 helpText = helpText,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.5f)
             )
         }
         Switch(
             checked = checked,
-            onCheckedChange = null
+            onCheckedChange = null,
+            enabled = enabled
         )
     }
 }

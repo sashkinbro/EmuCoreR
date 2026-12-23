@@ -963,7 +963,6 @@
     <string name="cheat_manager_enable_desc">Applica i codici trucco attivati all’avvio di un gioco.</string>
     <string name="cheat_manager_import_pnach">Importa file trucchi per il gioco selezionato</string>
     <string name="cheat_manager_detected_identity">%1$s • CRC %2$s</string>
-    <string name="cheat_manager_crc_unavailable">%1$s • CRC non rilevato. Le revisioni disponibili vengono associate tramite numero di serie e titolo.</string>
     <string name="cheat_manager_import_success">File trucchi importato. Scegli qui sotto i trucchi da attivare.</string>
     <string name="cheat_manager_import_failed">Il file selezionato non contiene trucchi supportati.</string>
     <string name="cheat_manager_download_success">Trucchi installati. Scegli qui sotto quali attivare.</string>
@@ -974,6 +973,7 @@
     <string name="cheat_manager_installed">Trucchi installati</string>
     <string name="cheat_manager_installed_packs">Pacchetti installati</string>
     <string name="cheat_manager_pack_meta">CRC %1$s • %2$d blocchi di trucchi</string>
+    <string name="cheat_manager_pack_blocks">%1$d blocchi di trucchi</string>
     <string name="cheat_manager_pack_remove_failed">Impossibile rimuovere il pacchetto. Reinstallalo e riprova.</string>
     <string name="cheat_manager_remove_pack_title">Rimuovere «%1$s»?</string>
     <string name="cheat_manager_remove_pack_body">Verranno rimossi solo i trucchi di questo pacchetto. Gli altri pacchetti installati e i trucchi attivati restano.</string>

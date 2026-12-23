@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -44,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -69,6 +72,9 @@ import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.ui.theme.neon.neonShapeCorners
 import com.sbro.emucorer.ui.theme.style.Surface
 import com.sbro.emucorer.ui.theme.style.themePattern
+
+/** Below it (a phone held upright) the names of the tabs would leave too little for the settings. */
+private val DASHBOARD_LABELS_MIN_WIDTH = 560.dp
 
 internal enum class EmulationMenuTab {
     Session,
@@ -120,9 +126,11 @@ internal fun GameMenuLayoutHost(
                 verticalAlignment = Alignment.Top
             ) {
                 GameMenuContentSurface(
+                    // Takes what the tabs leave: in portrait a fixed least width squeezed them to a thin strip.
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .fillMaxHeight()
-                        .widthIn(min = 300.dp, max = 420.dp),
+                        .widthIn(max = 420.dp),
                     shape = neonShape(28.dp),
                     scrollState = selectedTabScrollState,
                     bottomPadding = contentBottomPadding,
@@ -145,12 +153,13 @@ internal fun GameMenuLayoutHost(
         }
 
         GameMenuLayoutStyle.DASHBOARD -> {
-            Box(
+            BoxWithConstraints(
                 modifier = safeModifier
                     .fillMaxSize()
                     .padding(end = rightInset, top = menuVerticalMargin, bottom = menuVerticalMargin),
                 contentAlignment = Alignment.Center
             ) {
+                val showLabels = maxWidth >= DASHBOARD_LABELS_MIN_WIDTH
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth(0.94f)
@@ -165,11 +174,11 @@ internal fun GameMenuLayoutHost(
                         GameMenuVerticalNavigation(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .width(196.dp),
+                                .width(if (showLabels) 196.dp else 74.dp),
                             menuTabs = menuTabs,
                             selectedMenuTab = selectedMenuTab,
                             railFocusRequesters = railFocusRequesters,
-                            showLabels = true,
+                            showLabels = showLabels,
                             onSelectTab = onSelectTab,
                             onClose = onClose
                         )
@@ -401,6 +410,15 @@ private fun GameMenuHorizontalNavigation(
     onSelectTab: (EmulationMenuTab) -> Unit,
     onClose: () -> Unit
 ) {
+    val rowState = rememberLazyListState(menuTabs.indexOf(selectedMenuTab).coerceAtLeast(0))
+    LaunchedEffect(selectedMenuTab) {
+        // The shoulder buttons can choose a tab outside of the row; it doesn't exist until it is scrolled to.
+        val index = menuTabs.indexOf(selectedMenuTab)
+        if (index >= 0 && rowState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+            rowState.scrollToItem(index)
+            railFocusRequesters.getValue(selectedMenuTab).requestFocus()
+        }
+    }
     if (pinClose) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -410,6 +428,7 @@ private fun GameMenuHorizontalNavigation(
                 modifier = Modifier
                     .weight(1f)
                     .tvFocusGroup(),
+                state = rowState,
                 contentPadding = PaddingValues(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -443,6 +462,7 @@ private fun GameMenuHorizontalNavigation(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusGroup(),
+        state = rowState,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically

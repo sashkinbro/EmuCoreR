@@ -166,7 +166,7 @@ private fun ChosenSlot(state: EmulationUiState, slot: SaveSlotInfo, onSelectSlot
         )
         val arrowColors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary)
         IconButton(onClick = { onSelectSlot(slot.slot - 1) }, enabled = slot.slot > 1, colors = arrowColors) {
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, null)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.detail_slot, slot.slot - 1))
         }
         Text(
             text = "${slot.slot}",
@@ -175,7 +175,7 @@ private fun ChosenSlot(state: EmulationUiState, slot: SaveSlotInfo, onSelectSlot
             modifier = Modifier.padding(horizontal = 4.dp)
         )
         IconButton(onClick = { onSelectSlot(slot.slot + 1) }, enabled = slot.slot < LAST_SAVE_SLOT, colors = arrowColors) {
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.detail_slot, slot.slot + 1))
         }
     }
     SaveSlotPreview(

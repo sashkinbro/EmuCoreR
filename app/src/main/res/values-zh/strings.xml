@@ -964,7 +964,6 @@
     <string name="cheat_manager_enable_desc">在游戏启动时应用已启用的作弊码。</string>
     <string name="cheat_manager_import_pnach">为所选游戏导入作弊文件</string>
     <string name="cheat_manager_detected_identity">%1$s • CRC %2$s</string>
-    <string name="cheat_manager_crc_unavailable">%1$s • 无法检测 CRC。可用版本将按序列号和标题匹配。</string>
     <string name="cheat_manager_import_success">作弊文件已导入。请在下方选择要启用的作弊码。</string>
     <string name="cheat_manager_import_failed">所选文件中没有受支持的作弊码。</string>
     <string name="cheat_manager_download_success">作弊码已安装。请在下方选择要启用的项目。</string>
@@ -975,6 +974,7 @@
     <string name="cheat_manager_installed">已安装的作弊码</string>
     <string name="cheat_manager_installed_packs">已安装的金手指包</string>
     <string name="cheat_manager_pack_meta">CRC %1$s • %2$d 个作弊代码块</string>
+    <string name="cheat_manager_pack_blocks">%1$d 个作弊代码块</string>
     <string name="cheat_manager_pack_remove_failed">无法移除此金手指包。请重新安装后再试。</string>
     <string name="cheat_manager_remove_pack_title">移除此金手指包「%1$s」？</string>
     <string name="cheat_manager_remove_pack_body">仅会移除此包的金手指，其他已安装的金手指包和已启用的金手指会保留。</string>

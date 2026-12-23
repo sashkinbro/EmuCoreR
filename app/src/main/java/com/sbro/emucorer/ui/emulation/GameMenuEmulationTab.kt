@@ -111,7 +111,7 @@ private fun Performance(state: EmulationUiState, settings: EmulationSettings, de
         value = state.fpsOverlayScale.toFloat(),
         range = AppPreferences.MIN_FPS_OVERLAY_SCALE.toFloat()..AppPreferences.MAX_FPS_OVERLAY_SCALE.toFloat(),
         steps = 24,
-        onValueChange = { settings.setFpsOverlayScale(it.toInt()) },
+        onValueChange = settings::setFpsOverlayScale,
         helpText = stringResource(R.string.settings_help_fps_overlay_scale),
         onResetToDefault = { settings.setFpsOverlayScale(defaults.fpsOverlayScale) }
     )
@@ -147,7 +147,7 @@ private fun Audio(state: EmulationUiState, settings: EmulationSettings, defaults
         value = state.audioVolume.toFloat(),
         range = AudioDefaults.VOLUME_MIN.toFloat()..AudioDefaults.VOLUME_MAX.toFloat(),
         steps = 0,
-        onValueChange = { settings.setAudioVolume(it.toInt()) },
+        onValueChange = settings::setAudioVolume,
         onResetToDefault = { settings.setAudioVolume(defaults.audioVolume) }
     )
 }

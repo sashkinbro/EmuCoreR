@@ -67,7 +67,7 @@ EmuCoreR version `0.2.5` (`versionCode 68`) targets Android with:
 - ABI: `arm64-v8a` (both 4 KiB and 16 KiB ELF/fastmem page-size support)
 - package id: `com.sbro.emucorer`
 - version: `0.2.5`
-- toolchain: AGP `9.5.3`, Gradle `9.6.0`, Kotlin `2.5.0`, JDK 17 (`compileOptions`), Compose BOM `2026.11.01` — every dependency version is pinned in `gradle/libs.versions.toml`
+- toolchain: AGP `9.5.3`, Gradle `9.6.0`, Kotlin `2.5.0`, JDK 17 (`compileOptions`), Compose BOM `2026.12.00` — every dependency version is pinned in `gradle/libs.versions.toml`
 
 ## Building Locally
 

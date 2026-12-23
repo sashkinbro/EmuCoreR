@@ -965,7 +965,6 @@
     <string name="cheat_manager_enable_desc">Permet d’appliquer les codes de triche activés au lancement d’un jeu.</string>
     <string name="cheat_manager_import_pnach">Importer un fichier de triche pour le jeu sélectionné</string>
     <string name="cheat_manager_detected_identity">%1$s • CRC %2$s</string>
-    <string name="cheat_manager_crc_unavailable">%1$s • CRC non détecté. Les révisions disponibles sont associées par numéro de série et titre.</string>
     <string name="cheat_manager_import_success">Fichier de triche importé. Choisissez ci-dessous les codes à activer.</string>
     <string name="cheat_manager_import_failed">Le fichier sélectionné ne contient aucun code de triche compatible.</string>
     <string name="cheat_manager_download_success">Codes installés. Choisissez ci-dessous ceux à activer.</string>
@@ -976,6 +975,7 @@
     <string name="cheat_manager_installed">Codes installés</string>
     <string name="cheat_manager_installed_packs">Packs installés</string>
     <string name="cheat_manager_pack_meta">CRC %1$s • %2$d blocs de codes</string>
+    <string name="cheat_manager_pack_blocks">%1$d blocs de codes</string>
     <string name="cheat_manager_pack_remove_failed">Impossible de supprimer ce pack. Réinstallez-le et réessayez.</string>
     <string name="cheat_manager_remove_pack_title">Supprimer « %1$s » ?</string>
     <string name="cheat_manager_remove_pack_body">Seuls les cheats de ce pack seront supprimés. Les autres packs installés et vos cheats activés restent.</string>

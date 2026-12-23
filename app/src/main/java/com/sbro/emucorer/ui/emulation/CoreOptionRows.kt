@@ -25,12 +25,16 @@ internal fun CoreOptionRows(
         chosen[key] = value
         onValueChange(key, value)
     }
-    options.forEach { option ->
-        val values = option.choices.map { it.value }
-        val current = chosen[option.key]
+    val valueOf: (EcrCoreOptions.Option) -> String = { option ->
+        chosen[option.key]
             ?: gameValues[option.key]
             ?: NativeApp.getCoreOption(option.key)
             ?: option.defaultValue
+    }
+    options.forEach { option ->
+        val values = option.choices.map { it.value }
+        val current = valueOf(option)
+        val enabled = EcrCoreOptions.hasEffect(option.key, valueOf)
         val currentIndex = values.indexOf(current).let { if (it >= 0) it else 0 }
         val titleRes = EcrCoreOptionStrings.optionLabelRes[option.key]
         val title = if (titleRes != null) stringResource(titleRes) else option.label
@@ -51,7 +55,8 @@ internal fun CoreOptionRows(
             SettingsToggle(
                 title = title,
                 checked = current.equals("true", ignoreCase = true),
-                onCheckedChange = { enabled -> change(option.key, enabled.toString()) },
+                enabled = enabled,
+                onCheckedChange = { on -> change(option.key, on.toString()) },
                 helpText = help,
                 onResetToDefault = { change(option.key, option.defaultValue) }
             )
@@ -62,6 +67,7 @@ internal fun CoreOptionRows(
                     LiveSelectionOption(index, choiceLabels[index])
                 },
                 currentValue = currentIndex,
+                enabled = enabled,
                 onValueChange = { index ->
                     values.getOrNull(index)?.let { change(option.key, it) }
                 },

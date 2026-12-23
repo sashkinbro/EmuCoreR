@@ -954,7 +954,7 @@ private fun ShaderOptionRow(
                 text = if (path == SHADER_PRESET_USE_GLOBAL || path.isEmpty()) {
                     label
                 } else {
-                    shaderPresetCategoryTitle(label.substringAfter('/'))
+                    label.split('/').joinToString(" / ", transform = ::shaderPresetCategoryTitle)
                 },
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,

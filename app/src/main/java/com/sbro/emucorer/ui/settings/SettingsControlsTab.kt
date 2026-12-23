@@ -102,7 +102,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
             value = state.overlayScale.toFloat(),
             range = 50f..150f,
             steps = 9,
-            onValueChange = { viewModel.setOverlayScale(it.toInt()) },
+            onValueChange = { viewModel.setOverlayScale(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_overlay_scale),
             onResetToDefault = { viewModel.setOverlayScale(OverlayDefaults.overlayScale) }
         )
@@ -115,7 +115,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
                 AppPreferences.OVERLAY_OPACITY_MAX.toFloat(),
             steps = AppPreferences.OVERLAY_OPACITY_MAX -
                 AppPreferences.OVERLAY_OPACITY_MIN - 1,
-            onValueChange = { viewModel.setOverlayOpacity(it.toInt()) },
+            onValueChange = { viewModel.setOverlayOpacity(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_overlay_opacity),
             onResetToDefault = { viewModel.setOverlayOpacity(OverlayDefaults.overlayOpacity) }
         )
@@ -319,7 +319,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
             value = state.leftStickSensitivity.toFloat(),
             range = 50f..200f,
             steps = 14,
-            onValueChange = { viewModel.setLeftStickSensitivity(it.toInt()) },
+            onValueChange = { viewModel.setLeftStickSensitivity(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_left_stick_sensitivity),
             onResetToDefault = { viewModel.setLeftStickSensitivity(OverlayDefaults.leftStickSensitivity) }
         )
@@ -330,7 +330,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
             value = state.rightStickSensitivity.toFloat(),
             range = 50f..200f,
             steps = 14,
-            onValueChange = { viewModel.setRightStickSensitivity(it.toInt()) },
+            onValueChange = { viewModel.setRightStickSensitivity(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_right_stick_sensitivity),
             onResetToDefault = { viewModel.setRightStickSensitivity(OverlayDefaults.rightStickSensitivity) }
         )
@@ -452,7 +452,7 @@ private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel,
             value = state.padVibrationStrength.toFloat(),
             range = 0f..150f,
             steps = 0,
-            onValueChange = { viewModel.setPadVibrationStrength(it.toInt()) },
+            onValueChange = { viewModel.setPadVibrationStrength(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_pad_vibration_strength),
             onResetToDefault = { viewModel.setPadVibrationStrength(SettingsDefaults.padVibrationStrength) }
         )
@@ -481,7 +481,7 @@ private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel,
             value = state.gamepadStickDeadzone.toFloat(),
             range = 0f..35f,
             steps = 6,
-            onValueChange = { viewModel.setGamepadStickDeadzone(it.toInt()) },
+            onValueChange = { viewModel.setGamepadStickDeadzone(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_gamepad_stick_deadzone),
             onResetToDefault = { viewModel.setGamepadStickDeadzone(SettingsDefaults.gamepadStickDeadzone) }
         )
@@ -492,7 +492,7 @@ private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel,
             value = state.gamepadLeftStickSensitivity.toFloat(),
             range = 50f..200f,
             steps = 14,
-            onValueChange = { viewModel.setGamepadLeftStickSensitivity(it.toInt()) },
+            onValueChange = { viewModel.setGamepadLeftStickSensitivity(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_gamepad_left_stick_sensitivity),
             onResetToDefault = { viewModel.setGamepadLeftStickSensitivity(SettingsDefaults.gamepadLeftStickSensitivity) }
         )
@@ -503,7 +503,7 @@ private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel,
             value = state.gamepadRightStickSensitivity.toFloat(),
             range = 50f..200f,
             steps = 14,
-            onValueChange = { viewModel.setGamepadRightStickSensitivity(it.toInt()) },
+            onValueChange = { viewModel.setGamepadRightStickSensitivity(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_gamepad_right_stick_sensitivity),
             onResetToDefault = { viewModel.setGamepadRightStickSensitivity(SettingsDefaults.gamepadRightStickSensitivity) }
         )
@@ -514,7 +514,7 @@ private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel,
             value = state.gamepadLeftStickNegativeDeadzone.toFloat(),
             range = 0f..AppPreferences.GAMEPAD_STICK_NEGATIVE_DEADZONE_MAX.toFloat(),
             steps = AppPreferences.GAMEPAD_STICK_NEGATIVE_DEADZONE_MAX - 1,
-            onValueChange = { viewModel.setGamepadLeftStickNegativeDeadzone(it.toInt()) },
+            onValueChange = { viewModel.setGamepadLeftStickNegativeDeadzone(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_gamepad_stick_negative_deadzone),
             onResetToDefault = { viewModel.setGamepadLeftStickNegativeDeadzone(SettingsDefaults.gamepadLeftStickNegativeDeadzone) }
         )
@@ -525,7 +525,7 @@ private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel,
             value = state.gamepadRightStickNegativeDeadzone.toFloat(),
             range = 0f..AppPreferences.GAMEPAD_STICK_NEGATIVE_DEADZONE_MAX.toFloat(),
             steps = AppPreferences.GAMEPAD_STICK_NEGATIVE_DEADZONE_MAX - 1,
-            onValueChange = { viewModel.setGamepadRightStickNegativeDeadzone(it.toInt()) },
+            onValueChange = { viewModel.setGamepadRightStickNegativeDeadzone(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_gamepad_stick_negative_deadzone),
             onResetToDefault = { viewModel.setGamepadRightStickNegativeDeadzone(SettingsDefaults.gamepadRightStickNegativeDeadzone) }
         )
@@ -536,7 +536,7 @@ private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel,
             value = state.gamepadLeftStickAntiDeadzone.toFloat(),
             range = 0f..AppPreferences.GAMEPAD_STICK_ANTI_DEADZONE_MAX.toFloat(),
             steps = AppPreferences.GAMEPAD_STICK_ANTI_DEADZONE_MAX - 1,
-            onValueChange = { viewModel.setGamepadLeftStickAntiDeadzone(it.toInt()) },
+            onValueChange = { viewModel.setGamepadLeftStickAntiDeadzone(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_gamepad_stick_anti_deadzone),
             onResetToDefault = { viewModel.setGamepadLeftStickAntiDeadzone(SettingsDefaults.gamepadLeftStickAntiDeadzone) }
         )
@@ -547,7 +547,7 @@ private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel,
             value = state.gamepadRightStickAntiDeadzone.toFloat(),
             range = 0f..AppPreferences.GAMEPAD_STICK_ANTI_DEADZONE_MAX.toFloat(),
             steps = AppPreferences.GAMEPAD_STICK_ANTI_DEADZONE_MAX - 1,
-            onValueChange = { viewModel.setGamepadRightStickAntiDeadzone(it.toInt()) },
+            onValueChange = { viewModel.setGamepadRightStickAntiDeadzone(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_gamepad_stick_anti_deadzone),
             onResetToDefault = { viewModel.setGamepadRightStickAntiDeadzone(SettingsDefaults.gamepadRightStickAntiDeadzone) }
         )
@@ -558,7 +558,7 @@ private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel,
             value = state.gamepadLeftStickCurve.toFloat(),
             range = AppPreferences.GAMEPAD_STICK_CURVE_MIN.toFloat()..AppPreferences.GAMEPAD_STICK_CURVE_MAX.toFloat(),
             steps = AppPreferences.GAMEPAD_STICK_CURVE_MAX - AppPreferences.GAMEPAD_STICK_CURVE_MIN - 1,
-            onValueChange = { viewModel.setGamepadLeftStickCurve(it.toInt()) },
+            onValueChange = { viewModel.setGamepadLeftStickCurve(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_gamepad_stick_curve),
             onResetToDefault = { viewModel.setGamepadLeftStickCurve(SettingsDefaults.gamepadLeftStickCurve) }
         )
@@ -569,7 +569,7 @@ private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel,
             value = state.gamepadRightStickCurve.toFloat(),
             range = AppPreferences.GAMEPAD_STICK_CURVE_MIN.toFloat()..AppPreferences.GAMEPAD_STICK_CURVE_MAX.toFloat(),
             steps = AppPreferences.GAMEPAD_STICK_CURVE_MAX - AppPreferences.GAMEPAD_STICK_CURVE_MIN - 1,
-            onValueChange = { viewModel.setGamepadRightStickCurve(it.toInt()) },
+            onValueChange = { viewModel.setGamepadRightStickCurve(it.roundToInt()) },
             helpText = stringResource(R.string.settings_help_gamepad_stick_curve),
             onResetToDefault = { viewModel.setGamepadRightStickCurve(SettingsDefaults.gamepadRightStickCurve) }
         )

@@ -962,7 +962,6 @@
     <string name="cheat_manager_enable_desc">ゲーム開始時に有効なチートコードを適用します。</string>
     <string name="cheat_manager_import_pnach">選択したゲームのチートファイルをインポート</string>
     <string name="cheat_manager_detected_identity">%1$s • CRC %2$s</string>
-    <string name="cheat_manager_crc_unavailable">%1$s • CRC を検出できませんでした。シリアルとタイトルでリビジョンを照合します。</string>
     <string name="cheat_manager_import_success">チートファイルをインポートしました。下で有効にするチートを選択してください。</string>
     <string name="cheat_manager_import_failed">選択したファイルに対応するチートコードが含まれていません。</string>
     <string name="cheat_manager_download_success">チートをインストールしました。下で有効にする項目を選択してください。</string>
@@ -973,6 +972,7 @@
     <string name="cheat_manager_installed">インストール済みチート</string>
     <string name="cheat_manager_installed_packs">インストール済みパック</string>
     <string name="cheat_manager_pack_meta">CRC %1$s • %2$d チートブロック</string>
+    <string name="cheat_manager_pack_blocks">%1$d チートブロック</string>
     <string name="cheat_manager_pack_remove_failed">このパックを削除できませんでした。再インストールしてもう一度お試しください。</string>
     <string name="cheat_manager_remove_pack_title">「%1$s」を削除しますか？</string>
     <string name="cheat_manager_remove_pack_body">このパックのチートのみ削除されます。他のインストール済みパックと有効なチートは残ります。</string>

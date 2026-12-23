@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -172,6 +173,7 @@ internal fun LiveSelectionRow(
     options: List<LiveSelectionOption>,
     currentValue: Int,
     onValueChange: (Int) -> Unit,
+    enabled: Boolean = true,
     allowWrap: Boolean = true,
     horizontalScrolling: Boolean = false,
     helpText: String? = null,
@@ -188,7 +190,7 @@ internal fun LiveSelectionRow(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = {},
-                    onLongClick = onResetToDefault?.let {
+                    onLongClick = onResetToDefault.takeIf { enabled }?.let {
                         {
                             it()
                             Toast.makeText(context, resetToast, Toast.LENGTH_SHORT).show()
@@ -202,7 +204,7 @@ internal fun LiveSelectionRow(
                 text = title,
                 helpText = helpText,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else UNAVAILABLE_CONTENT_ALPHA),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -216,6 +218,7 @@ internal fun LiveSelectionRow(
                     LiveSelectionChip(
                         option = option,
                         selected = option.value == currentValue,
+                        enabled = enabled,
                         onClick = { onValueChange(option.value) }
                     )
                 }
@@ -232,6 +235,7 @@ internal fun LiveSelectionRow(
                     LiveSelectionChip(
                         option = option,
                         selected = option.value == currentValue,
+                        enabled = enabled,
                         onClick = { onValueChange(option.value) }
                     )
                 }
@@ -244,7 +248,8 @@ internal fun LiveSelectionRow(
                 options.forEach { option ->
                     val selected = option.value == currentValue
                     Surface(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).alpha(if (enabled) 1f else UNAVAILABLE_CONTENT_ALPHA),
+                        enabled = enabled,
                         onClick = { onValueChange(option.value) },
                         shape = neonShape(12.dp),
                         color = if (selected) {
@@ -294,12 +299,14 @@ private fun LiveSelectionChip(
     option: LiveSelectionOption,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     FilterChip(
         shape = neonChipShape(),
         modifier = modifier,
         selected = selected,
+        enabled = enabled,
         onClick = onClick,
         colors = premiumFilterChipColors(),
         leadingIcon = option.icon?.let { icon ->
@@ -386,12 +393,11 @@ internal fun LiveSliderRow(
     title: String,
     @androidx.annotation.StringRes valueLabelResId: Int? = null,
     valueLabelForValue: (Int) -> String,
-    valueLabelForFloat: ((Float) -> String)? = null,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     steps: Int,
     enabled: Boolean = true,
-    onValueChange: (Float) -> Unit,
+    onValueChange: (Int) -> Unit,
     helpText: String? = null,
     onResetToDefault: (() -> Unit)? = null
 ) {
@@ -448,7 +454,6 @@ internal fun LiveSliderRow(
             }
             Text(
                 text = valueLabelResId?.let { stringResource(it, displayValue) }
-                    ?: valueLabelForFloat?.invoke(sliderValue)
                     ?: valueLabelForValue(displayValue),
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 color = if (enabled) {
@@ -464,7 +469,8 @@ internal fun LiveSliderRow(
                 onValueChange = { sliderValue = it },
                 onValueChangeFinished = {
                     if (enabled) {
-                        onValueChange(sliderValue)
+                        // The value the row shows. The slider's own is often a little less than a whole number.
+                        onValueChange(sliderValue.roundToInt())
                     }
                 },
                 valueRange = range,

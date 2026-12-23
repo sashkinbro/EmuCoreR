@@ -29,7 +29,7 @@ internal fun ControlsTab(
 ) = GameMenuSections(GameMenuTabId.CONTROLS, state) { section ->
     when (section) {
         GameMenuSectionId.CONTROLS_GENERAL -> GeneralControls(state, settings, defaults, layoutDefaults, actions)
-        GameMenuSectionId.CONTROLS_TOUCH -> TouchControls(state, settings, layoutDefaults)
+        GameMenuSectionId.CONTROLS_TOUCH -> TouchControls(state, settings, defaults, layoutDefaults)
         GameMenuSectionId.CONTROLS_GAMEPAD -> GamepadControls(state, settings, defaults, gamepadConnected, actions)
         else -> Unit
     }
@@ -83,7 +83,12 @@ private fun GeneralControls(
 }
 
 @Composable
-private fun TouchControls(state: EmulationUiState, settings: EmulationSettings, layoutDefaults: OverlayLayoutSnapshot) {
+private fun TouchControls(
+    state: EmulationUiState,
+    settings: EmulationSettings,
+    defaults: SettingsSnapshot,
+    layoutDefaults: OverlayLayoutSnapshot
+) {
     OverlaySubsectionLabel(stringResource(R.string.settings_touch_controls_section))
 
     LiveSliderRow(
@@ -92,7 +97,7 @@ private fun TouchControls(state: EmulationUiState, settings: EmulationSettings, 
         value = state.overlayScale.toFloat(),
         range = 50f..150f,
         steps = 99,
-        onValueChange = { settings.setOverlayScale(it.toInt()) },
+        onValueChange = settings::setOverlayScale,
         helpText = stringResource(R.string.settings_help_overlay_scale),
         onResetToDefault = { settings.setOverlayScale(layoutDefaults.overlayScale) }
     )
@@ -105,7 +110,7 @@ private fun TouchControls(state: EmulationUiState, settings: EmulationSettings, 
             AppPreferences.OVERLAY_OPACITY_MAX.toFloat(),
         steps = AppPreferences.OVERLAY_OPACITY_MAX -
             AppPreferences.OVERLAY_OPACITY_MIN - 1,
-        onValueChange = { settings.setOverlayOpacity(it.toInt()) },
+        onValueChange = settings::setOverlayOpacity,
         helpText = stringResource(R.string.settings_help_overlay_opacity),
         onResetToDefault = { settings.setOverlayOpacity(layoutDefaults.overlayOpacity) }
     )
@@ -118,7 +123,7 @@ private fun TouchControls(state: EmulationUiState, settings: EmulationSettings, 
             AppPreferences.OVERLAY_CONTROL_SCALE_MAX.toFloat(),
         steps = AppPreferences.OVERLAY_CONTROL_SCALE_MAX -
             AppPreferences.OVERLAY_CONTROL_SCALE_MIN - 1,
-        onValueChange = { settings.setStickScale(it.toInt()) },
+        onValueChange = settings::setStickScale,
         helpText = stringResource(R.string.settings_help_stick_scale),
         onResetToDefault = { settings.setStickScale(layoutDefaults.stickScale) }
     )
@@ -129,7 +134,7 @@ private fun TouchControls(state: EmulationUiState, settings: EmulationSettings, 
         value = state.leftStickSensitivity.toFloat(),
         range = 50f..200f,
         steps = 149,
-        onValueChange = { settings.setLeftStickSensitivity(it.toInt()) },
+        onValueChange = settings::setLeftStickSensitivity,
         helpText = stringResource(R.string.settings_help_left_stick_sensitivity),
         onResetToDefault = { settings.setLeftStickSensitivity(AppPreferences.DEFAULT_STICK_SENSITIVITY) }
     )
@@ -140,7 +145,7 @@ private fun TouchControls(state: EmulationUiState, settings: EmulationSettings, 
         value = state.rightStickSensitivity.toFloat(),
         range = 50f..200f,
         steps = 149,
-        onValueChange = { settings.setRightStickSensitivity(it.toInt()) },
+        onValueChange = settings::setRightStickSensitivity,
         helpText = stringResource(R.string.settings_help_right_stick_sensitivity),
         onResetToDefault = { settings.setRightStickSensitivity(AppPreferences.DEFAULT_STICK_SENSITIVITY) }
     )
@@ -176,6 +181,60 @@ private fun TouchControls(state: EmulationUiState, settings: EmulationSettings, 
         helpText = stringResource(R.string.settings_help_invert_right_stick_horizontal),
         onResetToDefault = { settings.setInvertRightStickHorizontal(false) }
     )
+
+    SettingsToggle(
+        title = stringResource(R.string.settings_touchscreen_left_stick),
+        checked = state.touchscreenLeftStick,
+        onCheckedChange = settings::setTouchscreenLeftStick,
+        helpText = stringResource(R.string.settings_help_touchscreen_left_stick),
+        onResetToDefault = { settings.setTouchscreenLeftStick(defaults.touchscreenLeftStick) }
+    )
+
+    if (state.touchscreenLeftStick) {
+        LiveSliderRow(
+            title = stringResource(R.string.settings_touchscreen_left_stick_sensitivity),
+            valueLabelForValue = { "$it%" },
+            value = state.touchscreenLeftStickSensitivity.toFloat(),
+            range = AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MIN.toFloat()..
+                AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MAX.toFloat(),
+            steps = AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MAX -
+                AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MIN - 1,
+            onValueChange = settings::setTouchscreenLeftStickSensitivity,
+            helpText = stringResource(R.string.settings_help_touchscreen_left_stick_sensitivity),
+            onResetToDefault = {
+                settings.setTouchscreenLeftStickSensitivity(
+                    defaults.touchscreenLeftStickSensitivity
+                )
+            }
+        )
+    }
+
+    SettingsToggle(
+        title = stringResource(R.string.settings_touchscreen_right_stick),
+        checked = state.touchscreenRightStick,
+        onCheckedChange = settings::setTouchscreenRightStick,
+        helpText = stringResource(R.string.settings_help_touchscreen_right_stick),
+        onResetToDefault = { settings.setTouchscreenRightStick(defaults.touchscreenRightStick) }
+    )
+
+    if (state.touchscreenRightStick) {
+        LiveSliderRow(
+            title = stringResource(R.string.settings_touchscreen_right_stick_sensitivity),
+            valueLabelForValue = { "$it%" },
+            value = state.touchscreenRightStickSensitivity.toFloat(),
+            range = AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MIN.toFloat()..
+                AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MAX.toFloat(),
+            steps = AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MAX -
+                AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MIN - 1,
+            onValueChange = settings::setTouchscreenRightStickSensitivity,
+            helpText = stringResource(R.string.settings_help_touchscreen_right_stick_sensitivity),
+            onResetToDefault = {
+                settings.setTouchscreenRightStickSensitivity(
+                    defaults.touchscreenRightStickSensitivity
+                )
+            }
+        )
+    }
 }
 
 @Composable
@@ -203,7 +262,7 @@ private fun GamepadControls(
         range = 0f..35f,
         steps = 34,
         enabled = connected,
-        onValueChange = { settings.setGamepadStickDeadzone(it.toInt()) },
+        onValueChange = settings::setGamepadStickDeadzone,
         helpText = stringResource(R.string.settings_help_gamepad_stick_deadzone),
         onResetToDefault = { settings.setGamepadStickDeadzone(AppPreferences.DEFAULT_GAMEPAD_STICK_DEADZONE) }
     )
@@ -215,7 +274,7 @@ private fun GamepadControls(
         range = 50f..200f,
         steps = 149,
         enabled = connected,
-        onValueChange = { settings.setGamepadLeftStickSensitivity(it.toInt()) },
+        onValueChange = settings::setGamepadLeftStickSensitivity,
         helpText = stringResource(R.string.settings_help_gamepad_left_stick_sensitivity),
         onResetToDefault = { settings.setGamepadLeftStickSensitivity(AppPreferences.DEFAULT_GAMEPAD_STICK_SENSITIVITY) }
     )
@@ -227,7 +286,7 @@ private fun GamepadControls(
         range = 50f..200f,
         steps = 149,
         enabled = connected,
-        onValueChange = { settings.setGamepadRightStickSensitivity(it.toInt()) },
+        onValueChange = settings::setGamepadRightStickSensitivity,
         helpText = stringResource(R.string.settings_help_gamepad_right_stick_sensitivity),
         onResetToDefault = { settings.setGamepadRightStickSensitivity(AppPreferences.DEFAULT_GAMEPAD_STICK_SENSITIVITY) }
     )
@@ -239,7 +298,7 @@ private fun GamepadControls(
         range = 0f..AppPreferences.GAMEPAD_STICK_NEGATIVE_DEADZONE_MAX.toFloat(),
         steps = AppPreferences.GAMEPAD_STICK_NEGATIVE_DEADZONE_MAX - 1,
         enabled = connected,
-        onValueChange = { settings.setGamepadLeftStickNegativeDeadzone(it.toInt()) },
+        onValueChange = settings::setGamepadLeftStickNegativeDeadzone,
         helpText = stringResource(R.string.settings_help_gamepad_stick_negative_deadzone),
         onResetToDefault = { settings.setGamepadLeftStickNegativeDeadzone(AppPreferences.DEFAULT_GAMEPAD_STICK_NEGATIVE_DEADZONE) }
     )
@@ -251,7 +310,7 @@ private fun GamepadControls(
         range = 0f..AppPreferences.GAMEPAD_STICK_NEGATIVE_DEADZONE_MAX.toFloat(),
         steps = AppPreferences.GAMEPAD_STICK_NEGATIVE_DEADZONE_MAX - 1,
         enabled = connected,
-        onValueChange = { settings.setGamepadRightStickNegativeDeadzone(it.toInt()) },
+        onValueChange = settings::setGamepadRightStickNegativeDeadzone,
         helpText = stringResource(R.string.settings_help_gamepad_stick_negative_deadzone),
         onResetToDefault = { settings.setGamepadRightStickNegativeDeadzone(AppPreferences.DEFAULT_GAMEPAD_STICK_NEGATIVE_DEADZONE) }
     )
@@ -263,7 +322,7 @@ private fun GamepadControls(
         range = 0f..AppPreferences.GAMEPAD_STICK_ANTI_DEADZONE_MAX.toFloat(),
         steps = AppPreferences.GAMEPAD_STICK_ANTI_DEADZONE_MAX - 1,
         enabled = connected,
-        onValueChange = { settings.setGamepadLeftStickAntiDeadzone(it.toInt()) },
+        onValueChange = settings::setGamepadLeftStickAntiDeadzone,
         helpText = stringResource(R.string.settings_help_gamepad_stick_anti_deadzone),
         onResetToDefault = { settings.setGamepadLeftStickAntiDeadzone(AppPreferences.DEFAULT_GAMEPAD_STICK_ANTI_DEADZONE) }
     )
@@ -275,7 +334,7 @@ private fun GamepadControls(
         range = 0f..AppPreferences.GAMEPAD_STICK_ANTI_DEADZONE_MAX.toFloat(),
         steps = AppPreferences.GAMEPAD_STICK_ANTI_DEADZONE_MAX - 1,
         enabled = connected,
-        onValueChange = { settings.setGamepadRightStickAntiDeadzone(it.toInt()) },
+        onValueChange = settings::setGamepadRightStickAntiDeadzone,
         helpText = stringResource(R.string.settings_help_gamepad_stick_anti_deadzone),
         onResetToDefault = { settings.setGamepadRightStickAntiDeadzone(AppPreferences.DEFAULT_GAMEPAD_STICK_ANTI_DEADZONE) }
     )
@@ -287,7 +346,7 @@ private fun GamepadControls(
         range = AppPreferences.GAMEPAD_STICK_CURVE_MIN.toFloat()..AppPreferences.GAMEPAD_STICK_CURVE_MAX.toFloat(),
         steps = AppPreferences.GAMEPAD_STICK_CURVE_MAX - AppPreferences.GAMEPAD_STICK_CURVE_MIN - 1,
         enabled = connected,
-        onValueChange = { settings.setGamepadLeftStickCurve(it.toInt()) },
+        onValueChange = settings::setGamepadLeftStickCurve,
         helpText = stringResource(R.string.settings_help_gamepad_stick_curve),
         onResetToDefault = { settings.setGamepadLeftStickCurve(AppPreferences.DEFAULT_GAMEPAD_STICK_CURVE) }
     )
@@ -299,7 +358,7 @@ private fun GamepadControls(
         range = AppPreferences.GAMEPAD_STICK_CURVE_MIN.toFloat()..AppPreferences.GAMEPAD_STICK_CURVE_MAX.toFloat(),
         steps = AppPreferences.GAMEPAD_STICK_CURVE_MAX - AppPreferences.GAMEPAD_STICK_CURVE_MIN - 1,
         enabled = connected,
-        onValueChange = { settings.setGamepadRightStickCurve(it.toInt()) },
+        onValueChange = settings::setGamepadRightStickCurve,
         helpText = stringResource(R.string.settings_help_gamepad_stick_curve),
         onResetToDefault = { settings.setGamepadRightStickCurve(AppPreferences.DEFAULT_GAMEPAD_STICK_CURVE) }
     )
@@ -307,6 +366,7 @@ private fun GamepadControls(
     SettingsToggle(
         title = stringResource(R.string.settings_gamepad_right_stick_up_to_r2),
         checked = state.gamepadRightStickUpToR2,
+        enabled = connected,
         onCheckedChange = settings::setGamepadRightStickUpToR2,
         helpText = stringResource(R.string.settings_help_gamepad_right_stick_up_to_r2),
         onResetToDefault = { settings.setGamepadRightStickUpToR2(defaults.gamepadRightStickUpToR2) }
@@ -315,64 +375,11 @@ private fun GamepadControls(
     SettingsToggle(
         title = stringResource(R.string.settings_gamepad_right_stick_down_to_l2),
         checked = state.gamepadRightStickDownToL2,
+        enabled = connected,
         onCheckedChange = settings::setGamepadRightStickDownToL2,
         helpText = stringResource(R.string.settings_help_gamepad_right_stick_down_to_l2),
         onResetToDefault = { settings.setGamepadRightStickDownToL2(defaults.gamepadRightStickDownToL2) }
     )
-
-    SettingsToggle(
-        title = stringResource(R.string.settings_touchscreen_left_stick),
-        checked = state.touchscreenLeftStick,
-        onCheckedChange = settings::setTouchscreenLeftStick,
-        helpText = stringResource(R.string.settings_help_touchscreen_left_stick),
-        onResetToDefault = { settings.setTouchscreenLeftStick(defaults.touchscreenLeftStick) }
-    )
-
-    if (state.touchscreenLeftStick) {
-        LiveSliderRow(
-            title = stringResource(R.string.settings_touchscreen_left_stick_sensitivity),
-            valueLabelForValue = { "$it%" },
-            value = state.touchscreenLeftStickSensitivity.toFloat(),
-            range = AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MIN.toFloat()..
-                AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MAX.toFloat(),
-            steps = AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MAX -
-                AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MIN - 1,
-            onValueChange = { settings.setTouchscreenLeftStickSensitivity(it.toInt()) },
-            helpText = stringResource(R.string.settings_help_touchscreen_left_stick_sensitivity),
-            onResetToDefault = {
-                settings.setTouchscreenLeftStickSensitivity(
-                    defaults.touchscreenLeftStickSensitivity
-                )
-            }
-        )
-    }
-
-    SettingsToggle(
-        title = stringResource(R.string.settings_touchscreen_right_stick),
-        checked = state.touchscreenRightStick,
-        onCheckedChange = settings::setTouchscreenRightStick,
-        helpText = stringResource(R.string.settings_help_touchscreen_right_stick),
-        onResetToDefault = { settings.setTouchscreenRightStick(defaults.touchscreenRightStick) }
-    )
-
-    if (state.touchscreenRightStick) {
-        LiveSliderRow(
-            title = stringResource(R.string.settings_touchscreen_right_stick_sensitivity),
-            valueLabelForValue = { "$it%" },
-            value = state.touchscreenRightStickSensitivity.toFloat(),
-            range = AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MIN.toFloat()..
-                AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MAX.toFloat(),
-            steps = AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MAX -
-                AppPreferences.TOUCHSCREEN_RIGHT_STICK_SENSITIVITY_MIN - 1,
-            onValueChange = { settings.setTouchscreenRightStickSensitivity(it.toInt()) },
-            helpText = stringResource(R.string.settings_help_touchscreen_right_stick_sensitivity),
-            onResetToDefault = {
-                settings.setTouchscreenRightStickSensitivity(
-                    defaults.touchscreenRightStickSensitivity
-                )
-            }
-        )
-    }
 
     MenuButton(
         icon = Icons.Rounded.Gamepad,
