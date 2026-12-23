@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -215,6 +217,12 @@ internal enum class StartupDestination {
 internal fun shouldReleaseStartupSplash(destination: StartupDestination?): Boolean = destination != null
 
 private const val TAG = "AppNavigation"
+
+/** Both are black at that moment; an animated change showed the light background of the app around them. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.isBetweenShellAndGame(): Boolean =
+    listOf(initialState, targetState).any {
+        it.destination.hasRoute<EmulationRoute>() && it.toRoute<EmulationRoute>().launchedFromNativeUi
+    }
 
 private fun appScreenEnterTransition(): EnterTransition = appScreenPopEnterTransition()
 
@@ -449,10 +457,10 @@ fun AppNavigation(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background),
-            enterTransition = { appScreenEnterTransition() },
-            exitTransition = { appScreenExitTransition() },
-            popEnterTransition = { appScreenPopEnterTransition() },
-            popExitTransition = { appScreenPopExitTransition() },
+            enterTransition = { if (isBetweenShellAndGame()) EnterTransition.None else appScreenEnterTransition() },
+            exitTransition = { if (isBetweenShellAndGame()) ExitTransition.None else appScreenExitTransition() },
+            popEnterTransition = { if (isBetweenShellAndGame()) EnterTransition.None else appScreenPopEnterTransition() },
+            popExitTransition = { if (isBetweenShellAndGame()) ExitTransition.None else appScreenPopExitTransition() },
             sizeTransform = { SizeTransform(clip = false) }
         ) {
             composable<OnboardingRoute> {

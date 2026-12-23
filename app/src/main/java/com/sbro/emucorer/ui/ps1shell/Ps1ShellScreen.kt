@@ -8,7 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ActivityInfo
+import android.hardware.input.InputManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.ConnectivityManager
@@ -21,28 +21,34 @@ import android.os.StatFs
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Surface
+import android.view.SurfaceHolder
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sbro.emucorer.BuildConfig
-import com.sbro.emucorer.MainActivity
 import com.sbro.emucorer.R
 import com.sbro.emucorer.core.BiosValidator
 import com.sbro.emucorer.core.UiSoundManager
@@ -59,16 +65,18 @@ import com.sbro.emucorer.ps1ui.Ps1ShellHost
 import com.sbro.emucorer.ps1ui.Ps1ShellNative
 import com.sbro.emucorer.ps1ui.Ps1ShellSurfaceRenderer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
+import java.util.concurrent.atomic.AtomicBoolean
 
 private data class Ps1ResolvedGame(
     val title: String,
@@ -79,6 +87,7 @@ private data class Ps1ResolvedGame(
     val dateStr: String,
     val saveCount: Int,
     val latestSaveSlot: Int,
+    val latestSavePath: String,
     val discCount: Int,
     val discLabelsPacked: String,
     val discPathsPacked: String,
@@ -116,6 +125,9 @@ private object Ps1ShellSessionCache {
 
     @Volatile
     var returnedFromGame: Boolean = false
+
+    @Volatile
+    var lastGames: List<Ps1ResolvedGame> = emptyList()
 
     @Volatile
     var lastBiosValid: Boolean = false
@@ -236,14 +248,15 @@ private val PS1_STRING_BINDINGS: List<Pair<String, Int>> = listOf(
     "ps1ui_got_it" to R.string.ps1ui_got_it,
 )
 
+private val SERIAL_DASHED = Regex("([A-Z]{4})[^A-Z0-9]*(\\d{3})[^A-Z0-9]*(\\d{2})")
+private val SERIAL_COMPACT = Regex("([A-Z]{4})[^A-Z0-9]*(\\d{5})")
+
 private fun normalizeSerialKey(raw: String?): String? {
     if (raw.isNullOrBlank()) return null
     val upper = raw.trim().uppercase(Locale.ROOT)
-    val dashPat = Regex("([A-Z]{4})[^A-Z0-9]*(\\d{3})[^A-Z0-9]*(\\d{2})")
-    dashPat.find(upper)?.let { return "${it.groupValues[1]}-${it.groupValues[2]}${it.groupValues[3]}" }
-    val compactPat = Regex("([A-Z]{4})[^A-Z0-9]*(\\d{5})")
-    compactPat.find(upper)?.let { return "${it.groupValues[1]}-${it.groupValues[2]}" }
-    return upper.replace(Regex("[^A-Z0-9]"), "").takeIf { it.isNotBlank() }
+    SERIAL_DASHED.find(upper)?.let { return "${it.groupValues[1]}-${it.groupValues[2]}${it.groupValues[3]}" }
+    SERIAL_COMPACT.find(upper)?.let { return "${it.groupValues[1]}-${it.groupValues[2]}" }
+    return upper.filter { it in 'A'..'Z' || it in '0'..'9' }.takeIf { it.isNotBlank() }
 }
 
 private fun formatFileSize(sizeBytes: Long): String = when {
@@ -350,6 +363,7 @@ private fun pushGamesToNative(games: List<Ps1ResolvedGame>) {
         dates = games.map { it.dateStr }.toTypedArray(),
         saveCounts = games.map { it.saveCount }.toIntArray(),
         latestSaveSlots = games.map { it.latestSaveSlot }.toIntArray(),
+        latestSavePaths = games.map { it.latestSavePath }.toTypedArray(),
         discCounts = games.map { it.discCount }.toIntArray(),
         discLabelsPacked = games.map { it.discLabelsPacked }.toTypedArray(),
         discPathsPacked = games.map { it.discPathsPacked }.toTypedArray(),
@@ -409,9 +423,40 @@ private fun pushMemoryCardsToNative(bundle: Ps1MemoryCardBundle) {
 /**
  * Full-screen native GLES 3.0 PlayStation 1 BIOS UI replacing EmuCoreR's 3D carousel shelf.
  */
-@SuppressLint("ClickableViewAccessibility")
 @Composable
 fun Ps1ShellScreen(
+    games: List<GameItem>,
+    isLoadingGames: Boolean,
+    isCoverArtDisabled: Boolean,
+    onGamePathSelected: (String) -> Unit,
+    onSaveSelected: (gamePath: String, slot: Int) -> Unit,
+    onManageGame: (GameItem) -> Unit,
+    onExitShell: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // The shell starts once the display has turned: before that its first frames and the boot animation went
+    // to an upright screen. A window that cannot turn (split screen) gets it anyway, letterboxed.
+    val window = LocalWindowInfo.current.containerSize
+    val turned = window.width >= window.height
+    var started by remember { mutableStateOf(turned) }
+    if (!started) {
+        LaunchedEffect(turned) {
+            if (!turned) delay(TURN_TIMEOUT_MS)
+            started = true
+        }
+        Box(modifier.background(Color.Black))
+        return
+    }
+    Ps1Shell(
+        games, isLoadingGames, isCoverArtDisabled, onGamePathSelected, onSaveSelected, onManageGame, onExitShell, modifier
+    )
+}
+
+private const val TURN_TIMEOUT_MS = 1500L
+
+@SuppressLint("ClickableViewAccessibility")
+@Composable
+private fun Ps1Shell(
     games: List<GameItem>,
     isLoadingGames: Boolean,
     isCoverArtDisabled: Boolean,
@@ -454,9 +499,10 @@ fun Ps1ShellScreen(
             val raw = runCatching { saveRepo.listEntries() }.getOrDefault(emptyList())
             val firstPass = runCatching { saveRepo.enrichGlobalEntries(raw) }.getOrDefault(raw)
             // Also resolve multi-disc & local library paths cleanly by serial if missing
-            val bySerial = games.mapNotNull { g ->
+            val bySerial = games.flatMap { g -> g.discs.map { it.game }.ifEmpty { listOf(g) } }.mapNotNull { g ->
                 normalizeSerialKey(g.serial)?.let { it to g }
             }.toMap()
+            val byPath = games.flatMap { g -> g.discs.map { it.game.path to g } }.toMap()
             firstPass.map { entry ->
                 val match = if (entry.gamePath.isNullOrBlank()) {
                     normalizeSerialKey(entry.serial)?.let { bySerial[it] }
@@ -481,7 +527,8 @@ fun Ps1ShellScreen(
                     !base.coverArtPath.isNullOrBlank() && File(base.coverArtPath).isFile -> base.coverArtPath
                     else -> ""
                 }
-                base.copy(coverArtPath = resolvedPreview)
+                // A disc of a set carries the name of the set, like its row in the games list.
+                base.copy(coverArtPath = resolvedPreview, gameTitle = byPath[base.gamePath]?.title ?: base.gameTitle)
             }
         }
         Ps1ShellSessionCache.lastSaves = enriched
@@ -491,13 +538,15 @@ fun Ps1ShellScreen(
     val currentSaves = rememberUpdatedState(saveStates)
 
     val resolvedGames by produceState<List<Ps1ResolvedGame>>(
-        initialValue = emptyList(),
+        initialValue = Ps1ShellSessionCache.lastGames,
         games,
         saveStates,
         isCoverArtDisabled,
         context
     ) {
-        value = withContext(Dispatchers.IO) {
+        // Nothing to list yet: what was there a moment ago (before the game) stays on screen.
+        if (games.isEmpty() && currentLoadingGames.value) return@produceState
+        val resolved = withContext(Dispatchers.IO) {
             val savesByGamePath = saveStates.groupBy { it.gamePath.orEmpty() }
             val savesBySerial = saveStates.mapNotNull { sv ->
                 normalizeSerialKey(sv.serial)?.let { it to sv }
@@ -527,11 +576,11 @@ fun Ps1ShellScreen(
                 }
                 val matchingSaves = buildList {
                     discPaths.forEach { dp -> addAll(savesByGamePath[dp].orEmpty()) }
-                    normalizeSerialKey(game.serial)?.let { ser ->
-                        addAll(savesBySerial[ser].orEmpty())
+                    (listOf(game.serial) + game.discs.map { it.game.serial }).forEach { serial ->
+                        normalizeSerialKey(serial)?.let { addAll(savesBySerial[it].orEmpty()) }
                     }
                 }.distinctBy { it.absolutePath }
-                val latestSlot = matchingSaves.maxByOrNull { it.lastModified }?.slot ?: -1
+                val latestSave = matchingSaves.maxByOrNull { it.lastModified }
 
                 Ps1ResolvedGame(
                     title = game.title,
@@ -541,13 +590,16 @@ fun Ps1ShellScreen(
                     sizeStr = formatFileSize(game.fileSize),
                     dateStr = formatTimestamp(game.lastModified),
                     saveCount = matchingSaves.size,
-                    latestSaveSlot = latestSlot,
+                    latestSaveSlot = latestSave?.slot ?: -1,
+                    latestSavePath = latestSave?.gamePath?.takeIf { it in discPaths }.orEmpty(),
                     discCount = discPaths.size.coerceAtLeast(1),
                     discLabelsPacked = discLabels.joinToString("\n"),
                     discPathsPacked = discPaths.joinToString("\n"),
                 )
             }
         }
+        Ps1ShellSessionCache.lastGames = resolved
+        value = resolved
     }
     val currentResolvedGames = rememberUpdatedState(resolvedGames)
 
@@ -639,17 +691,26 @@ fun Ps1ShellScreen(
         pushSystemSnapshotToNative(Ps1ShellSessionCache.lastSystemSnapshot)
     }
 
+    // Set once the renderer is up, which gets everything there is by itself. What GLSurfaceView runs before
+    // that would talk to the shell of the last visit.
+    val rendererUp = remember(context) { AtomicBoolean(false) }
+    fun GLSurfaceView.onShell(block: () -> Unit) = queueEvent { if (rendererUp.get()) block() }
+
     fun refreshSystemStatusAsync(targetSurface: GLSurfaceView) {
         coroutineScope.launch(Dispatchers.IO) {
             val snap = readSystemSnapshot(context, currentBiosValid.value)
             Ps1ShellSessionCache.lastSystemSnapshot = snap
-            targetSurface.queueEvent { pushSystemSnapshotToNative(snap) }
+            targetSurface.onShell { pushSystemSnapshotToNative(snap) }
         }
     }
 
+    val touchAccepted = remember(context) { AtomicBoolean(true) }
     fun syncTouchModeOnGlThread() {
         val touchEnabled = shellPrefs.getBoolean("touch_controls", true)
-        val touchActive = touchEnabled && !hasPhysicalGamepadConnected()
+        // Without a pad the touch is the only way out of here, whatever the setting says.
+        val pad = hasPhysicalGamepadConnected()
+        touchAccepted.set(touchEnabled || !pad)
+        val touchActive = !pad
         val tutorialShown = shellPrefs.getBoolean("touch_tutorial_shown", false)
         val showGuide = touchActive && !tutorialShown
         if (showGuide) {
@@ -659,29 +720,37 @@ fun Ps1ShellScreen(
     }
 
     fun saveShellNavigationState() {
-        val state = Ps1ShellNative.nativeGetState()
-        if (state.size >= 4) {
-            shellPrefs.edit()
-                .putInt("screen", state[0])
-                .putInt("main_index", state[1])
-                .putInt("game_index", state[2])
-                .putInt("save_index", state[3])
-                .putInt("game_tab", state.getOrElse(4) { 1 })
-                .apply()
-        }
+        val gamePath = arrayOf("")
+        // Null until the shell has drawn something: there is nothing newer than what is saved.
+        val place = Ps1ShellNative.nativeGetPlace(gamePath) ?: return
+        shellPrefs.edit()
+            .putInt("screen", place[0])
+            .putInt("main_index", place[1])
+            .putInt("game_tab", place[2])
+            .putInt("save_index", place[3])
+            .putString("game_path", gamePath[0])
+            .apply()
     }
-
-    val mainActivity = context as? MainActivity
-    val orientationToken = remember { "ps1shell_${System.identityHashCode(Any())}" }
 
     val surface = remember(context) {
         var downX = 0f
         var downY = 0f
         var multiTouchHandled = false
-        var longPressTriggered = false
         var longPressRunnable: Runnable? = null
 
-        GLSurfaceView(context).apply {
+        object : GLSurfaceView(context) {
+            override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+                super.onWindowFocusChanged(hasWindowFocus)
+                if (hasWindowFocus) requestFocus() else Ps1ShellHost.releaseAxis()
+            }
+
+            // Without a focused view Android spends the first press of a pad after a touch on finding one, and
+            // the tap that opened the shell leaves the focus with the library that is gone by now.
+            override fun onAttachedToWindow() {
+                super.onAttachedToWindow()
+                post { requestFocus() }
+            }
+        }.apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -693,7 +762,6 @@ fun Ps1ShellScreen(
                     pushStringsToNative(context)
                     pushSettingsToNativeOnGlThread()
                     pushSystemStatusOnGlThread()
-                    syncTouchModeOnGlThread()
 
                     val gamesSnap = currentResolvedGames.value
                     val savesSnap = currentSaves.value
@@ -704,22 +772,36 @@ fun Ps1ShellScreen(
                     pushSavesToNative(context, savesSnap)
                     pushMemoryCardsToNative(currentCardBundle.value)
 
-                    Ps1ShellNative.nativeSetState(
-                        shellPrefs.getInt("screen", 0),
-                        shellPrefs.getInt("main_index", 0),
-                        shellPrefs.getInt("game_index", 0),
-                        shellPrefs.getInt("save_index", 0),
-                        shellPrefs.getInt("game_tab", 1),
+                    Ps1ShellNative.nativeSetPlace(
+                        screen = shellPrefs.getInt("screen", 0),
+                        mainIndex = shellPrefs.getInt("main_index", 0),
+                        gameTab = shellPrefs.getInt("game_tab", 1),
+                        saveSlot = shellPrefs.getInt("save_index", 0),
+                        gamePath = shellPrefs.getString("game_path", null).orEmpty(),
                     )
-                    if (Ps1ShellSessionCache.returnedFromGame) {
-                        Ps1ShellSessionCache.returnedFromGame = false
-                        Ps1ShellNative.nativeTriggerTransition(1)
-                    } else {
-                        Ps1ShellNative.nativeTriggerTransition(0)
-                    }
+                    syncTouchModeOnGlThread()
+                    // The boot animation belongs to entering the shell, not to coming back from a game or to
+                    // a surface the system has taken away in the background.
+                    val cameBack = Ps1ShellSessionCache.returnedFromGame || rendererUp.get()
+                    Ps1ShellSessionCache.returnedFromGame = false
+                    Ps1ShellNative.nativeTriggerTransition(if (cameBack) 1 else 0)
+                    rendererUp.set(true)
                 }
             )
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            // The animations are made for 60 fps; twice the frames on a 120 Hz panel only cost battery.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) {
+                        val _ = runCatching {
+                            holder.surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+                        }
+                    }
+
+                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                    override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+                })
+            }
             isFocusable = true
             isFocusableInTouchMode = true
             defaultFocusHighlightEnabled = false
@@ -728,8 +810,7 @@ fun Ps1ShellScreen(
             setOnKeyListener { _, _, event -> Ps1ShellHost.handleKeyEvent(event) }
 
             setOnTouchListener { v, event ->
-                val touchEnabled = shellPrefs.getBoolean("touch_controls", true)
-                if (!touchEnabled && event.pointerCount < 2) {
+                if (!touchAccepted.get() && event.pointerCount < 2) {
                     return@setOnTouchListener true
                 }
                 val w = v.width.coerceAtLeast(1).toFloat()
@@ -739,13 +820,13 @@ fun Ps1ShellScreen(
                         downX = event.x
                         downY = event.y
                         multiTouchHandled = false
-                        longPressTriggered = false
                         val nx = event.x / w
                         val ny = event.y / h
                         longPressRunnable?.let(v::removeCallbacks)
                         val lp = Runnable {
                             if (!multiTouchHandled) {
-                                longPressTriggered = true
+                                // The shell knows whether something is there for a long press; if not, the
+                                // finger still taps when it goes up.
                                 queueEvent { Ps1ShellNative.nativeTouchLongPress(nx, ny) }
                             }
                         }
@@ -766,7 +847,7 @@ fun Ps1ShellScreen(
                         if (abs(event.x - downX) > 28f || abs(event.y - downY) > 28f) {
                             longPressRunnable?.let(v::removeCallbacks)
                         }
-                        if (!multiTouchHandled && !longPressTriggered) {
+                        if (!multiTouchHandled) {
                             val nx = event.x / w
                             val ny = event.y / h
                             queueEvent { Ps1ShellNative.nativeTouchMove(nx, ny) }
@@ -775,7 +856,7 @@ fun Ps1ShellScreen(
                     }
                     MotionEvent.ACTION_UP -> {
                         longPressRunnable?.let(v::removeCallbacks)
-                        if (!multiTouchHandled && !longPressTriggered) {
+                        if (!multiTouchHandled) {
                             val nx = event.x / w
                             val ny = event.y / h
                             queueEvent { Ps1ShellNative.nativeTouchUp(nx, ny) }
@@ -796,19 +877,7 @@ fun Ps1ShellScreen(
     }
 
     BackHandler {
-        surface.queueEvent {
-            Ps1ShellNative.nativeKey(Ps1ShellHost.KEY_BACK)
-        }
-    }
-
-    DisposableEffect(mainActivity, orientationToken) {
-        mainActivity?.setOrientationOverride(
-            orientationToken,
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        )
-        onDispose {
-            mainActivity?.clearOrientationOverrideDeferred(orientationToken)
-        }
+        surface.onShell { Ps1ShellNative.nativeKey(Ps1ShellHost.KEY_BACK) }
     }
 
     val statusReceiver = remember {
@@ -854,57 +923,51 @@ fun Ps1ShellScreen(
             currentSaveLaunch.value(gamePath, slot)
         }
 
-        Ps1ShellHost.setDeleteSaveListener { index ->
-            if (index < 0) {
-                coroutineScope.launch(Dispatchers.IO) {
-                    val cards = runCatching { cardRepo.listCards() }.getOrDefault(emptyList())
-                    val cur = runCatching { cardRepo.currentAssignments() }.getOrNull()
-                    when (index) {
-                        -101, -102 -> {
-                            val slotNum = if (index == -101) 1 else 2
-                            val curName = if (slotNum == 1) cur?.slot1 else cur?.slot2
-                            if (cards.isNotEmpty()) {
-                                val curIdx = cards.indexOfFirst { it.name.equals(curName, ignoreCase = true) }
-                                val nextCard = cards[(curIdx + 1) % cards.size]
-                                cardRepo.assignCardToSlot(slotNum, nextCard.name)
-                            }
-                        }
-                        -103 -> {
-                            if (cur != null) {
-                                cardRepo.assignCardToSlot(1, cur.slot2)
-                                cardRepo.assignCardToSlot(2, cur.slot1)
-                            }
-                        }
-                        -104, -105 -> {
-                            val slotNum = if (index == -104) 1 else 2
-                            val created = cardRepo.createPs1Card("MemoryCard")
-                            if (created.success && created.cardName != null) {
-                                cardRepo.assignCardToSlot(slotNum, created.cardName)
-                            }
+        Ps1ShellHost.setMemoryCardListener { action ->
+            coroutineScope.launch(Dispatchers.IO) {
+                val cur = runCatching { cardRepo.currentAssignments() }.getOrNull()
+                when (action) {
+                    Ps1ShellHost.CARD_NEXT_SLOT1, Ps1ShellHost.CARD_NEXT_SLOT2 -> {
+                        val slot = if (action == Ps1ShellHost.CARD_NEXT_SLOT1) 1 else 2
+                        val current = if (slot == 1) cur?.slot1 else cur?.slot2
+                        val other = if (slot == 1) cur?.slot2 else cur?.slot1
+                        val cards = runCatching { cardRepo.listCards() }.getOrDefault(emptyList())
+                            // One card cannot be in both slots.
+                            .filterNot { it.name.equals(other, ignoreCase = true) }
+                        if (cards.isNotEmpty()) {
+                            val at = cards.indexOfFirst { it.name.equals(current, ignoreCase = true) }
+                            cardRepo.assignCardToSlot(slot, cards[(at + 1) % cards.size].name)
                         }
                     }
-                    withContext(Dispatchers.Main) {
-                        savesRevision++
+                    Ps1ShellHost.CARD_SWAP -> if (cur != null) {
+                        cardRepo.assignCardToSlot(1, cur.slot2)
+                        cardRepo.assignCardToSlot(2, cur.slot1)
+                    }
+                    Ps1ShellHost.CARD_CREATE_SLOT1, Ps1ShellHost.CARD_CREATE_SLOT2 -> {
+                        val created = cardRepo.createPs1Card("MemoryCard")
+                        if (created.success && created.cardName != null) {
+                            cardRepo.assignCardToSlot(if (action == Ps1ShellHost.CARD_CREATE_SLOT1) 1 else 2, created.cardName)
+                        }
                     }
                 }
-                return@setDeleteSaveListener
+                withContext(Dispatchers.Main) { savesRevision++ }
             }
-            val entry = currentSaves.value.getOrNull(index)
+        }
+
+        Ps1ShellHost.setDeleteSaveListener { savePath ->
+            val entry = currentSaves.value.firstOrNull { it.absolutePath == savePath }
             if (entry != null) {
                 coroutineScope.launch(Dispatchers.IO) {
                     saveRepo.deleteEntry(entry)
-                    Ps1ShellSessionCache.lastSaves = Ps1ShellSessionCache.lastSaves.filterNot {
-                        it.absolutePath == entry.absolutePath
-                    }
-                    withContext(Dispatchers.Main) {
-                        savesRevision++
-                    }
+                    Ps1ShellSessionCache.lastSaves =
+                        Ps1ShellSessionCache.lastSaves.filterNot { it.absolutePath == savePath }
+                    withContext(Dispatchers.Main) { savesRevision++ }
                 }
             }
         }
 
-        Ps1ShellHost.setOpenGameSettingsListener { index ->
-            val game = currentGames.value.getOrNull(index)
+        Ps1ShellHost.setOpenGameSettingsListener { gamePath ->
+            val game = currentGames.value.firstOrNull { it.path == gamePath }
             if (game != null) {
                 saveShellNavigationState()
                 Ps1ShellSessionCache.returnedFromGame = true
@@ -936,7 +999,7 @@ fun Ps1ShellScreen(
                     .putBoolean("keep_screen_on", keepScreenOn)
                     .apply()
                 applyHostSettings(keyTone, ambientSound, swapConfirm, keepScreenOn)
-                surface.queueEvent { syncTouchModeOnGlThread() }
+                surface.onShell { syncTouchModeOnGlThread() }
             }
         }
 
@@ -944,34 +1007,49 @@ fun Ps1ShellScreen(
             saveShellNavigationState()
             Ps1ShellAudio.pauseAudio()
             UiSoundManager.setNativeShellActive(false)
-            mainActivity?.clearOrientationOverrideDeferred(orientationToken)
             currentExit.value()
         }
 
         Ps1ShellHost.setKeyListener { code ->
-            surface.queueEvent {
-                Ps1ShellNative.nativeKey(code)
-            }
+            surface.onShell { Ps1ShellNative.nativeKey(code) }
         }
 
+        val inputManager = context.getSystemService(InputManager::class.java)
+        val padListener = object : InputManager.InputDeviceListener {
+            private fun changed() {
+                Ps1ShellHost.releaseAxis()
+                surface.onShell { syncTouchModeOnGlThread() }
+            }
+
+            override fun onInputDeviceAdded(deviceId: Int) = changed()
+            override fun onInputDeviceRemoved(deviceId: Int) = changed()
+            override fun onInputDeviceChanged(deviceId: Int) = Unit
+        }
+        inputManager?.registerInputDeviceListener(padListener, null)
+
+        var resumedOnce = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
-                    mainActivity?.setOrientationOverride(
-                        orientationToken,
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    )
                     surface.onResume()
                     surface.requestFocus()
                     Ps1ShellAudio.resumeAudio()
-                    savesRevision++
+                    // The first resume comes with the first composition, which reads everything anyway.
+                    if (resumedOnce) savesRevision++
+                    resumedOnce = true
                     refreshSystemStatusAsync(surface)
-                    surface.queueEvent {
+                    surface.onShell {
                         syncTouchModeOnGlThread()
+                        // A game that ended before this screen had even left it.
+                        if (Ps1ShellSessionCache.returnedFromGame) {
+                            Ps1ShellSessionCache.returnedFromGame = false
+                            Ps1ShellNative.nativeTriggerTransition(1)
+                        }
                     }
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     saveShellNavigationState()
+                    Ps1ShellHost.releaseAxis()
                     Ps1ShellAudio.pauseAudio()
                     surface.onPause()
                 }
@@ -987,9 +1065,11 @@ fun Ps1ShellScreen(
             (context as? Activity)?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             val _ = runCatching { context.unregisterReceiver(statusReceiver) }
             lifecycleOwner.lifecycle.removeObserver(observer)
+            inputManager?.unregisterInputDeviceListener(padListener)
             Ps1ShellHost.setGameLaunchListener(null)
             Ps1ShellHost.setSaveLaunchListener(null)
             Ps1ShellHost.setDeleteSaveListener(null)
+            Ps1ShellHost.setMemoryCardListener(null)
             Ps1ShellHost.setOpenGameSettingsListener(null)
             Ps1ShellHost.setSettingsListener(null)
             Ps1ShellHost.setExitListener(null)
@@ -1001,7 +1081,7 @@ fun Ps1ShellScreen(
         val saves = currentSaves.value
         val cards = currentCardBundle.value
         refreshSystemStatusAsync(surface)
-        surface.queueEvent {
+        surface.onShell {
             pushStringsToNative(context)
             pushSavesToNative(context, saves)
             pushMemoryCardsToNative(cards)
@@ -1011,7 +1091,7 @@ fun Ps1ShellScreen(
     LaunchedEffect(isLoadingGames, resolvedGames) {
         val snap = resolvedGames
         val loading = isLoadingGames && snap.isEmpty()
-        surface.queueEvent {
+        surface.onShell {
             Ps1ShellNative.nativeSetGamesLoading(loading)
             pushGamesToNative(snap)
         }
@@ -1020,7 +1100,7 @@ fun Ps1ShellScreen(
     LaunchedEffect(recentPaths) {
         val paths = recentPaths
         Ps1ShellSessionCache.lastRecentPaths = paths
-        surface.queueEvent {
+        surface.onShell {
             Ps1ShellNative.nativeSetRecentGames(paths.toTypedArray())
         }
     }
@@ -1028,7 +1108,7 @@ fun Ps1ShellScreen(
     LaunchedEffect(saveStates) {
         val saves = saveStates
         val loading = !Ps1ShellSessionCache.hasLoadedSaves && saves.isEmpty()
-        surface.queueEvent {
+        surface.onShell {
             Ps1ShellNative.nativeSetSavesLoading(loading)
             pushSavesToNative(context, saves)
         }
@@ -1036,7 +1116,7 @@ fun Ps1ShellScreen(
 
     LaunchedEffect(memoryCardBundle) {
         val bundle = memoryCardBundle
-        surface.queueEvent {
+        surface.onShell {
             pushMemoryCardsToNative(bundle)
         }
     }
@@ -1045,8 +1125,9 @@ fun Ps1ShellScreen(
         refreshSystemStatusAsync(surface)
     }
 
+    // Black, like the shell's own start, until the surface has its first frame.
     AndroidView(
         factory = { surface },
-        modifier = modifier,
+        modifier = modifier.background(Color.Black),
     )
 }

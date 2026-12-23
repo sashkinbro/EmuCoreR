@@ -26,8 +26,15 @@ object Ps1ShellHost {
     const val KEY_NEXT_TAB = 9
     const val KEY_START = 10
 
+    // What the memory card slots can be asked to do; matches MemoryCardAction in ps1_renderer.h.
+    const val CARD_NEXT_SLOT1 = 1
+    const val CARD_NEXT_SLOT2 = 2
+    const val CARD_SWAP = 3
+    const val CARD_CREATE_SLOT1 = 4
+    const val CARD_CREATE_SLOT2 = 5
+
     private const val KEY_REPEAT_INTERVAL_MS = 125L
-    private const val AXIS_REPEAT_INTERVAL_MS = 165L
+    private const val AXIS_REPEAT_DELAY_MS = 380L
     private const val AXIS_DEADZONE = 0.55f
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -39,10 +46,13 @@ object Ps1ShellHost {
     private var saveLaunchListener: ((String, Int) -> Unit)? = null
 
     @Volatile
-    private var deleteSaveListener: ((Int) -> Unit)? = null
+    private var deleteSaveListener: ((String) -> Unit)? = null
 
     @Volatile
-    private var openGameSettingsListener: ((Int) -> Unit)? = null
+    private var memoryCardListener: ((Int) -> Unit)? = null
+
+    @Volatile
+    private var openGameSettingsListener: ((String) -> Unit)? = null
 
     @Volatile
     private var settingsListener: ((IntArray) -> Unit)? = null
@@ -59,7 +69,16 @@ object Ps1ShellHost {
     private var lastKeyRepeatTimeMs = 0L
     private var lastRepeatedKeyCode = -1
     private var activeAxisDirection = -1
-    private var lastAxisRepeatTimeMs = 0L
+
+    // A held stick or hat sends no further events, so the repeats are counted here.
+    private val axisRepeat = object : Runnable {
+        override fun run() {
+            val listener = keyListener ?: return
+            if (activeAxisDirection < 0) return
+            listener(activeAxisDirection)
+            mainHandler.postDelayed(this, KEY_REPEAT_INTERVAL_MS)
+        }
+    }
 
     fun setGameLaunchListener(listener: ((String) -> Unit)?) {
         gameLaunchListener = listener
@@ -69,11 +88,18 @@ object Ps1ShellHost {
         saveLaunchListener = listener
     }
 
-    fun setDeleteSaveListener(listener: ((Int) -> Unit)?) {
+    /** Gets the path of the save state file. */
+    fun setDeleteSaveListener(listener: ((String) -> Unit)?) {
         deleteSaveListener = listener
     }
 
-    fun setOpenGameSettingsListener(listener: ((Int) -> Unit)?) {
+    /** Gets one of CARD_*. */
+    fun setMemoryCardListener(listener: ((Int) -> Unit)?) {
+        memoryCardListener = listener
+    }
+
+    /** Gets the path of the game. */
+    fun setOpenGameSettingsListener(listener: ((String) -> Unit)?) {
         openGameSettingsListener = listener
     }
 
@@ -88,9 +114,15 @@ object Ps1ShellHost {
     fun setKeyListener(listener: ((Int) -> Unit)?) {
         keyListener = listener
         if (listener == null) {
-            activeAxisDirection = -1
+            releaseAxis()
             lastRepeatedKeyCode = -1
         }
+    }
+
+    /** Forgets a held direction: its release goes elsewhere once the shell loses the focus or the pad is gone. */
+    fun releaseAxis() {
+        activeAxisDirection = -1
+        mainHandler.removeCallbacks(axisRepeat)
     }
 
     @JvmStatic
@@ -104,13 +136,18 @@ object Ps1ShellHost {
     }
 
     @JvmStatic
-    fun onDeleteSave(index: Int) {
-        mainHandler.post { deleteSaveListener?.invoke(index) }
+    fun onDeleteSave(savePath: String) {
+        mainHandler.post { deleteSaveListener?.invoke(savePath) }
     }
 
     @JvmStatic
-    fun onOpenGameSettings(index: Int) {
-        mainHandler.post { openGameSettingsListener?.invoke(index) }
+    fun onMemoryCardAction(action: Int) {
+        mainHandler.post { memoryCardListener?.invoke(action) }
+    }
+
+    @JvmStatic
+    fun onOpenGameSettings(gamePath: String) {
+        mainHandler.post { openGameSettingsListener?.invoke(gamePath) }
     }
 
     @JvmStatic
@@ -172,14 +209,14 @@ object Ps1ShellHost {
             else -> -1
         }
         if (dir < 0) {
-            activeAxisDirection = -1
+            releaseAxis()
             return false
         }
-        val now = SystemClock.uptimeMillis()
-        if (dir != activeAxisDirection || (now - lastAxisRepeatTimeMs) >= AXIS_REPEAT_INTERVAL_MS) {
+        if (dir != activeAxisDirection) {
+            releaseAxis()
             activeAxisDirection = dir
-            lastAxisRepeatTimeMs = now
             listener(dir)
+            mainHandler.postDelayed(axisRepeat, AXIS_REPEAT_DELAY_MS)
         }
         return true
     }

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.sbro.emucorer.MainActivity
 import com.sbro.emucorer.data.CustomTouchControlLibrary
 import com.sbro.emucorer.data.OverlayControlLayout
 import kotlinx.coroutines.delay
@@ -142,6 +143,8 @@ private fun editorInsets(left: Dp?, right: Dp?, top: Dp?, bottom: Dp?): OverlayS
     )
 }
 
+private const val EDITOR_ORIENTATION = "controls_editor"
+
 /**
  * The standalone editor must lay controls out on the same canvas as the game,
  * which runs with the system bars hidden. With the navigation bar showing, its
@@ -156,12 +159,14 @@ private fun LandscapeWithoutSystemBars() {
         val controller = activity.window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
-        val originalOrientation = activity.requestedOrientation
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        // Through the activity's stack: the screen that follows (the PS1 shell, a game) asks for its own
+        // orientation before this one is gone, and putting the old value back here undid it.
+        val host = activity as? MainActivity
+        host?.setOrientationOverride(EDITOR_ORIENTATION, ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
         onDispose {
             // The app shell keeps the status bar hidden and the navigation bar shown.
             controller?.show(WindowInsetsCompat.Type.navigationBars())
-            activity.requestedOrientation = originalOrientation
+            host?.clearOrientationOverrideDeferred(EDITOR_ORIENTATION)
         }
     }
 }

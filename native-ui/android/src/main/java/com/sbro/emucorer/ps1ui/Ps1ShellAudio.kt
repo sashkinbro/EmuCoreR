@@ -5,9 +5,11 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.SoundPool
+import android.os.SystemClock
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.exp
@@ -29,6 +31,7 @@ object Ps1ShellAudio {
     const val SFX_DISC_LAUNCH = 5
 
     private const val SAMPLE_RATE = 44100
+    private const val BOOT_SOUND_LATEST_MS = 600L
     private val lock = Any()
 
     @Volatile
@@ -48,69 +51,85 @@ object Ps1ShellAudio {
             syncAmbientPlayback()
         }
 
+    private var initializing = false
+    @Volatile
     private var initialized = false
+    @Volatile
     private var pool: SoundPool? = null
     private val soundIds = IntArray(6)
-    private val readyIds = HashSet<Int>()
-
-    private var ambientThread: Thread? = null
+    private val readyIds: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+    // The first boot sound is asked for before it has been loaded; it is played once it is, if that is soon.
     @Volatile
-    private var ambientStopRequested = false
+    private var bootAskedAt = -BOOT_SOUND_LATEST_MS
 
+    private var ambient: AmbientPad? = null
+
+    /** Synthesizes the sounds on a thread of its own, the first start has nothing to wait for here. */
     fun initialize(context: Context) {
+        val appContext = context.applicationContext
         synchronized(lock) {
-            if (initialized) return
-            val sfxDir = File(context.cacheDir, "ps1ui_sfx_v2").apply { mkdirs() }
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            val sp = SoundPool.Builder()
-                .setMaxStreams(6)
-                .setAudioAttributes(attrs)
-                .build()
-            sp.setOnLoadCompleteListener { _, sampleId, status ->
-                if (status == 0) {
-                    synchronized(lock) {
-                        readyIds.add(sampleId)
-                    }
-                }
-            }
-            pool = sp
-
-            val generators: List<Pair<Int, () -> ShortArray>> = listOf(
-                SFX_MOVE to ::synthMoveSfx,
-                SFX_CONFIRM to ::synthConfirmSfx,
-                SFX_CANCEL to ::synthCancelSfx,
-                SFX_ERROR to ::synthErrorSfx,
-                SFX_BOOT_INTRO to ::synthBootIntroSfx,
-                SFX_DISC_LAUNCH to ::synthDiscLaunchSfx,
-            )
-
-            for ((index, gen) in generators) {
-                val wavFile = File(sfxDir, "sfx_$index.wav")
-                if (!wavFile.isFile || wavFile.length() < 128L) {
-                    val _ = runCatching { writeWav(wavFile, gen()) }
-                }
-                if (wavFile.isFile) {
-                    soundIds[index] = sp.load(wavFile.absolutePath, 1)
-                }
-            }
-            initialized = true
+            if (initializing) return
+            initializing = true
         }
+        thread(isDaemon = true, name = "Ps1ShellSounds") { load(appContext) }
+    }
+
+    private fun load(context: Context) {
+        val sfxDir = File(context.cacheDir, "ps1ui_sfx_v2").apply { mkdirs() }
+        val sp = SoundPool.Builder()
+            .setMaxStreams(6)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .build()
+        sp.setOnLoadCompleteListener { _, sampleId, status ->
+            if (status != 0) return@setOnLoadCompleteListener
+            val boot = synchronized(lock) {
+                readyIds.add(sampleId)
+                sampleId == soundIds[SFX_BOOT_INTRO]
+            }
+            if (boot && hostVisible && SystemClock.uptimeMillis() - bootAskedAt < BOOT_SOUND_LATEST_MS) {
+                playSfx(SFX_BOOT_INTRO)
+            }
+        }
+        pool = sp
+
+        // The boot sound first: it is the one that is needed at once.
+        val generators: List<Pair<Int, () -> ShortArray>> = listOf(
+            SFX_BOOT_INTRO to ::synthBootIntroSfx,
+            SFX_MOVE to ::synthMoveSfx,
+            SFX_CONFIRM to ::synthConfirmSfx,
+            SFX_CANCEL to ::synthCancelSfx,
+            SFX_ERROR to ::synthErrorSfx,
+            SFX_DISC_LAUNCH to ::synthDiscLaunchSfx,
+        )
+        for ((index, gen) in generators) {
+            val wavFile = File(sfxDir, "sfx_$index.wav")
+            if (!wavFile.isFile || wavFile.length() < 128L) {
+                val _ = runCatching {
+                    val part = File(sfxDir, "sfx_$index.part")
+                    writeWav(part, gen())
+                    part.renameTo(wavFile)
+                }
+            }
+            if (wavFile.isFile) synchronized(lock) { soundIds[index] = sp.load(wavFile.absolutePath, 1) }
+        }
+        initialized = true
         syncAmbientPlayback()
     }
 
     @JvmStatic
     fun playSfx(kind: Int) {
-        if (!keyToneEnabled && kind != SFX_BOOT_INTRO && kind != SFX_DISC_LAUNCH) return
-        if (!keyToneEnabled && (kind == SFX_BOOT_INTRO || kind == SFX_DISC_LAUNCH)) return
-        if (kind !in soundIds.indices) return
-        val sp = pool ?: return
+        if (!keyToneEnabled || kind !in soundIds.indices) return
+        val sp = pool
         val id = soundIds[kind]
-        if (id == 0) return
-        val isReady = synchronized(lock) { readyIds.contains(id) }
-        if (!isReady) return
+        if (sp == null || id == 0 || id !in readyIds) {
+            if (kind == SFX_BOOT_INTRO) bootAskedAt = SystemClock.uptimeMillis()
+            return
+        }
         val vol = when (kind) {
             SFX_MOVE -> 0.42f
             SFX_CONFIRM -> 0.54f
@@ -131,50 +150,31 @@ object Ps1ShellAudio {
         hostVisible = true
     }
 
-    fun shutdown() {
-        stopAmbientThread()
-        synchronized(lock) {
-            pool?.release()
-            pool = null
-            readyIds.clear()
-            soundIds.fill(0)
-            initialized = false
-        }
-    }
-
     private fun syncAmbientPlayback() {
         val shouldPlay = initialized && ambientEnabled && hostVisible
-        if (shouldPlay) {
-            startAmbientThread()
-        } else {
-            stopAmbientThread()
-        }
-    }
-
-    private fun startAmbientThread() {
         synchronized(lock) {
-            if (ambientThread?.isAlive == true) return
-            ambientStopRequested = false
-            ambientThread = thread(start = true, isDaemon = true, name = "Ps1AmbientPad") {
-                runAmbientLoop()
+            if (!shouldPlay) {
+                // It ends by itself within one chunk; nobody waits for it.
+                ambient?.stopped = true
+                ambient = null
+            } else if (ambient == null) {
+                ambient = AmbientPad().also { it.start() }
             }
         }
     }
 
-    private fun stopAmbientThread() {
-        ambientStopRequested = true
-        val t = synchronized(lock) { ambientThread }
-        if (t != null && t !== Thread.currentThread()) {
-            val _ = runCatching { t.join(250) }
+    private class AmbientPad : Thread("Ps1AmbientPad") {
+        @Volatile
+        var stopped = false
+
+        init {
+            isDaemon = true
         }
-        synchronized(lock) {
-            if (ambientThread === t) {
-                ambientThread = null
-            }
-        }
+
+        override fun run() = runAmbientLoop { stopped }
     }
 
-    private fun runAmbientLoop() {
+    private fun runAmbientLoop(stopped: () -> Boolean) {
         val minBuf = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_MONO,
@@ -208,7 +208,7 @@ object Ps1ShellAudio {
 
         try {
             track.play()
-            while (!ambientStopRequested) {
+            while (!stopped()) {
                 for (i in chunk.indices) {
                     val t = sampleIdx.toDouble() / SAMPLE_RATE.toDouble()
                     val lfo1 = 0.72 + 0.28 * sin(2.0 * PI * 0.11 * t)

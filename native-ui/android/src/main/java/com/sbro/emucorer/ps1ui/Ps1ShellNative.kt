@@ -42,6 +42,7 @@ object Ps1ShellNative {
         dates: Array<String>,
         saveCounts: IntArray,
         latestSaveSlots: IntArray,
+        latestSavePaths: Array<String>,
         discCounts: IntArray,
         discLabelsPacked: Array<String>,
         discPathsPacked: Array<String>,
@@ -107,10 +108,17 @@ object Ps1ShellNative {
 
     external fun nativeTriggerTransition(kind: Int)
 
-    external fun nativeGetState(): IntArray
+    /**
+     * Where the player is as of the last drawn frame: {screen, main index, game tab, save slot}, with the
+     * focused game's path in [gamePath]\[0]. Null before the first frame. Safe from any thread.
+     */
+    external fun nativeGetPlace(gamePath: Array<String>): IntArray?
 
-    /** gameTab: 0 = All games, 1 = Recent (falls back to All while nothing was played). */
-    external fun nativeSetState(screen: Int, mainIndex: Int, gameIndex: Int, saveIndex: Int, gameTab: Int)
+    /**
+     * Returns the player to a place, to the game once the library is there.
+     * gameTab: 0 = All games, 1 = Recent (falls back to All while nothing was played).
+     */
+    external fun nativeSetPlace(screen: Int, mainIndex: Int, gameTab: Int, saveSlot: Int, gamePath: String)
 
     /** Recently played game paths, most recent first; drives the shell's "Recent" games tab. */
     external fun nativeSetRecentGames(paths: Array<String>)

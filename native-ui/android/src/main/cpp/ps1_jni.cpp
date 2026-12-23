@@ -17,6 +17,7 @@ jclass g_host_cls = nullptr;
 jmethodID g_on_game_launch = nullptr;
 jmethodID g_on_save_launch = nullptr;
 jmethodID g_on_delete_save = nullptr;
+jmethodID g_on_memory_card_action = nullptr;
 jmethodID g_on_open_game_settings = nullptr;
 jmethodID g_on_settings_changed = nullptr;
 jmethodID g_on_exit_requested = nullptr;
@@ -174,16 +175,26 @@ void HostNotifySaveLaunch(const std::string& gamePath, int slot) {
     env->DeleteLocalRef(jpath);
 }
 
-void HostNotifyDeleteSave(int saveIndex) {
+void HostNotifyDeleteSave(const std::string& savePath) {
     JNIEnv* env = GetEnv();
     if (!env || !g_host_cls || !g_on_delete_save) return;
-    env->CallStaticVoidMethod(g_host_cls, g_on_delete_save, static_cast<jint>(saveIndex));
+    jstring jpath = Utf8ToJstring(env, savePath);
+    env->CallStaticVoidMethod(g_host_cls, g_on_delete_save, jpath);
+    env->DeleteLocalRef(jpath);
 }
 
-void HostNotifyOpenGameSettings(int gameIndex) {
+void HostNotifyMemoryCardAction(int action) {
+    JNIEnv* env = GetEnv();
+    if (!env || !g_host_cls || !g_on_memory_card_action) return;
+    env->CallStaticVoidMethod(g_host_cls, g_on_memory_card_action, static_cast<jint>(action));
+}
+
+void HostNotifyOpenGameSettings(const std::string& gamePath) {
     JNIEnv* env = GetEnv();
     if (!env || !g_host_cls || !g_on_open_game_settings) return;
-    env->CallStaticVoidMethod(g_host_cls, g_on_open_game_settings, static_cast<jint>(gameIndex));
+    jstring jpath = Utf8ToJstring(env, gamePath);
+    env->CallStaticVoidMethod(g_host_cls, g_on_open_game_settings, jpath);
+    env->DeleteLocalRef(jpath);
 }
 
 void HostNotifySettingsChanged(const int32_t* values, int count) {
@@ -326,8 +337,9 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
     if (g_host_cls) {
         g_on_game_launch = env->GetStaticMethodID(g_host_cls, "onGameLaunch", "(Ljava/lang/String;)V");
         g_on_save_launch = env->GetStaticMethodID(g_host_cls, "onSaveLaunch", "(Ljava/lang/String;I)V");
-        g_on_delete_save = env->GetStaticMethodID(g_host_cls, "onDeleteSave", "(I)V");
-        g_on_open_game_settings = env->GetStaticMethodID(g_host_cls, "onOpenGameSettings", "(I)V");
+        g_on_delete_save = env->GetStaticMethodID(g_host_cls, "onDeleteSave", "(Ljava/lang/String;)V");
+        g_on_memory_card_action = env->GetStaticMethodID(g_host_cls, "onMemoryCardAction", "(I)V");
+        g_on_open_game_settings = env->GetStaticMethodID(g_host_cls, "onOpenGameSettings", "(Ljava/lang/String;)V");
         g_on_settings_changed = env->GetStaticMethodID(g_host_cls, "onSettingsChanged", "([I)V");
         g_on_exit_requested = env->GetStaticMethodID(g_host_cls, "onExitRequested", "()V");
     }
@@ -446,6 +458,7 @@ Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeSetGames(
     jobjectArray dates,
     jintArray saveCounts,
     jintArray latestSaveSlots,
+    jobjectArray latestSavePaths,
     jintArray discCounts,
     jobjectArray discLabelsPacked,
     jobjectArray discPathsPacked) {
@@ -471,6 +484,7 @@ Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeSetGames(
     };
     auto sc = readInts(saveCounts);
     auto ls = readInts(latestSaveSlots);
+    auto lp = ReadStringArray(env, latestSavePaths);
     auto dc = readInts(discCounts);
 
     const size_t n = t.size();
@@ -486,6 +500,7 @@ Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeSetGames(
         if (i < dt.size()) g.dateStr = dt[i];
         if (i < sc.size()) g.saveCount = sc[i];
         if (i < ls.size()) g.latestSaveSlot = ls[i];
+        if (i < lp.size()) g.latestSavePath = lp[i];
         if (i < dc.size()) g.discCount = std::max(1, dc[i]);
         if (i < dl.size() && !dl[i].empty()) g.discLabels = SplitLines(dl[i]);
         if (i < dp.size() && !dp[i].empty()) g.discPaths = SplitLines(dp[i]);
@@ -669,19 +684,29 @@ Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeTriggerTransition(
 }
 
 JNIEXPORT jintArray JNICALL
-Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeGetState(JNIEnv* env, jobject /*thiz*/) {
-    std::vector<int> st = g_renderer ? g_renderer->GetState() : std::vector<int>{0, 0, 0, 0, 0};
-    jintArray out = env->NewIntArray(static_cast<jsize>(st.size()));
-    if (out && !st.empty()) {
-        env->SetIntArrayRegion(out, 0, static_cast<jsize>(st.size()), reinterpret_cast<const jint*>(st.data()));
-    }
+Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeGetPlace(JNIEnv* env, jobject /*thiz*/, jobjectArray gamePath) {
+    ps1ui::Ps1Renderer::Place place;
+    if (!g_renderer || !g_renderer->GetPlace(place)) return nullptr;
+    jstring path = Utf8ToJstring(env, place.gamePath);
+    env->SetObjectArrayElement(gamePath, 0, path);
+    env->DeleteLocalRef(path);
+    const jint values[4] = {place.screen, place.mainIndex, place.gameTab, place.saveSlot};
+    jintArray out = env->NewIntArray(4);
+    if (out) env->SetIntArrayRegion(out, 0, 4, values);
     return out;
 }
 
 JNIEXPORT void JNICALL
-Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeSetState(
-    JNIEnv* /*env*/, jobject /*thiz*/, jint screen, jint mainIndex, jint gameIndex, jint saveIndex, jint gameTab) {
-    if (g_renderer) g_renderer->SetState(screen, mainIndex, gameIndex, saveIndex, gameTab);
+Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeSetPlace(
+    JNIEnv* env, jobject /*thiz*/, jint screen, jint mainIndex, jint gameTab, jint saveSlot, jstring gamePath) {
+    if (!g_renderer) return;
+    ps1ui::Ps1Renderer::Place place;
+    place.screen = screen;
+    place.mainIndex = mainIndex;
+    place.gameTab = gameTab;
+    place.saveSlot = saveSlot;
+    place.gamePath = JstringToUtf8(env, gamePath);
+    g_renderer->SetPlace(place);
 }
 
 JNIEXPORT void JNICALL

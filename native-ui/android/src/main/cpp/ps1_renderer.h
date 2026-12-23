@@ -2,6 +2,7 @@
 
 #include <GLES3/gl3.h>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <ctime>
 #include <list>
@@ -16,8 +17,9 @@ namespace ps1ui {
 // Host bridge callbacks implemented in ps1_jni.cpp
 void HostNotifyGameLaunch(const std::string& gamePath);
 void HostNotifySaveLaunch(const std::string& gamePath, int slot);
-void HostNotifyDeleteSave(int saveIndex);
-void HostNotifyOpenGameSettings(int gameIndex);
+void HostNotifyDeleteSave(const std::string& savePath);
+void HostNotifyMemoryCardAction(int action);
+void HostNotifyOpenGameSettings(const std::string& gamePath);
 void HostNotifySettingsChanged(const int32_t* values, int count);
 void HostNotifyExitRequested();
 void HostPlaySfx(int kind);
@@ -53,6 +55,7 @@ struct GameEntry {
     std::string dateStr;
     int saveCount = 0;
     int latestSaveSlot = -1;
+    std::string latestSavePath; // the disc the latest save belongs to
     int discCount = 1;
     std::vector<std::string> discLabels;
     std::vector<std::string> discPaths;
@@ -109,6 +112,15 @@ enum ScreenId {
     SCREEN_GAMES = 1,
     SCREEN_MEMORY_CARD = 2,
     SCREEN_SETTINGS = 3
+};
+
+// Matches Ps1ShellHost.CARD_*.
+enum MemoryCardAction {
+    CARD_NEXT_SLOT1 = 1,
+    CARD_NEXT_SLOT2 = 2,
+    CARD_SWAP = 3,
+    CARD_CREATE_SLOT1 = 4,
+    CARD_CREATE_SLOT2 = 5
 };
 
 enum OverlayId {
@@ -204,8 +216,16 @@ public:
     // Recently played game paths, most recent first. Drives the "Recent" games tab.
     void SetRecentGames(std::vector<std::string> paths);
 
-    std::vector<int> GetState() const;
-    void SetState(int screen, int mainIndex, int gameIndex, int saveIndex, int gameTab);
+    // The place in the shell as of the last drawn frame, for any thread. False until there is one.
+    struct Place {
+        int screen = 0;
+        int mainIndex = 0;
+        int gameTab = GAME_TAB_RECENT;
+        int saveSlot = 0;
+        std::string gamePath;
+    };
+    bool GetPlace(Place& out) const;
+    void SetPlace(const Place& place);
 
 private:
     struct Vertex {
@@ -225,7 +245,6 @@ private:
         GLuint tex = 0;
         int w = 0;
         int h = 0;
-        bool attempted = false;
         std::list<std::string>::iterator lruIt{};
     };
 
@@ -285,7 +304,11 @@ private:
         float maxWidth,
         int maxLines = 1,
         int align = 0);
-    const ImageCacheEntry& GetOrCreateImage(const std::string& path, int maxDim = 512);
+    // Never blocks: an image that is not there yet is decoded on a worker and drawn once it is.
+    const ImageCacheEntry& GetOrCreateImage(const std::string& path);
+    void UploadDecodedImages();
+    void PublishWantedImages();
+    void ImageWorker();
     void DrawText(
         const std::string& text,
         float x,
@@ -366,6 +389,7 @@ private:
     void StartLaunchGame(const std::string& path, const std::string& title, const std::string& serial, const std::string& coverPath);
     void StartLaunchQuickSave(const std::string& path, int slot, const std::string& title, const std::string& serial, const std::string& coverPath);
     void StartLaunchSave(int filteredIndex);
+    void ContinueGame(const GameEntry& g);
     void ActivateGameLaunch(int gameIdx);
     void CycleSetting(int row, int delta);
     void PushSettingsToHost();
@@ -382,6 +406,10 @@ private:
     std::string SelectedGamePath() const;
     void SnapGameScrollToSelected();
     void ClampSelectionIndices();
+    void RestoreGamePlace();
+    void PublishPlace();
+    float ScrollStep() const;
+    void AdvanceFling();
     std::string FormatClockText() const;
     std::string FormatCurrentDateText() const;
 
@@ -459,6 +487,7 @@ private:
     std::chrono::steady_clock::time_point last_frame_tp_;
     bool has_frame_tp_ = false;
     float time_sec_ = 0.0f;
+    float frame_dt_ = 1.0f / 60.0f;
     float screen_fade_t_ = 1.0f;
     float cursor_x_ = 0.0f;
     float cursor_y_ = 0.0f;
@@ -497,7 +526,7 @@ private:
     int mc_focus_pane_ = 0;   // 0 = Grid, 1 = Action Buttons
     int mc_action_idx_ = 0;   // 0 = Load, 1 = Delete, 2 = Exit
     int mc_card_slot_idx_ = 0;
-    std::string mc_filter_game_path_;
+    std::vector<std::string> mc_filter_game_paths_; // every disc of the game
     std::string mc_filter_game_title_;
 
     int settings_index_ = 0;
@@ -507,7 +536,7 @@ private:
     int dialog_btn_ = 1;      // 0 = YES, 1 = NO (safe default)
     int options_index_ = 0;
     int disc_picker_index_ = 0;
-    int pending_delete_save_idx_ = -1;
+    std::string pending_delete_save_path_;
 
     // Touch Tracking
     bool touch_mode_active_ = false;
@@ -517,10 +546,23 @@ private:
     float touch_down_vy_ = 0.0f;
     float touch_last_vy_ = 0.0f;
     int touch_drag_target_ = 0; // 1 = games list, 2 = settings list
+    bool touch_consumed_ = false; // the long press did something, or the finger stopped a fling
+    float touch_frame_delta_ = 0.0f;
+    float touch_velocity_ = 0.0f; // virtual px per second
+    int fling_target_ = 0;
+    float fling_velocity_ = 0.0f;
     std::vector<HitTarget> hit_targets_;
 
-    // Host Data (guarded by data_mutex_ where updated off GL thread)
-    mutable std::mutex data_mutex_;
+    // Where to return in the games list once the library is there
+    bool restore_pending_ = false;
+    int restore_tab_ = GAME_TAB_RECENT;
+    std::string restore_game_path_;
+
+    mutable std::mutex place_mutex_;
+    bool place_known_ = false;
+    Place place_;
+
+    // Host Data (GL thread only)
     std::unordered_map<std::string, std::string> strings_;
     std::vector<GameEntry> games_;
     std::vector<std::string> recent_paths_;   // most recent first
@@ -537,9 +579,24 @@ private:
     SystemStatus status_;
     bool games_loading_ = false;
     bool saves_loading_ = false;
-    bool image_cache_dirty_ = false;
     std::unordered_set<std::string> dirty_image_paths_;
-    int image_decodes_this_frame_ = 0;
+
+    // Cover and preview decoding. The worker takes the first wanted image; every frame says anew what
+    // it wants, so nothing is decoded for rows that were only scrolled past.
+    struct DecodedImage {
+        std::string path;
+        int w = 0;
+        int h = 0;
+        std::vector<uint8_t> rgba;
+    };
+    std::vector<std::string> images_wanted_now_;
+    std::mutex image_mutex_;
+    std::condition_variable image_cv_;
+    bool image_worker_started_ = false;
+    std::vector<std::string> images_wanted_;
+    std::string image_decoding_;
+    bool image_decoding_stale_ = false;
+    std::vector<DecodedImage> images_decoded_;
 
     // Cached once-per-second status bar string to avoid per-frame localtime_r syscalls
     std::time_t cached_status_sec_ = 0;

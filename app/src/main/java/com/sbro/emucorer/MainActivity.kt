@@ -76,7 +76,6 @@ open class MainActivity : ComponentActivity() {
     private var currentOrientationLock: Int = AppPreferences.ORIENTATION_LOCK_AUTO
     private val orientationOverrides = LinkedHashMap<String, Int>()
     private val pendingOrientationClears = HashMap<String, Runnable>()
-    private var lastAppliedOrientation: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     // Matches android:screenOrientation="landscape" of TvActivity in the manifest.
     private val tvBaseOrientation: Int = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
 
@@ -97,7 +96,6 @@ open class MainActivity : ComponentActivity() {
             }
         }
         requestedOrientation = target
-        lastAppliedOrientation = target
     }
 
     private fun applyOrientationLock(lock: Int) {
@@ -105,6 +103,10 @@ open class MainActivity : ComponentActivity() {
         resolveAndApplyOrientation()
     }
 
+    /**
+     * The only way for a screen to turn the display: the last one to ask wins, and the one before it gets its
+     * turn back when that one lets go. A screen writing requestedOrientation itself would undo the next one's.
+     */
     fun setOrientationOverride(token: String, orientation: Int) {
         pendingOrientationClears.remove(token)?.let { window.decorView.removeCallbacks(it) }
         orientationOverrides[token] = orientation
@@ -121,13 +123,7 @@ open class MainActivity : ComponentActivity() {
         pendingOrientationClears.remove(token)?.let { window.decorView.removeCallbacks(it) }
         val release = Runnable {
             pendingOrientationClears.remove(token)
-            if (orientationOverrides.remove(token) != null) {
-                // If another screen has taken over requestedOrientation meanwhile, leave it alone;
-                // otherwise fall back to the normal lock/override.
-                if (requestedOrientation == lastAppliedOrientation) {
-                    resolveAndApplyOrientation()
-                }
-            }
+            if (orientationOverrides.remove(token) != null) resolveAndApplyOrientation()
         }
         pendingOrientationClears[token] = release
         window.decorView.postDelayed(release, delayMs)

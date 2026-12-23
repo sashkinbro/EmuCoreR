@@ -9,6 +9,7 @@ import com.sbro.emucorer.ui.theme.LocalThemeExtras
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.net.Uri
+import android.content.pm.ActivityInfo
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -135,6 +136,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sbro.emucorer.MainActivity
 import com.sbro.emucorer.R
 import com.sbro.emucorer.core.GamepadManager
 import com.sbro.emucorer.core.LocalTvUiEnvironment
@@ -250,7 +252,10 @@ fun HomeScreen(
     }
     val isTabletClass = configuration.smallestScreenWidthDp >= 600
     val isWide = isTabletClass && windowMetrics.widthDp >= 900
-    val isShelfView = uiState.libraryViewMode == HomeLibraryViewMode.SHELF
+    // The PS1 shell. It also covers the loading of the library (it says so itself), so the screen turns once,
+    // before anything is drawn; without games or a BIOS the ordinary screen asks for them.
+    val isShelfView = uiState.libraryViewMode == HomeLibraryViewMode.SHELF &&
+        (uiState.isBootstrapping || uiState.isLoading || (uiState.gameFolderSet && uiState.biosValid))
     val topInset = if (isShelfView) 0.dp else appScreenTopPadding()
     val bottomInset = if (isShelfView) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val horizontalSystemBarPadding = if (isShelfView) PaddingValues(0.dp) else navigationBarsHorizontalPaddingValues()
@@ -315,6 +320,16 @@ fun HomeScreen(
             WindowCompat.getInsetsController(window, window.decorView)
                 .hide(WindowInsetsCompat.Type.statusBars())
         }
+    }
+
+    val shellOrientation = remember { "ps1shell_${System.identityHashCode(Any())}" }
+    DisposableEffect(context, isShelfView) {
+        val host = context as? MainActivity
+        // Nobody else is turning the screen when the player goes back to the ordinary library.
+        if (isShelfView) host?.setOrientationOverride(shellOrientation, ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        else host?.clearOrientationOverrideDeferred(shellOrientation, delayMs = 0L)
+        // A game or the game's settings follow: they get a moment to ask for their own.
+        onDispose { host?.clearOrientationOverrideDeferred(shellOrientation) }
     }
 
     DisposableEffect(context, isShelfView) {
@@ -514,7 +529,21 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        if (uiState.isBootstrapping || uiState.isLoading) {
+        if (isShelfView) {
+            Ps1ShellScreen(
+                games = uiState.games,
+                isLoadingGames = uiState.isLoading || uiState.isBootstrapping,
+                isCoverArtDisabled = uiState.isCoverArtDisabled,
+                onGamePathSelected = onGamePathClick,
+                onSaveSelected = onSaveSelected,
+                onManageGame = onManageGameClick,
+                onExitShell = {
+                    onShelfModeChanged(false)
+                    viewModel.toggleShelfMode()
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (uiState.isBootstrapping || uiState.isLoading) {
             LoadingState()
         } else if (!uiState.gameFolderSet || !uiState.biosValid) {
             EmptyState(
@@ -529,22 +558,6 @@ fun HomeScreen(
                     else folderPicker.safeLaunch(null) { context.showNoDocumentPickerMessage() }
                 },
                 topInset = topInset
-            )
-        } else if (isShelfView) {
-            // Replace only the 3D carousel shelf with the native GLES 3.0 PS1 BIOS shell
-            // without slide/scale animations that can freeze SurfaceView BLAST crop on resize.
-            Ps1ShellScreen(
-                games = uiState.games,
-                isLoadingGames = uiState.isLoading || uiState.isBootstrapping,
-                isCoverArtDisabled = uiState.isCoverArtDisabled,
-                onGamePathSelected = onGamePathClick,
-                onSaveSelected = onSaveSelected,
-                onManageGame = onManageGameClick,
-                onExitShell = {
-                    onShelfModeChanged(false)
-                    viewModel.toggleShelfMode()
-                },
-                modifier = Modifier.fillMaxSize()
             )
         } else {
             val columns = if (isListView) GridCells.Fixed(1) else GridCells.Adaptive(minSize = minCellSize)

@@ -6,6 +6,9 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <iterator>
+#include <pthread.h>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -19,6 +22,9 @@ namespace {
 
 constexpr size_t kMaxTextCache = 256;
 constexpr size_t kMaxImageCache = 48;
+constexpr int kImageSize = 320;
+constexpr size_t kMaxImageUploadsPerFrame = 2;
+constexpr size_t kMaxDecodedImages = 6;
 constexpr int kSettingsCount = 15;
 
 float Clamp01(float v) {
@@ -335,51 +341,105 @@ const Ps1Renderer::TextCacheEntry& Ps1Renderer::GetOrCreateText(
     return insIt->second;
 }
 
-const Ps1Renderer::ImageCacheEntry& Ps1Renderer::GetOrCreateImage(const std::string& path, int maxDim) {
+const Ps1Renderer::ImageCacheEntry& Ps1Renderer::GetOrCreateImage(const std::string& path) {
     static const ImageCacheEntry kEmpty{};
     if (path.empty()) return kEmpty;
 
-    // Unify cover & preview textures at 320px with hardware mipmaps so row thumbnails and
-    // jewel-case / CRT previews share a single decoded GL texture instead of decoding twice.
-    const int effMaxDim = std::clamp(maxDim, 64, 320);
-    const std::string& key = path;
-    auto it = image_cache_.find(key);
+    auto it = image_cache_.find(path);
     if (it != image_cache_.end()) {
         if (it->second.lruIt != image_lru_.begin()) {
             image_lru_.splice(image_lru_.begin(), image_lru_, it->second.lruIt);
         }
         return it->second;
     }
-
-    // Throttle synchronous disk image decodes per frame so scrolling never drops below 60 FPS
-    // on low-end devices; uncached entries render the spinning disc placeholder until their turn.
-    const int maxDecodesPerFrame = launching_ ? 2 : 1;
-    if (image_decodes_this_frame_ >= maxDecodesPerFrame) {
-        return kEmpty;
+    if (std::find(images_wanted_now_.begin(), images_wanted_now_.end(), path) == images_wanted_now_.end()) {
+        images_wanted_now_.push_back(path);
     }
-    ++image_decodes_this_frame_;
+    return kEmpty;
+}
 
-    EvictImageCacheIfNeeded();
-
-    ImageCacheEntry entry{};
-    entry.attempted = true;
-    std::vector<uint8_t> rgba;
-    if (HostDecodeImage(path, effMaxDim, entry.w, entry.h, rgba) && entry.w > 0 && entry.h > 0) {
-        glGenTextures(1, &entry.tex);
-        glBindTexture(GL_TEXTURE_2D, entry.tex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage2D(
-            GL_TEXTURE_2D, 0, GL_RGBA8, entry.w, entry.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-        glGenerateMipmap(GL_TEXTURE_2D);
+void Ps1Renderer::UploadDecodedImages() {
+    std::vector<DecodedImage> ready;
+    {
+        std::lock_guard<std::mutex> lock(image_mutex_);
+        const size_t count = std::min(images_decoded_.size(), kMaxImageUploadsPerFrame);
+        const auto end = images_decoded_.begin() + static_cast<ptrdiff_t>(count);
+        ready.assign(std::make_move_iterator(images_decoded_.begin()), std::make_move_iterator(end));
+        images_decoded_.erase(images_decoded_.begin(), end);
+        // Last frame's wishes still name them: do not decode them once more.
+        images_wanted_.erase(
+            std::remove_if(images_wanted_.begin(), images_wanted_.end(), [&](const std::string& path) {
+                return std::any_of(ready.begin(), ready.end(), [&](const DecodedImage& d) { return d.path == path; });
+            }),
+            images_wanted_.end());
     }
-    image_lru_.push_front(key);
-    entry.lruIt = image_lru_.begin();
-    auto [insIt, _] = image_cache_.emplace(key, entry);
-    return insIt->second;
+    for (DecodedImage& image : ready) {
+        if (image_cache_.count(image.path)) continue;
+        EvictImageCacheIfNeeded();
+        // An unreadable image is remembered too (without a texture), so it is not tried every frame.
+        ImageCacheEntry entry{};
+        entry.w = image.w;
+        entry.h = image.h;
+        if (!image.rgba.empty()) {
+            glGenTextures(1, &entry.tex);
+            glBindTexture(GL_TEXTURE_2D, entry.tex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexImage2D(
+                GL_TEXTURE_2D, 0, GL_RGBA8, entry.w, entry.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
+            glGenerateMipmap(GL_TEXTURE_2D);
+        }
+        image_lru_.push_front(image.path);
+        entry.lruIt = image_lru_.begin();
+        image_cache_.emplace(image.path, entry);
+    }
+}
+
+void Ps1Renderer::PublishWantedImages() {
+    std::lock_guard<std::mutex> lock(image_mutex_);
+    images_wanted_.swap(images_wanted_now_);
+    images_wanted_now_.clear();
+    if (images_wanted_.empty()) return;
+    if (!image_worker_started_) {
+        // Lives as long as the process, like the renderer itself.
+        image_worker_started_ = true;
+        std::thread(&Ps1Renderer::ImageWorker, this).detach();
+    }
+    image_cv_.notify_one();
+}
+
+void Ps1Renderer::ImageWorker() {
+    pthread_setname_np(pthread_self(), "Ps1Covers");
+    std::unique_lock<std::mutex> lock(image_mutex_);
+    for (;;) {
+        auto next = images_wanted_.end();
+        image_cv_.wait(lock, [&] {
+            // A few decoded images may wait for their upload; more would only hold memory.
+            if (images_decoded_.size() >= kMaxDecodedImages) return false;
+            next = std::find_if(images_wanted_.begin(), images_wanted_.end(), [&](const std::string& path) {
+                return std::none_of(images_decoded_.begin(), images_decoded_.end(),
+                                    [&](const DecodedImage& d) { return d.path == path; });
+            });
+            return next != images_wanted_.end();
+        });
+        DecodedImage image;
+        image.path = *next;
+        images_wanted_.erase(next);
+        image_decoding_ = image.path;
+        image_decoding_stale_ = false;
+        lock.unlock();
+        // Rows, jewel case and preview share one texture of this size, with mipmaps.
+        if (!HostDecodeImage(image.path, kImageSize, image.w, image.h, image.rgba)) {
+            image.w = image.h = 0;
+            image.rgba.clear();
+        }
+        lock.lock();
+        image_decoding_.clear();
+        if (!image_decoding_stale_) images_decoded_.push_back(std::move(image));
+    }
 }
 
 void Ps1Renderer::MeasureText(
@@ -1315,7 +1375,7 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
     const float totalContentH = static_cast<float>(filteredCount) * rowStep - rowGap;
     const float maxScroll = std::max(0.0f, totalContentH - listH);
     game_scroll_target_y_ = std::clamp(game_scroll_target_y_, 0.0f, maxScroll);
-    game_scroll_y_ += (game_scroll_target_y_ - game_scroll_y_) * 0.25f;
+    game_scroll_y_ += (game_scroll_target_y_ - game_scroll_y_) * ScrollStep();
     if (std::fabs(game_scroll_target_y_ - game_scroll_y_) < 0.3f) {
         game_scroll_y_ = game_scroll_target_y_;
     }
@@ -1332,7 +1392,7 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
     glScissor(scX, scY, scW, scH);
 
     // Prioritize decoding the currently focused game's cover art first in this frame's budget.
-    (void)GetOrCreateImage(games_[selMaster].coverPath, 320);
+    (void)GetOrCreateImage(games_[selMaster].coverPath);
 
     for (int i = 0; i < filteredCount; ++i) {
         const float ry = listTop + static_cast<float>(i) * rowStep - game_scroll_y_;
@@ -1360,7 +1420,7 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
         const float thumbS = 40.0f;
         const float tx = rx + 30.0f;
         const float ty = ry + (rowH - thumbS) * 0.5f;
-        const auto& cov = GetOrCreateImage(rowGame.coverPath, 160);
+        const auto& cov = GetOrCreateImage(rowGame.coverPath);
         if (cov.tex) {
             DrawImageAspectFit(cov, tx, ty, thumbS, thumbS, alpha, false);
         } else {
@@ -1453,7 +1513,7 @@ void Ps1Renderer::DrawGamesScreen(float alpha) {
     const float caseX = rightX + (rightW - caseSize * 1.24f) * 0.5f;
     const float caseY = topY + 14.0f;
 
-    const auto& coverImg = GetOrCreateImage(g.coverPath, 512);
+    const auto& coverImg = GetOrCreateImage(g.coverPath);
     float fitBoxW = caseSize;
     float fitBoxH = caseSize;
     if (coverImg.tex && coverImg.w > 0 && coverImg.h > 0) {
@@ -1605,8 +1665,9 @@ std::vector<int> Ps1Renderer::FilteredSaveIndices() const {
     std::vector<int> out;
     out.reserve(saves_.size());
     for (int i = 0; i < static_cast<int>(saves_.size()); ++i) {
-        if (mc_tab_ == 1 && !mc_filter_game_path_.empty()) {
-            if (saves_[i].gamePath == mc_filter_game_path_) {
+        if (mc_tab_ == 1 && !mc_filter_game_paths_.empty()) {
+            if (std::find(mc_filter_game_paths_.begin(), mc_filter_game_paths_.end(), saves_[i].gamePath) !=
+                mc_filter_game_paths_.end()) {
                 out.push_back(i);
             }
         } else {
@@ -1840,17 +1901,11 @@ void Ps1Renderer::DrawMemoryCardScreen(float alpha) {
     DrawPanel(leftX, paneTop, leftW, paneH, 10.0f, 1.8f,
               PanelTopColor(0.86f * alpha), PanelBotColor(0.92f * alpha), PanelBorderColor(0.90f * alpha));
 
-    char mcHdr[96];
-    if (mc_tab_ == 1 && !mc_filter_game_title_.empty()) {
-        std::snprintf(mcHdr, sizeof(mcHdr), "%s  •  %d/%d",
-                      mc_filter_game_title_.c_str(), mc_page_ + 1, totalPages);
-    } else {
-        std::snprintf(mcHdr, sizeof(mcHdr), "%s  •  %d %s  •  %d/%d",
-                      TextOr("ps1ui_mc_blocks_title", "15-BLOCK CARD").c_str(),
-                      totalFiltered,
-                      TextOr("ps1ui_saves_word", "Saves").c_str(),
-                      mc_page_ + 1, totalPages);
-    }
+    const std::string pageText = std::to_string(mc_page_ + 1) + "/" + std::to_string(totalPages);
+    const std::string mcHdr = (mc_tab_ == 1 && !mc_filter_game_title_.empty())
+        ? mc_filter_game_title_ + "  •  " + pageText
+        : TextOr("ps1ui_mc_blocks_title", "15-BLOCK CARD") + "  •  " + std::to_string(totalFiltered) + " " +
+            TextOr("ps1ui_saves_word", "Saves") + "  •  " + pageText;
     DrawText(mcHdr, leftX + 16.0f, paneTop + 10.0f, 15.5f, STYLE_MONO, PrimaryTextColor(alpha), leftW - 32.0f, 1, 0);
 
     // 5 cols x 3 rows on wide screens, 3 cols x 5 rows on narrow 4:3
@@ -1867,7 +1922,7 @@ void Ps1Renderer::DrawMemoryCardScreen(float alpha) {
     // Prioritize decoding the currently focused memory card block's preview first in this frame's budget.
     const int focusFilteredIdx = mc_page_ * 15 + mc_slot_index_;
     if (focusFilteredIdx >= 0 && focusFilteredIdx < totalFiltered) {
-        (void)GetOrCreateImage(saves_[filtered[focusFilteredIdx]].previewPath, 320);
+        (void)GetOrCreateImage(saves_[filtered[focusFilteredIdx]].previewPath);
     }
 
     float selCx = gridX, selCy = gridY;
@@ -1889,7 +1944,7 @@ void Ps1Renderer::DrawMemoryCardScreen(float alpha) {
 
         if (occupied) {
             const SaveEntry& sv = saves_[filtered[filteredPos]];
-            const auto& thumb = GetOrCreateImage(sv.previewPath, 256);
+            const auto& thumb = GetOrCreateImage(sv.previewPath);
             if (thumb.tex) {
                 DrawImageAspectFit(thumb, bx + 4.0f, by + 4.0f, cellW - 8.0f, cellH - 8.0f, alpha, true);
             } else {
@@ -1960,7 +2015,7 @@ void Ps1Renderer::DrawMemoryCardScreen(float alpha) {
     const SaveEntry* activeSave = hasSelectedSave ? &saves_[filtered[curFilteredIdx]] : nullptr;
 
     if (activeSave) {
-        const auto& previewImg = GetOrCreateImage(activeSave->previewPath, 512);
+        const auto& previewImg = GetOrCreateImage(activeSave->previewPath);
         if (previewImg.tex) {
             DrawImageAspectFit(previewImg, monX + 4.0f, monY + 4.0f, monW - 8.0f, monH - 8.0f, alpha, false);
         } else {
@@ -2122,7 +2177,7 @@ void Ps1Renderer::DrawSettingsScreen(float alpha) {
     const float totalH = static_cast<float>(rows.size()) * rowStep - rowGap;
     const float maxScroll = std::max(0.0f, totalH - listH);
     settings_scroll_target_y_ = std::clamp(settings_scroll_target_y_, 0.0f, maxScroll);
-    settings_scroll_y_ += (settings_scroll_target_y_ - settings_scroll_y_) * 0.25f;
+    settings_scroll_y_ += (settings_scroll_target_y_ - settings_scroll_y_) * ScrollStep();
 
     FlushQuadBatch();
     const float sxScale = static_cast<float>(view_width_) / screen_width_;
@@ -2224,7 +2279,7 @@ void Ps1Renderer::DrawLaunchStage() {
     const float spin = launch_t_ * 14.0f;
     DrawOpticalDisc(cx + 58.0f, cy, 96.0f, spin, uiAlpha);
 
-    const auto& cov = GetOrCreateImage(launch_cover_, 512);
+    const auto& cov = GetOrCreateImage(launch_cover_);
     const float boxS = 172.0f;
     const float bx = cx - boxS * 0.72f;
     const float by = cy - boxS * 0.50f;
@@ -2539,13 +2594,20 @@ void Ps1Renderer::Draw() {
     has_frame_tp_ = true;
     time_sec_ += dt;
     disc_spin_angle_ += dt * 1.45f;
-    image_decodes_this_frame_ = 0;
+    frame_dt_ = dt;
+    images_wanted_now_.clear();
+    AdvanceFling();
 
-    if (image_cache_dirty_) {
-        image_cache_dirty_ = false;
-        ClearImageCache();
-        dirty_image_paths_.clear();
-    } else if (!dirty_image_paths_.empty()) {
+    if (!dirty_image_paths_.empty()) {
+        {
+            // Pictures decoded from the old file are no good either.
+            std::lock_guard<std::mutex> lock(image_mutex_);
+            images_decoded_.erase(
+                std::remove_if(images_decoded_.begin(), images_decoded_.end(),
+                               [&](const DecodedImage& d) { return dirty_image_paths_.count(d.path) != 0; }),
+                images_decoded_.end());
+            if (dirty_image_paths_.count(image_decoding_)) image_decoding_stale_ = true;
+        }
         for (const auto& dirtyPath : dirty_image_paths_) {
             auto it = image_cache_.find(dirtyPath);
             if (it != image_cache_.end()) {
@@ -2556,6 +2618,7 @@ void Ps1Renderer::Draw() {
         }
         dirty_image_paths_.clear();
     }
+    UploadDecodedImages();
 
     // Responsive aspect calculation (1:1 virtual square pixels matching EmuCoreA)
     if (settings_.aspectMode == 1) {
@@ -2642,6 +2705,8 @@ void Ps1Renderer::Draw() {
         }
         FlushQuadBatch();
         DrawScanlinesPass();
+        PublishWantedImages();
+        PublishPlace();
         return;
     }
 
@@ -2683,6 +2748,8 @@ void Ps1Renderer::Draw() {
 
     FlushQuadBatch();
     DrawScanlinesPass();
+    PublishWantedImages();
+    PublishPlace();
 }
 
 void Ps1Renderer::RegisterHit(float x, float y, float w, float h, int kind, int index) {
@@ -2764,6 +2831,11 @@ void Ps1Renderer::StartLaunchSave(int filteredIndex) {
         return;
     }
     StartLaunchQuickSave(sv.gamePath, sv.slotNum, sv.title, sv.serial, sv.previewPath);
+}
+
+void Ps1Renderer::ContinueGame(const GameEntry& g) {
+    StartLaunchQuickSave(g.latestSavePath.empty() ? g.path : g.latestSavePath,
+                         g.latestSaveSlot, g.title, g.serial, g.coverPath);
 }
 
 void Ps1Renderer::ActivateGameLaunch(int gameIdx) {
@@ -2854,6 +2926,7 @@ void Ps1Renderer::ClampSelectionIndices() {
 }
 
 void Ps1Renderer::OnKey(int key) {
+    fling_velocity_ = 0.0f;
     if (launching_) return;
     if (boot_active_) {
         if (key == KEY_CONFIRM || key == KEY_BACK || key == KEY_START) {
@@ -2878,11 +2951,11 @@ void Ps1Renderer::OnKey(int key) {
                         overlay_ = OVERLAY_NONE;
                         HostNotifyExitRequested();
                     } else if (overlay_ == OVERLAY_DELETE_CONFIRM) {
-                        int delIdx = pending_delete_save_idx_;
+                        // By path: the list may have changed while the question was on screen.
                         overlay_ = OVERLAY_NONE;
-                        pending_delete_save_idx_ = -1;
-                        if (delIdx >= 0 && delIdx < static_cast<int>(saves_.size())) {
-                            HostNotifyDeleteSave(delIdx);
+                        if (!pending_delete_save_path_.empty()) {
+                            HostNotifyDeleteSave(pending_delete_save_path_);
+                            pending_delete_save_path_.clear();
                         }
                     } else if (overlay_ == OVERLAY_RESTORE_CONFIRM) {
                         settings_ = ShellSettings{};
@@ -2924,11 +2997,12 @@ void Ps1Renderer::OnKey(int key) {
                 if (sel == 0) {
                     ActivateGameLaunch(selGame);
                 } else if (hasCont && sel == 1) {
-                    StartLaunchQuickSave(g.path, g.latestSaveSlot, g.title, g.serial, g.coverPath);
+                    ContinueGame(g);
                 } else {
                     int rem = sel - (hasCont ? 2 : 1);
                     if (rem == 0) {
-                        mc_filter_game_path_ = g.path;
+                        mc_filter_game_paths_ = g.discPaths;
+                        mc_filter_game_paths_.push_back(g.path);
                         mc_filter_game_title_ = g.title;
                         mc_tab_ = 1;
                         mc_page_ = 0;
@@ -2942,7 +3016,7 @@ void Ps1Renderer::OnKey(int key) {
                         HostPlaySfx(SFX_CONFIRM);
                     } else if (rem == 2) {
                         HostPlaySfx(SFX_CONFIRM);
-                        HostNotifyOpenGameSettings(selGame);
+                        HostNotifyOpenGameSettings(g.path);
                     }
                 }
             }
@@ -3012,7 +3086,8 @@ void Ps1Renderer::OnKey(int key) {
                 mc_page_ = 0;
                 mc_slot_index_ = 0;
                 mc_focus_pane_ = 0;
-                mc_filter_game_path_.clear();
+                mc_filter_game_paths_.clear();
+                mc_filter_game_title_.clear();
                 SwitchScreen(SCREEN_MEMORY_CARD);
             } else {
                 SwitchScreen(SCREEN_SETTINGS);
@@ -3082,7 +3157,7 @@ void Ps1Renderer::OnKey(int key) {
         } else if (key == KEY_SECONDARY) {
             const GameEntry& g = games_[selGame];
             if (g.latestSaveSlot >= 0) {
-                StartLaunchQuickSave(g.path, g.latestSaveSlot, g.title, g.serial, g.coverPath);
+                ContinueGame(g);
             } else {
                 HostPlaySfx(SFX_ERROR);
             }
@@ -3126,13 +3201,13 @@ void Ps1Renderer::OnKey(int key) {
                 HostPlaySfx(SFX_MOVE);
             } else if (key == KEY_CONFIRM || key == KEY_START) {
                 HostPlaySfx(SFX_CONFIRM);
-                HostNotifyDeleteSave(mc_card_slot_idx_ == 0 ? -101 : -102);
+                HostNotifyMemoryCardAction(mc_card_slot_idx_ == 0 ? CARD_NEXT_SLOT1 : CARD_NEXT_SLOT2);
             } else if (key == KEY_SECONDARY) {
                 HostPlaySfx(SFX_CONFIRM);
-                HostNotifyDeleteSave(-103);
+                HostNotifyMemoryCardAction(CARD_SWAP);
             } else if (key == KEY_OPTIONS) {
                 HostPlaySfx(SFX_CONFIRM);
-                HostNotifyDeleteSave(mc_card_slot_idx_ == 0 ? -104 : -105);
+                HostNotifyMemoryCardAction(mc_card_slot_idx_ == 0 ? CARD_CREATE_SLOT1 : CARD_CREATE_SLOT2);
             }
             return;
         }
@@ -3168,10 +3243,18 @@ void Ps1Renderer::OnKey(int key) {
                 if (mc_slot_index_ >= cols) {
                     mc_slot_index_ -= cols;
                     HostPlaySfx(SFX_MOVE);
+                } else if (mc_page_ > 0) {
+                    mc_page_--;
+                    mc_slot_index_ += 15 - cols;
+                    HostPlaySfx(SFX_MOVE);
                 }
             } else if (key == KEY_DOWN) {
                 if (mc_slot_index_ + cols < 15) {
                     mc_slot_index_ += cols;
+                    HostPlaySfx(SFX_MOVE);
+                } else if (mc_page_ < totalPages - 1) {
+                    mc_page_++;
+                    mc_slot_index_ = col;
                     HostPlaySfx(SFX_MOVE);
                 }
             } else if (key == KEY_CONFIRM || key == KEY_START) {
@@ -3187,7 +3270,7 @@ void Ps1Renderer::OnKey(int key) {
                     HostPlaySfx(SFX_ERROR);
                 }
             } else if (key == KEY_SECONDARY && hasSave) {
-                pending_delete_save_idx_ = filtered[curFilteredPos];
+                pending_delete_save_path_ = saves_[filtered[curFilteredPos]].savePath;
                 dialog_btn_ = 1;
                 overlay_ = OVERLAY_DELETE_CONFIRM;
                 HostPlaySfx(SFX_CONFIRM);
@@ -3213,7 +3296,7 @@ void Ps1Renderer::OnKey(int key) {
                 if (mc_action_idx_ == 0 && hasSave) {
                     StartLaunchSave(curFilteredPos);
                 } else if (mc_action_idx_ == 1 && hasSave) {
-                    pending_delete_save_idx_ = filtered[curFilteredPos];
+                    pending_delete_save_path_ = saves_[filtered[curFilteredPos]].savePath;
                     dialog_btn_ = 1;
                     overlay_ = OVERLAY_DELETE_CONFIRM;
                     HostPlaySfx(SFX_CONFIRM);
@@ -3225,7 +3308,6 @@ void Ps1Renderer::OnKey(int key) {
                 }
             }
         }
-        (void)totalPages;
         return;
     }
 
@@ -3263,6 +3345,11 @@ void Ps1Renderer::OnKey(int key) {
 void Ps1Renderer::OnTouchDown(float normX, float normY) {
     float vx = 0.0f, vy = 0.0f;
     SurfaceNormToVirtual(normX, normY, vx, vy);
+    // A finger on a moving list stops it and picks nothing.
+    touch_consumed_ = std::fabs(fling_velocity_) > 60.0f;
+    fling_velocity_ = 0.0f;
+    touch_velocity_ = 0.0f;
+    touch_frame_delta_ = 0.0f;
     touch_down_vx_ = vx;
     touch_down_vy_ = vy;
     touch_last_vy_ = vy;
@@ -3290,6 +3377,7 @@ void Ps1Renderer::OnTouchMove(float normX, float normY) {
     if (touch_drag_target_ != 0 && std::fabs(dyTotal) > 10.0f) {
         touch_dragging_ = true;
         const float delta = touch_last_vy_ - vy;
+        touch_frame_delta_ += delta;
         if (touch_drag_target_ == 1) {
             game_scroll_target_y_ += delta;
             game_scroll_y_ = game_scroll_target_y_;
@@ -3302,7 +3390,12 @@ void Ps1Renderer::OnTouchMove(float normX, float normY) {
 }
 
 void Ps1Renderer::OnTouchUp(float normX, float normY) {
-    const bool wasDragging = touch_moved_ || touch_dragging_;
+    const bool wasDragging = touch_moved_ || touch_dragging_ || touch_consumed_;
+    if (touch_dragging_ && std::fabs(touch_velocity_) > 120.0f) {
+        fling_target_ = touch_drag_target_;
+        fling_velocity_ = std::clamp(touch_velocity_, -5200.0f, 5200.0f);
+    }
+    touch_consumed_ = false;
     touch_dragging_ = false;
     touch_moved_ = false;
     touch_drag_target_ = 0;
@@ -3379,7 +3472,7 @@ void Ps1Renderer::OnTouchUp(float normX, float normY) {
             if (hit->index >= 0 && hit->index < static_cast<int>(games_.size())) {
                 const GameEntry& g = games_[hit->index];
                 if (g.latestSaveSlot >= 0) {
-                    StartLaunchQuickSave(g.path, g.latestSaveSlot, g.title, g.serial, g.coverPath);
+                    ContinueGame(g);
                 }
             }
             break;
@@ -3423,7 +3516,7 @@ void Ps1Renderer::OnTouchUp(float normX, float normY) {
             if (hit->index == 0 && filteredPos < static_cast<int>(filtered.size())) {
                 StartLaunchSave(filteredPos);
             } else if (hit->index == 1 && filteredPos < static_cast<int>(filtered.size())) {
-                pending_delete_save_idx_ = filtered[filteredPos];
+                pending_delete_save_path_ = saves_[filtered[filteredPos]].savePath;
                 dialog_btn_ = 1;
                 overlay_ = OVERLAY_DELETE_CONFIRM;
                 HostPlaySfx(SFX_CONFIRM);
@@ -3453,7 +3546,7 @@ void Ps1Renderer::OnTouchUp(float normX, float normY) {
         case HIT_CARD_SLOT:
             if (mc_card_slot_idx_ == hit->index) {
                 HostPlaySfx(SFX_CONFIRM);
-                HostNotifyDeleteSave(mc_card_slot_idx_ == 0 ? -101 : -102);
+                HostNotifyMemoryCardAction(mc_card_slot_idx_ == 0 ? CARD_NEXT_SLOT1 : CARD_NEXT_SLOT2);
             } else {
                 mc_card_slot_idx_ = hit->index;
                 HostPlaySfx(SFX_MOVE);
@@ -3476,7 +3569,39 @@ void Ps1Renderer::OnTouchUp(float normX, float normY) {
     }
 }
 
+float Ps1Renderer::ScrollStep() const {
+    // A quarter of the way per frame at 60 fps, the same speed at any refresh rate.
+    return 1.0f - std::exp(-17.26f * frame_dt_);
+}
+
+void Ps1Renderer::AdvanceFling() {
+    if (touch_dragging_) {
+        const float now = touch_frame_delta_ / frame_dt_;
+        touch_velocity_ += (now - touch_velocity_) * (1.0f - std::exp(-28.0f * frame_dt_));
+        touch_frame_delta_ = 0.0f;
+        return;
+    }
+    if (fling_velocity_ == 0.0f) return;
+    const bool here = (fling_target_ == 1 && screen_ == SCREEN_GAMES) || (fling_target_ == 2 && screen_ == SCREEN_SETTINGS);
+    if (!here || overlay_ != OVERLAY_NONE) {
+        fling_velocity_ = 0.0f;
+        return;
+    }
+    float& target = fling_target_ == 1 ? game_scroll_target_y_ : settings_scroll_target_y_;
+    float& shown = fling_target_ == 1 ? game_scroll_y_ : settings_scroll_y_;
+    // The target was kept inside the list when it was last drawn: standing still there means the end is reached.
+    if (std::fabs(shown - target) > 0.5f) {
+        fling_velocity_ = 0.0f;
+        return;
+    }
+    target += fling_velocity_ * frame_dt_;
+    shown = target;
+    fling_velocity_ *= std::exp(-3.6f * frame_dt_);
+    if (std::fabs(fling_velocity_) < 30.0f) fling_velocity_ = 0.0f;
+}
+
 void Ps1Renderer::OnTouchCancel() {
+    touch_consumed_ = false;
     touch_dragging_ = false;
     touch_moved_ = false;
     touch_drag_target_ = 0;
@@ -3487,12 +3612,13 @@ void Ps1Renderer::OnTouchTwoFingerBack() {
 }
 
 void Ps1Renderer::OnTouchLongPress(float normX, float normY) {
-    if (boot_active_ || launching_ || overlay_ != OVERLAY_NONE) return;
+    if (touch_consumed_ || touch_moved_ || boot_active_ || launching_ || overlay_ != OVERLAY_NONE) return;
     float vx = 0.0f, vy = 0.0f;
     if (!SurfaceNormToVirtual(normX, normY, vx, vy)) return;
     const HitTarget* hit = FindHit(vx, vy);
     if (!hit) return;
     if (hit->kind == HIT_GAME_ROW) {
+        touch_consumed_ = true;
         game_index_ = hit->index;
         options_index_ = 0;
         overlay_ = OVERLAY_GAME_OPTIONS;
@@ -3501,8 +3627,9 @@ void Ps1Renderer::OnTouchLongPress(float normX, float normY) {
         const std::vector<int> filtered = FilteredSaveIndices();
         const int filteredPos = mc_page_ * 15 + hit->index;
         if (filteredPos < static_cast<int>(filtered.size())) {
+            touch_consumed_ = true;
             mc_slot_index_ = hit->index;
-            pending_delete_save_idx_ = filtered[filteredPos];
+            pending_delete_save_path_ = saves_[filtered[filteredPos]].savePath;
             dialog_btn_ = 1;
             overlay_ = OVERLAY_DELETE_CONFIRM;
             HostPlaySfx(SFX_CONFIRM);
@@ -3520,6 +3647,10 @@ void Ps1Renderer::SetGames(std::vector<GameEntry> games) {
     const bool hadRecent = !recent_indices_.empty();
     games_ = std::move(games);
     RebuildRecentIndices();
+    if (restore_pending_) {
+        RestoreGamePlace();
+        return;
+    }
     // Recent tab just became available (library loaded after the recent list): open it.
     if (!hadRecent && !recent_indices_.empty() && selectedPath.empty()) game_tab_ = GAME_TAB_RECENT;
     NormalizeGameTab();
@@ -3537,6 +3668,10 @@ void Ps1Renderer::SetRecentGames(std::vector<std::string> paths) {
     const bool hadRecent = !recent_indices_.empty();
     recent_paths_ = std::move(paths);
     RebuildRecentIndices();
+    if (restore_pending_) {
+        RestoreGamePlace();
+        return;
+    }
     // The tab appears with the first played game: open it right away.
     if (!hadRecent && !recent_indices_.empty()) game_tab_ = GAME_TAB_RECENT;
     NormalizeGameTab();
@@ -3596,7 +3731,7 @@ void Ps1Renderer::SetSystemStatus(const SystemStatus& status) {
 
 void Ps1Renderer::SetTouchMode(bool active, bool showTutorial) {
     touch_mode_active_ = active;
-    if (showTutorial && overlay_ == OVERLAY_NONE && !boot_active_) {
+    if (showTutorial && overlay_ == OVERLAY_NONE) {
         overlay_ = OVERLAY_TOUCH_GUIDE;
     }
 }
@@ -3627,16 +3762,49 @@ void Ps1Renderer::TriggerTransition(int kind) {
     }
 }
 
-std::vector<int> Ps1Renderer::GetState() const {
-    return {screen_, main_index_, game_index_, mc_slot_index_, game_tab_};
+bool Ps1Renderer::GetPlace(Place& out) const {
+    std::lock_guard<std::mutex> lock(place_mutex_);
+    if (place_known_) out = place_;
+    return place_known_;
 }
 
-void Ps1Renderer::SetState(int screen, int mainIndex, int gameIndex, int saveIndex, int gameTab) {
-    screen_ = std::clamp(screen, 0, 3);
-    main_index_ = std::clamp(mainIndex, 0, 2);
-    game_tab_ = (gameTab == GAME_TAB_ALL) ? GAME_TAB_ALL : GAME_TAB_RECENT;
-    game_index_ = std::max(0, gameIndex);
-    mc_slot_index_ = std::clamp(saveIndex, 0, 14);
+void Ps1Renderer::PublishPlace() {
+    // While the library is still loading the place to return to is the one that was asked for.
+    const std::string path = restore_pending_ ? restore_game_path_ : SelectedGamePath();
+    const int tab = restore_pending_ ? restore_tab_ : game_tab_;
+    std::lock_guard<std::mutex> lock(place_mutex_);
+    place_known_ = true;
+    place_.screen = screen_;
+    place_.mainIndex = main_index_;
+    place_.gameTab = tab;
+    place_.saveSlot = mc_slot_index_;
+    if (place_.gamePath != path) place_.gamePath = path;
+}
+
+void Ps1Renderer::SetPlace(const Place& place) {
+    screen_ = std::clamp(place.screen, 0, 3);
+    main_index_ = std::clamp(place.mainIndex, 0, 2);
+    mc_slot_index_ = std::clamp(place.saveSlot, 0, 14);
+    overlay_ = OVERLAY_NONE;
+    restore_tab_ = (place.gameTab == GAME_TAB_ALL) ? GAME_TAB_ALL : GAME_TAB_RECENT;
+    restore_game_path_ = place.gamePath;
+    restore_pending_ = true;
+    RestoreGamePlace();
+}
+
+void Ps1Renderer::RestoreGamePlace() {
+    if (games_.empty()) return;
+    restore_pending_ = false;
+    game_tab_ = restore_tab_;
+    NormalizeGameTab();
+    game_index_ = 0;
+    if (!LocateGameInCurrentTab(restore_game_path_) && !restore_game_path_.empty() && game_tab_ != GAME_TAB_ALL) {
+        game_tab_ = GAME_TAB_ALL;
+        if (!LocateGameInCurrentTab(restore_game_path_)) {
+            game_tab_ = restore_tab_;
+            NormalizeGameTab();
+        }
+    }
     ClampSelectionIndices();
     SnapGameScrollToSelected();
 }
