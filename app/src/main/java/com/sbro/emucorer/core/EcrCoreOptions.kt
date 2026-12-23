@@ -4220,13 +4220,14 @@ object EcrCoreOptions {
         Option(
             key = "ecr_Hacks_OldMDECRoutines",
             label = "Use Old MDEC Routines",
-            description = "Use old routines for MDEC content. The newer routines may look better with some games, worse with others. As VRAM write texture replacements require either the old or new routines to function, it's adviced to toggle this setting to the routines required.",
+            description = "Which routines decode MDEC content: movies and drawn backgrounds. The new ones have the rounding of the console. Texture packs that replace this content match only one kind, usually the old one, so Auto-Detect uses the old routines while a texture pack is on and the new ones otherwise. Change this only if the pictures of a pack do not appear.",
             category = "advanced",
             choices = listOf(
+                Choice("auto", "Auto-Detect"),
                 Choice("true", "Enabled"),
                 Choice("false", "Disabled"),
             ),
-            defaultValue = "true",
+            defaultValue = "auto",
         ),
         Option(
             key = "ecr_Audio_FastHook",

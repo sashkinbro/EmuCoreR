@@ -1793,7 +1793,7 @@
     <string name="ecr_core_console_enable8mbram">启用 8MB RAM（开发机）</string>
     <string name="ecr_core_console_enable8mbram_desc">增加额外的 6MB RAM，开发机上通常配备。游戏必须使用更大的堆大小才能使这些额外内存可用，并且可能会破坏依赖内存镜像的游戏，因此仅建议与兼容的 mod 一起使用。</string>
     <string name="ecr_core_hacks_oldmdecroutines">使用旧 MDEC 例程</string>
-    <string name="ecr_core_hacks_oldmdecroutines_desc">对 MDEC 内容使用旧例程。较新的例程在部分游戏中看起来更好，在其他游戏中更差。由于 VRAM 写入纹理替换需要旧例程或新例程，建议将此项设置切换为所需的例程。</string>
+    <string name="ecr_core_hacks_oldmdecroutines_desc">选择用哪种例程解码 MDEC 内容（视频和手绘背景）。新例程的舍入方式与主机一致。替换这类内容的纹理包只匹配其中一种，通常是旧例程，因此自动检测会在启用纹理包时使用旧例程，其他情况使用新例程。仅当纹理包的图片不显示时才需要更改。</string>
     <string name="ecr_core_audio_fasthook">使用逐帧音频批处理（重启）</string>
     <string name="ecr_core_audio_fasthook_desc">在每个模拟帧中一次性将所有 SPU 采样送入前端，而不是在 SPU 生成每个数据块时立即推送。这样更快，音频批处理也更均匀，适合几乎所有游戏。少数游戏（尤其是 Formula 1 / Formula 1 \'97）如果在帧中途没有把音频送到前端，会在启动时卡住；核心会为这些已知游戏自动禁用该选项，但如果游戏在启用音频时启动卡死，请尝试手动关闭。</string>
     <string name="ecr_core_choice_interpreter">解释器</string>

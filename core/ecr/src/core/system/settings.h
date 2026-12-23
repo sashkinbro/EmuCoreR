@@ -79,7 +79,7 @@ struct Settings
   uint32_t cdrom_read_speedup = 1;
   uint32_t cdrom_seek_speedup = 1;
 
-  bool use_old_mdec_routines = true;
+  bool use_old_mdec_routines = false;
 
   // timing hacks section
   TickCount dma_max_slice_ticks = 1000;

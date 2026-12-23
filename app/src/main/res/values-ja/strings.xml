@@ -1791,7 +1791,7 @@
     <string name="ecr_core_console_enable8mbram">8MB RAMを有効化（開発機）</string>
     <string name="ecr_core_console_enable8mbram_desc">開発機に通常搭載されている6MBの追加RAMを加えます。この追加メモリを使うにはゲームがより大きなヒープサイズを使う必要があり、メモリミラーリングに依存するゲームは壊れる可能性があるため、互換性のあるmodでのみ使用してください。</string>
     <string name="ecr_core_hacks_oldmdecroutines">古いMDECルーチンを使用</string>
-    <string name="ecr_core_hacks_oldmdecroutines_desc">MDECコンテンツに古いルーチンを使用します。新しいルーチンは一部のゲームでは良く、他のゲームでは悪く見えることがあります。VRAM書き込みテクスチャ置換は古いまたは新しいルーチンを必要とするため、この設定を必要なルーチンに切り替えることをお勧めします。</string>
+    <string name="ecr_core_hacks_oldmdecroutines_desc">MDECコンテンツ（動画と描かれた背景）をデコードするルーチンです。新しいルーチンは実機と同じ丸めを行います。このコンテンツを置き換えるテクスチャパックは片方（通常は古い方）にしか一致しないため、自動検出ではテクスチャパックが有効な間は古いルーチン、それ以外は新しいルーチンを使用します。パックの画像が表示されない場合のみ変更してください。</string>
     <string name="ecr_core_audio_fasthook">フレーム単位の音声バッチを使用（再起動）</string>
     <string name="ecr_core_audio_fasthook_desc">SPUが各チャンクを生成するたびに送信する代わりに、エミュレートされたフレームごとに1回、すべてのSPUサンプルをフロントエンドに送ります。より高速で音声バッチが均一になり、ほぼすべてのゲームに適しています。一部のタイトル（特にFormula 1 / Formula 1 \'97）は、フレーム途中で音声がフロントエンドに届かないと起動時にハングします。コアはこれらの既知のタイトルではこのオプションを自動的に無効にしますが、音声を有効にしたままゲームが起動時にフリーズする場合は、手動で無効にしてみてください。</string>
     <string name="ecr_core_choice_interpreter">インタプリタ</string>

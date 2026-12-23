@@ -2103,17 +2103,19 @@ struct retro_core_option_v2_definition option_defs_us[] = {
   {"ecr_Hacks_OldMDECRoutines",
    "Use Old MDEC Routines",
    NULL,
-   "Use old routines for MDEC content. The newer routines may look better with some games, worse with others. "
-   "As VRAM write texture replacements require either the old or new routines to function, it's adviced to toggle "
-   "this setting to the routines required.",
+   "Which routines decode MDEC content: movies and drawn backgrounds. The new ones have the rounding of the console. "
+   "Texture packs that replace this content match only one kind, usually the old one, so Auto-Detect uses the old "
+   "routines while a texture pack is on and the new ones otherwise. Change this only if the pictures of a pack do not "
+   "appear.",
    NULL,
    "advanced",
    {
+     {"auto", "Auto-Detect"},
      {"true", "Enabled"},
      {"false", "Disabled"},
      {NULL, NULL},
    },
-   "true"},
+   "auto"},
   {"ecr_Audio_FastHook",
    "Use Per-Frame Audio Batching (Restart)",
    NULL,

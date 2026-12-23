@@ -153,8 +153,6 @@ void Settings::Load(LibecrSettingsInterface& si)
   cdrom_read_speedup = si.GetIntValue("CDROM", "ReadSpeedup", 1);
   cdrom_seek_speedup = si.GetIntValue("CDROM", "SeekSpeedup", 1);
 
-  use_old_mdec_routines = si.GetBoolValue("Hacks", "OldMDECRoutines", true);
-
   bios_patch_fast_boot = si.GetBoolValue("BIOS", "PatchFastBoot", DEFAULT_FAST_BOOT_VALUE);
 
   controller_analog_combo = si.GetIntValue("Controller", "AnalogCombo", 1);
@@ -183,6 +181,11 @@ void Settings::Load(LibecrSettingsInterface& si)
   texture_replacements.enable_vram_write_replacements =
     si.GetBoolValue("TextureReplacements", "EnableVRAMWriteReplacements", false);
   texture_replacements.preload_textures = si.GetBoolValue("TextureReplacements", "PreloadTextures", false);
+
+  // The names of the pictures in a pack come from what the routines give, and most packs are made with the old ones.
+  const std::string old_mdec_routines = si.GetStringValue("Hacks", "OldMDECRoutines", "auto");
+  use_old_mdec_routines = old_mdec_routines == "auto" ? texture_replacements.AnyReplacementsEnabled() :
+                                                        si.GetBoolValue("Hacks", "OldMDECRoutines", false);
 }
 
 static std::array<const char*, static_cast<std::size_t>(LogLevel::Count)> s_log_level_names = {

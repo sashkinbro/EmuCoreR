@@ -1254,6 +1254,73 @@ void DmaRegisters() {
   Stop();
 }
 
+// One macroblock of a movie with 15 bits a pixel, as a number made of all its pixels.
+uint32_t DecodeMacroblock() {
+  static constexpr int16_t scale[8] = {0x5A82, 0x7D8A, 0x7641, 0x6A6D, 0x5A82, 0x471C, 0x30FB, 0x18F8};  // cos(n * pi / 16)
+  std::vector<uint32_t> words = {0x40000001u};
+  words.insert(words.end(), 32, 0x02020202u);  // both quantization tables
+  words.push_back(0x60000000u);
+  int16_t table[64];
+  for (int u = 0; u < 8; u++)
+    for (int x = 0; x < 8; x++) {
+      const int angle = (2 * x + 1) * u % 32, folded = angle > 16 ? 32 - angle : angle;
+      const int16_t value = folded == 8 ? 0 : folded < 8 ? scale[folded] : static_cast<int16_t>(-scale[16 - folded]);
+      table[u * 8 + x] = u == 0 ? 0x5A82 : value;
+    }
+  for (int i = 0; i < 64; i += 2)
+    words.push_back(static_cast<uint16_t>(table[i]) | (static_cast<uint32_t>(static_cast<uint16_t>(table[i + 1])) << 16));
+  words.push_back((1u << 29) | (3u << 27) | 12u);
+  for (uint32_t block = 0; block < 6; block++) {
+    const uint32_t dc = 0x0800u | ((block * 90u + 13u) & 0x1FFu), ac = 0x0400u | (37u + block * 11u);  // six blocks: a level, two waves
+    words.push_back(dc | (ac << 16));
+    words.push_back(0x0800u | (0x3FFu - 21u * block) | (0xFE00u << 16));
+  }
+  RunCode([&words](BiosBuilder& b) {
+    b.Li32(T0, 0xBF801820u);
+    b.Li32(T1, 0x80000000u);
+    b.Sw(T1, 4, T0);
+    for (const uint32_t word : words) { b.Li32(T1, word); b.Sw(T1, 0, T0); }
+    b.Li32(T2, 128u);
+    b.Li32(T3, 0u);
+    BiosBuilder::Label more;
+    b.Bind(more);
+    b.Lw(T1, 0, T0);
+    b.Sll(T4, T3, 5);
+    b.Addu(T3, T3, T4);
+    b.Addu(T3, T3, T1);
+    b.Addiu(T2, T2, -1);
+    b.Bne(T2, ZERO, more);
+    b.Nop();
+    b.Sw(T3, 0, A0);
+    b.Lw(T1, 4, T0);
+    b.Nop();
+    b.Sw(T1, 4, A0);
+  });
+  Check((Result(1) & 0xA0000000u) == 0x80000000u, "the decoder's status after a macroblock is %08X", Result(1));
+  return Result(0);
+}
+
+// The pictures of a texture pack are found only with the routines that it was made with.
+void MovieRoutines() {
+  const auto decode = [](const char* routines, bool pack) {
+    if (routines) g_options["ecr_Hacks_OldMDECRoutines"] = routines;
+    else g_options.erase("ecr_Hacks_OldMDECRoutines");
+    g_options["ecr_TextureReplacements_EnableVRAMWriteReplacements"] = pack ? "true" : "false";
+    MustStart();
+    Run(5);
+    const uint32_t result = DecodeMacroblock();
+    Stop();
+    return result;
+  };
+  const uint32_t old_ones = decode("true", false), new_ones = decode("false", false);
+  Check(old_ones != new_ones, "the old and the new routines give the same: %08X", old_ones);
+  Check(decode("true", true) == old_ones && decode("false", true) == new_ones, "a pack changes what was chosen");
+  for (const char* automatic : {static_cast<const char*>(nullptr), "auto"}) {
+    Check(decode(automatic, false) == new_ones, "%s without a pack: not the new routines", automatic ? automatic : "nothing chosen");
+    Check(decode(automatic, true) == old_ones, "%s with a pack: not the old routines", automatic ? automatic : "nothing chosen");
+  }
+}
+
 struct Test {
   const char* name;
   void (*run)();
@@ -1269,6 +1336,7 @@ constexpr Test kTests[] = {
   {"card_with_runahead", CardWithRunahead},
   {"pad_mode_in_state", PadModeInState},
   {"multitap_second_port", MultitapSecondPort},
+  {"movie_routines", MovieRoutines},
   {"disc_formats", DiscFormats},
   {"disc_of_several", DiscOfSeveral},
   {"disc_damaged", DiscDamaged},
