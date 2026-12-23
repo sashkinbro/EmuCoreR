@@ -10,6 +10,12 @@ add_library(miniz STATIC
 
 set_target_properties(miniz PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# EmuCoreR: miniz only knows x86 as a processor that reads unaligned words, and has its fast compressor for nothing else.
+# Save states take a third of the time with it. The reads go through memcpy.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+  target_compile_definitions(miniz PUBLIC MINIZ_USE_UNALIGNED_LOADS_AND_STORES=1 MINIZ_UNALIGNED_USE_MEMCPY)
+endif()
+
 if(NOT MINIZ_ARCHIVE_APIS)
   target_compile_definitions(miniz PUBLIC MINIZ_NO_ARCHIVE_APIS)
 endif()
