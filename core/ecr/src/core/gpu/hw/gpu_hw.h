@@ -342,10 +342,16 @@ protected:
     m_vram_dirty_rects[static_cast<uint8_t>(VRAMDirtyKind::Written)].Set(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
     m_draw_mode.SetTexturePageChanged();
   }
+  /// Remembers where a polygon or a rectangle of the batch draws. Its right and bottom edges are not drawn.
+  void IncludeBatchDrawnRectangle(int32_t left, int32_t right, int32_t top, int32_t bottom);
   void IncludeVRAMDirtyRectangle(const Common::Rectangle<uint32_t>& rect, VRAMDirtyKind kind);
 
   /// Makes the next textured primitive look again at what it reads, if the area has its texture page or palette.
   void CheckTexturePageOverwritten(const Common::Rectangle<uint32_t>& rect);
+
+  /// For a primitive with these texture coordinates that is not in the batch yet: if it reads what was drawn after the
+  /// copy that it would read from, draws the batch and has the copy made anew. The page is the one of the batch.
+  void CheckTexelsOverwritten(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v);
 
   /// Bit for each kind that changed something in one of these areas.
   uint8_t GetDirtyVRAMReadRects(const Common::Rectangle<uint32_t>& page,

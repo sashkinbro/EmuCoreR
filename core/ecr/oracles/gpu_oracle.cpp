@@ -1737,7 +1737,6 @@ std::vector<GpuScene> BuildScenes() {
     Gp0(b, PackXY(768, 0)); Gp0(b, PackXY(800, 0)); Gp0(b, PackXY(768, 32)); Gp0(b, PackXY(800, 32));
     Gp0(b, 0x2820F040u);
     Gp0(b, PackXY(800, 32)); Gp0(b, PackXY(832, 32)); Gp0(b, PackXY(800, 64)); Gp0(b, PackXY(832, 64));
-    // Not side by side: the areas that the core keeps are a pixel wider than what is drawn.
     quad(896, 0, PackTexpage(12u, 0u, 2u), 0);  // the first texture drawn to a second one
     quad(960, 0, PackTexpage(14u, 0u, 2u), 0);  // and that one to a third
     area(319, 239);
@@ -1789,6 +1788,66 @@ std::vector<GpuScene> BuildScenes() {
       b.HaltLoop();
     }});
   }
+
+  // Every one of these reads what the one before it has drawn, on one and the same page all along.
+  for (const bool sprites : {false, true}) {
+    scenes.push_back({sprites ? "sprites_over_their_own_page" : "polygons_over_their_own_page", 1, false, 40.0, 99.5,
+                      [sprites](BiosBuilder& b) {
+      EmitScenePrologue(b, 0x182010u);
+      const uint32_t page = PackTexpage(0u, 0u, 2u);
+      const auto copy = [&](int16_t x, int16_t y, uint8_t u, uint8_t v, int16_t w, int16_t h, uint32_t color = 0x808080u) {
+        if (sprites) {
+          Gp0(b, 0x64000000u | color); Gp0(b, PackXY(x, y)); Gp0(b, PackUVPal(u, v, 0)); Gp0(b, PackXY(w, h));
+          return;
+        }
+        const auto u2 = static_cast<uint8_t>(u + w), v2 = static_cast<uint8_t>(v + h);
+        Gp0(b, 0x2C000000u | color);
+        Gp0(b, PackXY(x, y)); Gp0(b, PackUVPal(u, v, 0));
+        Gp0(b, PackXY(x + w, y)); Gp0(b, PackUVPal(u2, v, static_cast<uint16_t>(page)));
+        Gp0(b, PackXY(x, y + h)); Gp0(b, PackUVPal(u, v2, 0));
+        Gp0(b, PackXY(x + w, y + h)); Gp0(b, PackUVPal(u2, v2, 0));
+      };
+      Gp0(b, 0xE1000000u | page);
+      Gp0(b, 0x3820C0F0u); Gp0(b, PackXY(8, 8)); Gp0(b, 0x00F04020u); Gp0(b, PackXY(40, 8));
+      Gp0(b, 0x0040F060u); Gp0(b, PackXY(8, 40)); Gp0(b, 0x00F0F0F0u); Gp0(b, PackXY(40, 40));
+      for (int16_t i = 0; i < 5; i++)  // a chain to the right, darker each time
+        copy(static_cast<int16_t>(48 + i * 40), 8, static_cast<uint8_t>(8 + i * 40), 8, 32, 32, 0x686870u);
+      for (int16_t i = 0; i < 24; i++)  // rows that wander, each made of the one above
+        copy(static_cast<int16_t>(9 + i), static_cast<int16_t>(56 + i * 4), static_cast<uint8_t>(8 + i), static_cast<uint8_t>(i == 0 ? 20 : 52 + i * 4), 100, 4, 0x7C7E80u);
+      for (int16_t i = 0; i < 6; i++)  // down a slope
+        copy(static_cast<int16_t>(140 + i * 16), static_cast<int16_t>(60 + i * 16), static_cast<uint8_t>(i == 0 ? 16 : 124 + i * 16), static_cast<uint8_t>(i == 0 ? 16 : 44 + i * 16), 16, 16);
+      b.HaltLoop();
+    }});
+  }
+
+  // The same with four texels in each pixel of VRAM: what is drawn becomes the numbers of colors.
+  scenes.push_back({"palette_over_its_own_page", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x182010u);
+    UploadTexturesAndPalettes(b);
+    Gp0(b, 0xE4000000u | (511u << 10) | 1023u);
+    const auto quad = [&b](int16_t x, int16_t y, uint8_t u) {
+      Gp0(b, 0x2D000000u);
+      Gp0(b, PackXY(x, y)); Gp0(b, PackUVPal(u, 0, static_cast<uint16_t>(PackClut(0u, 256u))));
+      Gp0(b, PackXY(x + 16, y)); Gp0(b, PackUVPal(u + 16, 0, static_cast<uint16_t>(PackTexpage(14u, 1u, 0u))));
+      Gp0(b, PackXY(x, y + 64)); Gp0(b, PackUVPal(u, 64, 0));
+      Gp0(b, PackXY(x + 16, y + 64)); Gp0(b, PackUVPal(u + 16, 64, 0));
+    };
+    static constexpr uint32_t colors[4] = {0x28B848C8u, 0x2858E090u, 0x28F09838u, 0x2870D0A8u};
+    for (uint32_t pass = 0; pass < 3; pass++) {
+      for (uint32_t i = 0; i < 4; i++) {
+        const int16_t x = static_cast<int16_t>(896 + i);
+        Gp0(b, colors[(i + pass) % 4u] ^ (pass * 0x183050u));
+        Gp0(b, PackXY(x, 256)); Gp0(b, PackXY(x + 1, 256)); Gp0(b, PackXY(x, 320)); Gp0(b, PackXY(x + 1, 320));
+      }
+      const int16_t x = static_cast<int16_t>(16 + pass * 96);
+      quad(916, 256, 0);
+      quad(936, 256, 80);   // 20 pixels to the right
+      quad(x, 40, 160);     // 40 pixels
+      quad(x + 24, 40, 80);
+      quad(x + 48, 40, 0);
+    }
+    b.HaltLoop();
+  }});
 
   // One texture page written anew between draws of the same frame: every draw must keep the contents it was made with.
   scenes.push_back({"texture_rewritten_in_frame", 1, false, 25.0, 96.0, [](BiosBuilder& b) {

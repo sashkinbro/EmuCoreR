@@ -919,6 +919,21 @@ void GPU_HW::LoadVertices()
       if (!IsDrawingAreaIsValid())
         return;
 
+      if (textured)
+      {
+        uint32_t min_u = 255, max_u = 0, min_v = 255, max_v = 0;
+        for (uint32_t i = 0; i < num_vertices; i++)
+        {
+          const auto [u, v] = UnpackTexcoord(native_texcoords[i]);
+          min_u = std::min<uint32_t>(min_u, u);
+          max_u = std::max<uint32_t>(max_u, u);
+          min_v = std::min<uint32_t>(min_v, v);
+          max_v = std::max<uint32_t>(max_v, v);
+        }
+        // the last ones belong to the edges that are not drawn
+        CheckTexelsOverwritten(min_u, std::max(max_u, min_u + 1u) - 1u, min_v, std::max(max_v, min_v + 1u) - 1u);
+      }
+
       // Cull polygons which are too large.
       const auto [min_x_12, max_x_12] = MinMax(native_vertex_positions[1][0], native_vertex_positions[2][0]);
       const auto [min_y_12, max_y_12] = MinMax(native_vertex_positions[1][1], native_vertex_positions[2][1]);
@@ -938,7 +953,7 @@ void GPU_HW::LoadVertices()
         const uint32_t clip_bottom =
           static_cast<uint32_t>(std::clamp<int32_t>(max_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
-        m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
+        IncludeBatchDrawnRectangle(min_x, max_x, min_y, max_y);
         MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
         OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
         AddDrawTriangleTicks(native_vertex_positions[0][0], native_vertex_positions[0][1],
@@ -971,7 +986,7 @@ void GPU_HW::LoadVertices()
           const uint32_t clip_bottom =
             static_cast<uint32_t>(std::clamp<int32_t>(max_y_123, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
-          m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
+          IncludeBatchDrawnRectangle(min_x_123, max_x_123, min_y_123, max_y_123);
           MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
           OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
           AddDrawTriangleTicks(native_vertex_positions[2][0], native_vertex_positions[2][1],
@@ -1049,6 +1064,12 @@ void GPU_HW::LoadVertices()
       if (m_batch.use_depth_buffer)
         SetBatchDepthBuffer(false);
 
+      if (rc.texture_enable && rectangle_width > 0 && rectangle_height > 0)
+      {
+        CheckTexelsOverwritten(texcoord_x, texcoord_x + static_cast<uint32_t>(rectangle_width) - 1u, texcoord_y,
+                               texcoord_y + static_cast<uint32_t>(rectangle_height) - 1u);
+      }
+
       // Split the rectangle into multiple quads if it's greater than 256x256, as the texture page should repeat.
       uint16_t tex_top = orig_tex_top;
       for (int32_t y_offset = 0; y_offset < rectangle_height;)
@@ -1090,7 +1111,7 @@ void GPU_HW::LoadVertices()
       const uint32_t clip_bottom =
         static_cast<uint32_t>(std::clamp<int32_t>(pos_y + rectangle_height, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
-      m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
+      IncludeBatchDrawnRectangle(pos_x, pos_x + rectangle_width, pos_y, pos_y + rectangle_height);
       MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
       OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
       AddDrawRectangleTicks(clip_right - clip_left, clip_bottom - clip_top, rc.texture_enable, rc.transparency_enable);
@@ -1349,6 +1370,22 @@ GPU_HW::VRAMCopyUBOData GPU_HW::GetVRAMCopyUBOData(uint32_t src_x, uint32_t src_
   return uniforms;
 }
 
+void GPU_HW::IncludeBatchDrawnRectangle(int32_t left, int32_t right, int32_t top, int32_t bottom)
+{
+  const int32_t area_left = static_cast<int32_t>(m_drawing_area.left), area_top = static_cast<int32_t>(m_drawing_area.top);
+  const int32_t area_right = static_cast<int32_t>(m_drawing_area.right) + 1;
+  const int32_t area_bottom = static_cast<int32_t>(m_drawing_area.bottom) + 1;
+  left = std::max(left, area_left);
+  right = std::min(right, area_right);
+  top = std::max(top, area_top);
+  bottom = std::min(bottom, area_bottom);
+  if (left < right && top < bottom)
+  {
+    m_batch_drawn_rect.Include(static_cast<uint32_t>(left), static_cast<uint32_t>(right), static_cast<uint32_t>(top),
+                               static_cast<uint32_t>(bottom));
+  }
+}
+
 void GPU_HW::IncludeVRAMDirtyRectangle(const Common::Rectangle<uint32_t>& rect, VRAMDirtyKind kind)
 {
   m_vram_dirty_rects[static_cast<uint8_t>(kind)].Include(rect);
@@ -1375,6 +1412,39 @@ void GPU_HW::CheckTexturePageOverwritten(const Common::Rectangle<uint32_t>& rect
   }
 }
 
+void GPU_HW::CheckTexelsOverwritten(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v)
+{
+  const Common::Rectangle<uint32_t> page = m_draw_mode.mode_reg.GetTexturePageRectangle();
+  const Common::Rectangle<uint32_t> palette =
+    m_draw_mode.mode_reg.IsUsingPalette() ? m_draw_mode.GetTexturePaletteRectangle() : Common::Rectangle<uint32_t>();
+  if ((GetDirtyVRAMReadRects(page, palette) & ~m_batch_vram_read_rects) == 0 && !page.Intersects(m_batch_drawn_rect) &&
+      !palette.Intersects(m_batch_drawn_rect))
+  {
+    return;
+  }
+
+  // The page often only shares its area with the frame buffer, so what counts is the texels themselves.
+  Common::Rectangle<uint32_t> texels = page;
+  const GPUTextureWindow& window = m_draw_mode.texture_window;
+  if (window.and_x == 0xFF && window.and_y == 0xFF && window.or_x == 0 && window.or_y == 0 && max_u < TEXTURE_PAGE_WIDTH &&
+      max_v < TEXTURE_PAGE_HEIGHT)
+  {
+    const uint32_t texels_shift = 8u - static_cast<uint32_t>(__builtin_ctz(page.GetWidth()));
+    texels.Set(page.left + (min_u >> texels_shift), page.top + min_v, page.left + (max_u >> texels_shift) + 1u,
+               page.top + max_v + 1u);
+  }
+
+  const bool waiting = texels.Intersects(m_batch_drawn_rect) || palette.Intersects(m_batch_drawn_rect);
+  const uint8_t needed = GetDirtyVRAMReadRects(texels, palette);
+  if (!waiting && (needed & ~m_batch_vram_read_rects) == 0)
+    return;
+
+  FlushRender();
+  m_batch_vram_read_rects |= needed;
+  EnsureVertexBufferSpaceForCurrentCommand();
+  DEBUG_COUNT(OwnTexelCopies);
+}
+
 uint8_t GPU_HW::GetDirtyVRAMReadRects(const Common::Rectangle<uint32_t>& page,
                                       const Common::Rectangle<uint32_t>& palette) const
 {
@@ -1399,6 +1469,13 @@ void GPU_HW::UpdateVRAMReadTexture(uint8_t rects)
     Common::Rectangle<uint32_t>& dirty = m_vram_dirty_rects[i];
     if (!(rects & (1u << i)) || !dirty.Valid())
       continue;
+
+    // Precise vertices can be drawn up to a pixel past what the game asked for.
+    if (i == static_cast<uint8_t>(VRAMDirtyKind::Drawn))
+    {
+      dirty.right = std::min<uint32_t>(dirty.right + 1u, VRAM_WIDTH);
+      dirty.bottom = std::min<uint32_t>(dirty.bottom + 1u, VRAM_HEIGHT);
+    }
 
     CopyToVRAMReadTexture(dirty);
     dirty = Common::Rectangle<uint32_t>();
@@ -1721,7 +1798,7 @@ void GPU_HW::DispatchRenderCommand()
   if (rc.IsTexturingEnabled())
   {
     // The page can stay the same while untextured primitives draw over it. Textured ones that draw over their own page
-    // are left out: a page that merely shares its area with the frame buffer would need a copy for every primitive.
+    // are looked at one by one in CheckTexelsOverwritten().
     if (m_batch.texture_mode == GPUTextureMode::Disabled)
       CheckTexturePageOverwritten(m_batch_drawn_rect);
 
