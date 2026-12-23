@@ -38,8 +38,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import androidx.core.net.toUri
 import kotlinx.coroutines.sync.Mutex
@@ -48,9 +52,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.text.Normalizer
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private const val STARTUP_PATH_CHECK_ATTEMPTS = 4
 private const val STARTUP_PATH_CHECK_DELAY_MS = 200L
+private val MISSING_SOURCE_CHECK_DELAY = 2.seconds
+private val MISSING_SOURCE_CHECK_MAX_DELAY = 30.seconds
 
 enum class HomeSortOption {
     TITLE_ASC,
@@ -135,6 +142,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var deferredWorkJob: Job? = null
     private var deferredCoverSync = false
 
+    private enum class Source { GAMES, BIOS }
+
+    // What is set up but cannot be read now, such as a card that is still being mounted.
+    private val missingSources = MutableStateFlow(emptySet<Source>())
+    private val sourceChecks = MutableStateFlow(0)
+
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
@@ -215,9 +228,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            preferences.gamePaths.distinctUntilChanged().collect { paths ->
+            var checked: Pair<List<String>, List<String>>? = null
+            preferences.gamePaths.distinctUntilChanged().combine(sourceChecks) { paths, _ -> paths }.collect { paths ->
                 val context = getApplication<Application>()
                 val effectivePaths = filterAccessibleGamePaths(context, paths)
+                markSource(Source.GAMES, missing = effectivePaths.size < paths.size)
+                // Another look at the same folders that found nothing new.
+                if (checked == paths to effectivePaths) return@collect
+                checked = paths to effectivePaths
                 val libraryKey = libraryKey(effectivePaths)
                 if (currentLibraryRoot != libraryKey) {
                     allGames = emptyList()
@@ -264,8 +282,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            preferences.biosPath.distinctUntilChanged().collect { path ->
+            preferences.biosPath.distinctUntilChanged().combine(sourceChecks) { path, _ -> path }.collect { path ->
                 val biosValid = hasUsableBiosWithRetry(getApplication(), path)
+                markSource(Source.BIOS, missing = !biosValid && !path.isNullOrBlank())
                 _uiState.value = _uiState.value.copy(biosValid = biosValid)
                 biosInitialized = true
                 updateBootstrapState()
@@ -380,6 +399,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             if (previousPath != uri.toString()) {
                 StorageAccess.releasePersistedPermission(context, previousPath)
             }
+        }
+    }
+
+    private fun markSource(source: Source, missing: Boolean) =
+        missingSources.update { if (missing) it + source else it - source }
+
+    /** Looks again, less and less often, for folders that could not be read. Runs while the library is on screen. */
+    suspend fun watchMissingSources() = missingSources.map { it.isNotEmpty() }.distinctUntilChanged().collectLatest { missing ->
+        var wait = MISSING_SOURCE_CHECK_DELAY
+        while (missing) {
+            delay(wait)
+            sourceChecks.update { it + 1 }
+            wait = (wait * 2).coerceAtMost(MISSING_SOURCE_CHECK_MAX_DELAY)
         }
     }
 

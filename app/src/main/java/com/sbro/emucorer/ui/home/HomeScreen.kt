@@ -135,6 +135,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sbro.emucorer.MainActivity
 import com.sbro.emucorer.R
@@ -238,6 +239,9 @@ fun HomeScreen(
     val context = LocalContext.current
     val tvUiEnabled = LocalTvUiEnvironment.current.enabled
     val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.watchMissingSources() }
+    }
     val customCoverRepository = remember(context) { CustomGameCoverRepository(context) }
     val homeBackgroundRepository = remember(context) { HomeBackgroundRepository(context) }
     // Real size of the library area; window/configuration values can be transiently stale during rotation.
