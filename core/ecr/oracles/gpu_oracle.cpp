@@ -475,7 +475,7 @@ bool ReadbackVulkanFrame(GpuEnv& env, unsigned width, unsigned height) {
   vkQueueWaitIdle(env.vk_ctx.queue);
 
   void* mapped = nullptr;
-  if (vkMapMemory(env.vk_ctx.device, env.vk_staging_mem, 0, byte_size, 0, &mapped) != VK_SUCCESS) return false;
+  if (vkMapMemory(env.vk_ctx.device, env.vk_staging_mem, 0, VK_WHOLE_SIZE, 0, &mapped) != VK_SUCCESS) return false;
   VkMappedMemoryRange rng{};
   rng.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
   rng.memory = env.vk_staging_mem;

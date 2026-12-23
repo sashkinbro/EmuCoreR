@@ -42,6 +42,7 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstdarg>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -465,7 +466,7 @@ void FinishVulkanFrame(BenchEnv& env, unsigned width, unsigned height) {
   const VkResult result = vkQueueSubmit(env.vk_ctx.queue, 1, &si, env.vk_fences[slot]);
   if (result != VK_SUCCESS) {
     // Its fence would never be signalled.
-    std::fprintf(stderr, "vkQueueSubmit failed: %d\n", result);
+    std::fprintf(stderr, "[frame %u] vkQueueSubmit failed: %d\n", g_progress.load(std::memory_order_relaxed), result);
     _exit(98);
   }
   env.vk_fence_used[slot] = true;
@@ -676,7 +677,7 @@ bool ReadbackVulkanFrame(BenchEnv& env, unsigned width, unsigned height) {
   vkQueueWaitIdle(env.vk_ctx.queue);
 
   void* mapped = nullptr;
-  if (vkMapMemory(env.vk_ctx.device, env.vk_staging_mem, 0, byte_size, 0, &mapped) != VK_SUCCESS) return false;
+  if (vkMapMemory(env.vk_ctx.device, env.vk_staging_mem, 0, VK_WHOLE_SIZE, 0, &mapped) != VK_SUCCESS) return false;
   VkMappedMemoryRange rng{};
   rng.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
   rng.memory = env.vk_staging_mem;
@@ -696,11 +697,24 @@ bool ReadbackVulkanFrame(BenchEnv& env, unsigned width, unsigned height) {
   return true;
 }
 
+// What the core says went wrong, with the frame.
+void LogErrors(retro_log_level level, const char* format, ...) {
+  if (level < RETRO_LOG_ERROR) return;
+  va_list args;
+  va_start(args, format);
+  std::fprintf(stderr, "[frame %u] ", g_progress.load(std::memory_order_relaxed));
+  std::vfprintf(stderr, format, args);
+  va_end(args);
+}
+
 bool EnvironmentCallback(unsigned command, void* data) {
   switch (command) {
     case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
     case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
       *static_cast<const char**>(data) = g_env->sys_dir.c_str();
+      return true;
+    case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+      static_cast<retro_log_callback*>(data)->log = LogErrors;
       return true;
     case RETRO_ENVIRONMENT_GET_VARIABLE: {
       auto* var = static_cast<retro_variable*>(data);
