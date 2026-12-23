@@ -88,6 +88,7 @@ struct BenchOptions {
   bool state = false;
   std::string only;
   uint32_t before = 0;
+  uint32_t plays = 1;  // with --from: how many times the frames are played before the measured ones
   std::string from, to, sheet, system;
   uint32_t sheet_every = 0;
   uint32_t hash_every = 0;
@@ -1012,6 +1013,12 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
     for (uint32_t f = 0; f < std::max(g_options.before, 1u); f++) run_frame(0, false);
     bool loaded = found && load_state(state.data(), state.size());
     if (g_options.sheet_every == 0u) {
+      // --plays: the same frames again and again, for what goes wrong only now and then at one place of a game
+      for (uint32_t play = 1; loaded && play < g_options.plays; play++) {
+        for (uint32_t f = 0; f < measure_frames; f++) run_frame(f, false);
+        if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
+        loaded = load_state(state.data(), state.size());
+      }
       std::vector<double> first_ms;
       for (uint32_t f = 0; loaded && f < measure_frames; f++) {
         const auto f0 = std::chrono::steady_clock::now();
@@ -1281,6 +1288,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--system") == 0 && i + 1 < argc) g_options.system = argv[++i];
     else if (std::strcmp(argv[i], "--from") == 0 && i + 1 < argc) g_options.from = argv[++i];
     else if (std::strcmp(argv[i], "--to") == 0 && i + 1 < argc) g_options.to = argv[++i];
+    else if (std::strcmp(argv[i], "--plays") == 0 && i + 1 < argc) g_options.plays = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
     else if (std::strcmp(argv[i], "--script") == 0 && i + 1 < argc) { if (!ParseScript(argv[++i])) return 2; }
     else if (std::strcmp(argv[i], "--sheet") == 0 && i + 2 < argc) {
       g_options.sheet = argv[++i];
