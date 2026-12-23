@@ -839,6 +839,14 @@ void GPU_HW_OpenGL::RestoreGraphicsAPIState()
 
 void GPU_HW_OpenGL::UpdateSettings()
 {
+  // With the settings it was made for. The API is in the state of the display here.
+  if (m_batch_current_vertex_ptr && GetBatchVertexCount() > 0)
+  {
+    RestoreGraphicsAPIState();
+    FlushRender();
+    ResetGraphicsAPIState();
+  }
+
   const bool cache_was_enabled = IsTexturePageCacheEnabled();
 
   GPU_HW::UpdateSettings();
@@ -2818,8 +2826,12 @@ void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
     IncludeVRAMDirtyRectangle(dst_bounds, VRAMDirtyKind::Drawn);
 
     VRAMCopyUBOData uniforms = GetVRAMCopyUBOData(src_x, src_y, dst_x, dst_y, width, height);
-    uniforms.u_src_y = m_vram_texture.GetHeight() - uniforms.u_src_y - uniforms.u_height;
-    uniforms.u_dst_y = m_vram_texture.GetHeight() - uniforms.u_dst_y - uniforms.u_height;
+
+    // Lower-left origin flip. A copy over the bottom edge goes on at the top, and it has to in the flipped lines as well.
+    const uint32_t vram_height = m_vram_texture.GetHeight();
+    uniforms.u_end_y = (vram_height - uniforms.u_dst_y) % vram_height;
+    uniforms.u_src_y = (vram_height * 2u - uniforms.u_src_y - uniforms.u_height) % vram_height;
+    uniforms.u_dst_y = (vram_height * 2u - uniforms.u_dst_y - uniforms.u_height) % vram_height;
     UploadUniformBuffer(&uniforms, sizeof(uniforms));
 
     glDisable(GL_SCISSOR_TEST);

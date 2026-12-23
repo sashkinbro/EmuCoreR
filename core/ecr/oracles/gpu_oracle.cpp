@@ -239,19 +239,39 @@ int g_lose_device = 0;
 int g_submits_left = 0;
 uint32_t g_devices_lost = 0;
 
-VKAPI_ATTR VkResult VKAPI_CALL LosingQueueSubmit(VkQueue queue, uint32_t count, const VkSubmitInfo* submits, VkFence fence) {
+uint32_t g_submits = 0;  // for scenes with a limit
+
+VKAPI_ATTR VkResult VKAPI_CALL CountedQueueSubmit(VkQueue queue, uint32_t count, const VkSubmitInfo* submits, VkFence fence) {
+  g_submits++;
+  if (g_lose_device == 0) return vkQueueSubmit(queue, count, submits, fence);
   if (g_submits_left > 0) {
     g_submits_left--;
     return vkQueueSubmit(queue, count, submits, fence);
   }
   return VK_ERROR_DEVICE_LOST;
 }
-VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL LosingDeviceProcAddr(VkDevice device, const char* name) {
-  if (std::strcmp(name, "vkQueueSubmit") == 0) return reinterpret_cast<PFN_vkVoidFunction>(&LosingQueueSubmit);
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL CountedDeviceProcAddr(VkDevice device, const char* name) {
+  if (std::strcmp(name, "vkQueueSubmit") == 0) return reinterpret_cast<PFN_vkVoidFunction>(&CountedQueueSubmit);
   return vkGetDeviceProcAddr(device, name);
 }
-VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL LosingInstanceProcAddr(VkInstance instance, const char* name) {
-  if (std::strcmp(name, "vkGetDeviceProcAddr") == 0) return reinterpret_cast<PFN_vkVoidFunction>(&LosingDeviceProcAddr);
+
+// For scenes that are drawn as on a GPU that can't blend with a second color from the shader.
+bool g_no_dual_source = false;
+
+VKAPI_ATTR void VKAPI_CALL FeaturesWithoutDualSource(VkPhysicalDevice device, VkPhysicalDeviceFeatures* features) {
+  vkGetPhysicalDeviceFeatures(device, features);
+  features->dualSrcBlend = VK_FALSE;
+}
+void GL_APIENTRY GetIntegerWithoutDualSource(GLenum name, GLint* values) {
+  constexpr GLenum MAX_DUAL_SOURCE_DRAW_BUFFERS = 0x88FC;
+  if (name == MAX_DUAL_SOURCE_DRAW_BUFFERS) *values = 0;
+  else glGetIntegerv(name, values);
+}
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL ChangedInstanceProcAddr(VkInstance instance, const char* name) {
+  if (g_no_dual_source && std::strcmp(name, "vkGetPhysicalDeviceFeatures") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&FeaturesWithoutDualSource);
+  if (std::strcmp(name, "vkGetDeviceProcAddr") == 0) return reinterpret_cast<PFN_vkVoidFunction>(&CountedDeviceProcAddr);
   return vkGetInstanceProcAddr(instance, name);
 }
 
@@ -301,7 +321,7 @@ bool InitHeadlessVulkanForEnv(GpuEnv& env) {
     return false;
   }
   if (!env.vk_neg.create_device(&env.vk_ctx, env.vk_instance, VK_NULL_HANDLE, VK_NULL_HANDLE,
-                                g_lose_device > 0 ? LosingInstanceProcAddr : vkGetInstanceProcAddr, nullptr, 0, nullptr, 0, nullptr)) {
+                                ChangedInstanceProcAddr, nullptr, 0, nullptr, 0, nullptr)) {
     std::fprintf(stderr, "Vulkan: core create_device failed\n");
     return false;
   }
@@ -588,6 +608,7 @@ bool EnvironmentCallback(unsigned command, void* data) {
       else if (key == "ecr_GPU_TrueColor") val = g_gpu->opts.true_color ? "true" : "false";
       else if (key == "ecr_GPU_ScaledDithering") val = g_gpu->opts.scaled_dithering ? "true" : "false";
       else if (key == "ecr_GPU_MSAA") val = "1";
+      else if (key == "ecr_GPU_DeinterlacingMode") val = "Disabled";  // so that every other line is left out as on a console
       else if (key == "ecr_GPU_PGXPEnable") val = g_gpu->opts.pgxp_enable ? "true" : "false";
       else if (key == "ecr_GPU_PGXPCPU") val = g_gpu->opts.pgxp_cpu ? "true" : "false";
       else if (key == "ecr_GPU_PGXPCulling") val = g_gpu->opts.pgxp_culling ? "true" : "false";
@@ -640,6 +661,8 @@ bool EnvironmentCallback(unsigned command, void* data) {
         if (cb->context_type != ECR_HW_CONTEXT_OPENGLES3 &&
             cb->context_type != ECR_HW_CONTEXT_OPENGLES_VERSION) return false;
         cb->get_proc_address = [](const char* sym) -> ecr_proc_address_t {
+          if (g_no_dual_source && std::strcmp(sym, "glGetIntegerv") == 0)
+            return reinterpret_cast<ecr_proc_address_t>(&GetIntegerWithoutDualSource);
           return reinterpret_cast<ecr_proc_address_t>(eglGetProcAddress(sym));
         };
         cb->get_current_framebuffer = []() -> uintptr_t { return static_cast<uintptr_t>(g_gpu->fbo); };
@@ -1157,6 +1180,8 @@ struct GpuScene {
   bool state_with_pack = false;
   // As fast as a console, for what is read from the disk meanwhile: a phone plays a hundred frames before a picture is read.
   bool real_time = false;
+  bool no_dual_source = false;
+  uint32_t max_submits = 0;  // of Vulkan, in all frames together
 };
 
 // Pictures of a pack instead of uploads, with mask checks around them, past the edge of VRAM, and drawn from.
@@ -2111,6 +2136,122 @@ std::vector<GpuScene> BuildScenes() {
     b.HaltLoop();
   }});
 
+  // Half of the texels are transparent, and each one covers a part of the one before it, or only touches it.
+  scenes.push_back({"transparent_texels_overlap", 1, false, 30.0, 97.0, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x506050u);
+    EmitUploadGradient(b, 640, 0, 64, 64, 7, true);
+    for (uint16_t mode = 0; mode < 4; mode++) {
+      const uint32_t page = PackTexpage(10u, 0u, 2u, mode);
+      const auto y = static_cast<int16_t>(4 + mode * 58);
+      Gp0(b, 0xE1000400u | page);
+      for (int16_t i = 0; i < 6; i++) {
+        Gp0(b, 0x66000000u | (0x605040u + static_cast<uint32_t>(i) * 0x040810u));
+        Gp0(b, PackXY(static_cast<int16_t>(6 + i * 9), static_cast<int16_t>(y + i * 2))); Gp0(b, PackUVPal(static_cast<uint8_t>(i * 3), 2, 0)); Gp0(b, PackXY(30, 40));
+      }
+      for (int16_t i = 0; i < 5; i++) {
+        const auto x = static_cast<int16_t>(100 + i * 12);
+        Gp0(b, 0x2E606060u);
+        Gp0(b, PackXY(x, y)); Gp0(b, PackUVPal(0, 0, 0));
+        Gp0(b, PackXY(x + 32, y)); Gp0(b, PackUVPal(32, 0, static_cast<uint16_t>(page)));
+        Gp0(b, PackXY(x, y + 48)); Gp0(b, PackUVPal(0, 48, 0));
+        Gp0(b, PackXY(x + 32, y + 48)); Gp0(b, PackUVPal(32, 48, 0));
+      }
+      for (int16_t i = 0; i < 24; i++) {  // side by side, and once more over all of them
+        Gp0(b, 0x7E505050u);
+        Gp0(b, PackXY(static_cast<int16_t>(200 + (i % 6) * 16 + (i / 18) * 5), static_cast<int16_t>(y + (i / 6 % 3) * 16))); Gp0(b, PackUVPal(static_cast<uint8_t>(i), static_cast<uint8_t>(i), 0));
+      }
+      for (int16_t i = 0; i < 3; i++) {  // without a texture
+        Gp0(b, 0x62302010u); Gp0(b, PackXY(static_cast<int16_t>(300 + i * 4), static_cast<int16_t>(y + i * 8))); Gp0(b, PackXY(10, 20));
+      }
+    }
+    b.HaltLoop();
+  }});
+  {
+    GpuScene without = scenes.back();
+    without.name = "transparent_in_two_passes";
+    without.no_dual_source = true;
+    scenes.push_back(std::move(without));
+  }
+
+  // To an interlaced mode and back between draws that have all else in common.
+  scenes.push_back({"display_mode_between_draws", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x202028u);
+    Gp0(b, 0xE1000000u);  // not to the field on the screen
+    const auto rect = [&b](uint32_t color, int16_t x, int16_t y) {
+      Gp0(b, 0x60000000u | color); Gp0(b, PackXY(x, y)); Gp0(b, PackXY(60, 60));
+    };
+    for (int16_t i = 0; i < 4; i++) {
+      EmitGpuWaitReady(b);
+      rect(0x40C0F0u, static_cast<int16_t>(8 + i * 76), 10);
+      EmitGpuWaitReady(b);
+      Gp1(b, 0x08000025u);
+      rect(0xF08040u, static_cast<int16_t>(8 + i * 76), 80);
+      EmitGpuWaitReady(b);
+      Gp1(b, 0x08000001u);
+      rect(0x60F060u, static_cast<int16_t>(8 + i * 76), 150);
+    }
+    EmitGpuWaitReady(b);
+    b.HaltLoop();
+  }});
+
+  // Copies with mask bits that go on at the other side of VRAM.
+  scenes.push_back({"masked_copies_past_the_edge", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x202028u);
+    const auto copy = [&b](int16_t x, int16_t y, int16_t to_x, int16_t to_y, int16_t w, int16_t h) {
+      EmitGpuWaitReady(b);
+      Gp0(b, 0x80000000u); Gp0(b, PackXY(x, y)); Gp0(b, PackXY(to_x, to_y)); Gp0(b, PackXY(w, h));
+    };
+    Gp0(b, 0x02000000u); Gp0(b, PackXY(640, 256)); Gp0(b, PackXY(384, 255));
+    EmitUploadGradient(b, 640, 0, 64, 64, 3, true);
+    EmitUploadGradient(b, 704, 0, 64, 64, 11, false);
+    copy(640, 0, 512, 480, 64, 32);    // some of what is there has to stay
+    copy(640, 32, 512, 0, 64, 32);
+    Gp0(b, 0xE6000002u);
+    copy(704, 0, 512, 480, 64, 64);    // to over the bottom edge
+    Gp0(b, 0xE6000001u);
+    copy(512, 470, 800, 100, 64, 64);  // from over it
+    copy(512, 490, 900, 500, 64, 40);  // both
+    copy(640, 0, 990, 490, 64, 60);    // and over the corner
+    Gp0(b, 0xE6000000u);
+    copy(512, 480, 8, 8, 64, 32);
+    copy(512, 0, 8, 40, 64, 32);
+    copy(800, 100, 80, 8, 64, 64);
+    copy(900, 500, 152, 8, 64, 12);
+    copy(900, 0, 152, 20, 64, 28);
+    copy(990, 490, 8, 100, 34, 22);
+    copy(990, 0, 8, 122, 34, 38);
+    copy(0, 490, 42, 100, 30, 22);
+    copy(0, 0, 100, 122, 30, 38);
+    b.HaltLoop();
+  }});
+
+  // The last page and a half of a wide texture is at the left edge of VRAM.
+  scenes.push_back({"texture_past_the_right_edge", 1, false, 40.0, 99.0, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x202028u);
+    EmitUploadGradient(b, 960, 256, 64, 64, 3, false);
+    EmitUploadGradient(b, 0, 256, 128, 64, 19, false);
+    const uint32_t page = PackTexpage(15u, 1u, 2u);
+    Gp0(b, 0xE1000400u | page);
+    Gp0(b, 0x65808080u); Gp0(b, PackXY(8, 8)); Gp0(b, PackUVPal(0, 0, 0)); Gp0(b, PackXY(192, 64));
+    Gp0(b, 0x2D808080u);
+    Gp0(b, PackXY(8, 100)); Gp0(b, PackUVPal(0, 0, 0));
+    Gp0(b, PackXY(200, 100)); Gp0(b, PackUVPal(192, 0, static_cast<uint16_t>(page)));
+    Gp0(b, PackXY(8, 164)); Gp0(b, PackUVPal(0, 64, 0));
+    Gp0(b, PackXY(200, 164)); Gp0(b, PackUVPal(192, 64, 0));
+    b.HaltLoop();
+  }});
+
+  // A picture that is read in strips has to come from the GPU only once.
+  scenes.push_back({"vram_read_in_strips", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x202028u);
+    Gp0(b, 0x3820C0F0u); Gp0(b, PackXY(8, 8)); Gp0(b, 0x00F04020u); Gp0(b, PackXY(120, 12));
+    Gp0(b, 0x0040F060u); Gp0(b, PackXY(4, 130)); Gp0(b, 0x00F0F0F0u); Gp0(b, PackXY(112, 140));
+    for (int16_t i = 0; i < 36; i++)
+      EmitShowVramRead(b, 0, static_cast<int16_t>(i * 4), 128, 4, 192, static_cast<int16_t>(i * 6));
+    b.HaltLoop();
+  }});
+  scenes.back().max_submits = 30;
+
   // Several samples in a pixel: nothing here has an edge that is not between pixels.
   for (const auto& names : {std::pair{"mirrored_quads", "mirrored_quads_msaa"}, {"textured_clut_4_8_15", "textured_msaa"},
                                         {"masked_uploads", "masked_uploads_msaa"}, {"vram_reads", "vram_reads_msaa"},
@@ -2150,6 +2291,8 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
   env.game = game;
   g_gpu = &env;
   g_submits_left = g_lose_device;
+  g_no_dual_source = scene.no_dual_source;
+  g_submits = 0;
 
   const bool is_gl = (opts.renderer == "OpenGL");
   const bool is_vk = (opts.renderer == "Vulkan");
@@ -2340,6 +2483,10 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
     api.ecr_deinit();
   }
 
+  if (is_vk && scene.max_submits != 0 && g_submits > scene.max_submits && g_lose_device == 0) {
+    std::printf("CORE ERROR: %u submissions to the GPU in %s, not more than %u are needed\n", g_submits, scene.name, scene.max_submits);
+    g_core_errors++;
+  }
   *out = std::move(env.capture);
   g_gpu = nullptr;
   return out->width > 0 && out->height > 0 && !out->rgb.empty();

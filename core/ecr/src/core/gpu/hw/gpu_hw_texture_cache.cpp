@@ -716,18 +716,26 @@ void GPUTexturePageCache::AddDrawnRectangleInternal(uint16_t rleft, uint16_t rto
     const uint32_t page = static_cast<uint32_t>(__builtin_ctz(pages));
     pages &= ~(1u << page);
 
+    // Only the part in this page. The rest is with the other pages, and a new texture for all of this one takes it back.
+    const uint16_t page_left = static_cast<uint16_t>((page % 16u) * 64u);
+    const uint16_t page_top = static_cast<uint16_t>((page / 16u) * 256u);
+    const uint16_t left = std::max(rleft, page_left);
+    const uint16_t top = std::max(rtop, page_top);
+    const uint16_t right = std::min(rright, static_cast<uint16_t>(page_left + 64u));
+    const uint16_t bottom = std::min(rbottom, static_cast<uint16_t>(page_top + 256u));
+
     DrawTracker& dt = m_draw_trackers[page];
     if (!dt.saturated)
     {
       bool merged = false;
       for (uint32_t i = 0; i < dt.count; i++)
       {
-        if (dt.rects[i].Intersects(rleft, rtop, rright, rbottom))
+        if (dt.rects[i].Intersects(left, top, right, bottom))
         {
-          dt.rects[i].left = std::min(dt.rects[i].left, rleft);
-          dt.rects[i].top = std::min(dt.rects[i].top, rtop);
-          dt.rects[i].right = std::max(dt.rects[i].right, rright);
-          dt.rects[i].bottom = std::max(dt.rects[i].bottom, rbottom);
+          dt.rects[i].left = std::min(dt.rects[i].left, left);
+          dt.rects[i].top = std::min(dt.rects[i].top, top);
+          dt.rects[i].right = std::max(dt.rects[i].right, right);
+          dt.rects[i].bottom = std::max(dt.rects[i].bottom, bottom);
           merged = true;
           break;
         }
@@ -736,20 +744,20 @@ void GPUTexturePageCache::AddDrawnRectangleInternal(uint16_t rleft, uint16_t rto
       if (!merged)
       {
         if (dt.count < MAX_DRAW_RECTS_PER_PAGE)
-          dt.rects[dt.count++] = Rect{rleft, rtop, rright, rbottom};
+          dt.rects[dt.count++] = Rect{left, top, right, bottom};
         else
           dt.saturated = true;
       }
     }
 
     if (!dt.total.Valid())
-      dt.total = Rect{rleft, rtop, rright, rbottom};
+      dt.total = Rect{left, top, right, bottom};
     else
     {
-      dt.total.left = std::min(dt.total.left, rleft);
-      dt.total.top = std::min(dt.total.top, rtop);
-      dt.total.right = std::max(dt.total.right, rright);
-      dt.total.bottom = std::max(dt.total.bottom, rbottom);
+      dt.total.left = std::min(dt.total.left, left);
+      dt.total.top = std::min(dt.total.top, top);
+      dt.total.right = std::max(dt.total.right, right);
+      dt.total.bottom = std::max(dt.total.bottom, bottom);
     }
   }
 

@@ -297,6 +297,8 @@ bool GPU::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool upda
     }
     else
     {
+      // What was sent to the GPU since the last flush belongs to the state too.
+      FlushRender();
       ReadVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
       sw.DoBytes(m_vram_ptr, VRAM_WIDTH * VRAM_HEIGHT * sizeof(uint16_t));
     }

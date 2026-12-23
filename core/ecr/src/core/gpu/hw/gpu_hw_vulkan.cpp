@@ -879,6 +879,14 @@ void GPU_HW_Vulkan::RestoreGraphicsAPIState()
 
 void GPU_HW_Vulkan::UpdateSettings()
 {
+  // With the settings it was made for. The API is in the state of the display here.
+  if (m_batch_current_vertex_ptr && GetBatchVertexCount() > 0)
+  {
+    RestoreGraphicsAPIState();
+    FlushRender();
+    ResetGraphicsAPIState();
+  }
+
   const bool cache_was_enabled = IsTexturePageCacheEnabled();
   const uint32_t old_resolution_scale = m_resolution_scale;
   const uint32_t old_multisamples = m_multisamples;
@@ -2214,8 +2222,6 @@ bool GPU_HW_Vulkan::CompilePipelines()
     }
   }
 
-#undef UPDATE_PROGRESS
-
   if (precompile_mode == GPUShaderPrecompileMode::Lazy)
   {
     // Pre-fill the non-batch pipelines before starting the background
@@ -3443,6 +3449,17 @@ void GPU_HW_Vulkan::DestroyPipelines()
   InvalidateBatchState();
 }
 
+// A triangle over the whole viewport. When the driver couldn't make the pipeline, for want of memory for one, it is left
+// out: drivers don't look whether there is one. The error is in the log.
+static void DrawWithPipeline(VkCommandBuffer cmdbuf, VkPipeline pipeline)
+{
+  if (pipeline == VK_NULL_HANDLE)
+    return;
+
+  vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+  vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+}
+
 void GPU_HW_Vulkan::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_vertex, uint32_t num_vertices)
 {
   bool used_page_cache = false;
@@ -3511,6 +3528,10 @@ void GPU_HW_Vulkan::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
                      static_cast<uint8_t>(render_mode), static_cast<uint8_t>(m_batch.texture_mode),
                      static_cast<uint8_t>(m_batch.transparency_mode), m_batch.dithering, m_batch.interlacing,
                      used_page_cache);
+
+  // The driver couldn't make it, for want of memory for one. The error is in the log.
+  if (pipeline == VK_NULL_HANDLE)
+    return;
 
   if (m_current_batch_pipeline != pipeline)
   {
@@ -3729,13 +3750,12 @@ void GPU_HW_Vulkan::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   // cbuffer (u_base_coords.xy, u_size.xy, u_resolution_scale, u_pad0).
   const uint32_t uniforms[6] = {copy_rect.left, copy_rect.top, copy_rect.GetWidth(), copy_rect.GetHeight(),
                                 m_resolution_scale, 0u /* u_pad0 */};
-  vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, GetVRAMReadbackPipeline());
   vkCmdPushConstants(cmdbuf, m_single_sampler_pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(uniforms),
                      uniforms);
   vkCmdBindDescriptorSets(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_single_sampler_pipeline_layout, 0, 1,
                           &m_vram_read_descriptor_set, 0, nullptr);
   Vulkan::Util::SetViewportAndScissor(cmdbuf, 0, 0, encoded_width, encoded_height);
-  vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+  DrawWithPipeline(cmdbuf, GetVRAMReadbackPipeline());
   EndRenderPass();
 
   m_vram_readback_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -3795,13 +3815,12 @@ bool GPU_HW_Vulkan::BeginVRAMReadback(uint32_t x, uint32_t y, uint32_t width, ui
   // Encode the 24-bit texture as 16-bit.
   const uint32_t uniforms[6] = {copy_rect.left, copy_rect.top, copy_rect.GetWidth(), copy_rect.GetHeight(),
                                 m_resolution_scale, 0u /* u_pad0 */};
-  vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, GetVRAMReadbackPipeline());
   vkCmdPushConstants(cmdbuf, m_single_sampler_pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(uniforms),
                      uniforms);
   vkCmdBindDescriptorSets(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_single_sampler_pipeline_layout, 0, 1,
                           &m_vram_read_descriptor_set, 0, nullptr);
   Vulkan::Util::SetViewportAndScissor(cmdbuf, 0, 0, encoded_width, encoded_height);
-  vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+  DrawWithPipeline(cmdbuf, GetVRAMReadbackPipeline());
   EndRenderPass();
 
   m_vram_readback_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -3875,13 +3894,11 @@ void GPU_HW_Vulkan::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   const VRAMFillUBOData uniforms = GetVRAMFillUBOData(x, y, width, height, color);
   vkCmdPushConstants(cmdbuf, m_no_samplers_pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(uniforms),
                      &uniforms);
-  vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    GetVRAMFillPipeline(static_cast<uint8_t>(IsVRAMFillOversized(x, y, width, height)),
-                                        static_cast<uint8_t>(IsInterlacedRenderingEnabled())));
 
   Vulkan::Util::SetViewportAndScissor(cmdbuf, bounds.left * m_resolution_scale, bounds.top * m_resolution_scale,
                                       bounds.GetWidth() * m_resolution_scale, bounds.GetHeight() * m_resolution_scale);
-  vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+  DrawWithPipeline(cmdbuf,
+                   GetVRAMFillPipeline(static_cast<uint8_t>(IsVRAMFillOversized(x, y, width, height)), static_cast<uint8_t>(IsInterlacedRenderingEnabled())));
 
   RestoreGraphicsAPIState();
 }
@@ -3933,15 +3950,13 @@ void GPU_HW_Vulkan::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t 
   const VRAMWriteUBOData uniforms = GetVRAMWriteUBOData(x, y, width, height, start_index, set_mask, check_mask);
   vkCmdPushConstants(cmdbuf, m_vram_write_pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(uniforms),
                      &uniforms);
-  vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    GetVRAMWritePipeline(static_cast<uint8_t>(check_mask && !m_pgxp_depth_buffer)));
   vkCmdBindDescriptorSets(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_vram_write_pipeline_layout, 0, 1,
                           &m_vram_write_descriptor_set, 0, nullptr);
 
   // the viewport should already be set to the full vram, so just adjust the scissor
   Vulkan::Util::SetScissor(cmdbuf, scaled_bounds.left, scaled_bounds.top, scaled_bounds.GetWidth(),
                            scaled_bounds.GetHeight());
-  vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+  DrawWithPipeline(cmdbuf, GetVRAMWritePipeline(static_cast<uint8_t>(check_mask && !m_pgxp_depth_buffer)));
 
   RestoreGraphicsAPIState();
 }
@@ -3957,10 +3972,6 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
   // cannot safely emulate this copy because the source may contain newer GPU
   // draws, so mark the destination for a deferred readback instead.
   GPU_HW::CopyVRAM(src_x, src_y, dst_x, dst_y, width, height);
-  // GPU-produced destination contents cannot be reconstructed from the CPU
-  // shadow before a readback lands, so keep these pages out of the page cache
-  // even though this is a CPU-initiated transfer (written clears draw rects).
-  OnVRAMDrawnRectangle(dst_x, dst_x + width, dst_y, dst_y + height);
   if (!IsUsingSoftwareRendererForReadbacks())
     MarkVRAMShadowDirty(dst_x, dst_x + width, dst_y, dst_y + height);
 
@@ -3976,15 +3987,14 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
 
     BeginVRAMRenderPass(dst_bounds_scaled);
 
-    vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                      GetVRAMCopyPipeline(static_cast<uint8_t>(m_GPUSTAT.check_mask_before_draw && !m_pgxp_depth_buffer)));
     vkCmdBindDescriptorSets(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_single_sampler_pipeline_layout, 0, 1,
                             &m_vram_copy_descriptor_set, 0, nullptr);
     vkCmdPushConstants(cmdbuf, m_single_sampler_pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(uniforms),
                        &uniforms);
     Vulkan::Util::SetViewportAndScissor(cmdbuf, dst_bounds_scaled.left, dst_bounds_scaled.top,
                                         dst_bounds_scaled.GetWidth(), dst_bounds_scaled.GetHeight());
-    vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+    DrawWithPipeline(cmdbuf,
+                     GetVRAMCopyPipeline(static_cast<uint8_t>(m_GPUSTAT.check_mask_before_draw && !m_pgxp_depth_buffer)));
     RestoreGraphicsAPIState();
     return;
   }
@@ -4079,11 +4089,10 @@ void GPU_HW_Vulkan::UpdateDepthBufferFromMaskBit()
   BeginRenderPass(m_vram_update_depth_render_pass, m_vram_update_depth_framebuffer, 0, 0, m_vram_texture.GetWidth(),
                   m_vram_texture.GetHeight());
 
-  vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, GetVRAMUpdateDepthPipeline());
   vkCmdBindDescriptorSets(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_single_sampler_pipeline_layout, 0, 1,
                           &m_vram_read_descriptor_set, 0, nullptr);
   Vulkan::Util::SetViewportAndScissor(cmdbuf, 0, 0, m_vram_texture.GetWidth(), m_vram_texture.GetHeight());
-  vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+  DrawWithPipeline(cmdbuf, GetVRAMUpdateDepthPipeline());
 
   EndRenderPass();
 
@@ -4563,10 +4572,9 @@ void GPU_HW_Vulkan::DownsampleFramebufferBoxFilter(Vulkan::Texture& source, uint
   BeginRenderPass(m_downsample_render_pass, m_downsample_mip_views[0].framebuffer, ds_left, ds_top, ds_width, ds_height,
                   &clear_color);
   Vulkan::Util::SetViewportAndScissor(cmdbuf, ds_left, ds_top, ds_width, ds_height);
-  vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, GetDownsampleFirstPassPipeline());
   vkCmdBindDescriptorSets(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_single_sampler_pipeline_layout, 0, 1, &ds, 0,
                           nullptr);
-  vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+  DrawWithPipeline(cmdbuf, GetDownsampleFirstPassPipeline());
   EndRenderPass();
 
   m_downsample_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -4621,8 +4629,6 @@ void GPU_HW_Vulkan::DownsampleFramebufferAdaptive(Vulkan::Texture& source, uint3
     BeginRenderPass(m_downsample_render_pass, m_downsample_mip_views[level].framebuffer, 0, 0,
                     m_downsample_texture.GetMipWidth(level), m_downsample_texture.GetMipHeight(level), &clear_color);
     Vulkan::Util::SetViewportAndScissor(cmdbuf, left >> level, top >> level, width >> level, height >> level);
-    vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                      (level == 1) ? GetDownsampleFirstPassPipeline() : GetDownsampleMidPassPipeline());
     vkCmdBindDescriptorSets(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_downsample_pipeline_layout, 0, 1,
                             &m_downsample_mip_views[level - 1].descriptor_set, 0, nullptr);
 
@@ -4631,7 +4637,7 @@ void GPU_HW_Vulkan::DownsampleFramebufferAdaptive(Vulkan::Texture& source, uint3
     vkCmdPushConstants(cmdbuf, m_downsample_pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                        0, sizeof(ubo), &ubo);
 
-    vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+    DrawWithPipeline(cmdbuf, (level == 1) ? GetDownsampleFirstPassPipeline() : GetDownsampleMidPassPipeline());
 
     EndRenderPass();
 
@@ -4651,7 +4657,6 @@ void GPU_HW_Vulkan::DownsampleFramebufferAdaptive(Vulkan::Texture& source, uint3
                     &clear_color);
     Vulkan::Util::SetViewportAndScissor(cmdbuf, left >> last_level, top >> last_level, width >> last_level,
                                         height >> last_level);
-    vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, GetDownsampleBlurPassPipeline());
     vkCmdBindDescriptorSets(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_downsample_pipeline_layout, 0, 1,
                             &m_downsample_mip_views[last_level].descriptor_set, 0, nullptr);
 
@@ -4660,7 +4665,7 @@ void GPU_HW_Vulkan::DownsampleFramebufferAdaptive(Vulkan::Texture& source, uint3
     vkCmdPushConstants(cmdbuf, m_downsample_pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                        0, sizeof(ubo), &ubo);
 
-    vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+    DrawWithPipeline(cmdbuf, GetDownsampleBlurPassPipeline());
     EndRenderPass();
 
     m_downsample_weight_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -4672,10 +4677,9 @@ void GPU_HW_Vulkan::DownsampleFramebufferAdaptive(Vulkan::Texture& source, uint3
 
     BeginRenderPass(m_display_load_render_pass, m_display_framebuffer, left, top, width, height);
     Vulkan::Util::SetViewportAndScissor(cmdbuf, left, top, width, height);
-    vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, GetDownsampleCompositePassPipeline());
     vkCmdBindDescriptorSets(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_downsample_composite_pipeline_layout, 0, 1,
                             &m_downsample_composite_descriptor_set, 0, nullptr);
-    vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+    DrawWithPipeline(cmdbuf, GetDownsampleCompositePassPipeline());
     EndRenderPass();
     m_display_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
   }

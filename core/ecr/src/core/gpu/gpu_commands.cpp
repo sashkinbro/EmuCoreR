@@ -298,13 +298,10 @@ bool GPU::HandleSetDrawingOffsetCommand()
   // Sign-extend 11-bit drawing offset to int32_t.
   const int32_t x = static_cast<int32_t>((param & 0x7FFu) << 21) >> 21;
   const int32_t y = static_cast<int32_t>(((param >> 11) & 0x7FFu) << 21) >> 21;
-  if (m_drawing_offset.x != x || m_drawing_offset.y != y)
-  {
-    FlushRender();
 
-    m_drawing_offset.x = x;
-    m_drawing_offset.y = y;
-  }
+  // The primitives before this one already have the old offset in their vertices.
+  m_drawing_offset.x = x;
+  m_drawing_offset.y = y;
 
   AddCommandTicks(1);
   EndCommand();

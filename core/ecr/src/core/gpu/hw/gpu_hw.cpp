@@ -942,6 +942,15 @@ void GPU_HW::LoadVertices()
       const int32_t min_y = std::min(min_y_12, native_vertex_positions[0][1]);
       const int32_t max_y = std::max(max_y_12, native_vertex_positions[0][1]);
 
+      if (NeedsTwoPassRendering())
+      {
+        // both triangles of a quad, and the precise positions can be a pixel away
+        const auto& last = native_vertex_positions[num_vertices - 1u];
+        const int32_t margin = g_settings.gpu_pgxp_enable ? 1 : 0;
+        BreakTwoPassBatchOnOverlap(std::min(min_x, last[0]) - margin, std::max(max_x, last[0]) + margin,
+                                   std::min(min_y, last[1]) - margin, std::max(max_y, last[1]) + margin);
+      }
+
       if ((max_x - min_x) >= MAX_PRIMITIVE_WIDTH || (max_y - min_y) >= MAX_PRIMITIVE_HEIGHT)
       {
       }
@@ -1069,6 +1078,8 @@ void GPU_HW::LoadVertices()
         CheckTexelsOverwritten(texcoord_x, texcoord_x + static_cast<uint32_t>(rectangle_width) - 1u, texcoord_y,
                                texcoord_y + static_cast<uint32_t>(rectangle_height) - 1u);
       }
+      if (NeedsTwoPassRendering())
+        BreakTwoPassBatchOnOverlap(pos_x, pos_x + rectangle_width, pos_y, pos_y + rectangle_height);
 
       // Split the rectangle into multiple quads if it's greater than 256x256, as the texture page should repeat.
       uint16_t tex_top = orig_tex_top;
@@ -1312,11 +1323,13 @@ Common::Rectangle<uint32_t> GPU_HW::GetVRAMTransferBounds(uint32_t x, uint32_t y
 
 Common::Rectangle<uint32_t> GPU_HW::GetVRAMReadbackBounds(uint32_t x, uint32_t y, uint32_t width, uint32_t height) const
 {
-  // Pixels are read in pairs. One past the end of a row would land in the next.
-  Common::Rectangle<uint32_t> bounds = GetVRAMTransferBounds(x, y, width, height);
-  if ((bounds.GetWidth() & 1u) != 0 && bounds.right == VRAM_WIDTH)
-    bounds.left--;
-  return bounds;
+  // Waiting for the GPU is what takes the time, not the size. The shadow is kept by pages, so with all of a page there is
+  // no wait for the next part of it. Games often read a picture in strips.
+  static constexpr uint32_t PAGE_WIDTH = 64, PAGE_HEIGHT = 256;
+  const Common::Rectangle<uint32_t> bounds = GetVRAMTransferBounds(x, y, width, height);
+  return Common::Rectangle<uint32_t>(bounds.left / PAGE_WIDTH * PAGE_WIDTH, bounds.top / PAGE_HEIGHT * PAGE_HEIGHT,
+                                     (bounds.right + PAGE_WIDTH - 1u) / PAGE_WIDTH * PAGE_WIDTH,
+                                     (bounds.bottom + PAGE_HEIGHT - 1u) / PAGE_HEIGHT * PAGE_HEIGHT);
 }
 
 GPU_HW::VRAMWriteUBOData GPU_HW::GetVRAMWriteUBOData(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t buffer_offset,
@@ -1368,6 +1381,25 @@ GPU_HW::VRAMCopyUBOData GPU_HW::GetVRAMCopyUBOData(uint32_t src_x, uint32_t src_
                                     0u /* u_pad0 */};
 
   return uniforms;
+}
+
+void GPU_HW::BreakTwoPassBatchOnOverlap(int32_t left, int32_t right, int32_t top, int32_t bottom)
+{
+  const Common::Rectangle<int32_t> rect(left, top, right, bottom);
+  for (uint32_t i = 0; i < m_num_two_pass_rects; i++)
+  {
+    if (m_two_pass_rects[i].Intersects(rect))
+    {
+      FlushRender();
+      EnsureVertexBufferSpaceForCurrentCommand();
+      break;
+    }
+  }
+
+  if (m_num_two_pass_rects < m_two_pass_rects.size())
+    m_two_pass_rects[m_num_two_pass_rects++] = rect;
+  else
+    m_two_pass_rects.back().Include(rect);
 }
 
 void GPU_HW::IncludeBatchDrawnRectangle(int32_t left, int32_t right, int32_t top, int32_t bottom)
@@ -1546,7 +1578,7 @@ void GPU_HW::UpdateVRAMShadow(uint32_t x, uint32_t y, uint32_t width, uint32_t h
   OnVRAMShadowWritten(x, y, width, height, !check_mask);
 }
 
-void GPU_HW::EnsureVertexBufferSpaceForCurrentCommand()
+uint32_t GPU_HW::GetRequiredVerticesForCurrentCommand() const
 {
   uint32_t required_vertices;
   switch (m_render_command.primitive)
@@ -1563,13 +1595,13 @@ void GPU_HW::EnsureVertexBufferSpaceForCurrentCommand()
       break;
   }
 
-  // can we fit these vertices in the current depth buffer range? The depth is the one from PGXP with its buffer.
-  if (!m_pgxp_depth_buffer && (m_current_depth + required_vertices) > MAX_BATCH_VERTEX_COUNTER_IDS)
-  {
-    // implies FlushRender()
-    ResetBatchVertexDepth();
-  }
-  else if (m_batch_current_vertex_ptr)
+  return required_vertices;
+}
+
+void GPU_HW::EnsureVertexBufferSpaceForCurrentCommand()
+{
+  const uint32_t required_vertices = GetRequiredVerticesForCurrentCommand();
+  if (m_batch_current_vertex_ptr)
   {
     if (GetBatchVertexSpace() >= required_vertices)
       return;
@@ -1834,8 +1866,12 @@ void GPU_HW::DispatchRenderCommand()
   const GPUTransparencyMode transparency_mode =
     rc.transparency_enable ? m_draw_mode.mode_reg.transparency_mode : GPUTransparencyMode::Disabled;
   const bool dithering_enable = (!m_true_color && rc.IsDitheringEnabled()) ? m_GPUSTAT.dither_enable : false;
+  // The display can go to another mode or field between two primitives of a batch.
+  const bool interlacing = IsInterlacedRenderingEnabled();
   if (texture_mode != m_batch.texture_mode || transparency_mode != m_batch.transparency_mode ||
-      transparency_mode == GPUTransparencyMode::BackgroundMinusForeground || dithering_enable != m_batch.dithering)
+      dithering_enable != m_batch.dithering ||
+      interlacing != m_batch.interlacing ||
+      (interlacing && m_batch_ubo_data.u_interlaced_displayed_field != GetActiveLineLSB()))
   {
     FlushRender();
   }
@@ -1869,6 +1905,11 @@ void GPU_HW::DispatchRenderCommand()
     }
   }
 
+  // Can we fit these vertices in the current depth buffer range? The depth is the one from PGXP with its buffer. Not later
+  // in the command: its primitives have their depth by then.
+  if (!m_pgxp_depth_buffer && (m_current_depth + GetRequiredVerticesForCurrentCommand()) > MAX_BATCH_VERTEX_COUNTER_IDS)
+    ResetBatchVertexDepth();
+
   EnsureVertexBufferSpaceForCurrentCommand();
 
   // transparency mode change
@@ -1895,7 +1936,7 @@ void GPU_HW::DispatchRenderCommand()
     m_batch_ubo_data.u_set_mask_while_drawing = static_cast<uint32_t>(set_mask_while_drawing);
   }
 
-  m_batch.interlacing = IsInterlacedRenderingEnabled();
+  m_batch.interlacing = interlacing;
   // u_interlacing gates the discard in the FS body; the value is
   // updated on every SetDrawMode so a display-mode flip mid-frame
   // is picked up by the next FlushRender. The displayed-field LSB
@@ -1972,6 +2013,7 @@ void GPU_HW::FlushRender()
 
   const Common::Rectangle<uint32_t> drawn_rect = m_batch_drawn_rect;
   m_batch_drawn_rect = Common::Rectangle<uint32_t>();
+  m_num_two_pass_rects = 0;
 
   if (NeedsTwoPassRendering())
   {

@@ -400,7 +400,12 @@ protected:
 
   uint32_t GetBatchVertexSpace() const { return static_cast<uint32_t>(m_batch_end_vertex_ptr - m_batch_current_vertex_ptr); }
   uint32_t GetBatchVertexCount() const { return static_cast<uint32_t>(m_batch_current_vertex_ptr - m_batch_start_vertex_ptr); }
+  uint32_t GetRequiredVerticesForCurrentCommand() const;
   void EnsureVertexBufferSpaceForCurrentCommand();
+
+  /// The opaque pixels of all primitives come before the transparent ones of any when a batch is drawn in two passes. That
+  /// is only the right order for primitives which don't overlap, so one that does begins a new batch.
+  void BreakTwoPassBatchOnOverlap(int32_t left, int32_t right, int32_t top, int32_t bottom);
   void ResetBatchVertexDepth();
 
   /// The depth buffer mirrors the mask bits of VRAM, for draws and writes that check them. Most games never do, so it is
@@ -727,6 +732,10 @@ protected:
   // Bounding box of VRAM area that the GPU has drawn into.
   std::array<Common::Rectangle<uint32_t>, NUM_VRAM_DIRTY_KINDS> m_vram_dirty_rects;
   Common::Rectangle<uint32_t> m_batch_drawn_rect; // what the batch that is being collected draws to
+
+  /// Where the primitives of a batch that is drawn in two passes are, see BreakTwoPassBatchOnOverlap().
+  std::array<Common::Rectangle<int32_t>, 16> m_two_pass_rects;
+  uint32_t m_num_two_pass_rects = 0;
   uint8_t m_batch_vram_read_rects = 0;            // to copy if it doesn't use a decoded page
 
   // Changed state
