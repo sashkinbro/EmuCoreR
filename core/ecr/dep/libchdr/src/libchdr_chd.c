@@ -2119,8 +2119,8 @@ static chd_error metadata_find_entry(chd_file *chd, uint32_t metatag, uint32_t m
 -------------------------------------------------*/
 static void *core_stdio_fopen(char const *path) {
 	return filestream_open(path,
-		RETRO_VFS_FILE_ACCESS_READ,
-		RETRO_VFS_FILE_ACCESS_HINT_NONE);
+		ECR_VFS_FILE_ACCESS_READ,
+		ECR_VFS_FILE_ACCESS_HINT_NONE);
 }
 
 /*-------------------------------------------------

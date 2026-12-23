@@ -13,7 +13,7 @@ data class RetroArchShaderPreset(val label: String, val absolutePath: String)
 /**
  * Maps an installed RetroArch preset onto a frontend post-processing effect.
  *
- * The libretro core cannot execute slang/SPIR-V pass chains itself, so the
+ * The ECR core cannot execute slang/SPIR-V pass chains itself, so the
  * frontend renders the equivalent screen effect for the presets it can
  * approximate and keeps the core's native texture filter for the rest.
  */

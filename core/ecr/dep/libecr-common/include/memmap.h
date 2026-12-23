@@ -20,8 +20,8 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef _LIBRETRO_MEMMAP_H
-#define _LIBRETRO_MEMMAP_H
+#ifndef _ECR_MEMMAP_H
+#define _ECR_MEMMAP_H
 
 #include <stdio.h>
 #include <stdint.h>

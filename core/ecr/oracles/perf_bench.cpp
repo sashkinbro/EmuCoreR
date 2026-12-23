@@ -36,7 +36,7 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 #include <vulkan/vulkan.h>
-#include <libretro_vulkan.h>
+#include <ecr_vulkan.h>
 
 #include <algorithm>
 #include <atomic>
@@ -155,11 +155,11 @@ uint16_t g_buttons = 0;
 
 bool ParseScript(const char* text) {
   static const std::pair<const char*, unsigned> kNames[] = {
-    {"x", RETRO_DEVICE_ID_JOYPAD_B}, {"s", RETRO_DEVICE_ID_JOYPAD_Y}, {"sel", RETRO_DEVICE_ID_JOYPAD_SELECT},
-    {"st", RETRO_DEVICE_ID_JOYPAD_START}, {"u", RETRO_DEVICE_ID_JOYPAD_UP}, {"d", RETRO_DEVICE_ID_JOYPAD_DOWN},
-    {"l", RETRO_DEVICE_ID_JOYPAD_LEFT}, {"r", RETRO_DEVICE_ID_JOYPAD_RIGHT}, {"o", RETRO_DEVICE_ID_JOYPAD_A},
-    {"t", RETRO_DEVICE_ID_JOYPAD_X}, {"l1", RETRO_DEVICE_ID_JOYPAD_L}, {"r1", RETRO_DEVICE_ID_JOYPAD_R},
-    {"l2", RETRO_DEVICE_ID_JOYPAD_L2}, {"r2", RETRO_DEVICE_ID_JOYPAD_R2}};
+    {"x", ECR_DEVICE_ID_JOYPAD_B}, {"s", ECR_DEVICE_ID_JOYPAD_Y}, {"sel", ECR_DEVICE_ID_JOYPAD_SELECT},
+    {"st", ECR_DEVICE_ID_JOYPAD_START}, {"u", ECR_DEVICE_ID_JOYPAD_UP}, {"d", ECR_DEVICE_ID_JOYPAD_DOWN},
+    {"l", ECR_DEVICE_ID_JOYPAD_LEFT}, {"r", ECR_DEVICE_ID_JOYPAD_RIGHT}, {"o", ECR_DEVICE_ID_JOYPAD_A},
+    {"t", ECR_DEVICE_ID_JOYPAD_X}, {"l1", ECR_DEVICE_ID_JOYPAD_L}, {"r1", ECR_DEVICE_ID_JOYPAD_R},
+    {"l2", ECR_DEVICE_ID_JOYPAD_L2}, {"r2", ECR_DEVICE_ID_JOYPAD_R2}};
   std::string word;
   for (const char* c = text;; c++) {
     if (*c != ' ' && *c != '\n' && *c != '\0') { word += *c; continue; }
@@ -213,8 +213,8 @@ struct BenchEnv {
   std::string res_scale_str = "1";
   bool capture_last = false;
   bool dump_requested = false;
-  retro_pixel_format pixel_format = RETRO_PIXEL_FORMAT_RGB565;
-  retro_hw_render_callback hw_cb{};
+  ecr_pixel_format pixel_format = ECR_PIXEL_FORMAT_RGB565;
+  ecr_hw_render_callback hw_cb{};
   bool hw_requested = false;
 
   // EGL / GLES
@@ -225,11 +225,11 @@ struct BenchEnv {
 
   // Vulkan
   bool vk_negotiated = false;
-  retro_hw_render_context_negotiation_interface_vulkan vk_neg{};
+  ecr_hw_render_context_negotiation_interface_vulkan vk_neg{};
   VkInstance vk_instance = VK_NULL_HANDLE;
-  retro_vulkan_context vk_ctx{};
-  retro_hw_render_interface_vulkan vk_iface{};
-  retro_vulkan_image vk_current_image{};
+  ecr_vulkan_context vk_ctx{};
+  ecr_hw_render_interface_vulkan vk_iface{};
+  ecr_vulkan_image vk_current_image{};
   bool vk_has_image = false;
   std::mutex vk_queue_mutex;
   VkCommandPool vk_cmd_pool = VK_NULL_HANDLE;
@@ -335,7 +335,7 @@ void ShutdownHeadlessEgl(BenchEnv& env) {
   env.egl_context = EGL_NO_CONTEXT;
 }
 
-void VkSetImage(void* handle, const struct retro_vulkan_image* image, uint32_t, const VkSemaphore*, uint32_t) {
+void VkSetImage(void* handle, const struct ecr_vulkan_image* image, uint32_t, const VkSemaphore*, uint32_t) {
   auto* env = static_cast<BenchEnv*>(handle);
   if (image) { env->vk_current_image = *image; env->vk_has_image = true; }
   else { env->vk_has_image = false; }
@@ -518,8 +518,8 @@ bool InitHeadlessVulkanForEnv(BenchEnv& env) {
   if (!env.vk_neg.create_device(&env.vk_ctx, env.vk_instance, VK_NULL_HANDLE, VK_NULL_HANDLE,
                                 vkGetInstanceProcAddr, nullptr, 0, nullptr, 0, nullptr)) return false;
 
-  env.vk_iface.interface_type = RETRO_HW_RENDER_INTERFACE_VULKAN;
-  env.vk_iface.interface_version = RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION;
+  env.vk_iface.interface_type = ECR_HW_RENDER_INTERFACE_VULKAN;
+  env.vk_iface.interface_version = ECR_HW_RENDER_INTERFACE_VULKAN_VERSION;
   env.vk_iface.handle = &env;
   env.vk_iface.instance = env.vk_instance;
   env.vk_iface.gpu = env.vk_ctx.gpu;
@@ -698,8 +698,8 @@ bool ReadbackVulkanFrame(BenchEnv& env, unsigned width, unsigned height) {
 }
 
 // What the core says went wrong, with the frame.
-void LogErrors(retro_log_level level, const char* format, ...) {
-  if (level < RETRO_LOG_ERROR) return;
+void LogErrors(ecr_log_level level, const char* format, ...) {
+  if (level < ECR_LOG_ERROR) return;
   va_list args;
   va_start(args, format);
   std::fprintf(stderr, "[frame %u] ", g_progress.load(std::memory_order_relaxed));
@@ -709,15 +709,15 @@ void LogErrors(retro_log_level level, const char* format, ...) {
 
 bool EnvironmentCallback(unsigned command, void* data) {
   switch (command) {
-    case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
-    case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+    case ECR_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+    case ECR_ENVIRONMENT_GET_SAVE_DIRECTORY:
       *static_cast<const char**>(data) = g_env->sys_dir.c_str();
       return true;
-    case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
-      static_cast<retro_log_callback*>(data)->log = LogErrors;
+    case ECR_ENVIRONMENT_GET_LOG_INTERFACE:
+      static_cast<ecr_log_callback*>(data)->log = LogErrors;
       return true;
-    case RETRO_ENVIRONMENT_GET_VARIABLE: {
-      auto* var = static_cast<retro_variable*>(data);
+    case ECR_ENVIRONMENT_GET_VARIABLE: {
+      auto* var = static_cast<ecr_variable*>(data);
       const std::string key(var->key ? var->key : "");
       const char* val = nullptr;
       for (const auto& [name, value] : g_options.overrides) {
@@ -757,29 +757,29 @@ bool EnvironmentCallback(unsigned command, void* data) {
       var->value = val;
       return val != nullptr;
     }
-    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+    case ECR_ENVIRONMENT_GET_VARIABLE_UPDATE:
       *static_cast<bool*>(data) = false;
       return true;
-    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+    case ECR_ENVIRONMENT_GET_CAN_DUPE:
       *static_cast<bool*>(data) = true;
       return true;
-    case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+    case ECR_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
       *static_cast<int*>(data) = 3;
       return true;
-    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
-      g_env->pixel_format = *static_cast<const retro_pixel_format*>(data);
+    case ECR_ENVIRONMENT_SET_PIXEL_FORMAT:
+      g_env->pixel_format = *static_cast<const ecr_pixel_format*>(data);
       return true;
-    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
+    case ECR_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
       if (!data) return false;
-      if (g_env->cfg.renderer == "Vulkan") { *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_VULKAN; return true; }
-      if (g_env->cfg.renderer == "OpenGL") { *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_OPENGLES_VERSION; return true; }
+      if (g_env->cfg.renderer == "Vulkan") { *static_cast<unsigned*>(data) = ECR_HW_CONTEXT_VULKAN; return true; }
+      if (g_env->cfg.renderer == "OpenGL") { *static_cast<unsigned*>(data) = ECR_HW_CONTEXT_OPENGLES_VERSION; return true; }
       return false;
-    case RETRO_ENVIRONMENT_SET_HW_RENDER: {
+    case ECR_ENVIRONMENT_SET_HW_RENDER: {
       if (!data) return false;
-      auto* cb = static_cast<retro_hw_render_callback*>(data);
+      auto* cb = static_cast<ecr_hw_render_callback*>(data);
       if (g_env->cfg.renderer == "OpenGL") {
-        cb->get_proc_address = [](const char* sym) -> retro_proc_address_t {
-          return reinterpret_cast<retro_proc_address_t>(eglGetProcAddress(sym));
+        cb->get_proc_address = [](const char* sym) -> ecr_proc_address_t {
+          return reinterpret_cast<ecr_proc_address_t>(eglGetProcAddress(sym));
         };
         cb->get_current_framebuffer = []() -> uintptr_t { return static_cast<uintptr_t>(g_env->fbo); };
         cb->depth = true;
@@ -794,28 +794,28 @@ bool EnvironmentCallback(unsigned command, void* data) {
       }
       return false;
     }
-    case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: {
+    case ECR_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: {
       if (!data || g_env->cfg.renderer != "Vulkan") return false;
-      g_env->vk_neg = *static_cast<const retro_hw_render_context_negotiation_interface_vulkan*>(data);
+      g_env->vk_neg = *static_cast<const ecr_hw_render_context_negotiation_interface_vulkan*>(data);
       g_env->vk_negotiated = true;
       return true;
     }
-    case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
+    case ECR_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
       if (!data || g_env->cfg.renderer != "Vulkan" || g_env->vk_ctx.device == VK_NULL_HANDLE) return false;
-      *static_cast<const retro_hw_render_interface**>(data) =
-        reinterpret_cast<const retro_hw_render_interface*>(&g_env->vk_iface);
+      *static_cast<const ecr_hw_render_interface**>(data) =
+        reinterpret_cast<const ecr_hw_render_interface*>(&g_env->vk_iface);
       return true;
-    case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
-    case RETRO_ENVIRONMENT_SET_GEOMETRY:
-    case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
-    case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
-    case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
-    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
-    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
+    case ECR_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+    case ECR_ENVIRONMENT_SET_GEOMETRY:
+    case ECR_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+    case ECR_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+    case ECR_ENVIRONMENT_SET_CONTROLLER_INFO:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
+    case ECR_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+    case ECR_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
       return true;
     default:
       return false;
@@ -824,13 +824,13 @@ bool EnvironmentCallback(unsigned command, void* data) {
 
 void VideoCallback(const void* data, unsigned width, unsigned height, size_t pitch) {
   if (!g_env) return;
-  if (data == RETRO_HW_FRAME_BUFFER_VALID && width != 0 && height != 0) {
+  if (data == ECR_HW_FRAME_BUFFER_VALID && width != 0 && height != 0) {
     if (g_env->cfg.renderer == "Vulkan") FinishVulkanFrame(*g_env, width, height);
     else FinishGlFrame(*g_env, width, height);
   }
   if (!g_env->capture_last || !g_env->dump_requested || !data || width == 0 || height == 0) return;
 
-  if (data == RETRO_HW_FRAME_BUFFER_VALID) {
+  if (data == ECR_HW_FRAME_BUFFER_VALID) {
     if (g_env->cfg.renderer == "Vulkan") {
       ReadbackVulkanFrame(*g_env, width, height);
       return;
@@ -865,14 +865,14 @@ void VideoCallback(const void* data, unsigned width, unsigned height, size_t pit
   for (unsigned y = 0; y < height; y++) {
     const uint8_t* srow = src + y * pitch;
     uint8_t* drow = g_env->capture.rgb.data() + static_cast<size_t>(y) * width * 3u;
-    if (g_env->pixel_format == RETRO_PIXEL_FORMAT_XRGB8888) {
+    if (g_env->pixel_format == ECR_PIXEL_FORMAT_XRGB8888) {
       for (unsigned x = 0; x < width; x++) {
         const uint32_t px = *reinterpret_cast<const uint32_t*>(srow + x * 4u);
         drow[x * 3u + 0u] = static_cast<uint8_t>((px >> 16) & 0xFFu);
         drow[x * 3u + 1u] = static_cast<uint8_t>((px >> 8) & 0xFFu);
         drow[x * 3u + 2u] = static_cast<uint8_t>(px & 0xFFu);
       }
-    } else if (g_env->pixel_format == RETRO_PIXEL_FORMAT_0RGB1555) {
+    } else if (g_env->pixel_format == ECR_PIXEL_FORMAT_0RGB1555) {
       for (unsigned x = 0; x < width; x++) {
         const uint16_t px = *reinterpret_cast<const uint16_t*>(srow + x * 2u);
         drow[x * 3u + 0u] = Expand5To8((px >> 10) & 31u);
@@ -962,20 +962,20 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   const bool is_vk = (cfg.renderer == "Vulkan");
   if (is_gl && !InitHeadlessEgl(env)) { g_env = nullptr; return st; }
 
-  api.retro_set_environment(EnvironmentCallback);
-  api.retro_set_video_refresh(VideoCallback);
-  api.retro_set_audio_sample([](int16_t, int16_t) {});
-  api.retro_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
-  api.retro_set_input_poll([]() {});
-  api.retro_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
-    return static_cast<int16_t>((port == 0 && device == RETRO_DEVICE_JOYPAD && id < 16) ? ((g_buttons >> id) & 1) : 0);
+  api.ecr_set_environment(EnvironmentCallback);
+  api.ecr_set_video_refresh(VideoCallback);
+  api.ecr_set_audio_sample([](int16_t, int16_t) {});
+  api.ecr_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
+  api.ecr_set_input_poll([]() {});
+  api.ecr_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
+    return static_cast<int16_t>((port == 0 && device == ECR_DEVICE_JOYPAD && id < 16) ? ((g_buttons >> id) & 1) : 0);
   });
 
-  api.retro_init();
-  retro_game_info gi{};
+  api.ecr_init();
+  ecr_game_info gi{};
   gi.path = game_path.empty() ? nullptr : game_path.c_str();
-  if (!api.retro_load_game(game_path.empty() ? nullptr : &gi)) {
-    api.retro_deinit();
+  if (!api.ecr_load_game(game_path.empty() ? nullptr : &gi)) {
+    api.ecr_deinit();
     ShutdownHeadlessEgl(env);
     g_env = nullptr;
     return st;
@@ -983,26 +983,26 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
 
   if (is_gl) {
     if (!env.hw_requested || !env.hw_cb.context_reset) {
-      api.retro_unload_game(); api.retro_deinit(); ShutdownHeadlessEgl(env); g_env = nullptr; return st;
+      api.ecr_unload_game(); api.ecr_deinit(); ShutdownHeadlessEgl(env); g_env = nullptr; return st;
     }
     eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
     env.hw_cb.context_reset();
   } else if (is_vk) {
     if (!env.hw_requested || !env.vk_negotiated || !InitHeadlessVulkanForEnv(env) || !env.hw_cb.context_reset) {
-      CleanupVulkanOracleResources(env); api.retro_unload_game(); api.retro_deinit();
+      CleanupVulkanOracleResources(env); api.ecr_unload_game(); api.ecr_deinit();
       DestroyVulkanInstance(env); g_env = nullptr; return st;
     }
     env.hw_cb.context_reset();
   }
 
-  const auto state_size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "retro_serialize_size"));
-  const auto save_state = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "retro_serialize"));
-  const auto load_state = reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "retro_unserialize"));
+  const auto state_size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "ecr_serialize_size"));
+  const auto save_state = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "ecr_serialize"));
+  const auto load_state = reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "ecr_unserialize"));
   const auto run_frame = [&](uint32_t f, bool capture) {
     PressForFrame(f);
     env.capture_last = capture;
     if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
-    api.retro_run();
+    api.ecr_run();
     g_progress.fetch_add(1, std::memory_order_relaxed);
   };
   if (!g_options.from.empty()) {
@@ -1042,7 +1042,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
     env.capture_last = (f + 1u == measure_frames) || for_sheet;
     if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
     const auto f0 = std::chrono::steady_clock::now();
-    api.retro_run();
+    api.ecr_run();
     const auto f1 = std::chrono::steady_clock::now();
     frame_ms.push_back(std::chrono::duration<double, std::milli>(f1 - f0).count());
     g_progress.fetch_add(1, std::memory_order_relaxed);
@@ -1100,7 +1100,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
       const auto s2 = std::chrono::steady_clock::now();
       st.save_ms += std::chrono::duration<double, std::milli>(s1 - s0).count() / TIMES;
       st.load_ms += std::chrono::duration<double, std::milli>(s2 - s1).count() / TIMES;
-      api.retro_run();
+      api.ecr_run();
     }
   }
 
@@ -1109,13 +1109,13 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
       eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
       env.hw_cb.context_destroy();
     }
-    api.retro_unload_game(); api.retro_deinit(); ShutdownHeadlessEgl(env);
+    api.ecr_unload_game(); api.ecr_deinit(); ShutdownHeadlessEgl(env);
   } else if (is_vk) {
     CleanupVulkanOracleResources(env);
     if (env.hw_cb.context_destroy) env.hw_cb.context_destroy();
-    api.retro_unload_game(); api.retro_deinit(); DestroyVulkanInstance(env);
+    api.ecr_unload_game(); api.ecr_deinit(); DestroyVulkanInstance(env);
   } else {
-    api.retro_unload_game(); api.retro_deinit();
+    api.ecr_unload_game(); api.ecr_deinit();
   }
 
   st.total_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();

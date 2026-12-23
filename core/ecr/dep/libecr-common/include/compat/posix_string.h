@@ -20,10 +20,10 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef __LIBRETRO_SDK_COMPAT_POSIX_STRING_H
-#define __LIBRETRO_SDK_COMPAT_POSIX_STRING_H
+#ifndef __ECR_SDK_COMPAT_POSIX_STRING_H
+#define __ECR_SDK_COMPAT_POSIX_STRING_H
 
-#include <retro_common_api.h>
+#include <ecr_common_api.h>
 
 /**
  * @file posix_string.h
@@ -36,11 +36,11 @@
 #include <compat/msvc.h>
 #endif
 
-RETRO_BEGIN_DECLS
+ECR_BEGIN_DECLS
 
 #if defined(_WIN32) || defined(DOXYGEN)
 #undef strtok_r
-#define strtok_r(str, delim, saveptr) retro_strtok_r__(str, delim, saveptr)
+#define strtok_r(str, delim, saveptr) ecr_strtok_r__(str, delim, saveptr)
 
 /**
  * Portable reimplementation of \c strtok_r().
@@ -55,8 +55,8 @@ char *strtok_r(char *str, const char *delim, char **saveptr);
 #undef strcasecmp
 #undef strdup
 
-#define strcasecmp(a, b) retro_strcasecmp__(a, b)
-#define strdup(orig)     retro_strdup__(orig)
+#define strcasecmp(a, b) ecr_strcasecmp__(a, b)
+#define strdup(orig)     ecr_strdup__(orig)
 /**
  * Portable reimplementation of \c strcasecmp().
  * The original function will be used if it's available.
@@ -76,7 +76,7 @@ char *strdup(const char *orig);
 /* isblank is available since MSVC 2013 */
 #if _MSC_VER < 1800
 #undef isblank
-#define isblank(c)       retro_isblank__(c)
+#define isblank(c)       ecr_isblank__(c)
 /**
  * Portable reimplementation of \c isblank().
  * The original function will be used if it's available.
@@ -88,6 +88,6 @@ int isblank(int c);
 
 #endif
 
-RETRO_END_DECLS
+ECR_END_DECLS
 
 #endif

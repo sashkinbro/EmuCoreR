@@ -20,8 +20,8 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef __LIBRETRO_SDK_FILE_STREAM_H
-#define __LIBRETRO_SDK_FILE_STREAM_H
+#ifndef __ECR_SDK_FILE_STREAM_H
+#define __ECR_SDK_FILE_STREAM_H
 
 #include <stdio.h>
 #include <stdint.h>
@@ -30,9 +30,9 @@
 
 #include <sys/types.h>
 
-#include <libretro.h>
-#include <retro_common_api.h>
-#include <retro_inline.h>
+#include <ecr_api.h>
+#include <ecr_common_api.h>
+#include <ecr_inline.h>
 #include <boolean.h>
 
 #include <stdarg.h>
@@ -55,11 +55,11 @@
  */
 #define FILESTREAM_REQUIRED_VFS_VERSION 2
 
-RETRO_BEGIN_DECLS
+ECR_BEGIN_DECLS
 
 /**
  * Opaque handle to a file stream.
- * @warning This is not interchangeable with \c FILE* or \c retro_vfs_file_handle.
+ * @warning This is not interchangeable with \c FILE* or \c ecr_vfs_file_handle.
  */
 typedef struct RFILE RFILE;
 
@@ -68,13 +68,13 @@ typedef struct RFILE RFILE;
 /**
  * Initializes the \c filestream functions to use the VFS interface provided by the frontend.
  * Optional; if not called, all \c filestream functions
- * will use libretro-common's built-in implementations.
+ * will use libecr-common's built-in implementations.
  *
  * @param vfs_info The VFS interface returned by the frontend.
  * If \c vfs_info::iface (but \em not \c vfs_info itself) is \c NULL,
- * then libretro-common's built-in VFS implementation will be used.
+ * then libecr-common's built-in VFS implementation will be used.
  */
-void filestream_vfs_init(const struct retro_vfs_interface_info* vfs_info);
+void filestream_vfs_init(const struct ecr_vfs_interface_info* vfs_info);
 
 /**
  * Returns the size of the given file, in bytes.
@@ -82,7 +82,7 @@ void filestream_vfs_init(const struct retro_vfs_interface_info* vfs_info);
  * @param stream The open file to query.
  * @return The size of \c stream in bytes,
  * or -1 if there was an error.
- * @see retro_vfs_size_t
+ * @see ecr_vfs_size_t
  */
 int64_t filestream_get_size(RFILE *stream);
 
@@ -94,7 +94,7 @@ int64_t filestream_get_size(RFILE *stream);
  * @param length The new size of \c stream, in bytes.
  * @return 0 if the resize was successful,
  * or -1 if there was an error.
- * @see retro_vfs_truncate_t
+ * @see ecr_vfs_truncate_t
  */
 int64_t filestream_truncate(RFILE *stream, int64_t length);
 
@@ -104,14 +104,14 @@ int64_t filestream_truncate(RFILE *stream, int64_t length);
  * @param path Path to the file to open.
  * Should be in the format described in \ref GET_VFS_INTERFACE.
  * @param mode The mode to open the file in.
- * Should be one or more of the flags in \refitem RETRO_VFS_FILE_ACCESS OR'd together,
- * and \c RETRO_VFS_FILE_ACCESS_READ or \c RETRO_VFS_FILE_ACCESS_WRITE
+ * Should be one or more of the flags in \refitem ECR_VFS_FILE_ACCESS OR'd together,
+ * and \c ECR_VFS_FILE_ACCESS_READ or \c ECR_VFS_FILE_ACCESS_WRITE
  * (or both) must be included.
  * @param hints Optional hints to pass to the frontend.
  *
  * @return The opened file, or \c NULL if there was an error.
  * Must be cleaned up with \c filestream_close when no longer needed.
- * @see retro_vfs_open_t
+ * @see ecr_vfs_open_t
  */
 RFILE* filestream_open(const char *path, unsigned mode, unsigned hints);
 
@@ -122,11 +122,11 @@ RFILE* filestream_open(const char *path, unsigned mode, unsigned hints);
  * @param stream The file to set the stream position of.
  * @param offset The new stream position, in bytes.
  * @param seek_position The position to seek from.
- * Should be one of the values in \refitem RETRO_VFS_SEEK_POSITION.
+ * Should be one of the values in \refitem ECR_VFS_SEEK_POSITION.
  * @return 0 if the stream position was set successfully,
  * or -1 if there was an error.
- * @see RETRO_VFS_SEEK_POSITION
- * @see retro_vfs_seek_t
+ * @see ECR_VFS_SEEK_POSITION
+ * @see ecr_vfs_seek_t
  */
 int64_t filestream_seek(RFILE *stream, int64_t offset, int seek_position);
 
@@ -141,7 +141,7 @@ int64_t filestream_seek(RFILE *stream, int64_t offset, int seek_position);
  * @return The number of bytes read,
  * or -1 if there was an error.
  * May be less than \c len, but never more.
- * @see retro_vfs_read_t
+ * @see ecr_vfs_read_t
  */
 int64_t filestream_read(RFILE *stream, void *data, int64_t len);
 
@@ -156,7 +156,7 @@ int64_t filestream_read(RFILE *stream, void *data, int64_t len);
  * @return The number of bytes written,
  * or -1 if there was an error.
  * May be less than \c len, but never more.
- * @see retro_vfs_write_t
+ * @see ecr_vfs_write_t
  */
 int64_t filestream_write(RFILE *stream, const void *data, int64_t len);
 
@@ -166,13 +166,13 @@ int64_t filestream_write(RFILE *stream, const void *data, int64_t len);
  * @param stream The file to return the stream position for.
  * @return The current stream position in bytes relative to the beginning,
  * or -1 if there was an error.
- * @see retro_vfs_tell_t
+ * @see ecr_vfs_tell_t
  */
 int64_t filestream_tell(RFILE *stream);
 
 /**
  * Rewinds the given file to the beginning.
- * Equivalent to <tt>filestream_seek(stream, 0, RETRO_VFS_SEEK_POSITION_START)</tt>.
+ * Equivalent to <tt>filestream_seek(stream, 0, ECR_VFS_SEEK_POSITION_START)</tt>.
 
  * @param stream The file to rewind.
  * May be \c NULL, in which case this function does nothing.
@@ -189,7 +189,7 @@ void filestream_rewind(RFILE *stream);
  * or -1 if there was an error.
  * @post \c stream is no longer valid and should not be used,
  * even if this function fails.
- * @see retro_vfs_close_t
+ * @see ecr_vfs_close_t
  */
 int filestream_close(RFILE *stream);
 
@@ -339,7 +339,7 @@ int filestream_error(RFILE *stream);
  * @param stream The file to flush.
  * @return 0 if the flush was successful,
  * or -1 if there was an error.
- * @see retro_vfs_flush_t
+ * @see ecr_vfs_flush_t
  */
 int filestream_flush(RFILE *stream);
 
@@ -354,7 +354,7 @@ int filestream_flush(RFILE *stream);
  * @param path The file to delete.
  * @return 0 if the file was deleted successfully,
  * or -1 if there was an error.
- * @see retro_vfs_remove_t
+ * @see ecr_vfs_remove_t
  */
 int filestream_delete(const char *path);
 
@@ -365,7 +365,7 @@ int filestream_delete(const char *path);
  * @param new_path The target name and location of the file.
  * @return 0 if the file was renamed successfully,
  * or -1 if there was an error.
- * @see retro_vfs_rename_t
+ * @see ecr_vfs_rename_t
  */
 int filestream_rename(const char *old_path, const char *new_path);
 
@@ -403,7 +403,7 @@ const char* filestream_get_path(RFILE *stream);
  * Borrowed read-only pointer to the entire file, when \c stream is
  * backed by a memory map.
  *
- * Open with \c RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS to ask for
+ * Open with \c ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS to ask for
  * a mapping.  The hint has always produced one, but the map was
  * reachable only from inside the read path, which copies out of it -
  * so consumers of the hint paid for a copy of data that was already
@@ -506,9 +506,9 @@ char* filestream_getline(RFILE *stream);
  * @param stream File handle returned by \c filestream_open.
  * @return The file handle returned by the underlying VFS implementation.
  */
-libretro_vfs_implementation_file* filestream_get_vfs_handle(RFILE *stream);
+ecr_vfs_implementation_file* filestream_get_vfs_handle(RFILE *stream);
 
-RETRO_END_DECLS
+ECR_END_DECLS
 
 /** @} */
 

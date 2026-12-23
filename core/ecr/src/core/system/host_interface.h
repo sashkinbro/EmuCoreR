@@ -3,7 +3,7 @@
 #include "core/system/settings.h"
 #include "core/system/system.h"
 #include "core/types.h"
-#include <libretro.h>
+#include <ecr_api.h>
 #include <array>
 #include <memory>
 #include <optional>
@@ -29,14 +29,14 @@ struct Entry;
 
 // HostInterface used to be an abstract base class with a single concrete
 // subclass (LibecrHostInterface). The two-class layering predates the
-// libretro-only build of ECR (derived from SwanStation / DuckStation) - but
-// in this core, the only consumer is the libretro frontend, so the indirection
+// single-frontend build of ECR (derived from SwanStation / DuckStation) - but
+// in this core, the only consumer is the ECR frontend, so the indirection
 // bought nothing except a vtable on every method that used to be virtual.
 //
 // The two classes have been merged here. Methods that used to be on
 // the base (BootSystem, GetBIOSImage, AddOSDMessage, the
 // translation/error/OSD helpers, ...) are kept as plain non-virtual
-// member functions; methods that used to be libretro-only (retro_*,
+// member functions; methods that used to be on the subclass (ecr_*,
 // the controller update helpers, hardware renderer setup, the disk
 // control callbacks) move in alongside them. Data members likewise.
 class HostInterface
@@ -153,21 +153,21 @@ public:
   bool UpdateCoreOptionsDisplay(bool controller);
 
   // Called by frontend
-  void retro_set_environment();
-  void retro_get_system_av_info(struct retro_system_av_info* info);
-  bool retro_load_game(const struct retro_game_info* game);
+  void ecr_set_environment();
+  void ecr_get_system_av_info(struct ecr_system_av_info* info);
+  bool ecr_load_game(const struct ecr_game_info* game);
   bool ChangeDisc(const char* path);
-  void retro_set_controller_port_device(uint32_t port, uint32_t device);
-  void retro_run_frame();
+  void ecr_set_controller_port_device(uint32_t port, uint32_t device);
+  void ecr_run_frame();
   void ShowFrame();
-  unsigned retro_get_region();
-  size_t retro_serialize_size();
-  bool retro_serialize(void* data, size_t size);
-  bool retro_unserialize(const void* data, size_t size);
-  void* retro_get_memory_data(unsigned id);
-  size_t retro_get_memory_size(unsigned id);
-  void retro_cheat_reset();
-  void retro_cheat_set(unsigned index, bool enabled, const char* code);
+  unsigned ecr_get_region();
+  size_t ecr_serialize_size();
+  bool ecr_serialize(void* data, size_t size);
+  bool ecr_unserialize(const void* data, size_t size);
+  void* ecr_get_memory_data(unsigned id);
+  size_t ecr_get_memory_size(unsigned id);
+  void ecr_cheat_reset();
+  void ecr_cheat_set(unsigned index, bool enabled, const char* code);
 
   // Display + settings hook-ups (used to be virtual, now plain).
   void AcquireHostDisplay();
@@ -204,14 +204,14 @@ private:
   void UpdateControllersNeGconRumble(uint32_t index);
   void UpdateControllersNamcoGunCon(uint32_t index);
   void UpdateControllersPlayStationMouse(uint32_t index);
-  void GetSystemAVInfo(struct retro_system_av_info* info, bool use_resolution_scale);
+  void GetSystemAVInfo(struct ecr_system_av_info* info, bool use_resolution_scale);
   void UpdateGeometry();
   void UpdateLogging();
 
   bool UpdateGameSettings();
   void ApplyGameSettings();
 
-  static bool RETRO_CALLCONV UpdateCoreOptionsDisplayCallback();
+  static bool ECR_CALLCONV UpdateCoreOptionsDisplayCallback();
 
   // Hardware renderer setup.
   bool RequestHardwareRendererContext();
@@ -222,16 +222,16 @@ private:
   static void HardwareRendererContextDestroy();
 
   // Disk control callbacks
-  static bool RETRO_CALLCONV DiskControlSetEjectState(bool ejected);
-  static bool RETRO_CALLCONV DiskControlGetEjectState();
-  static unsigned RETRO_CALLCONV DiskControlGetImageIndex();
-  static bool RETRO_CALLCONV DiskControlSetImageIndex(unsigned index);
-  static unsigned RETRO_CALLCONV DiskControlGetNumImages();
-  static bool RETRO_CALLCONV DiskControlReplaceImageIndex(unsigned index, const retro_game_info* info);
-  static bool RETRO_CALLCONV DiskControlAddImageIndex();
-  static bool RETRO_CALLCONV DiskControlSetInitialImage(unsigned index, const char* path);
-  static bool RETRO_CALLCONV DiskControlGetImagePath(unsigned index, char* path, size_t len);
-  static bool RETRO_CALLCONV DiskControlGetImageLabel(unsigned index, char* label, size_t len);
+  static bool ECR_CALLCONV DiskControlSetEjectState(bool ejected);
+  static bool ECR_CALLCONV DiskControlGetEjectState();
+  static unsigned ECR_CALLCONV DiskControlGetImageIndex();
+  static bool ECR_CALLCONV DiskControlSetImageIndex(unsigned index);
+  static unsigned ECR_CALLCONV DiskControlGetNumImages();
+  static bool ECR_CALLCONV DiskControlReplaceImageIndex(unsigned index, const ecr_game_info* info);
+  static bool ECR_CALLCONV DiskControlAddImageIndex();
+  static bool ECR_CALLCONV DiskControlSetInitialImage(unsigned index, const char* path);
+  static bool ECR_CALLCONV DiskControlGetImagePath(unsigned index, char* path, size_t len);
+  static bool ECR_CALLCONV DiskControlGetImageLabel(unsigned index, char* label, size_t len);
 
   std::unique_ptr<HostDisplay> m_display;
   std::unique_ptr<LibecrAudioStream> m_audio_stream;
@@ -239,23 +239,23 @@ private:
 
   std::unique_ptr<GameSettings::Entry> m_game_settings;
   float m_last_aspect_ratio = 4.0f / 3.0f;
-  // Tracks the most recently advertised vertical refresh so retro_run_frame
-  // can re-issue RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO when the PSX changes
-  // CRTC mode (e.g., NTSC <-> PAL). RETRO_ENVIRONMENT_SET_GEOMETRY only
+  // Tracks the most recently advertised vertical refresh so ecr_run_frame
+  // can re-issue ECR_ENVIRONMENT_SET_SYSTEM_AV_INFO when the PSX changes
+  // CRTC mode (e.g., NTSC <-> PAL). ECR_ENVIRONMENT_SET_GEOMETRY only
   // updates the geometry struct and the frontend never learns about the
   // new fps; an audio resampler driven by the stale ratio drifts.
   float m_last_vertical_frequency = 60.0f;
 
-  std::array<uint32_t, NUM_CONTROLLER_AND_CARD_PORTS> retropad_device = {RETRO_DEVICE_JOYPAD};
+  std::array<uint32_t, NUM_CONTROLLER_AND_CARD_PORTS> pad_device = {ECR_DEVICE_JOYPAD};
 
   bool controller_dirty = false;
 
-  retro_hw_render_callback m_hw_render_callback = {};
+  ecr_hw_render_callback m_hw_render_callback = {};
   std::unique_ptr<HostDisplay> m_hw_render_display;
   bool m_hw_render_callback_valid = false;
   bool m_using_hardware_renderer = false;
 
-  retro_rumble_interface m_rumble_interface = {};
+  ecr_rumble_interface m_rumble_interface = {};
   bool m_rumble_interface_valid = false;
   bool m_supports_input_bitmasks = false;
 
@@ -270,28 +270,28 @@ private:
 // g_libecr_host_interface (storage, of type LibecrHostInterface) and
 // g_host_interface (pointer, of type HostInterface*). Both names had to
 // exist because the abstract-base / concrete-subclass split required a
-// separate concrete-typed singleton for the libretro entry-point
+// separate concrete-typed singleton for the ECR entry-point
 // callbacks to dispatch into. With the inheritance gone, that need
 // goes away too, but the storage variable keeps the same role: every
-// libretro retro_* function in libecr_host_interface.cpp dispatches
+// ecr_* function in libecr_host_interface.cpp dispatches
 // into it.
 extern HostInterface g_host_interface_storage;
 extern HostInterface* g_host_interface;
 
-// libretro callbacks
-extern retro_environment_t g_retro_environment_callback;
-extern retro_video_refresh_t g_retro_video_refresh_callback;
-extern retro_audio_sample_t g_retro_audio_sample_callback;
-extern retro_audio_sample_batch_t g_retro_audio_sample_batch_callback;
-extern retro_input_poll_t g_retro_input_poll_callback;
-extern retro_input_state_t g_retro_input_state_callback;
+// ECR callbacks
+extern ecr_environment_t g_ecr_environment_callback;
+extern ecr_video_refresh_t g_ecr_video_refresh_callback;
+extern ecr_audio_sample_t g_ecr_audio_sample_callback;
+extern ecr_audio_sample_batch_t g_ecr_audio_sample_batch_callback;
+extern ecr_input_poll_t g_ecr_input_poll_callback;
+extern ecr_input_state_t g_ecr_input_state_callback;
 
-// Per-frame A/V skip flags driven by RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE.
+// Per-frame A/V skip flags driven by ECR_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE.
 // When the frontend is running ahead via single-instance runahead (or fast-
 // forwarding past audio for the same reason), it tells us per-frame to skip
 // the video and/or audio output callbacks. We still simulate everything so
 // the next "live" frame is correct - we just drop the frontend-side output
 // for the discarded frames, avoiding audio glitches and wasted GPU work.
-// Both default to false; see retro_run_frame() for how they're refreshed.
-extern bool g_retro_skip_video_this_frame;
-extern bool g_retro_skip_audio_this_frame;
+// Both default to false; see ecr_run_frame() for how they're refreshed.
+extern bool g_ecr_skip_video_this_frame;
+extern bool g_ecr_skip_audio_this_frame;

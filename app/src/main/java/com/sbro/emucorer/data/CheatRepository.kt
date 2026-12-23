@@ -730,10 +730,10 @@ class CheatRepository(private val context: Context) {
 
         val AUTHOR_LINE_REGEX = Regex("^author\\s*=\\s*(.+)$", RegexOption.IGNORE_CASE)
 
-        val LIBRETRO_DESC_REGEX = Regex("^cheat\\d+_desc\\s*=\\s*\"?(.*?)\"?\\s*$", RegexOption.IGNORE_CASE)
-        val LIBRETRO_CODE_REGEX = Regex("^cheat\\d+_code\\s*=\\s*\"?(.+?)\"?\\s*$", RegexOption.IGNORE_CASE)
-        val LIBRETRO_COUNT_REGEX = Regex("^cheats\\s*=\\s*\\d+\\s*$", RegexOption.IGNORE_CASE)
-        val LIBRETRO_TOGGLE_REGEX = Regex("^cheat\\d+_enable\\s*=.*$", RegexOption.IGNORE_CASE)
+        val CHT_DESC_REGEX = Regex("^cheat\\d+_desc\\s*=\\s*\"?(.*?)\"?\\s*$", RegexOption.IGNORE_CASE)
+        val CHT_CODE_REGEX = Regex("^cheat\\d+_code\\s*=\\s*\"?(.+?)\"?\\s*$", RegexOption.IGNORE_CASE)
+        val CHT_COUNT_REGEX = Regex("^cheats\\s*=\\s*\\d+\\s*$", RegexOption.IGNORE_CASE)
+        val CHT_TOGGLE_REGEX = Regex("^cheat\\d+_enable\\s*=.*$", RegexOption.IGNORE_CASE)
         val METADATA_LINE_REGEX = Regex("^[A-Za-z][A-Za-z0-9 _]*\\s*=.*$")
     }
 
@@ -791,8 +791,8 @@ class CheatRepository(private val context: Context) {
 
         lines.forEach { line ->
             val trimmed = line.trim()
-            val libretroDesc = LIBRETRO_DESC_REGEX.matchEntire(trimmed)
-            val libretroCode = LIBRETRO_CODE_REGEX.matchEntire(trimmed)
+            val chtDesc = CHT_DESC_REGEX.matchEntire(trimmed)
+            val chtCode = CHT_CODE_REGEX.matchEntire(trimmed)
             val semicolonLabel = trimmed.takeIf { it.startsWith(";") }
                 ?.removePrefix(";")
                 ?.trim()
@@ -809,14 +809,14 @@ class CheatRepository(private val context: Context) {
                 trimmed.startsWith("comment=", ignoreCase = true) -> trimmed.substringAfter('=').trim()
                 trimmed.startsWith("[") && trimmed.endsWith("]") -> trimmed.removeSurrounding("[", "]").trim()
                 !semicolonLabel.isNullOrBlank() -> semicolonLabel
-                libretroDesc != null -> libretroDesc.groupValues[1].trim()
+                chtDesc != null -> chtDesc.groupValues[1].trim()
                 else -> null
             }
             val isPatchLine = trimmed.startsWith("patch=", ignoreCase = true) ||
                 trimmed.startsWith("dpatch=", ignoreCase = true)
             val codeCandidate = trimmed.substringBefore("//").substringBefore("#").trim()
             val isRawCode = RAW_CODE_REGEX.matchEntire(codeCandidate) != null
-            val libretroCodes = libretroCode
+            val chtCodes = chtCode
                 ?.groupValues
                 ?.get(1)
                 ?.split('+')
@@ -828,8 +828,8 @@ class CheatRepository(private val context: Context) {
                 .map { "${it[0]} ${it[1]}" }
                 .filter { RAW_CODE_REGEX.matchEntire(it) != null }
             when {
-                libretroCode != null -> {
-                    if (libretroCodes.isNotEmpty()) currentLines += libretroCodes
+                chtCode != null -> {
+                    if (chtCodes.isNotEmpty()) currentLines += chtCodes
                 }
                 !label.isNullOrBlank() -> {
                     if (currentLines.isNotEmpty()) {
@@ -847,8 +847,8 @@ class CheatRepository(private val context: Context) {
                 }
                 isPatchLine -> currentLines += trimmed
                 METADATA_LINE_REGEX.matchEntire(trimmed) != null ||
-                    LIBRETRO_COUNT_REGEX.matchEntire(trimmed) != null ||
-                    LIBRETRO_TOGGLE_REGEX.matchEntire(trimmed) != null -> Unit
+                    CHT_COUNT_REGEX.matchEntire(trimmed) != null ||
+                    CHT_TOGGLE_REGEX.matchEntire(trimmed) != null -> Unit
                 isRawCode && currentTitle != null -> currentLines += codeCandidate
             }
         }

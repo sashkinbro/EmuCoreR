@@ -93,7 +93,7 @@
 #include <compat/posix_string.h>
 #endif
 #include <compat/strcasestr.h>
-#include <retro_miscellaneous.h>
+#include <ecr_miscellaneous.h>
 #include <encodings/utf.h>
 
 #if defined(_WIN32)
@@ -191,7 +191,7 @@
 #endif
 
 #include <vfs/vfs_implementation.h>
-#include <libretro.h>
+#include <ecr_api.h>
 #if defined(HAVE_MMAP)
 #include <memmap.h>
 #include <sys/mman.h>
@@ -223,12 +223,12 @@
 /* 64-bit seek on the descriptor path.
  *
  * The buffered path seeks with _fseeki64/fseeko.  The descriptor path
- * - the one RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS selects, and
+ * - the one ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS selects, and
  * the only one a memory-mapped file ever uses - seeked with lseek()
  * and off_t.  off_t is 32 bits on every Windows build, 64-bit ones
  * included (long is 32-bit there), and on any Unix built without
  * large-file support.  A file of 2 GiB or more therefore could not be
- * seeked, and because retro_vfs_file_open_impl() sizes a new handle by
+ * seeked, and because ecr_vfs_file_open_impl() sizes a new handle by
  * seeking to its end, the failure landed on stream->size and
  * stream->mapsize at open: the whole file came back as size 0 or a
  * negative one, and the mapping was skipped.  Disc images are exactly
@@ -318,14 +318,14 @@
  */
 #if defined(_WIN32)
 #if defined(ATLEAST_VC2005) || defined(__MINGW32__)
-#define RETRO_VFS_HAVE_FSEEKI64 1
+#define ECR_VFS_HAVE_FSEEKI64 1
 #elif !defined(__STDC__) && defined(_INTEGRAL_MAX_BITS) && _INTEGRAL_MAX_BITS >= 64
-#define RETRO_VFS_HAVE_FPOS64 1
+#define ECR_VFS_HAVE_FPOS64 1
 #endif
 #endif
 
-#if defined(_WIN32) && !defined(RETRO_VFS_HAVE_FSEEKI64) && defined(RETRO_VFS_HAVE_FPOS64)
-static int64_t retro_vfs_fp_length64(FILE *fp)
+#if defined(_WIN32) && !defined(ECR_VFS_HAVE_FSEEKI64) && defined(ECR_VFS_HAVE_FPOS64)
+static int64_t ecr_vfs_fp_length64(FILE *fp)
 {
    HANDLE h;
    DWORD  lo, hi = 0;
@@ -344,11 +344,11 @@ static int64_t retro_vfs_fp_length64(FILE *fp)
 }
 #endif
 
-static int retro_vfs_fp_seek64(FILE *fp, int64_t offset, int whence)
+static int ecr_vfs_fp_seek64(FILE *fp, int64_t offset, int whence)
 {
-#if defined(RETRO_VFS_HAVE_FSEEKI64)
+#if defined(ECR_VFS_HAVE_FSEEKI64)
    return _fseeki64(fp, offset, whence);
-#elif defined(RETRO_VFS_HAVE_FPOS64)
+#elif defined(ECR_VFS_HAVE_FPOS64)
    fpos_t pos;
 
    switch (whence)
@@ -362,7 +362,7 @@ static int retro_vfs_fp_seek64(FILE *fp, int64_t offset, int whence)
          break;
       case SEEK_END:
          {
-            const int64_t len = retro_vfs_fp_length64(fp);
+            const int64_t len = ecr_vfs_fp_length64(fp);
             if (len < 0)
                return -1;
             offset += len;
@@ -389,11 +389,11 @@ static int retro_vfs_fp_seek64(FILE *fp, int64_t offset, int whence)
 #endif
 }
 
-static int64_t retro_vfs_fp_tell64(FILE *fp)
+static int64_t ecr_vfs_fp_tell64(FILE *fp)
 {
-#if defined(RETRO_VFS_HAVE_FSEEKI64)
+#if defined(ECR_VFS_HAVE_FSEEKI64)
    return _ftelli64(fp);
-#elif defined(RETRO_VFS_HAVE_FPOS64)
+#elif defined(ECR_VFS_HAVE_FPOS64)
    fpos_t pos;
    if (fgetpos(fp, &pos) != 0)
       return -1;
@@ -405,7 +405,7 @@ static int64_t retro_vfs_fp_tell64(FILE *fp)
 #endif
 }
 
-static int64_t retro_vfs_fd_seek64(int fd, int64_t offset, int whence)
+static int64_t ecr_vfs_fd_seek64(int fd, int64_t offset, int whence)
 {
 #if defined(_WIN32) && (!defined(WINAPI_FAMILY) || defined(_CRT_USE_WINAPI_FAMILY_DESKTOP_APP))
    HANDLE h = (HANDLE)_get_osfhandle(fd);
@@ -503,8 +503,8 @@ static int path_is_saf(const char *p)
 }
 #endif
 
-int64_t retro_vfs_file_seek_internal(
-      libretro_vfs_implementation_file *stream,
+int64_t ecr_vfs_file_seek_internal(
+      ecr_vfs_implementation_file *stream,
       int64_t offset, int whence)
 {
    if (!stream)
@@ -514,19 +514,19 @@ int64_t retro_vfs_file_seek_internal(
    {
 #ifdef HAVE_CDROM
       if (stream->scheme == VFS_SCHEME_CDROM)
-         return retro_vfs_file_seek_cdrom(stream, offset, whence);
+         return ecr_vfs_file_seek_cdrom(stream, offset, whence);
 #endif
 #ifdef HAVE_SMBCLIENT
       if (stream->scheme == VFS_SCHEME_SMB)
-         return retro_vfs_file_seek_smb(stream, offset, whence);
+         return ecr_vfs_file_seek_smb(stream, offset, whence);
 #endif
-      return retro_vfs_fp_seek64(stream->fp, offset, whence);
+      return ecr_vfs_fp_seek64(stream->fp, offset, whence);
    }
 #ifdef VFS_HAVE_FILE_MAPPING
    /* Need to check stream->mapped because this function is
     * called in filestream_open() */
    if (stream->mapped && (stream->hints &
-         RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS))
+         ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS))
    {
       /* fseek() returns error on under/overflow but
        * allows cursor > EOF for
@@ -549,7 +549,7 @@ int64_t retro_vfs_file_seek_internal(
             break;
 
          case SEEK_END:
-            /* RETRO_VFS_SEEK_POSITION_END states offset should be negative.
+            /* ECR_VFS_SEEK_POSITION_END states offset should be negative.
              * However, this is impractical because we would be forcing the
              * end of file to always be off by one.
              */
@@ -563,11 +563,11 @@ int64_t retro_vfs_file_seek_internal(
    }
 #endif
 
-   return retro_vfs_fd_seek64(stream->fd, offset, whence) == -1 ? -1 : 0;
+   return ecr_vfs_fd_seek64(stream->fd, offset, whence) == -1 ? -1 : 0;
 }
 
 /**
- * retro_vfs_file_open_impl:
+ * ecr_vfs_file_open_impl:
  * @path               : path to file
  * @mode               : file mode to use when opening (read/write)
  * @hints              :
@@ -576,13 +576,13 @@ int64_t retro_vfs_file_seek_internal(
  * Returns a pointer to an RFILE if opened successfully, otherwise NULL.
  **/
 
-libretro_vfs_implementation_file *retro_vfs_file_open_impl(
+ecr_vfs_implementation_file *ecr_vfs_file_open_impl(
       const char *path, unsigned mode, unsigned hints)
 {
    int                                flags = 0;
    const char                     *mode_str = NULL;
-   libretro_vfs_implementation_file *stream =
-      (libretro_vfs_implementation_file*)
+   ecr_vfs_implementation_file *stream =
+      (ecr_vfs_implementation_file*)
       calloc(1, sizeof(*stream));
 
    if (!stream)
@@ -643,15 +643,15 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
       stream->orig_path = strdup(path);
 
 #ifdef VFS_HAVE_FILE_MAPPING
-   if (stream->hints & RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS && mode == RETRO_VFS_FILE_ACCESS_READ)
+   if (stream->hints & ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS && mode == ECR_VFS_FILE_ACCESS_READ)
       stream->hints |= RFILE_HINT_UNBUFFERED;
    else
 #endif
-      stream->hints &= ~RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS;
+      stream->hints &= ~ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS;
 
    switch (mode)
    {
-      case RETRO_VFS_FILE_ACCESS_READ:
+      case ECR_VFS_FILE_ACCESS_READ:
          mode_str = "rb";
 
          flags    = O_RDONLY;
@@ -660,7 +660,7 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
 #endif
          break;
 
-      case RETRO_VFS_FILE_ACCESS_WRITE:
+      case ECR_VFS_FILE_ACCESS_WRITE:
          mode_str = "wb";
 
          flags    = O_WRONLY | O_CREAT | O_TRUNC;
@@ -669,7 +669,7 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
 #endif
          break;
 
-      case RETRO_VFS_FILE_ACCESS_READ_WRITE:
+      case ECR_VFS_FILE_ACCESS_READ_WRITE:
          mode_str = "w+b";
          flags    = O_RDWR | O_CREAT | O_TRUNC;
 #if defined(_WIN32)
@@ -677,8 +677,8 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
 #endif
          break;
 
-      case RETRO_VFS_FILE_ACCESS_WRITE | RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING:
-      case RETRO_VFS_FILE_ACCESS_READ_WRITE | RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING:
+      case ECR_VFS_FILE_ACCESS_WRITE | ECR_VFS_FILE_ACCESS_UPDATE_EXISTING:
+      case ECR_VFS_FILE_ACCESS_READ_WRITE | ECR_VFS_FILE_ACCESS_UPDATE_EXISTING:
          mode_str = "r+b";
 
          flags    = O_RDWR;
@@ -698,7 +698,7 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
       {
 #ifdef HAVE_CDROM
          case VFS_SCHEME_CDROM:
-            retro_vfs_file_open_cdrom(stream, path, mode, hints);
+            ecr_vfs_file_open_cdrom(stream, path, mode, hints);
 #if defined(_WIN32) && !defined(_XBOX)
             if (!stream->fh)
                goto error;
@@ -714,7 +714,7 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
 
 #ifdef HAVE_SMBCLIENT
          case VFS_SCHEME_SMB:
-            if (!retro_vfs_file_open_smb(stream, path, mode, hints))
+            if (!ecr_vfs_file_open_smb(stream, path, mode, hints))
                goto error;
             break;
 #endif
@@ -722,11 +722,11 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
 #if defined(ANDROID) && defined(HAVE_SAF)
          case VFS_SCHEME_SAF:
             {
-               struct libretro_vfs_implementation_saf_path_split_result saf_split_result;
+               struct ecr_vfs_implementation_saf_path_split_result saf_split_result;
                int fd;
-               if (!retro_vfs_path_split_saf(&saf_split_result, path))
+               if (!ecr_vfs_path_split_saf(&saf_split_result, path))
                   goto error;
-               fd = retro_vfs_file_open_saf(saf_split_result.tree, saf_split_result.path, mode);
+               fd = ecr_vfs_file_open_saf(saf_split_result.tree, saf_split_result.path, mode);
                free(saf_split_result.path);
                free(saf_split_result.tree);
                if (fd == -1)
@@ -747,7 +747,7 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
 #ifdef IOS
                if (errno == EEXIST)
                {
-                  retro_vfs_file_remove_impl(path);
+                  ecr_vfs_file_remove_impl(path);
                   fp = (FILE*)fopen_utf8(path, mode_str);
                }
                if (!fp)
@@ -844,10 +844,10 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
 #if defined(ANDROID) && defined(HAVE_SAF)
          case VFS_SCHEME_SAF:
             {
-               struct libretro_vfs_implementation_saf_path_split_result saf_split_result;
-               if (!retro_vfs_path_split_saf(&saf_split_result, path))
+               struct ecr_vfs_implementation_saf_path_split_result saf_split_result;
+               if (!ecr_vfs_path_split_saf(&saf_split_result, path))
                   goto error;
-               stream->fd = retro_vfs_file_open_saf(saf_split_result.tree, saf_split_result.path, mode);
+               stream->fd = ecr_vfs_file_open_saf(saf_split_result.tree, saf_split_result.path, mode);
                free(saf_split_result.path);
                free(saf_split_result.tree);
             }
@@ -894,18 +894,18 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
          goto error;
 
 #ifdef VFS_HAVE_FILE_MAPPING
-      if (stream->hints & RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS)
+      if (stream->hints & ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS)
       {
          stream->mappos  = 0;
          stream->mapped  = NULL;
 
-         retro_vfs_file_seek_internal(stream, 0, SEEK_END);
+         ecr_vfs_file_seek_internal(stream, 0, SEEK_END);
 
-         stream->mapsize = retro_vfs_file_tell_impl(stream);
+         stream->mapsize = ecr_vfs_file_tell_impl(stream);
          if (stream->mapsize == (uint64_t)-1)
             goto error;
 
-         retro_vfs_file_seek_internal(stream, 0, SEEK_SET);
+         ecr_vfs_file_seek_internal(stream, 0, SEEK_SET);
 
 #if defined(HAVE_MMAP)
          /* mmap() takes a size_t.  On a 32-bit host a file larger than
@@ -919,13 +919,13 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
          if (stream->mapsize > (uint64_t)(size_t)-1)
          {
             stream->mapped = NULL;
-            stream->hints &= ~RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS;
+            stream->hints &= ~ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS;
          }
          else if ((stream->mapped = (uint8_t*)mmap((void*)0,
                (size_t)stream->mapsize, PROT_READ,  MAP_SHARED, stream->fd, 0)) == MAP_FAILED)
          {
             stream->mapped = NULL;
-            stream->hints &= ~RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS;
+            stream->hints &= ~ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS;
          }
 #else
          {
@@ -951,7 +951,7 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
                }
             }
             if (!stream->mapped)
-               stream->hints &= ~RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS;
+               stream->hints &= ~ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS;
          }
 #endif
       }
@@ -960,29 +960,29 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
 #ifdef HAVE_CDROM
    if (stream->scheme == VFS_SCHEME_CDROM)
    {
-      retro_vfs_file_seek_cdrom(stream, 0, SEEK_END);
+      ecr_vfs_file_seek_cdrom(stream, 0, SEEK_END);
 
-      stream->size = retro_vfs_file_tell_impl(stream);
+      stream->size = ecr_vfs_file_tell_impl(stream);
 
-      retro_vfs_file_seek_cdrom(stream, 0, SEEK_SET);
+      ecr_vfs_file_seek_cdrom(stream, 0, SEEK_SET);
    }
    else
 #endif
    {
-      retro_vfs_file_seek_internal(stream, 0, SEEK_END);
+      ecr_vfs_file_seek_internal(stream, 0, SEEK_END);
 
-      stream->size = retro_vfs_file_tell_impl(stream);
+      stream->size = ecr_vfs_file_tell_impl(stream);
 
-      retro_vfs_file_seek_internal(stream, 0, SEEK_SET);
+      ecr_vfs_file_seek_internal(stream, 0, SEEK_SET);
    }
    return stream;
 
 error:
-   retro_vfs_file_close_impl(stream);
+   ecr_vfs_file_close_impl(stream);
    return NULL;
 }
 
-int retro_vfs_file_close_impl(libretro_vfs_implementation_file *stream)
+int ecr_vfs_file_close_impl(ecr_vfs_implementation_file *stream)
 {
    if (!stream)
       return -1;
@@ -990,7 +990,7 @@ int retro_vfs_file_close_impl(libretro_vfs_implementation_file *stream)
 #ifdef HAVE_CDROM
    if (stream->scheme == VFS_SCHEME_CDROM)
    {
-      retro_vfs_file_close_cdrom(stream);
+      ecr_vfs_file_close_cdrom(stream);
       goto end;
    }
 #endif
@@ -998,7 +998,7 @@ int retro_vfs_file_close_impl(libretro_vfs_implementation_file *stream)
 #ifdef HAVE_SMBCLIENT
    if (stream->scheme == VFS_SCHEME_SMB)
    {
-      retro_vfs_file_close_smb(stream);
+      ecr_vfs_file_close_smb(stream);
       goto smbend;
    }
 #endif
@@ -1011,7 +1011,7 @@ int retro_vfs_file_close_impl(libretro_vfs_implementation_file *stream)
    else
    {
 #ifdef VFS_HAVE_FILE_MAPPING
-      if (stream->mapped && (stream->hints & RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS))
+      if (stream->mapped && (stream->hints & ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS))
       {
 #if defined(HAVE_MMAP)
          munmap(stream->mapped, stream->mapsize);
@@ -1056,31 +1056,31 @@ smbend:
    return 0;
 }
 
-int retro_vfs_file_error_impl(libretro_vfs_implementation_file *stream)
+int ecr_vfs_file_error_impl(ecr_vfs_implementation_file *stream)
 {
    if (!stream)
       return -1;
 #ifdef HAVE_CDROM
    if (stream->scheme == VFS_SCHEME_CDROM)
-      return retro_vfs_file_error_cdrom(stream);
+      return ecr_vfs_file_error_cdrom(stream);
 #endif
 #ifdef HAVE_SMBCLIENT
     if (stream->scheme == VFS_SCHEME_SMB)
-        return retro_vfs_file_error_smb(stream);
+        return ecr_vfs_file_error_smb(stream);
 #endif
    if (!stream->fp)
       return -1;
    return ferror(stream->fp);
 }
 
-int64_t retro_vfs_file_size_impl(libretro_vfs_implementation_file *stream)
+int64_t ecr_vfs_file_size_impl(ecr_vfs_implementation_file *stream)
 {
    if (stream)
       return stream->size;
    return 0;
 }
 
-int64_t retro_vfs_file_truncate_impl(libretro_vfs_implementation_file *stream, int64_t len)
+int64_t ecr_vfs_file_truncate_impl(ecr_vfs_implementation_file *stream, int64_t len)
 {
 #ifdef _WIN32
    /* _chsize takes a long and silently truncates lengths > LONG_MAX
@@ -1115,7 +1115,7 @@ int64_t retro_vfs_file_truncate_impl(libretro_vfs_implementation_file *stream, i
    return -1;
 }
 
-int64_t retro_vfs_file_tell_impl(libretro_vfs_implementation_file *stream)
+int64_t ecr_vfs_file_tell_impl(ecr_vfs_implementation_file *stream)
 {
    if (!stream)
       return -1;
@@ -1124,31 +1124,31 @@ int64_t retro_vfs_file_tell_impl(libretro_vfs_implementation_file *stream)
    {
 #ifdef HAVE_CDROM
       if (stream->scheme == VFS_SCHEME_CDROM)
-         return retro_vfs_file_tell_cdrom(stream);
+         return ecr_vfs_file_tell_cdrom(stream);
 #endif
 #ifdef HAVE_SMBCLIENT
       if (stream->scheme == VFS_SCHEME_SMB)
-         return retro_vfs_file_tell_smb(stream);
+         return ecr_vfs_file_tell_smb(stream);
 #endif
-      return retro_vfs_fp_tell64(stream->fp);
+      return ecr_vfs_fp_tell64(stream->fp);
    }
 #ifdef VFS_HAVE_FILE_MAPPING
    /* Need to check stream->mapped because this function
     * is called in filestream_open() */
    if (stream->mapped && (stream->hints &
-         RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS))
+         ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS))
       return stream->mappos;
 #endif
-   return retro_vfs_fd_seek64(stream->fd, 0, SEEK_CUR);
+   return ecr_vfs_fd_seek64(stream->fd, 0, SEEK_CUR);
 }
 
-int64_t retro_vfs_file_seek_impl(libretro_vfs_implementation_file *stream,
+int64_t ecr_vfs_file_seek_impl(ecr_vfs_implementation_file *stream,
       int64_t offset, int seek_position)
 {
-   return retro_vfs_file_seek_internal(stream, offset, seek_position);
+   return ecr_vfs_file_seek_internal(stream, offset, seek_position);
 }
 
-int64_t retro_vfs_file_read_impl(libretro_vfs_implementation_file *stream,
+int64_t ecr_vfs_file_read_impl(ecr_vfs_implementation_file *stream,
       void *s, uint64_t len)
 {
    if (!stream || !s)
@@ -1158,16 +1158,16 @@ int64_t retro_vfs_file_read_impl(libretro_vfs_implementation_file *stream,
    {
 #ifdef HAVE_CDROM
       if (stream->scheme == VFS_SCHEME_CDROM)
-         return retro_vfs_file_read_cdrom(stream, s, len);
+         return ecr_vfs_file_read_cdrom(stream, s, len);
 #endif
 #ifdef HAVE_SMBCLIENT
       if (stream->scheme == VFS_SCHEME_SMB)
-         return retro_vfs_file_read_smb(stream, s, len);
+         return ecr_vfs_file_read_smb(stream, s, len);
 #endif
       return fread(s, 1, (size_t)len, stream->fp);
    }
 #ifdef VFS_HAVE_FILE_MAPPING
-   if (stream->hints & RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS)
+   if (stream->hints & ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS)
    {
       if (stream->mappos >= stream->mapsize)
       {
@@ -1200,7 +1200,7 @@ int64_t retro_vfs_file_read_impl(libretro_vfs_implementation_file *stream,
    return read(stream->fd, s, (size_t)len);
 }
 
-int64_t retro_vfs_file_write_impl(libretro_vfs_implementation_file *stream, const void *s, uint64_t len)
+int64_t ecr_vfs_file_write_impl(ecr_vfs_implementation_file *stream, const void *s, uint64_t len)
 {
    int64_t pos = 0;
    ssize_t ret = -1;
@@ -1213,14 +1213,14 @@ int64_t retro_vfs_file_write_impl(libretro_vfs_implementation_file *stream, cons
 #ifdef HAVE_SMBCLIENT
       if (stream->scheme == VFS_SCHEME_SMB)
       {
-         pos = retro_vfs_file_tell_smb(stream);
-         ret = retro_vfs_file_write_smb(stream, s, len);
+         pos = ecr_vfs_file_tell_smb(stream);
+         ret = ecr_vfs_file_write_smb(stream, s, len);
          if (ret != -1 && pos + ret > stream->size)
             stream->size = pos + ret;
          return ret;
       }
 #endif
-      pos = retro_vfs_file_tell_impl(stream);
+      pos = ecr_vfs_file_tell_impl(stream);
       ret = fwrite(s, 1, (size_t)len, stream->fp);
 
       if (ret > 0 && pos + ret > stream->size)
@@ -1229,11 +1229,11 @@ int64_t retro_vfs_file_write_impl(libretro_vfs_implementation_file *stream, cons
       return ret;
    }
 #ifdef VFS_HAVE_FILE_MAPPING
-   if (stream->hints & RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS)
+   if (stream->hints & ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS)
       return -1;
 #endif
 
-   pos = retro_vfs_file_tell_impl(stream);
+   pos = ecr_vfs_file_tell_impl(stream);
    ret = write(stream->fd, s, (size_t)len);
 
    if (ret != -1 && pos + ret > stream->size)
@@ -1242,7 +1242,7 @@ int64_t retro_vfs_file_write_impl(libretro_vfs_implementation_file *stream, cons
    return ret;
 }
 
-int retro_vfs_file_flush_impl(libretro_vfs_implementation_file *stream)
+int ecr_vfs_file_flush_impl(ecr_vfs_implementation_file *stream)
 {
    if (!stream)
       return -1;
@@ -1259,7 +1259,7 @@ int retro_vfs_file_flush_impl(libretro_vfs_implementation_file *stream)
    return -1;
 }
 
-int retro_vfs_file_remove_impl(const char *path)
+int ecr_vfs_file_remove_impl(const char *path)
 {
    if (path && *path)
    {
@@ -1268,10 +1268,10 @@ int retro_vfs_file_remove_impl(const char *path)
 #if defined(ANDROID) && defined(HAVE_SAF)
       if (path_is_saf(path))
       {
-         struct libretro_vfs_implementation_saf_path_split_result saf_split_result;
-         if (!retro_vfs_path_split_saf(&saf_split_result, path))
+         struct ecr_vfs_implementation_saf_path_split_result saf_split_result;
+         if (!ecr_vfs_path_split_saf(&saf_split_result, path))
             return -1;
-         ret = retro_vfs_file_remove_saf(saf_split_result.tree, saf_split_result.path);
+         ret = ecr_vfs_file_remove_saf(saf_split_result.tree, saf_split_result.path);
          free(saf_split_result.path);
          free(saf_split_result.tree);
          return ret;
@@ -1287,7 +1287,7 @@ int retro_vfs_file_remove_impl(const char *path)
          if ((path_local = utf8_to_local_string_alloc(path)))
          {
             /* We need to check if path is a directory */
-            if ((retro_vfs_stat_impl(path, NULL) & RETRO_VFS_STAT_IS_DIRECTORY) != 0)
+            if ((ecr_vfs_stat_impl(path, NULL) & ECR_VFS_STAT_IS_DIRECTORY) != 0)
                ret = _rmdir(path_local);
             else
                ret = remove(path_local);
@@ -1300,7 +1300,7 @@ int retro_vfs_file_remove_impl(const char *path)
          if ((path_wide = utf8_to_utf16_string_alloc(path)))
          {
             /* We need to check if path is a directory */
-            if ((retro_vfs_stat_impl(path, NULL) & RETRO_VFS_STAT_IS_DIRECTORY) != 0)
+            if ((ecr_vfs_stat_impl(path, NULL) & ECR_VFS_STAT_IS_DIRECTORY) != 0)
                ret = _wrmdir(path_wide);
             else
                ret = _wremove(path_wide);
@@ -1312,7 +1312,7 @@ int retro_vfs_file_remove_impl(const char *path)
       if ((path_local = utf8_to_local_string_alloc(path)))
       {
          /* We need to check if path is a directory */
-         if ((retro_vfs_stat_impl(path, NULL) & RETRO_VFS_STAT_IS_DIRECTORY) != 0)
+         if ((ecr_vfs_stat_impl(path, NULL) & ECR_VFS_STAT_IS_DIRECTORY) != 0)
             ret = _rmdir(path_local);
          else
             ret = remove(path_local);
@@ -1323,7 +1323,7 @@ int retro_vfs_file_remove_impl(const char *path)
       if ((path_wide = utf8_to_utf16_string_alloc(path)))
       {
          /* We need to check if path is a directory */
-         if ((retro_vfs_stat_impl(path, NULL) & RETRO_VFS_STAT_IS_DIRECTORY) != 0)
+         if ((ecr_vfs_stat_impl(path, NULL) & ECR_VFS_STAT_IS_DIRECTORY) != 0)
             ret = _wrmdir(path_wide);
          else
             ret = _wremove(path_wide);
@@ -1339,22 +1339,22 @@ int retro_vfs_file_remove_impl(const char *path)
    return -1;
 }
 
-int retro_vfs_file_rename_impl(const char *old_path, const char *new_path)
+int ecr_vfs_file_rename_impl(const char *old_path, const char *new_path)
 {
 #if defined(ANDROID) && defined(HAVE_SAF)
       if (path_is_saf(old_path) && path_is_saf(new_path))
       {
          int ret;
-         struct libretro_vfs_implementation_saf_path_split_result saf_split_result_old, saf_split_result_new;
-         if (!retro_vfs_path_split_saf(&saf_split_result_old, old_path))
+         struct ecr_vfs_implementation_saf_path_split_result saf_split_result_old, saf_split_result_new;
+         if (!ecr_vfs_path_split_saf(&saf_split_result_old, old_path))
             return -1;
-         if (!retro_vfs_path_split_saf(&saf_split_result_new, new_path))
+         if (!ecr_vfs_path_split_saf(&saf_split_result_new, new_path))
          {
             free(saf_split_result_old.path);
             free(saf_split_result_old.tree);
             return -1;
          }
-         ret = retro_vfs_file_rename_saf(saf_split_result_old.tree, saf_split_result_old.path, saf_split_result_new.tree, saf_split_result_new.path);
+         ret = ecr_vfs_file_rename_saf(saf_split_result_old.tree, saf_split_result_old.path, saf_split_result_new.tree, saf_split_result_new.path);
          free(saf_split_result_new.path);
          free(saf_split_result_new.tree);
          free(saf_split_result_old.path);
@@ -1468,16 +1468,16 @@ int retro_vfs_file_rename_impl(const char *old_path, const char *new_path)
 #endif
 }
 
-const char *retro_vfs_file_get_path_impl(
-      libretro_vfs_implementation_file *stream)
+const char *ecr_vfs_file_get_path_impl(
+      ecr_vfs_implementation_file *stream)
 {
    if (!stream)
       return NULL;
    return stream->orig_path;
 }
 
-const uint8_t *retro_vfs_file_get_mapped_ptr_impl(
-      libretro_vfs_implementation_file *stream, int64_t *len)
+const uint8_t *ecr_vfs_file_get_mapped_ptr_impl(
+      ecr_vfs_implementation_file *stream, int64_t *len)
 {
    if (len)
       *len = 0;
@@ -1488,7 +1488,7 @@ const uint8_t *retro_vfs_file_get_mapped_ptr_impl(
     * put it there. */
    if (     stream
          && stream->mapped
-         && (stream->hints & RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS))
+         && (stream->hints & ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS))
    {
       if (len)
          *len = (int64_t)stream->mapsize;
@@ -1560,25 +1560,25 @@ static int vfs_stat_win32_wide(const char *path,
 #endif
 #endif
 
-int retro_vfs_stat_64_impl(const char *path, int64_t *size)
+int ecr_vfs_stat_64_impl(const char *path, int64_t *size)
 {
-   int ret                   = RETRO_VFS_STAT_IS_VALID;
+   int ret                   = ECR_VFS_STAT_IS_VALID;
 
    if (!path || !*path)
       return 0;
 
 #ifdef HAVE_SMBCLIENT
    if (path_is_smb(path))
-      return retro_vfs_stat_smb(path, size);
+      return ecr_vfs_stat_smb(path, size);
 #endif
 
 #if defined(ANDROID) && defined(HAVE_SAF)
    if (path_is_saf(path))
    {
-      struct libretro_vfs_implementation_saf_path_split_result saf_split_result;
-      if (!retro_vfs_path_split_saf(&saf_split_result, path))
+      struct ecr_vfs_implementation_saf_path_split_result saf_split_result;
+      if (!ecr_vfs_path_split_saf(&saf_split_result, path))
          return 0;
-      ret = retro_vfs_stat_saf(saf_split_result.tree, saf_split_result.path, size);
+      ret = ecr_vfs_stat_saf(saf_split_result.tree, saf_split_result.path, size);
       free(saf_split_result.path);
       free(saf_split_result.tree);
       return ret;
@@ -1603,7 +1603,7 @@ int retro_vfs_stat_64_impl(const char *path, int64_t *size)
          *size                  = (int64_t)stat_buf.st_size;
 
       if (FIO_S_ISDIR(stat_buf.st_mode))
-         ret              |= RETRO_VFS_STAT_IS_DIRECTORY;
+         ret              |= ECR_VFS_STAT_IS_DIRECTORY;
 #elif defined(__PSL1GHT__) || defined(__PS3__)
       /* Lowlevel Lv2 */
       sysFSStat stat_buf;
@@ -1615,7 +1615,7 @@ int retro_vfs_stat_64_impl(const char *path, int64_t *size)
          *size = (int64_t)stat_buf.st_size;
 
       if ((stat_buf.st_mode & S_IFMT) == S_IFDIR)
-         ret  |= RETRO_VFS_STAT_IS_DIRECTORY;
+         ret  |= ECR_VFS_STAT_IS_DIRECTORY;
 #elif defined(_WIN32)
       /* Windows
        * Older MSVC _stat may fail on directory paths 
@@ -1663,7 +1663,7 @@ int retro_vfs_stat_64_impl(const char *path, int64_t *size)
          *size = (int64_t)stat_buf.st_size;
 
       if (file_info & FILE_ATTRIBUTE_DIRECTORY)
-         ret  |= RETRO_VFS_STAT_IS_DIRECTORY;
+         ret  |= ECR_VFS_STAT_IS_DIRECTORY;
 #elif defined(GEKKO)
       /* On GEKKO platforms, paths cannot have
        * trailing slashes - we must therefore
@@ -1683,9 +1683,9 @@ int retro_vfs_stat_64_impl(const char *path, int64_t *size)
          *size = (int64_t)stat_buf.st_size;
 
       if (S_ISDIR(stat_buf.st_mode))
-         ret |= RETRO_VFS_STAT_IS_DIRECTORY;
+         ret |= ECR_VFS_STAT_IS_DIRECTORY;
       if (S_ISCHR(stat_buf.st_mode))
-         ret |= RETRO_VFS_STAT_IS_CHARACTER_SPECIAL;
+         ret |= ECR_VFS_STAT_IS_CHARACTER_SPECIAL;
 #else
       /* Every other platform */
 /* _LARGEFILE64_SOURCE is a request for the LFS64 API, not evidence
@@ -1709,18 +1709,18 @@ int retro_vfs_stat_64_impl(const char *path, int64_t *size)
          *size = (int64_t)stat_buf.st_size;
 
       if (S_ISDIR(stat_buf.st_mode))
-         ret |= RETRO_VFS_STAT_IS_DIRECTORY;
+         ret |= ECR_VFS_STAT_IS_DIRECTORY;
       if (S_ISCHR(stat_buf.st_mode))
-         ret |= RETRO_VFS_STAT_IS_CHARACTER_SPECIAL;
+         ret |= ECR_VFS_STAT_IS_CHARACTER_SPECIAL;
 #endif
    }
    return ret;
 }
 
-int retro_vfs_stat_impl(const char *path, int32_t *size)
+int ecr_vfs_stat_impl(const char *path, int32_t *size)
 {
    int64_t size64 = 0;
-   int ret = retro_vfs_stat_64_impl(path, size ? &size64 : NULL);
+   int ret = ecr_vfs_stat_64_impl(path, size ? &size64 : NULL);
 
    /* If a file is larger than 2 GiB, size64 holds the correct value
     * but a naked (int32_t) cast would truncate -- worse, on files in
@@ -1728,7 +1728,7 @@ int retro_vfs_stat_impl(const char *path, int32_t *size)
     * negative size that they may interpret as an error.  Saturate to
     * INT_MAX so a caller using the legacy API gets a clamped-large
     * value rather than a corrupted one, and migrate to
-    * retro_vfs_stat_64_impl for files that need the real size.
+    * ecr_vfs_stat_64_impl for files that need the real size.
     * INT_MAX is used instead of INT32_MAX for C89 / VC6 portability
     * (stdint.h's INT32_MAX is a C99 addition; INT_MAX is C89).  int
     * is 32-bit on all MSVC targets including VC6, so INT_MAX ==
@@ -1747,16 +1747,16 @@ int retro_vfs_stat_impl(const char *path, int32_t *size)
 #define path_mkdir_err(ret) ((ret) < 0 && errno == EEXIST)
 #endif
 
-int retro_vfs_mkdir_impl(const char *dir)
+int ecr_vfs_mkdir_impl(const char *dir)
 {
 #if defined(ANDROID) && defined(HAVE_SAF)
    if (path_is_saf(dir))
    {
       int ret;
-      struct libretro_vfs_implementation_saf_path_split_result saf_split_result;
-      if (!retro_vfs_path_split_saf(&saf_split_result, dir))
+      struct ecr_vfs_implementation_saf_path_split_result saf_split_result;
+      if (!ecr_vfs_path_split_saf(&saf_split_result, dir))
          return -1;
-      ret = retro_vfs_mkdir_saf(saf_split_result.tree, saf_split_result.path);
+      ret = ecr_vfs_mkdir_saf(saf_split_result.tree, saf_split_result.path);
       free(saf_split_result.path);
       free(saf_split_result.tree);
       return ret;
@@ -1847,16 +1847,16 @@ int retro_vfs_mkdir_impl(const char *dir)
 #endif
 
 #ifdef VFS_FRONTEND
-struct retro_vfs_dir_handle
+struct ecr_vfs_dir_handle
 #else
-struct libretro_vfs_implementation_dir
+struct ecr_vfs_implementation_dir
 #endif
 {
    char* orig_path;
 #if defined(_WIN32)
 #if defined(LEGACY_WIN32_RUNTIME)
    /* Unlike every other site, the difference here is a type, not a
-    * call: the handle carries the find-data across retro_readdir()
+    * call: the handle carries the find-data across ecr_readdir()
     * calls.  A union costs the larger of the two (the W form, by the
     * width of cFileName) and lets both live in one handle. */
    union
@@ -1885,7 +1885,7 @@ struct libretro_vfs_implementation_dir
    const struct dirent *entry;
 #endif
 #if defined(ANDROID) && defined(HAVE_SAF)
-   libretro_vfs_implementation_saf_dir *saf_directory;
+   ecr_vfs_implementation_saf_dir *saf_directory;
 #endif
 #ifdef HAVE_SMBCLIENT
    smb_dir_handle* smb_handle;
@@ -1894,7 +1894,7 @@ struct libretro_vfs_implementation_dir
 #endif
 };
 
-static bool dirent_check_err(libretro_vfs_implementation_dir *rdir)
+static bool dirent_check_err(ecr_vfs_implementation_dir *rdir)
 {
 #if defined(_WIN32)
    return (rdir->directory == INVALID_HANDLE_VALUE);
@@ -1907,7 +1907,7 @@ static bool dirent_check_err(libretro_vfs_implementation_dir *rdir)
 #endif
 }
 
-libretro_vfs_implementation_dir *retro_vfs_opendir_impl(
+ecr_vfs_implementation_dir *ecr_vfs_opendir_impl(
       const char *name, bool include_hidden)
 {
 #if defined(_WIN32)
@@ -1920,14 +1920,14 @@ libretro_vfs_implementation_dir *retro_vfs_opendir_impl(
    wchar_t *path_wide = NULL;
 #endif
 #endif
-   libretro_vfs_implementation_dir *rdir;
+   ecr_vfs_implementation_dir *rdir;
 
    /* Reject NULL or empty string paths*/
    if (!name || (*name == 0))
       return NULL;
 
-   /*Allocate RDIR struct. Tidied later with retro_closedir*/
-   if (!(rdir = (libretro_vfs_implementation_dir*)
+   /*Allocate RDIR struct. Tidied later with ecr_closedir*/
+   if (!(rdir = (ecr_vfs_implementation_dir*)
             calloc(1, sizeof(*rdir))))
       return NULL;
 
@@ -1941,7 +1941,7 @@ libretro_vfs_implementation_dir *retro_vfs_opendir_impl(
 #ifdef HAVE_SMBCLIENT
    if (path_is_smb(name))
    {
-      smb_dir_handle *dh = retro_vfs_opendir_smb(name, include_hidden);
+      smb_dir_handle *dh = ecr_vfs_opendir_smb(name, include_hidden);
       if (!dh || !dh->dir)
       {
          free(rdir->orig_path);
@@ -1960,14 +1960,14 @@ libretro_vfs_implementation_dir *retro_vfs_opendir_impl(
 
    if (path_is_saf(name))
    {
-      struct libretro_vfs_implementation_saf_path_split_result saf_split_result;
-      if (!retro_vfs_path_split_saf(&saf_split_result, name))
+      struct ecr_vfs_implementation_saf_path_split_result saf_split_result;
+      if (!ecr_vfs_path_split_saf(&saf_split_result, name))
       {
          free(rdir->orig_path);
          free(rdir);
          return NULL;
       }
-      rdir->saf_directory = retro_vfs_opendir_saf(saf_split_result.tree, saf_split_result.path, include_hidden);
+      rdir->saf_directory = ecr_vfs_opendir_saf(saf_split_result.tree, saf_split_result.path, include_hidden);
       free(saf_split_result.path);
       free(saf_split_result.tree);
       if (rdir->saf_directory == NULL)
@@ -2058,20 +2058,20 @@ libretro_vfs_implementation_dir *retro_vfs_opendir_impl(
    if (rdir->directory && !dirent_check_err(rdir))
       return rdir;
 
-   retro_vfs_closedir_impl(rdir);
+   ecr_vfs_closedir_impl(rdir);
    return NULL;
 }
 
-bool retro_vfs_readdir_impl(libretro_vfs_implementation_dir *rdir)
+bool ecr_vfs_readdir_impl(ecr_vfs_implementation_dir *rdir)
 {
 #ifdef HAVE_SMBCLIENT
    if (rdir->smb_handle && rdir->smb_handle->dir)
    {
-      struct smbc_dirent *de = retro_vfs_readdir_smb(rdir->smb_handle);
+      struct smbc_dirent *de = ecr_vfs_readdir_smb(rdir->smb_handle);
       if (!de)
          return false;
       strlcpy(rdir->smb_path, de->name, sizeof(rdir->smb_path));
-      rdir->smb_is_dir = (de->type == RETRO_SMB_DIRENT_DIR);
+      rdir->smb_is_dir = (de->type == ECR_SMB_DIRENT_DIR);
       return true;
    }
    /* If we opened an SMB path but failed, do not fall through to native readdir */
@@ -2080,7 +2080,7 @@ bool retro_vfs_readdir_impl(libretro_vfs_implementation_dir *rdir)
 #endif
 #if defined(ANDROID) && defined(HAVE_SAF)
    if (rdir->saf_directory != NULL)
-      return retro_vfs_readdir_saf(rdir->saf_directory);
+      return ecr_vfs_readdir_saf(rdir->saf_directory);
 #endif
 
 #if defined(_WIN32)
@@ -2116,7 +2116,7 @@ bool retro_vfs_readdir_impl(libretro_vfs_implementation_dir *rdir)
  * encodings/, so ask it there rather than restate it here; on targets
  * where the answer is "none" this allocates nothing. */
 static const char *vfs_win32_name_local(
-      libretro_vfs_implementation_dir *rdir, const char *src)
+      ecr_vfs_implementation_dir *rdir, const char *src)
 {
    if (!local_to_utf8_string(src, rdir->name_utf8, sizeof(rdir->name_utf8)))
       return NULL;
@@ -2131,7 +2131,7 @@ static const char *vfs_win32_name_local(
  * the per-entry allocation - utf16_to_utf8_string_alloc() and
  * utf16_to_char_string() both malloc internally. */
 static const char *vfs_win32_name_utf16(
-      libretro_vfs_implementation_dir *rdir, const wchar_t *src)
+      ecr_vfs_implementation_dir *rdir, const wchar_t *src)
 {
    char *name;
    size_t out_len = 0;
@@ -2161,7 +2161,7 @@ static const char *vfs_win32_name_utf16(
 #endif
 #endif
 
-const char *retro_vfs_dirent_get_name_impl(libretro_vfs_implementation_dir *rdir)
+const char *ecr_vfs_dirent_get_name_impl(ecr_vfs_implementation_dir *rdir)
 {
 #ifdef HAVE_SMBCLIENT
    if (rdir->smb_handle && rdir->smb_handle->dir)
@@ -2169,7 +2169,7 @@ const char *retro_vfs_dirent_get_name_impl(libretro_vfs_implementation_dir *rdir
 #endif
 #if defined(ANDROID) && defined(HAVE_SAF)
    if (rdir->saf_directory != NULL)
-      return retro_vfs_dirent_get_name_saf(rdir->saf_directory);
+      return ecr_vfs_dirent_get_name_saf(rdir->saf_directory);
    else
 #endif
    {
@@ -2194,28 +2194,28 @@ const char *retro_vfs_dirent_get_name_impl(libretro_vfs_implementation_dir *rdir
 }
 
 #if !defined(_WIN32) && !defined(VITA) && !defined(__PSL1GHT__) && !defined(__PS3__)
-/* Split out of retro_vfs_dirent_is_dir_impl() so that the d_type test
+/* Split out of ecr_vfs_dirent_is_dir_impl() so that the d_type test
  * there does not have to carry this scratch buffer. Filesystems that
  * populate d_type - ext4, APFS, NTFS - answer from the dirent alone and
  * never reach this, but the array and the struct stat were declared in
  * the same scope as the test, so every entry paid a 2224-byte frame
  * plus, under -fstack-protector-strong, a canary written and re-read at
  * offset 2200 of a frame the fast path otherwise never touches. */
-static VFS_NOINLINE bool retro_vfs_dirent_is_dir_stat(
-      libretro_vfs_implementation_dir *rdir)
+static VFS_NOINLINE bool ecr_vfs_dirent_is_dir_stat(
+      ecr_vfs_implementation_dir *rdir)
 {
    struct stat buf;
    char path[PATH_MAX_LENGTH];
 
    fill_pathname_join_special(path, rdir->orig_path,
-         retro_vfs_dirent_get_name_impl(rdir), sizeof(path));
+         ecr_vfs_dirent_get_name_impl(rdir), sizeof(path));
    if (stat(path, &buf) < 0)
       return false;
    return S_ISDIR(buf.st_mode);
 }
 #endif
 
-bool retro_vfs_dirent_is_dir_impl(libretro_vfs_implementation_dir *rdir)
+bool ecr_vfs_dirent_is_dir_impl(ecr_vfs_implementation_dir *rdir)
 {
 #ifdef HAVE_SMBCLIENT
    if (rdir->smb_handle && rdir->smb_handle->dir)
@@ -2223,7 +2223,7 @@ bool retro_vfs_dirent_is_dir_impl(libretro_vfs_implementation_dir *rdir)
 #endif
 #if defined(ANDROID) && defined(HAVE_SAF)
    if (rdir->saf_directory != NULL)
-      return retro_vfs_dirent_is_dir_saf(rdir->saf_directory);
+      return ecr_vfs_dirent_is_dir_saf(rdir->saf_directory);
    else
 #endif
    {
@@ -2246,12 +2246,12 @@ bool retro_vfs_dirent_is_dir_impl(libretro_vfs_implementation_dir *rdir)
          return false;
 #endif
       /* dirent struct doesn't have d_type, do it the slow way ... */
-      return retro_vfs_dirent_is_dir_stat(rdir);
+      return ecr_vfs_dirent_is_dir_stat(rdir);
 #endif
    }
 }
 
-int retro_vfs_closedir_impl(libretro_vfs_implementation_dir *rdir)
+int ecr_vfs_closedir_impl(ecr_vfs_implementation_dir *rdir)
 {
    int ret = 0;
 
@@ -2261,14 +2261,14 @@ int retro_vfs_closedir_impl(libretro_vfs_implementation_dir *rdir)
 #ifdef HAVE_SMBCLIENT
    if (rdir->smb_handle && rdir->smb_handle->dir)
    {
-      retro_vfs_closedir_smb(rdir->smb_handle);
+      ecr_vfs_closedir_smb(rdir->smb_handle);
       rdir->smb_handle = NULL;
    }
 #endif
 
 #if defined(ANDROID) && defined(HAVE_SAF)
    if (rdir->saf_directory != NULL)
-      ret = retro_vfs_closedir_saf(rdir->saf_directory);
+      ret = ecr_vfs_closedir_saf(rdir->saf_directory);
    else
 #endif
    {

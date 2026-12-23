@@ -54,8 +54,8 @@ struct State {
     bool active = false;
     bool context_reset_pending = false;
 
-    retro_hw_render_callback* callback = nullptr;
-    const retro_hw_render_context_negotiation_interface_vulkan* negotiation = nullptr;
+    ecr_hw_render_callback* callback = nullptr;
+    const ecr_hw_render_context_negotiation_interface_vulkan* negotiation = nullptr;
 
     VkInstance instance = VK_NULL_HANDLE;
     VkSurfaceKHR surface = VK_NULL_HANDLE;
@@ -129,8 +129,8 @@ struct State {
     PFN_vkAcquireNextImageKHR pfn_acquire = nullptr;
     PFN_vkQueuePresentKHR pfn_queue_present = nullptr;
 
-    retro_hw_render_interface_vulkan interface = {};
-    retro_vulkan_image frame_image = {};
+    ecr_hw_render_interface_vulkan interface = {};
+    ecr_vulkan_image frame_image = {};
     bool has_frame_image = false;
     bool has_display_texture = false;  // the image is what the core displays, and not a frame made from it
     emucorer_display_texture display_texture = {};
@@ -164,7 +164,7 @@ void ResetState() {
 // once per session, so losing it makes every later device creation (surface
 // recreation, Vulkan retry) fail for the rest of the session.
 void ResetRenderingState() {
-    const retro_hw_render_context_negotiation_interface_vulkan* negotiation = g_vk.negotiation;
+    const ecr_hw_render_context_negotiation_interface_vulkan* negotiation = g_vk.negotiation;
     ResetState();
     g_vk.negotiation = negotiation;
 }
@@ -230,7 +230,7 @@ bool EnsureInstance() {
     app_info.engineVersion = VK_MAKE_VERSION(1, 0, 0);
     app_info.apiVersion = VK_API_VERSION_1_0;
 
-    const retro_hw_render_context_negotiation_interface_vulkan* negotiation = g_vk.negotiation;
+    const ecr_hw_render_context_negotiation_interface_vulkan* negotiation = g_vk.negotiation;
     if (negotiation != nullptr && negotiation->get_application_info != nullptr) {
         const VkApplicationInfo* requested = negotiation->get_application_info();
         if (requested != nullptr) app_info = *requested;
@@ -356,7 +356,7 @@ bool CreateDevice() {
         return false;
     }
 
-    retro_vulkan_context context{};
+    ecr_vulkan_context context{};
     const char* required_extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     const bool created =
         g_vk.negotiation->create_device(&context, g_vk.instance, g_vk.physical_device, g_vk.surface,
@@ -1127,7 +1127,7 @@ PresentRect FitDisplayRect(const VkExtent2D& extent, double display_aspect, bool
     return rect;
 }
 
-void SetImage(void*, const retro_vulkan_image* image, uint32_t num_semaphores, const VkSemaphore* semaphores,
+void SetImage(void*, const ecr_vulkan_image* image, uint32_t num_semaphores, const VkSemaphore* semaphores,
               uint32_t src_queue_family) {
     (void)num_semaphores;
     (void)semaphores;
@@ -1168,8 +1168,8 @@ void UnlockQueue(void*) {
 void SetSignalSemaphore(void*, VkSemaphore) {}
 
 void FillInterface() {
-    g_vk.interface.interface_type = RETRO_HW_RENDER_INTERFACE_VULKAN;
-    g_vk.interface.interface_version = RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION;
+    g_vk.interface.interface_type = ECR_HW_RENDER_INTERFACE_VULKAN;
+    g_vk.interface.interface_version = ECR_HW_RENDER_INTERFACE_VULKAN_VERSION;
     g_vk.interface.handle = &g_vk;
     g_vk.interface.instance = g_vk.instance;
     g_vk.interface.gpu = g_vk.physical_device;
@@ -1626,7 +1626,7 @@ bool Prepare(ANativeWindow* window, uint32_t window_generation) {
     return true;
 }
 
-bool AcceptHardwareRender(retro_hw_render_callback* callback) {
+bool AcceptHardwareRender(ecr_hw_render_callback* callback) {
     if (callback == nullptr) return false;
     g_vk.requested = true;
     g_vk.callback = callback;
@@ -1636,19 +1636,19 @@ bool AcceptHardwareRender(retro_hw_render_callback* callback) {
     return true;
 }
 
-bool AcceptNegotiationInterface(const retro_hw_render_context_negotiation_interface* negotiation) {
+bool AcceptNegotiationInterface(const ecr_hw_render_context_negotiation_interface* negotiation) {
     if (negotiation == nullptr ||
-        negotiation->interface_type != RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN) {
+        negotiation->interface_type != ECR_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN) {
         return false;
     }
-    g_vk.negotiation = reinterpret_cast<const retro_hw_render_context_negotiation_interface_vulkan*>(negotiation);
+    g_vk.negotiation = reinterpret_cast<const ecr_hw_render_context_negotiation_interface_vulkan*>(negotiation);
     return true;
 }
 
-bool FillHardwareRenderInterface(retro_hw_render_interface** out_interface) {
+bool FillHardwareRenderInterface(ecr_hw_render_interface** out_interface) {
     if (out_interface == nullptr || !g_vk.requested || g_vk.device == VK_NULL_HANDLE) return false;
     FillInterface();
-    *out_interface = reinterpret_cast<retro_hw_render_interface*>(&g_vk.interface);
+    *out_interface = reinterpret_cast<ecr_hw_render_interface*>(&g_vk.interface);
     return true;
 }
 

@@ -20,8 +20,8 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef __LIBRETRO_SDK_COMPAT_STRL_H
-#define __LIBRETRO_SDK_COMPAT_STRL_H
+#ifndef __ECR_SDK_COMPAT_STRL_H
+#define __ECR_SDK_COMPAT_STRL_H
 
 /**
  * @file strl.h
@@ -39,9 +39,9 @@
 #include "../../../config.h"
 #endif
 
-#include <retro_common_api.h>
+#include <ecr_common_api.h>
 
-RETRO_BEGIN_DECLS
+ECR_BEGIN_DECLS
 
 #if defined(__MACH__) && defined(__APPLE__)
 #ifndef HAVE_STRL
@@ -52,9 +52,9 @@ RETRO_BEGIN_DECLS
 #ifndef HAVE_STRL
 /* Avoid possible naming collisions during link since
  * we prefer to use the actual name. */
-#define strlcpy(dst, src, size) strlcpy_retro__(dst, src, size)
+#define strlcpy(dst, src, size) strlcpy_ecr__(dst, src, size)
 
-#define strlcat(dst, src, size) strlcat_retro__(dst, src, size)
+#define strlcat(dst, src, size) strlcat_ecr__(dst, src, size)
 
 /**
  * @brief Portable implementation of \c strlcpy(3).
@@ -81,6 +81,6 @@ size_t strlcat(char *s, const char *source, size_t len);
  */
 char *strldup(const char *s, size_t n);
 
-RETRO_END_DECLS
+ECR_END_DECLS
 
 #endif

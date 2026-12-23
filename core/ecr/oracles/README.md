@@ -1,6 +1,6 @@
 # EmuCoreR ECR CPU, GPU, PGXP Oracles & Headless Performance Suite
 
-Standalone native ARM64 accuracy oracles and performance benchmarks for verifying **ECR (`libecr`)** correctness and speed across real Android hardware. All binaries dynamically load `libecr_android.so` via `libecr` / `libretro` and execute directly on `arm64-v8a` devices over ADB.
+Standalone native ARM64 accuracy oracles and performance benchmarks for verifying **ECR (`libecr`)** correctness and speed across real Android hardware. All binaries dynamically load `libecr_android.so` via `libecr` / `ECR` and execute directly on `arm64-v8a` devices over ADB.
 
 ## CPU Oracle (`cpu_oracle.cpp`)
 

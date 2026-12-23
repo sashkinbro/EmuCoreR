@@ -108,7 +108,7 @@ class RemoteContentCatalogRepository(context: Context) {
                 candidate.startsWith("patch=", ignoreCase = true) ||
                     candidate.startsWith("dpatch=", ignoreCase = true) ||
                     RAW_CHEAT_CODE_REGEX.matchEntire(candidate) != null ||
-                    LIBRETRO_CHEAT_CODE_REGEX.containsMatchIn(candidate)
+                    CHT_CODE_REGEX.containsMatchIn(candidate)
             }
         ) { "Downloaded file does not contain supported cheat codes" }
         return text
@@ -324,7 +324,7 @@ class RemoteContentCatalogRepository(context: Context) {
         val lastNetworkFetchAt = ConcurrentHashMap<String, Long>()
 
         val RAW_CHEAT_CODE_REGEX = Regex("[0-9A-Fa-f]{8}[\\s:+-]+[0-9A-Fa-f]{1,8}")
-        val LIBRETRO_CHEAT_CODE_REGEX = Regex("^cheat\\d+_code\\s*=", RegexOption.IGNORE_CASE)
+        val CHT_CODE_REGEX = Regex("^cheat\\d+_code\\s*=", RegexOption.IGNORE_CASE)
     }
 }
 

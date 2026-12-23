@@ -20,16 +20,16 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef __LIBRETRO_SDK_FORMAT_DATA_TRANSFER_H__
-#define __LIBRETRO_SDK_FORMAT_DATA_TRANSFER_H__
+#ifndef __ECR_SDK_FORMAT_DATA_TRANSFER_H__
+#define __ECR_SDK_FORMAT_DATA_TRANSFER_H__
 
 #include <stddef.h>
 #include <stdint.h>
 #include <boolean.h>
 
-#include <retro_common_api.h>
+#include <ecr_common_api.h>
 
-RETRO_BEGIN_DECLS
+ECR_BEGIN_DECLS
 
 /* Strict decommit: release pages unreadable, so touching a released
  * byte faults instead of quietly reading zeros.  The switch was
@@ -338,6 +338,6 @@ void data_transfer_free(data_transfer_t *dt);
  * flushed pool simply refills. */
 void data_transfer_pool_flush(void);
 
-RETRO_END_DECLS
+ECR_END_DECLS
 
 #endif

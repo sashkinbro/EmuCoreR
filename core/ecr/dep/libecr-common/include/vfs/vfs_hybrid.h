@@ -13,19 +13,19 @@
  * URI-shaped paths or, on sandboxed platforms, after a local
  * failure. Installed only when the frontend provides a VFS at all.
  *
- * Adoption is one call at retro_set_environment:
+ * Adoption is one call at ecr_set_environment:
  *     vfs_hybrid_init(environ_cb, log_cb);
  */
-#ifndef __LIBRETRO_SDK_VFS_HYBRID_H
-#define __LIBRETRO_SDK_VFS_HYBRID_H
+#ifndef __ECR_SDK_VFS_HYBRID_H
+#define __ECR_SDK_VFS_HYBRID_H
 
-#include <libretro.h>
-#include <retro_common_api.h>
+#include <ecr_api.h>
+#include <ecr_common_api.h>
 
-RETRO_BEGIN_DECLS
+ECR_BEGIN_DECLS
 
-void vfs_hybrid_init(retro_environment_t env_cb, retro_log_printf_t log);
+void vfs_hybrid_init(ecr_environment_t env_cb, ecr_log_printf_t log);
 
-RETRO_END_DECLS
+ECR_END_DECLS
 
 #endif

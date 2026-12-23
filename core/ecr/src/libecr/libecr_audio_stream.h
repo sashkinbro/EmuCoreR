@@ -2,10 +2,10 @@
 #include "common/util/fifo_queue.h"
 #include "core/types.h"
 
-// 16-bit signed audio for the libretro core.
+// 16-bit signed audio for the ECR core.
 //
-// Threading: the libretro core is single-threaded by design - the SPU
-// runs on the same thread as retro_run() driven by TimingEvents that
+// Threading: the ECR core is single-threaded by design - the SPU
+// runs on the same thread as ecr_run() driven by TimingEvents that
 // eventually calls UploadToFrontend() at end-of-frame. No
 // synchronisation primitive is needed around the FIFO. The previously
 // present mutex was always uncontended and only added per-write
@@ -13,15 +13,15 @@
 //
 // Inheritance: this class used to derive from a generic AudioStream
 // base. There has only ever been one runtime audio stream in the
-// libretro core - this one - and the second subclass (NullAudioStream)
+// ECR core - this one - and the second subclass (NullAudioStream)
 // was only used to discard audio during internal-runahead replay. The
 // "discard" behaviour is folded in here behind SetSilentMode() instead,
 // dropping the vtable dispatch from FramesAvailable / EndWrite hot
 // paths.
 //
-// Configuration: the libretro frontend does its own resampling, the
+// Configuration: the ECR frontend does its own resampling, the
 // PSX is structurally 44.1 kHz stereo, and the FIFO drain is paced by
-// retro_run() rather than by buffer fill, so the historical Reconfigure
+// ecr_run() rather than by buffer fill, so the historical Reconfigure
 // (input rate / output rate / channels / buffer size) signature carried
 // no information the core would ever vary. The constants below are
 // therefore baked in at compile time.
@@ -31,7 +31,7 @@ public:
   using SampleType = int16_t;
 
   // PSX audio is 44.1 kHz stereo. These values are referenced by the
-  // libretro retro_get_system_av_info path and by the FIFO sizing
+  // ecr_get_system_av_info path and by the FIFO sizing
   // below; they are not configurable.
   static constexpr uint32_t SAMPLE_RATE = 44100;
   static constexpr uint32_t CHANNELS = 2;
@@ -66,7 +66,7 @@ public:
 
   // Switch the FIFO into a "drop everything" mode used by the internal
   // runahead replay path: the SPU keeps producing samples for state
-  // correctness, but nothing reaches the libretro frontend and the
+  // correctness, but nothing reaches the ECR frontend and the
   // FIFO is drained inside EndWrite so backpressure does not build up
   // across the runahead window.
   void SetSilentMode(bool silent) { m_silent_mode = silent; }

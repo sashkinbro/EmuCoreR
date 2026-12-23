@@ -4,15 +4,15 @@
 // EmuCoreR libecr frontend for the ECR PlayStation 1 core (derived from SwanStation).
 //
 // The core is linked directly (libecr_android.so) and driven
-// through the libretro API. This file owns:
+// through its C interface (ecr_api.h). This file owns:
 //   * environment negotiation (options, directories, logging, AV info),
 //   * software framebuffer presentation into an ANativeWindow,
-//   * PCM capture from retro_audio_sample_batch, see audio_output.h,
-//   * controller state forwarding into retro_input_state,
-//   * save-state (retro_serialize) file IO.
+//   * PCM capture from ecr_audio_sample_batch, see audio_output.h,
+//   * controller state forwarding into ecr_input_state,
+//   * save-state (ecr_serialize) file IO.
 //
 // Hardware renderers (OpenGL ES / Vulkan) are negotiated through
-// RETRO_ENVIRONMENT_SET_HW_RENDER. When the frontend cannot provide a context
+// ECR_ENVIRONMENT_SET_HW_RENDER. When the frontend cannot provide a context
 // the core transparently falls back to its software renderer.
 
 #include <jni.h>
@@ -43,7 +43,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#include "libretro.h"
+#include "ecr_api.h"
 #include "android_adpf.h"
 #include "audio_output.h"
 #include "shader_chain.h"
@@ -82,9 +82,9 @@ constexpr const char* kBiosNtscU = "ecr_BIOS_PathNTSCU";
 constexpr const char* kBiosPal = "ecr_BIOS_PathPAL";
 }  // namespace option_key
 
-// The core only recognizes the DualShock subclass of RETRO_DEVICE_ANALOG; the
-// bare RETRO_DEVICE_ANALOG value is unknown to it and disconnects the port.
-#define RETRO_DEVICE_PS_DUALSHOCK RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 0)
+// The core only recognizes the DualShock subclass of ECR_DEVICE_ANALOG; the
+// bare ECR_DEVICE_ANALOG value is unknown to it and disconnects the port.
+#define ECR_DEVICE_PS_DUALSHOCK ECR_DEVICE_SUBCLASS(ECR_DEVICE_ANALOG, 0)
 
 // GTK/desktop style renderer integer used by the Kotlin layer.
 namespace core_renderer {
@@ -172,12 +172,12 @@ size_t SerializedStatePayloadSize(const uint8_t* data, size_t size) {
 }
 
 // ---------------------------------------------------------------------------
-// Frontend state. The libretro core is a process singleton, so this state is
+// Frontend state. The ECR core is a process singleton, so this state is
 // global and only accessed from the emulation thread plus short JNI calls.
 // ---------------------------------------------------------------------------
 struct FrontendState {
     std::mutex mutex;
-    // Serialises retro_init/retro_deinit/retro_load_game. Never taken by the
+    // Serialises ecr_init/ecr_deinit/ecr_load_game. Never taken by the
     // environment callback, so core-initiated environment queries cannot
     // deadlock against a caller that owns [mutex].
     std::mutex core_mutex;
@@ -227,7 +227,7 @@ struct FrontendState {
     std::atomic<bool> av_info_refresh_pending{true};
 
     // Software frame format requested through SET_PIXEL_FORMAT.
-    int pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
+    int pixel_format = ECR_PIXEL_FORMAT_0RGB1555;
 
     // Frontend frame skip: 0 = present every rendered frame.
     std::atomic<int> frame_skip{0};
@@ -265,7 +265,7 @@ ANativeWindow* AcquireWindow() {
     return g_frontend.window;
 }
 
-// The libretro VFS is exposed only to sessions that mount an archive disc.
+// The ECR VFS is exposed only to sessions that mount an archive disc.
 // Returning it for every session would route the core's regular file access
 // (BIOS, ISO, memory cards) through the archive layer as well, which is a code
 // path that did not exist before archive support and is only needed for games
@@ -281,7 +281,7 @@ struct GlRenderState {
     EGLConfig config = nullptr;
     EGLContext context = EGL_NO_CONTEXT;
     EGLSurface surface = EGL_NO_SURFACE;
-    retro_hw_render_callback* callback = nullptr;
+    ecr_hw_render_callback* callback = nullptr;
     bool pending = false;
     bool ready = false;
     bool failed = false;
@@ -759,8 +759,8 @@ void PresentHardwareFrameEffect(int effect, int win_width, int win_height, const
 }
 
 bool CreatePresentFramebuffer() {
-    retro_system_av_info info{};
-    retro_get_system_av_info(&info);
+    ecr_system_av_info info{};
+    ecr_get_system_av_info(&info);
     GLsizei width = static_cast<GLsizei>(info.geometry.max_width > 0 ? info.geometry.max_width : 1024);
     GLsizei height = static_cast<GLsizei>(info.geometry.max_height > 0 ? info.geometry.max_height : 512);
 
@@ -1090,18 +1090,18 @@ void DestroyHardwareRendererContext() {
 // ---------------------------------------------------------------------------
 // Logging bridge.
 // ---------------------------------------------------------------------------
-void RetroLogCallback(enum retro_log_level level, const char* fmt, ...) {
+void EcrLogCallback(enum ecr_log_level level, const char* fmt, ...) {
 #ifdef NDEBUG
-    if (level < RETRO_LOG_WARN) return;
+    if (level < ECR_LOG_WARN) return;
 #endif
     va_list args;
     va_start(args, fmt);
     int priority = ANDROID_LOG_DEBUG;
     switch (level) {
-        case RETRO_LOG_DEBUG: priority = ANDROID_LOG_DEBUG; break;
-        case RETRO_LOG_INFO: priority = ANDROID_LOG_INFO; break;
-        case RETRO_LOG_WARN: priority = ANDROID_LOG_WARN; break;
-        case RETRO_LOG_ERROR: priority = ANDROID_LOG_ERROR; break;
+        case ECR_LOG_DEBUG: priority = ANDROID_LOG_DEBUG; break;
+        case ECR_LOG_INFO: priority = ANDROID_LOG_INFO; break;
+        case ECR_LOG_WARN: priority = ANDROID_LOG_WARN; break;
+        case ECR_LOG_ERROR: priority = ANDROID_LOG_ERROR; break;
         default: priority = ANDROID_LOG_DEBUG; break;
     }
     __android_log_vprint(priority, LOG_TAG "-Core", fmt, args);
@@ -1122,10 +1122,10 @@ void ResizePresentFramebufferIfCurrent() {
 }
 
 bool HandleHardwareRender(void* data) {
-    auto* cb = static_cast<retro_hw_render_callback*>(data);
+    auto* cb = static_cast<ecr_hw_render_callback*>(data);
     if (cb == nullptr) return false;
 
-    if (cb->context_type == RETRO_HW_CONTEXT_VULKAN) {
+    if (cb->context_type == ECR_HW_CONTEXT_VULKAN) {
         if (!vulkan::AcceptHardwareRender(cb)) {
             LOGI("Rejecting Vulkan hardware context (software fallback)");
             return false;
@@ -1135,8 +1135,8 @@ bool HandleHardwareRender(void* data) {
 
     // OpenGL ES is negotiated through EGL. Other context types are rejected so
     // the core keeps its software renderer.
-    if (cb->context_type != RETRO_HW_CONTEXT_OPENGLES3 &&
-        cb->context_type != RETRO_HW_CONTEXT_OPENGLES_VERSION) {
+    if (cb->context_type != ECR_HW_CONTEXT_OPENGLES3 &&
+        cb->context_type != ECR_HW_CONTEXT_OPENGLES_VERSION) {
         LOGI("Rejecting hardware context type %u (software fallback)", cb->context_type);
         return false;
     }
@@ -1151,7 +1151,7 @@ bool HandleHardwareRender(void* data) {
     cb->stencil = false;
 
     // The frame worker has not started yet at this point (SET_HW_RENDER fires
-    // inside retro_load_game), so publishing here is safe.
+    // inside ecr_load_game), so publishing here is safe.
     g_gl.callback = cb;
     g_gl.pending = true;
     g_gl.failed = false;
@@ -1170,11 +1170,11 @@ constexpr size_t kMaxMemoryCardEvents = 8;
 
 bool EnvironmentCallback(unsigned cmd, void* data) {
     switch (cmd) {
-        case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
+        case ECR_ENVIRONMENT_SET_PIXEL_FORMAT: {
             if (data == nullptr) return false;
-            const auto format = *static_cast<const enum retro_pixel_format*>(data);
-            if (format == RETRO_PIXEL_FORMAT_0RGB1555 || format == RETRO_PIXEL_FORMAT_RGB565 ||
-                format == RETRO_PIXEL_FORMAT_XRGB8888) {
+            const auto format = *static_cast<const enum ecr_pixel_format*>(data);
+            if (format == ECR_PIXEL_FORMAT_0RGB1555 || format == ECR_PIXEL_FORMAT_RGB565 ||
+                format == ECR_PIXEL_FORMAT_XRGB8888) {
                 std::lock_guard<std::mutex> lock(g_frontend.mutex);
                 g_frontend.pixel_format = static_cast<int>(format);
                 return true;
@@ -1182,8 +1182,8 @@ bool EnvironmentCallback(unsigned cmd, void* data) {
             return false;
         }
 
-        case RETRO_ENVIRONMENT_GET_VARIABLE: {
-            auto* var = static_cast<retro_variable*>(data);
+        case ECR_ENVIRONMENT_GET_VARIABLE: {
+            auto* var = static_cast<ecr_variable*>(data);
             if (var == nullptr || var->key == nullptr) return false;
             std::lock_guard<std::mutex> lock(g_frontend.mutex);
             const auto it = g_frontend.options.find(var->key);
@@ -1192,25 +1192,25 @@ bool EnvironmentCallback(unsigned cmd, void* data) {
             return true;
         }
 
-        case RETRO_ENVIRONMENT_SET_VARIABLES:
-        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS:
-        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
-        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
-        case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
-        case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
-        case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
-        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
-        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
-        case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL:
+        case ECR_ENVIRONMENT_SET_VARIABLES:
+        case ECR_ENVIRONMENT_SET_CORE_OPTIONS:
+        case ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+        case ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+        case ECR_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+        case ECR_ENVIRONMENT_SET_CONTROLLER_INFO:
+        case ECR_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+        case ECR_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
+        case ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+        case ECR_ENVIRONMENT_SET_PERFORMANCE_LEVEL:
             return true;
 
-        case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: {
+        case ECR_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: {
             if (data == nullptr) return false;
             *static_cast<unsigned*>(data) = 2;
             return true;
         }
 
-        case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: {
+        case ECR_ENVIRONMENT_GET_VARIABLE_UPDATE: {
             if (data == nullptr) return false;
             // Report "changed" exactly once after a runtime option write so the
             // core's UpdateSettings() re-reads the options, then clear it.
@@ -1248,92 +1248,92 @@ bool EnvironmentCallback(unsigned cmd, void* data) {
             return true;
         }
 
-        case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: {
+        case ECR_ENVIRONMENT_GET_SYSTEM_DIRECTORY: {
             if (data == nullptr) return false;
             std::lock_guard<std::mutex> lock(g_frontend.mutex);
             *static_cast<const char**>(data) = StringForCoreLocked(g_frontend.system_dir);
             return true;
         }
 
-        case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: {
+        case ECR_ENVIRONMENT_GET_SAVE_DIRECTORY: {
             if (data == nullptr) return false;
             std::lock_guard<std::mutex> lock(g_frontend.mutex);
             *static_cast<const char**>(data) = StringForCoreLocked(g_frontend.save_dir);
             return true;
         }
 
-        case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY: {
+        case ECR_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY: {
             if (data == nullptr) return false;
             std::lock_guard<std::mutex> lock(g_frontend.mutex);
             *static_cast<const char**>(data) = StringForCoreLocked(g_frontend.core_assets_dir);
             return true;
         }
 
-        case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: {
+        case ECR_ENVIRONMENT_GET_LOG_INTERFACE: {
             if (data == nullptr) return false;
-            static_cast<retro_log_callback*>(data)->log = RetroLogCallback;
+            static_cast<ecr_log_callback*>(data)->log = EcrLogCallback;
             return true;
         }
 
-        case RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION: {
+        case ECR_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION: {
             if (data == nullptr) return false;
             *static_cast<unsigned*>(data) = 1;
             return true;
         }
 
-        case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
+        case ECR_ENVIRONMENT_GET_INPUT_BITMASKS:
             return true;
 
-        case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: {
+        case ECR_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: {
             if (data == nullptr) return false;
             // bit0 = video, bit1 = audio.
             *static_cast<int*>(data) = 3;
             return true;
         }
 
-        case RETRO_ENVIRONMENT_SET_HW_RENDER:
+        case ECR_ENVIRONMENT_SET_HW_RENDER:
             return HandleHardwareRender(data);
 
-        case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: {
+        case ECR_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: {
             if (data == nullptr) return false;
             return vulkan::AcceptNegotiationInterface(
-                static_cast<const retro_hw_render_context_negotiation_interface*>(data));
+                static_cast<const ecr_hw_render_context_negotiation_interface*>(data));
         }
 
-        case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE: {
+        case ECR_ENVIRONMENT_GET_HW_RENDER_INTERFACE: {
             if (data == nullptr) return false;
-            return vulkan::FillHardwareRenderInterface(reinterpret_cast<retro_hw_render_interface**>(data));
+            return vulkan::FillHardwareRenderInterface(reinterpret_cast<ecr_hw_render_interface**>(data));
         }
 
-        case RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT: {
+        case ECR_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT: {
             if (data == nullptr) return false;
-            auto* negotiation = static_cast<retro_hw_render_context_negotiation_interface*>(data);
-            if (negotiation->interface_type == RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN) {
-                negotiation->interface_version = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION;
+            auto* negotiation = static_cast<ecr_hw_render_context_negotiation_interface*>(data);
+            if (negotiation->interface_type == ECR_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN) {
+                negotiation->interface_version = ECR_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION;
             } else {
                 negotiation->interface_version = 0;
             }
             return true;
         }
 
-        case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: {
+        case ECR_ENVIRONMENT_GET_PREFERRED_HW_RENDER: {
             if (data == nullptr) return false;
             int renderer;
             {
                 std::lock_guard<std::mutex> lock(g_frontend.mutex);
                 renderer = g_frontend.requested_renderer;
             }
-            *static_cast<unsigned*>(data) = renderer == core_renderer::kVulkan ? RETRO_HW_CONTEXT_VULKAN
-                                                                               : RETRO_HW_CONTEXT_OPENGLES3;
+            *static_cast<unsigned*>(data) = renderer == core_renderer::kVulkan ? ECR_HW_CONTEXT_VULKAN
+                                                                               : ECR_HW_CONTEXT_OPENGLES3;
             return true;
         }
 
-        case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE: {
+        case ECR_ENVIRONMENT_GET_RUMBLE_INTERFACE: {
             if (data == nullptr) return false;
-            auto* rumble = static_cast<retro_rumble_interface*>(data);
-            rumble->set_rumble_state = [](unsigned port, enum retro_rumble_effect effect, uint16_t strength) {
+            auto* rumble = static_cast<ecr_rumble_interface*>(data);
+            rumble->set_rumble_state = [](unsigned port, enum ecr_rumble_effect effect, uint16_t strength) {
                 if (port > 1u) return false;
-                if (effect == RETRO_RUMBLE_STRONG) {
+                if (effect == ECR_RUMBLE_STRONG) {
                     g_frontend.rumble_strong[port].store(static_cast<uint8_t>(strength >> 8));
                 } else {
                     g_frontend.rumble_weak[port].store(static_cast<uint8_t>(strength >> 8));
@@ -1343,24 +1343,24 @@ bool EnvironmentCallback(unsigned cmd, void* data) {
             return true;
         }
 
-        case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
-        case RETRO_ENVIRONMENT_SET_GEOMETRY:
+        case ECR_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+        case ECR_ENVIRONMENT_SET_GEOMETRY:
             g_frontend.av_info_refresh_pending.store(true);
             ResizePresentFramebufferIfCurrent();
             return true;
 
-        case RETRO_ENVIRONMENT_SET_MESSAGE:
-        case RETRO_ENVIRONMENT_SET_MESSAGE_EXT:
+        case ECR_ENVIRONMENT_SET_MESSAGE:
+        case ECR_ENVIRONMENT_SET_MESSAGE_EXT:
             return true;
 
-        case RETRO_ENVIRONMENT_GET_VFS_INTERFACE: {
+        case ECR_ENVIRONMENT_GET_VFS_INTERFACE: {
             if (!g_archive_disk_vfs) return false;
-            auto* info = static_cast<retro_vfs_interface_info*>(data);
+            auto* info = static_cast<ecr_vfs_interface_info*>(data);
             if (!info || info->required_interface_version > 3) return false;
-            info->iface = const_cast<retro_vfs_interface*>(emucorer::archive_disc::Interface());
+            info->iface = const_cast<ecr_vfs_interface*>(emucorer::archive_disc::Interface());
             return true;
         }
-        case RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION:
+        case ECR_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION:
         default:
             return false;
     }
@@ -1379,7 +1379,7 @@ int32_t WindowHeight(ANativeWindow* window) {
 
 void PresentSoftwareFrame(const void* data, unsigned width, unsigned height, size_t pitch) {
     ANativeWindow* window = nullptr;
-    int pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
+    int pixel_format = ECR_PIXEL_FORMAT_0RGB1555;
     {
         std::lock_guard<std::mutex> lock(g_frontend.mutex);
         window = g_frontend.window;
@@ -1395,7 +1395,7 @@ void PresentSoftwareFrame(const void* data, unsigned width, unsigned height, siz
     const unsigned full_height = height;
     const auto* src_bytes = static_cast<const uint8_t*>(data);
     if (crop_active) {
-        const size_t bytes_per_pixel = pixel_format == RETRO_PIXEL_FORMAT_XRGB8888 ? 4u : 2u;
+        const size_t bytes_per_pixel = pixel_format == ECR_PIXEL_FORMAT_XRGB8888 ? 4u : 2u;
         src_bytes += static_cast<size_t>(crop.top) * pitch +
                      static_cast<size_t>(crop.left) * bytes_per_pixel;
         width -= static_cast<unsigned>(crop.left + crop.right);
@@ -1427,8 +1427,8 @@ void PresentSoftwareFrame(const void* data, unsigned width, unsigned height, siz
     using emucorer::software_frame::PixelFormat;
     static emucorer::software_frame::Scaler scaler;  // only this thread presents
     scaler.Draw({src_bytes, pitch, width, height,
-                 pixel_format == RETRO_PIXEL_FORMAT_XRGB8888 ? PixelFormat::kXrgb8888
-                 : pixel_format == RETRO_PIXEL_FORMAT_RGB565 ? PixelFormat::kRgb565
+                 pixel_format == ECR_PIXEL_FORMAT_XRGB8888 ? PixelFormat::kXrgb8888
+                 : pixel_format == ECR_PIXEL_FORMAT_RGB565 ? PixelFormat::kRgb565
                                                              : PixelFormat::kXrgb1555},
                 {static_cast<uint32_t*>(buffer.bits), buffer.stride, buffer.width, buffer.height,
                  fit.x, fit.y, fit.width, fit.height},
@@ -1436,7 +1436,7 @@ void PresentSoftwareFrame(const void* data, unsigned width, unsigned height, siz
     ANativeWindow_unlockAndPost(window);
 }
 
-void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t pitch) {
+void EcrVideoRefresh(const void* data, unsigned width, unsigned height, size_t pitch) {
     // Optional frontend frame skip: after presenting one frame, drop the next
     // N refresh callbacks so the host does less presentation work per second.
     const int frame_skip = g_frontend.redrawing ? 0 : g_frontend.frame_skip.load(std::memory_order_relaxed);
@@ -1464,17 +1464,17 @@ void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t
     if (data == nullptr) return;
     g_frontend.redrawn = g_frontend.redrawing;
     if (g_frontend.av_info_refresh_pending.exchange(false)) {
-        retro_system_av_info info{};
-        retro_get_system_av_info(&info);
+        ecr_system_av_info info{};
+        ecr_get_system_av_info(&info);
         std::lock_guard<std::mutex> lock(g_frontend.mutex);
         g_frontend.aspect_ratio = info.geometry.aspect_ratio;
         g_frontend.frames_per_second = info.timing.fps;
     }
-    if (data == RETRO_HW_FRAME_BUFFER_VALID) {
+    if (data == ECR_HW_FRAME_BUFFER_VALID) {
         {
             // Hardware frames report the capped display size here; the overlay
             // should show the internal resolution, which getFrameSize reads
-            // from retro_get_system_av_info. Clear any size left over from a
+            // from ecr_get_system_av_info. Clear any size left over from a
             // software-renderer session so the stale native value does not
             // shadow the AV info (the picture was upscaled but the HUD showed
             // the native resolution).
@@ -1519,29 +1519,29 @@ void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t
 // ---------------------------------------------------------------------------
 // Audio callbacks.
 // ---------------------------------------------------------------------------
-size_t RetroAudioSampleBatch(const int16_t* data, size_t frames) {
+size_t EcrAudioSampleBatch(const int16_t* data, size_t frames) {
     if (data != nullptr && frames != 0) emucorer::audio::Submit(data, frames);
     return frames;
 }
 
-void RetroAudioSample(int16_t left, int16_t right) {
+void EcrAudioSample(int16_t left, int16_t right) {
     const int16_t frame[2] = {left, right};
-    RetroAudioSampleBatch(frame, 1);
+    EcrAudioSampleBatch(frame, 1);
 }
 
 // ---------------------------------------------------------------------------
 // Input callbacks.
 // ---------------------------------------------------------------------------
-void RetroInputPoll() {
+void EcrInputPoll() {
     // Kotlin pushes state asynchronously; nothing to sample here.
 }
 
-int16_t RetroInputState(unsigned port, unsigned device, unsigned index, unsigned id) {
+int16_t EcrInputState(unsigned port, unsigned device, unsigned index, unsigned id) {
     if (port > 1u) return 0;
     switch (device) {
-        case RETRO_DEVICE_JOYPAD: {
+        case ECR_DEVICE_JOYPAD: {
             if (index != 0) return 0;
-            // Map libretro joypad ids onto the active-low PS1 bitmask the
+            // Map ECR joypad ids onto the active-low PS1 bitmask the
             // Kotlin layer produces (0 = pressed).
             static const int8_t ps1_bit_for_id[16] = {
                 14,  // B      -> Cross
@@ -1566,22 +1566,22 @@ int16_t RetroInputState(unsigned port, unsigned device, unsigned index, unsigned
             for (unsigned b = 0; b < 16; ++b) {
                 if ((buttons & (1u << ps1_bit_for_id[b])) == 0) active |= static_cast<uint16_t>(1u << b);
             }
-            if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return static_cast<int16_t>(active);
+            if (id == ECR_DEVICE_ID_JOYPAD_MASK) return static_cast<int16_t>(active);
             if (id >= 16u) return 0;
             return (active & (1u << id)) != 0 ? 1 : 0;
         }
-        case RETRO_DEVICE_ANALOG: {
-            if (id == RETRO_DEVICE_ID_ANALOG_X) {
-                const int axis = (index == RETRO_DEVICE_INDEX_ANALOG_RIGHT) ? 2 : 0;
+        case ECR_DEVICE_ANALOG: {
+            if (id == ECR_DEVICE_ID_ANALOG_X) {
+                const int axis = (index == ECR_DEVICE_INDEX_ANALOG_RIGHT) ? 2 : 0;
                 return g_frontend.pad_analog[port][axis].load();
             }
-            if (id == RETRO_DEVICE_ID_ANALOG_Y) {
-                const int axis = (index == RETRO_DEVICE_INDEX_ANALOG_RIGHT) ? 3 : 1;
+            if (id == ECR_DEVICE_ID_ANALOG_Y) {
+                const int axis = (index == ECR_DEVICE_INDEX_ANALOG_RIGHT) ? 3 : 1;
                 return g_frontend.pad_analog[port][axis].load();
             }
             return 0;
         }
-        case RETRO_DEVICE_LIGHTGUN:
+        case ECR_DEVICE_LIGHTGUN:
             return 0;
         default:
             return 0;
@@ -1604,7 +1604,7 @@ std::string RendererOptionForInteger(int renderer) {
 
 // ---------------------------------------------------------------------------
 // ADPF (Android performance hint) session for the frame pipeline: the frame
-// worker thread that runs retro_run() (CoreRuntime's loop; the OpenGL ES and
+// worker thread that runs ecr_run() (CoreRuntime's loop; the OpenGL ES and
 // Vulkan renderers draw and present on it too) plus the software renderer's
 // GPU thread, whose id the core tells. Each completed frame reports its
 // wall time against the frame period the Kotlin loop paces to, so a governor
@@ -1755,7 +1755,7 @@ extern void EmuCoreRAchievementsOnSessionEnd();
 // JNI: lifecycle.
 // ---------------------------------------------------------------------------
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
-    LOGI("ECR (libecr) frontend loaded (api=%u)", RETRO_API_VERSION);
+    LOGI("ECR (libecr) frontend loaded (api=%u)", ECR_API_VERSION);
     EmuCoreRAchievementsSetJavaVm(vm);
     JNIEnv* env = nullptr;
     if (vm != nullptr && vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) {
@@ -1845,23 +1845,23 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_createSession(JNIEnv*, jobject) {
     {
         std::lock_guard<std::mutex> lock(g_frontend.core_mutex);
         if (!g_frontend.core_initialized) {
-            crash::Mark("retro_init start");
-            retro_set_environment(EnvironmentCallback);
-            retro_set_video_refresh(RetroVideoRefresh);
-            retro_set_audio_sample(RetroAudioSample);
-            retro_set_audio_sample_batch(RetroAudioSampleBatch);
-            retro_set_input_poll(RetroInputPoll);
-            retro_set_input_state(RetroInputState);
-            retro_init();
+            crash::Mark("ecr_init start");
+            ecr_set_environment(EnvironmentCallback);
+            ecr_set_video_refresh(EcrVideoRefresh);
+            ecr_set_audio_sample(EcrAudioSample);
+            ecr_set_audio_sample_batch(EcrAudioSampleBatch);
+            ecr_set_input_poll(EcrInputPoll);
+            ecr_set_input_state(EcrInputState);
+            ecr_init();
             g_frontend.core_initialized = true;
-            crash::Mark("retro_init done");
+            crash::Mark("ecr_init done");
         }
     }
     // Default both controller ports to a DualShock. The core keeps it in
     // digital mode until a game enables analog/rumble, and games that probe
     // the pad type at boot (Tekken 3) need a DualShock from power-on.
-    retro_set_controller_port_device(0, RETRO_DEVICE_PS_DUALSHOCK);
-    retro_set_controller_port_device(1, RETRO_DEVICE_PS_DUALSHOCK);
+    ecr_set_controller_port_device(0, ECR_DEVICE_PS_DUALSHOCK);
+    ecr_set_controller_port_device(1, ECR_DEVICE_PS_DUALSHOCK);
     // Non-zero opaque handle. The core itself is a singleton.
     return reinterpret_cast<jlong>(&g_frontend);
 }
@@ -1881,11 +1881,11 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_destroySession(JNIEnv*, jobject, jl
                 g_frontend.game_loaded ? 1 : 0);
     DestroyHardwareRendererContext();
     if (g_frontend.game_loaded) {
-        retro_unload_game();
+        ecr_unload_game();
         g_frontend.game_loaded = false;
     }
     if (g_frontend.core_initialized) {
-        retro_deinit();
+        ecr_deinit();
         g_frontend.core_initialized = false;
     }
     crash::Mark("core shut down");
@@ -1989,25 +1989,25 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_loadBios(JNIEnv* env, jobject, jlon
 
 // Boots the core with no content. ECR treats an empty/none path as a
 // BIOS-only boot (System::Boot handles an empty filename), which creates the
-// GPU and display so retro_run() is safe. Without this the frame loop runs
-// before retro_load_game and segfaults on the null GPU.
+// GPU and display so ecr_run() is safe. Without this the frame loop runs
+// before ecr_load_game and segfaults on the null GPU.
 JNIEXPORT jint JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_loadBiosOnly(JNIEnv*, jobject, jlong handle) {
     if (handle == 0) return -1;
     std::lock_guard<std::mutex> lock(g_frontend.core_mutex);
     if (g_frontend.game_loaded) {
-        retro_unload_game();
+        ecr_unload_game();
         g_frontend.game_loaded = false;
     }
-    retro_game_info info{};
+    ecr_game_info info{};
     info.path = nullptr;
     info.data = nullptr;
     info.size = 0;
     info.meta = nullptr;
-    crash::Mark("retro_load_game (BIOS only)");
-    if (!retro_load_game(&info)) {
-        LOGE("retro_load_game (BIOS only) failed");
-        crash::Mark("retro_load_game (BIOS only) returned false");
+    crash::Mark("ecr_load_game (BIOS only)");
+    if (!ecr_load_game(&info)) {
+        LOGE("ecr_load_game (BIOS only) failed");
+        crash::Mark("ecr_load_game (BIOS only) returned false");
         return -3;
     }
     g_frontend.game_loaded = true;
@@ -2030,23 +2030,23 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_loadDisc(JNIEnv* env, jobject, jlon
 
     std::lock_guard<std::mutex> lock(g_frontend.core_mutex);
     if (g_frontend.game_loaded) {
-        retro_unload_game();
+        ecr_unload_game();
         g_frontend.game_loaded = false;
     }
-    retro_game_info info{};
+    ecr_game_info info{};
     info.path = game_path.c_str();
     info.data = nullptr;
     info.size = 0;
     info.meta = nullptr;
-    crash::Mark("retro_load_game disc (%s)", game_path.rfind("archive://", 0) == 0 ? "archive" : "file");
-    if (!retro_load_game(&info)) {
-        LOGE("retro_load_game failed for %s", game_path.c_str());
-        crash::Mark("retro_load_game returned false");
+    crash::Mark("ecr_load_game disc (%s)", game_path.rfind("archive://", 0) == 0 ? "archive" : "file");
+    if (!ecr_load_game(&info)) {
+        LOGE("ecr_load_game failed for %s", game_path.c_str());
+        crash::Mark("ecr_load_game returned false");
         return -3;
     }
     g_frontend.game_loaded = true;
     crash::Mark("disc boot ok");
-    LOGI("retro_load_game ok: %s", game_path.c_str());
+    LOGI("ecr_load_game ok: %s", game_path.c_str());
     return 0;
 }
 
@@ -2061,13 +2061,13 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_loadDiscFd(JNIEnv*, jobject, jlong 
     const std::string game_path = "/proc/self/fd/" + std::to_string(fd);
     std::lock_guard<std::mutex> lock(g_frontend.core_mutex);
     if (g_frontend.game_loaded) {
-        retro_unload_game();
+        ecr_unload_game();
         g_frontend.game_loaded = false;
     }
-    retro_game_info info{};
+    ecr_game_info info{};
     info.path = game_path.c_str();
-    if (!retro_load_game(&info)) {
-        LOGE("retro_load_game failed for fd %d (%s)", fd, game_path.c_str());
+    if (!ecr_load_game(&info)) {
+        LOGE("ecr_load_game failed for fd %d (%s)", fd, game_path.c_str());
         return -3;
     }
     g_frontend.game_loaded = true;
@@ -2100,7 +2100,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_pollMemoryCardEvent(JNIEnv* env, jo
 JNIEXPORT jint JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_reset(JNIEnv*, jobject, jlong handle) {
     if (handle == 0) return -1;
-    retro_reset();
+    ecr_reset();
     EmuCoreRAchievementsOnReset();
     emucorer::shader_chain::ResetHistory();
     AdpfBreakChain();
@@ -2115,12 +2115,12 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_runFrame(JNIEnv*, jobject, jlong ha
     if (handle == 0) return;
     EnsureHardwareContext();
     if (EmuCoreRAchievementsTakeGameReset()) {
-        retro_reset();
+        ecr_reset();
         emucorer::shader_chain::ResetHistory();
     }
     const int64_t beginNs = AdpfMonotonicNs();
     g_frontend.redraw_wanted.store(false, std::memory_order_relaxed);
-    retro_run();
+    ecr_run();
     EmuCoreRAchievementsOnFrame();
     AdpfOnFrameCompleted(beginNs);
 }
@@ -2246,8 +2246,8 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_setPadAnalogMode(JNIEnv*, jobject, 
                                                                jint port, jboolean enabled) {
     if (handle == 0 || port < 0 || port > 1) return;
     g_frontend.pad_analog_mode[port].store(enabled == JNI_TRUE);
-    retro_set_controller_port_device(static_cast<unsigned>(port),
-                                     enabled == JNI_TRUE ? RETRO_DEVICE_PS_DUALSHOCK : RETRO_DEVICE_JOYPAD);
+    ecr_set_controller_port_device(static_cast<unsigned>(port),
+                                     enabled == JNI_TRUE ? ECR_DEVICE_PS_DUALSHOCK : ECR_DEVICE_JOYPAD);
 }
 
 JNIEXPORT jint JNICALL
@@ -2262,17 +2262,17 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getPadState(JNIEnv*, jobject, jlong
 }
 
 // ---------------------------------------------------------------------------
-// JNI: save states (libretro serialization).
+// JNI: save states (ECR serialization).
 // ---------------------------------------------------------------------------
 JNIEXPORT jint JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_saveState(JNIEnv* env, jobject, jlong handle,
                                                         jstring path) {
     if (handle == 0 || path == nullptr) return -1;
     AdpfBreakChain();
-    const size_t size = retro_serialize_size();
+    const size_t size = ecr_serialize_size();
     if (size == 0) return -2;
     const std::unique_ptr<uint8_t[]> buffer(new uint8_t[size]);  // the size is the largest one, so not cleared
-    if (!retro_serialize(buffer.get(), size)) return -3;
+    if (!ecr_serialize(buffer.get(), size)) return -3;
     const size_t payload_size = SerializedStatePayloadSize(buffer.get(), size);
     const char* chars = env->GetStringUTFChars(path, nullptr);
     int result = -4;
@@ -2303,7 +2303,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_loadState(JNIEnv* env, jobject, jlo
             if (length > 0) {
                 std::vector<uint8_t> buffer(static_cast<size_t>(length));
                 const size_t read = fread(buffer.data(), 1, buffer.size(), file);
-                if (read == buffer.size() && retro_unserialize(buffer.data(), buffer.size())) {
+                if (read == buffer.size() && ecr_unserialize(buffer.data(), buffer.size())) {
                     emucorer::shader_chain::ResetHistory();
                     AdpfBreakChain();
                     EmuCoreRAchievementsOnReset();
@@ -2408,12 +2408,12 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getDiscMetadataFd(JNIEnv* env, jobj
 
 // ---------------------------------------------------------------------------
 // JNI: cheats. The Kotlin layer writes the active GameShark-style codes into a
-// PCSX .cht container; each [*Section] becomes one libretro cheat whose
+// PCSX .cht container; each [*Section] becomes one ECR cheat whose
 // instructions are applied every emulated frame by the core.
 // ---------------------------------------------------------------------------
 JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_loadCheats(JNIEnv* env, jobject, jstring path) {
-    retro_cheat_reset();
+    ecr_cheat_reset();
     if (path == nullptr) return;
     const char* chars = env->GetStringUTFChars(path, nullptr);
     if (chars == nullptr) return;
@@ -2426,7 +2426,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_loadCheats(JNIEnv* env, jobject, js
     unsigned index = 0;
     auto flush = [&]() {
         if (!code.empty()) {
-            retro_cheat_set(index++, true, code.c_str());
+            ecr_cheat_set(index++, true, code.c_str());
             code.clear();
         }
     };
@@ -2454,7 +2454,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_loadCheats(JNIEnv* env, jobject, js
 
 JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_clearCheats(JNIEnv*, jobject) {
-    retro_cheat_reset();
+    ecr_cheat_reset();
 }
 
 // ---------------------------------------------------------------------------
@@ -2462,8 +2462,8 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_clearCheats(JNIEnv*, jobject) {
 // ---------------------------------------------------------------------------
 JNIEXPORT jstring JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_getSystemInfo(JNIEnv* env, jobject) {
-    retro_system_info info{};
-    retro_get_system_info(&info);
+    ecr_system_info info{};
+    ecr_get_system_info(&info);
     std::string name = info.library_name != nullptr ? info.library_name : "ECR";
     // AGP's debug native build defines _DEBUG, which the core surfaces as
     // "ECR Debug"/"ECR DebugFast". Present the stable name.
@@ -2488,15 +2488,15 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getDiagnostics(JNIEnv* env, jobject
 
 JNIEXPORT jint JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_apiVersion(JNIEnv*, jobject) {
-    return static_cast<jint>(RETRO_API_VERSION);
+    return static_cast<jint>(ECR_API_VERSION);
 }
 
 // Size of the last frame as width << 16 | height: the internal resolution of the hardware renderers.
 JNIEXPORT jint JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_getFrameSize(JNIEnv*, jobject, jlong handle) {
     if (handle == 0) return 0;
-    retro_system_av_info info{};
-    retro_get_system_av_info(&info);
+    ecr_system_av_info info{};
+    ecr_get_system_av_info(&info);
     std::lock_guard<std::mutex> lock(g_frontend.mutex);
     const unsigned width = g_frontend.frame_width != 0 ? g_frontend.frame_width : info.geometry.base_width;
     const unsigned height = g_frontend.frame_height != 0 ? g_frontend.frame_height : info.geometry.base_height;
@@ -2553,16 +2553,16 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getPresentRect(JNIEnv* env, jobject
 JNIEXPORT jdouble JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_getFrameRate(JNIEnv*, jobject, jlong handle) {
     if (handle == 0) return 0.0;
-    retro_system_av_info info{};
-    retro_get_system_av_info(&info);
+    ecr_system_av_info info{};
+    ecr_get_system_av_info(&info);
     return info.timing.fps;
 }
 
 JNIEXPORT jlongArray JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_getAvInfo(JNIEnv* env, jobject, jlong handle) {
     if (handle == 0) return nullptr;
-    retro_system_av_info info{};
-    retro_get_system_av_info(&info);
+    ecr_system_av_info info{};
+    ecr_get_system_av_info(&info);
     const jlong values[6] = {
         static_cast<jlong>(info.geometry.base_width),
         static_cast<jlong>(info.geometry.base_height),

@@ -58,12 +58,12 @@ int16_t g_buttons = 0;
 
 bool EnvironmentCallback(unsigned command, void* data) {
   switch (command) {
-    case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
-    case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+    case ECR_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+    case ECR_ENVIRONMENT_GET_SAVE_DIRECTORY:
       *static_cast<const char**>(data) = g_sys_dir.c_str();
       return true;
-    case RETRO_ENVIRONMENT_GET_VARIABLE: {
-      auto* var = static_cast<retro_variable*>(data);
+    case ECR_ENVIRONMENT_GET_VARIABLE: {
+      auto* var = static_cast<ecr_variable*>(data);
       const std::string key(var->key ? var->key : "");
       const char* val = nullptr;
       if (key == "ecr_GPU_Renderer") val = "Software";
@@ -95,28 +95,28 @@ bool EnvironmentCallback(unsigned command, void* data) {
       var->value = val;
       return val != nullptr;
     }
-    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+    case ECR_ENVIRONMENT_GET_VARIABLE_UPDATE:
       *static_cast<bool*>(data) = g_options_changed;
       g_options_changed = false;
       return true;
-    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+    case ECR_ENVIRONMENT_GET_CAN_DUPE:
       *static_cast<bool*>(data) = true;
       return true;
-    case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+    case ECR_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
       *static_cast<int*>(data) = 3;  // VIDEO | AUDIO
       return true;
-    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
-    case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
-    case RETRO_ENVIRONMENT_SET_GEOMETRY:
-    case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
-    case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
-    case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
-    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
-    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
+    case ECR_ENVIRONMENT_SET_PIXEL_FORMAT:
+    case ECR_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+    case ECR_ENVIRONMENT_SET_GEOMETRY:
+    case ECR_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+    case ECR_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+    case ECR_ENVIRONMENT_SET_CONTROLLER_INFO:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
+    case ECR_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+    case ECR_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
       return true;
     default:
       return false;
@@ -204,7 +204,7 @@ struct Core {
     return state;
   }
   bool Load(const std::vector<uint8_t>& state) const { return unserialize(state.data(), state.size()); }
-  uint64_t RamHash() const { return Fnv1a64(api.retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM), 2u * 1024u * 1024u); }
+  uint64_t RamHash() const { return Fnv1a64(api.ecr_get_memory_data(ECR_MEMORY_SYSTEM_RAM), 2u * 1024u * 1024u); }
 };
 
 std::string DescribeDiff(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b,
@@ -246,26 +246,26 @@ std::string DescribeSections(const std::vector<uint8_t>& a, const std::vector<ui
 }
 
 int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_t cases, uint32_t seed, Shared* sh) {
-  Core core{api, reinterpret_cast<size_t (*)()>(dlsym(api.handle, "retro_serialize_size")),
-            reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "retro_serialize")),
-            reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "retro_unserialize"))};
-  const auto reset = reinterpret_cast<void (*)()>(dlsym(api.handle, "retro_reset"));
+  Core core{api, reinterpret_cast<size_t (*)()>(dlsym(api.handle, "ecr_serialize_size")),
+            reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "ecr_serialize")),
+            reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "ecr_unserialize"))};
+  const auto reset = reinterpret_cast<void (*)()>(dlsym(api.handle, "ecr_reset"));
   if (!core.serialize_size || !core.serialize || !core.unserialize || !reset) return 3;
 
-  api.retro_set_environment(EnvironmentCallback);
-  api.retro_set_video_refresh(VideoCallback);
-  api.retro_set_audio_sample([](int16_t, int16_t) {});
-  api.retro_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
-  api.retro_set_input_poll([]() {});
-  api.retro_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
-    return static_cast<int16_t>((port == 0 && device == RETRO_DEVICE_JOYPAD && id < 16) ? ((g_buttons >> id) & 1) : 0);
+  api.ecr_set_environment(EnvironmentCallback);
+  api.ecr_set_video_refresh(VideoCallback);
+  api.ecr_set_audio_sample([](int16_t, int16_t) {});
+  api.ecr_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
+  api.ecr_set_input_poll([]() {});
+  api.ecr_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
+    return static_cast<int16_t>((port == 0 && device == ECR_DEVICE_JOYPAD && id < 16) ? ((g_buttons >> id) & 1) : 0);
   });
-  api.retro_init();
-  retro_game_info gi{};
+  api.ecr_init();
+  ecr_game_info gi{};
   gi.path = game.empty() ? nullptr : game.c_str();
-  if (!api.retro_load_game(game.empty() ? nullptr : &gi)) return 3;
+  if (!api.ecr_load_game(game.empty() ? nullptr : &gi)) return 3;
   const std::vector<uint8_t> fresh = core.Save();
-  for (uint32_t f = 0; f < boot_frames; f++) api.retro_run();
+  for (uint32_t f = 0; f < boot_frames; f++) api.ecr_run();
 
   const std::vector<uint8_t> good = core.Save();
   if (good.size() <= kHeaderSize || Read32(good, kHeaderCompressionType) != 0) return 3;
@@ -280,7 +280,7 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
   if (!sh->setup_done) {
     constexpr int kFrames = 30;
     uint64_t ram[kFrames], frame[kFrames];
-    for (int i = 0; i < kFrames; i++) { api.retro_run(); ram[i] = core.RamHash(); frame[i] = g_frame_hash; }
+    for (int i = 0; i < kFrames; i++) { api.ecr_run(); ram[i] = core.RamHash(); frame[i] = g_frame_hash; }
 
     if (!core.Load(good)) fail("state_round_trip", "a state just saved is refused");
     const std::string diff = DescribeDiff(good, core.Save(), sections);
@@ -290,7 +290,7 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
     if (!core.Load(good)) fail("state_replay", "a state just saved is refused");
     int bad = -1;
     for (int i = 0; i < kFrames && bad < 0; i++) {
-      api.retro_run();
+      api.ecr_run();
       if (core.RamHash() != ram[i] || g_frame_hash != frame[i]) bad = i;
     }
     if (bad >= 0) fail("state_replay", "frame " + std::to_string(bad) + " after the load differs");
@@ -299,7 +299,7 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
     // Every frame's state must be one the loader accepts.
     int refused = -1;
     for (int i = 0; i < 60 && refused < 0; i++) {
-      api.retro_run();
+      api.ecr_run();
       if (!core.Load(core.Save())) refused = i;
     }
     if (refused >= 0) fail("state_every_frame", "the state of frame " + std::to_string(refused) + " is refused");
@@ -312,7 +312,7 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
       int shown = 0;
       for (int i = 0; i < 60 && wrong.empty(); i++) {
         g_frame_hash = 0;
-        api.retro_run();
+        api.ecr_run();
         const uint64_t picture = g_frame_hash;
         const std::vector<uint8_t> before = core.Save();
         g_frame_hash = 0;
@@ -350,18 +350,18 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
       if (std::strcmp(how, "reset") == 0) {
         reset();
         first = core.Save();
-        for (int i = 0; i < 45; i++) api.retro_run();
+        for (int i = 0; i < 45; i++) api.ecr_run();
         reset();
         second = core.Save();
         if (!core.Load(good)) return 3;
-        for (int i = 0; i < 7; i++) api.retro_run();
+        for (int i = 0; i < 7; i++) api.ecr_run();
         reset();
         const std::vector<uint8_t> third = core.Save();
         if (DescribeSections(first, second, FindSections(first, data_start, first.size())).empty()) second = third;
       } else {
-        for (int i = 0; i < 30; i++) api.retro_run();
-        api.retro_unload_game();
-        if (!api.retro_load_game(game.empty() ? nullptr : &gi)) return 3;
+        for (int i = 0; i < 30; i++) api.ecr_run();
+        api.ecr_unload_game();
+        if (!api.ecr_load_game(game.empty() ? nullptr : &gi)) return 3;
         second = core.Save();
       }
       const std::string left = DescribeSections(first, second, FindSections(first, data_start, first.size()));
@@ -376,20 +376,20 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
       std::vector<uint64_t> hashes[2], plain;
       // The core reads its options when it is initialised.
       const auto start = [&](const Target* cpu, const char* runahead) {
-        api.retro_unload_game();
-        api.retro_deinit();
+        api.ecr_unload_game();
+        api.ecr_deinit();
         g_target = cpu;
         g_runahead = runahead;
         g_buttons = 0;
-        api.retro_init();
-        return api.retro_load_game(game.empty() ? nullptr : &gi);
+        api.ecr_init();
+        return api.ecr_load_game(game.empty() ? nullptr : &gi);
       };
       const auto run = [&](const Target* cpu, const char* runahead, std::vector<uint64_t>& out) {
         if (!start(cpu, runahead)) return false;
         Rng rng{seed};
         for (uint32_t f = 0; f < std::max(boot_frames, kRunaheadFrames); f++) {
           if (rng.Below(4) == 0) g_buttons = static_cast<int16_t>(rng.Next() & 0xFFFF);
-          api.retro_run();
+          api.ecr_run();
           out.push_back(core.RamHash());
         }
         return true;
@@ -450,7 +450,7 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
     if (core.Load(bad)) {
       sh->accepted = sh->accepted + 1;
       if (must_refuse) fail("state_truncated", "case " + std::to_string(c) + " (" + sh->what + ") is accepted");
-      for (int i = 0; i < 3; i++) api.retro_run();
+      for (int i = 0; i < 3; i++) api.ecr_run();
       core.Save();
       if (!core.Load(good)) {
         fail("state_corrupted", "case " + std::to_string(c) + " (" + sh->what + "): the good state is refused after it");
@@ -471,8 +471,8 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
     std::fflush(stdout);
   }
   sh->next_case = cases;
-  api.retro_unload_game();
-  api.retro_deinit();
+  api.ecr_unload_game();
+  api.ecr_deinit();
   return 0;
 }
 

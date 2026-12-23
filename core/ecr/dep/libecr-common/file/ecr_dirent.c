@@ -24,23 +24,23 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <retro_common.h>
+#include <ecr_common.h>
 
 #include <boolean.h>
-#include <retro_dirent.h>
+#include <ecr_dirent.h>
 #define VFS_FRONTEND
 #include <vfs/vfs_implementation.h>
 
 /* TODO/FIXME - static globals */
-static retro_vfs_opendir_t dirent_opendir_cb                 = NULL;
-static retro_vfs_readdir_t dirent_readdir_cb                 = NULL;
-static retro_vfs_dirent_get_name_t dirent_dirent_get_name_cb = NULL;
-static retro_vfs_dirent_is_dir_t dirent_dirent_is_dir_cb     = NULL;
-static retro_vfs_closedir_t dirent_closedir_cb               = NULL;
+static ecr_vfs_opendir_t dirent_opendir_cb                 = NULL;
+static ecr_vfs_readdir_t dirent_readdir_cb                 = NULL;
+static ecr_vfs_dirent_get_name_t dirent_dirent_get_name_cb = NULL;
+static ecr_vfs_dirent_is_dir_t dirent_dirent_is_dir_cb     = NULL;
+static ecr_vfs_closedir_t dirent_closedir_cb               = NULL;
 
-void dirent_vfs_init(const struct retro_vfs_interface_info* vfs_info)
+void dirent_vfs_init(const struct ecr_vfs_interface_info* vfs_info)
 {
-   const struct retro_vfs_interface* vfs_iface;
+   const struct ecr_vfs_interface* vfs_iface;
 
    dirent_opendir_cb         = NULL;
    dirent_readdir_cb         = NULL;
@@ -62,42 +62,42 @@ void dirent_vfs_init(const struct retro_vfs_interface_info* vfs_info)
    dirent_closedir_cb        = vfs_iface->closedir;
 }
 
-struct RDIR *retro_opendir_include_hidden(
+struct RDIR *ecr_opendir_include_hidden(
       const char *name, bool include_hidden)
 {
    if (dirent_opendir_cb)
       return (struct RDIR *)dirent_opendir_cb(name, include_hidden);
-   return (struct RDIR *)retro_vfs_opendir_impl(name, include_hidden);
+   return (struct RDIR *)ecr_vfs_opendir_impl(name, include_hidden);
 }
 
-struct RDIR *retro_opendir(const char *name)
+struct RDIR *ecr_opendir(const char *name)
 {
-   return retro_opendir_include_hidden(name, false);
+   return ecr_opendir_include_hidden(name, false);
 }
 
-bool retro_dirent_error(struct RDIR *rdir)
+bool ecr_dirent_error(struct RDIR *rdir)
 {
    /* Left for compatibility */
    return false;
 }
 
-int retro_readdir(struct RDIR *rdir)
+int ecr_readdir(struct RDIR *rdir)
 {
    if (dirent_readdir_cb)
-      return dirent_readdir_cb((struct retro_vfs_dir_handle *)rdir);
-   return retro_vfs_readdir_impl((struct retro_vfs_dir_handle *)rdir);
+      return dirent_readdir_cb((struct ecr_vfs_dir_handle *)rdir);
+   return ecr_vfs_readdir_impl((struct ecr_vfs_dir_handle *)rdir);
 }
 
-const char *retro_dirent_get_name(struct RDIR *rdir)
+const char *ecr_dirent_get_name(struct RDIR *rdir)
 {
    if (dirent_dirent_get_name_cb)
-      return dirent_dirent_get_name_cb((struct retro_vfs_dir_handle *)rdir);
-   return retro_vfs_dirent_get_name_impl((struct retro_vfs_dir_handle *)rdir);
+      return dirent_dirent_get_name_cb((struct ecr_vfs_dir_handle *)rdir);
+   return ecr_vfs_dirent_get_name_impl((struct ecr_vfs_dir_handle *)rdir);
 }
 
 /**
  *
- * retro_dirent_is_dir:
+ * ecr_dirent_is_dir:
  * @rdir         : pointer to the directory entry.
  * @unused       : deprecated, included for compatibility reasons, pass NULL
  *
@@ -106,17 +106,17 @@ const char *retro_dirent_get_name(struct RDIR *rdir)
  * Returns: true if directory listing entry is
  * a directory, false if not.
  */
-bool retro_dirent_is_dir(struct RDIR *rdir, const char *unused)
+bool ecr_dirent_is_dir(struct RDIR *rdir, const char *unused)
 {
    if (dirent_dirent_is_dir_cb)
-      return dirent_dirent_is_dir_cb((struct retro_vfs_dir_handle *)rdir);
-   return retro_vfs_dirent_is_dir_impl((struct retro_vfs_dir_handle *)rdir);
+      return dirent_dirent_is_dir_cb((struct ecr_vfs_dir_handle *)rdir);
+   return ecr_vfs_dirent_is_dir_impl((struct ecr_vfs_dir_handle *)rdir);
 }
 
-void retro_closedir(struct RDIR *rdir)
+void ecr_closedir(struct RDIR *rdir)
 {
    if (dirent_closedir_cb)
-      dirent_closedir_cb((struct retro_vfs_dir_handle *)rdir);
+      dirent_closedir_cb((struct ecr_vfs_dir_handle *)rdir);
    else
-      retro_vfs_closedir_impl((struct retro_vfs_dir_handle *)rdir);
+      ecr_vfs_closedir_impl((struct ecr_vfs_dir_handle *)rdir);
 }

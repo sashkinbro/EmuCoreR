@@ -29,9 +29,9 @@
 
 /* MinGW's <sys/stat.h> defines stat (and in some configs mkdir) as
  * function-like macros that map to _stat64/_stati64/_mkdir.  This must
- * be undone BEFORE including libretro.h below: otherwise the macro
- * rewrites the struct member name in the retro_vfs_interface definition
- * (retro_vfs_stat_t stat -> _stat64), and then the use sites
+ * be undone BEFORE including ecr_api.h below: otherwise the macro
+ * rewrites the struct member name in the ecr_vfs_interface definition
+ * (ecr_vfs_stat_t stat -> _stat64), and then the use sites
  * vfs_iface->stat / vfs_iface->mkdir no longer match it, breaking the
  * Windows build.  The POSIX functions are still reachable via their
  * real names where this TU needs them (it doesn't call stat()/mkdir()
@@ -47,7 +47,7 @@
 #include <file/file_path.h>
 #include <compat/strl.h>
 #include <compat/posix_string.h>
-#include <retro_miscellaneous.h>
+#include <ecr_miscellaneous.h>
 #define VFS_FRONTEND
 #include <vfs/vfs_implementation.h>
 
@@ -68,18 +68,18 @@
 #endif
 
 /* TODO/FIXME - globals */
-static retro_vfs_stat_t path_stat32_cb = retro_vfs_stat_impl;
-static retro_vfs_stat_64_t path_stat64_cb = retro_vfs_stat_64_impl;
-static retro_vfs_mkdir_t path_mkdir_cb = retro_vfs_mkdir_impl;
+static ecr_vfs_stat_t path_stat32_cb = ecr_vfs_stat_impl;
+static ecr_vfs_stat_64_t path_stat64_cb = ecr_vfs_stat_64_impl;
+static ecr_vfs_mkdir_t path_mkdir_cb = ecr_vfs_mkdir_impl;
 
-void path_vfs_init(const struct retro_vfs_interface_info* vfs_info)
+void path_vfs_init(const struct ecr_vfs_interface_info* vfs_info)
 {
-   const struct retro_vfs_interface* 
+   const struct ecr_vfs_interface* 
       vfs_iface           = vfs_info->iface;
 
-   path_stat32_cb         = retro_vfs_stat_impl;
-   path_stat64_cb         = retro_vfs_stat_64_impl;
-   path_mkdir_cb          = retro_vfs_mkdir_impl;
+   path_stat32_cb         = ecr_vfs_stat_impl;
+   path_stat64_cb         = ecr_vfs_stat_64_impl;
+   path_mkdir_cb          = ecr_vfs_mkdir_impl;
 
    if (vfs_info->required_interface_version < PATH_REQUIRED_VFS_VERSION || !vfs_iface)
       return;
@@ -110,22 +110,22 @@ int path_stat(const char *path)
 bool path_is_directory(const char *path)
 {
    if (path_stat64_cb)
-      return (path_stat64_cb(path, NULL) & RETRO_VFS_STAT_IS_DIRECTORY) != 0;
-   return (path_stat32_cb(path, NULL) & RETRO_VFS_STAT_IS_DIRECTORY) != 0;
+      return (path_stat64_cb(path, NULL) & ECR_VFS_STAT_IS_DIRECTORY) != 0;
+   return (path_stat32_cb(path, NULL) & ECR_VFS_STAT_IS_DIRECTORY) != 0;
 }
 
 bool path_is_character_special(const char *path)
 {
    if (path_stat64_cb)
-      return (path_stat64_cb(path, NULL) & RETRO_VFS_STAT_IS_CHARACTER_SPECIAL) != 0;
-   return (path_stat32_cb(path, NULL) & RETRO_VFS_STAT_IS_CHARACTER_SPECIAL) != 0;
+      return (path_stat64_cb(path, NULL) & ECR_VFS_STAT_IS_CHARACTER_SPECIAL) != 0;
+   return (path_stat32_cb(path, NULL) & ECR_VFS_STAT_IS_CHARACTER_SPECIAL) != 0;
 }
 
 bool path_is_valid(const char *path)
 {
    if (path_stat64_cb)
-      return (path_stat64_cb(path, NULL) & RETRO_VFS_STAT_IS_VALID) != 0;
-   return (path_stat32_cb(path, NULL) & RETRO_VFS_STAT_IS_VALID) != 0;
+      return (path_stat64_cb(path, NULL) & ECR_VFS_STAT_IS_VALID) != 0;
+   return (path_stat32_cb(path, NULL) & ECR_VFS_STAT_IS_VALID) != 0;
 }
 
 int64_t path_get_size(const char *path)

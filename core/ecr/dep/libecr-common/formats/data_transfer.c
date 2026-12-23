@@ -213,7 +213,7 @@
  * rejects __thread outright below macOS 10.7, iOS 9 on 32-bit devices
  * (iOS 8 on 64-bit), iOS 10 in the 32-bit simulator, and watchOS 2
  * (clang/lib/Basic/Targets/OSTargets.h).  This is a property of the
- * -m*-version-min value, not of the architecture: the libretro ios9
+ * -m*-version-min value, not of the architecture: the ECR ios9
  * platform trips it because it builds armv7 with
  * -miphoneos-version-min=8.0, while the same armv7 with a 9.0 minimum
  * compiles __thread fine.  clang's __has_feature(tls) reports exactly
@@ -766,8 +766,8 @@ static data_transfer_t *data_transfer_open_prefix_ex(const char *path,
     * paths only the VFS can open - archive members, Android
     * content:// documents, frontend overrides - work like any
     * other. */
-   if (!(f = filestream_open(path, RETRO_VFS_FILE_ACCESS_READ,
-         RETRO_VFS_FILE_ACCESS_HINT_NONE)))
+   if (!(f = filestream_open(path, ECR_VFS_FILE_ACCESS_READ,
+         ECR_VFS_FILE_ACCESS_HINT_NONE)))
       return NULL;
    if ((l = filestream_get_size(f)) <= 0)
    {
@@ -1063,10 +1063,10 @@ static int data_transfer_read_at(data_transfer_t *dt, size_t off,
    int64_t r;
    if (save < 0
          || filestream_seek(dt->f, (int64_t)off,
-               RETRO_VFS_SEEK_POSITION_START) < 0)
+               ECR_VFS_SEEK_POSITION_START) < 0)
       return 0;
    r = filestream_read(dt->f, dst, (int64_t)n);
-   filestream_seek(dt->f, save, RETRO_VFS_SEEK_POSITION_START);
+   filestream_seek(dt->f, save, ECR_VFS_SEEK_POSITION_START);
    return r == (int64_t)n;
 }
 

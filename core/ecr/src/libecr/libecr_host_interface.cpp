@@ -309,22 +309,22 @@ extern "C" __attribute__((visibility("default"))) void EmuCoreRDiscReaderClose(v
   delete static_cast<EmuCoreRDiscReaderHandle*>(handle);
 }
 
-RETRO_API unsigned retro_api_version(void)
+ECR_API unsigned ecr_api_version(void)
 {
-  return RETRO_API_VERSION;
+  return ECR_API_VERSION;
 }
 
-RETRO_API void retro_init(void)
+ECR_API void ecr_init(void)
 {
   g_host_interface_storage.Initialize();
 }
 
-RETRO_API void retro_deinit(void)
+ECR_API void ecr_deinit(void)
 {
   g_host_interface_storage.Shutdown();
 }
 
-RETRO_API void retro_get_system_info(struct retro_system_info* info)
+ECR_API void ecr_get_system_info(struct ecr_system_info* info)
 {
   std::memset(info, 0, sizeof(*info));
 
@@ -340,154 +340,154 @@ RETRO_API void retro_get_system_info(struct retro_system_info* info)
   info->block_extract = false;
 }
 
-RETRO_API void retro_get_system_av_info(struct retro_system_av_info* info)
+ECR_API void ecr_get_system_av_info(struct ecr_system_av_info* info)
 {
-  g_host_interface_storage.retro_get_system_av_info(info);
+  g_host_interface_storage.ecr_get_system_av_info(info);
 }
 
-RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device)
+ECR_API void ecr_set_controller_port_device(unsigned port, unsigned device)
 {
-  g_host_interface_storage.retro_set_controller_port_device(port, device);
+  g_host_interface_storage.ecr_set_controller_port_device(port, device);
   g_host_interface_storage.UpdateCoreOptionsDisplay(true);
 }
 
-RETRO_API void retro_reset(void)
+ECR_API void ecr_reset(void)
 {
   g_host_interface_storage.ResetSystem();
 }
 
-RETRO_API void retro_run(void)
+ECR_API void ecr_run(void)
 {
-  g_host_interface_storage.retro_run_frame();
+  g_host_interface_storage.ecr_run_frame();
 }
 
-RETRO_API void ecr_show_frame(void)
+ECR_API void ecr_show_frame(void)
 {
   g_host_interface_storage.ShowFrame();
 }
 
-RETRO_API size_t retro_serialize_size(void)
+ECR_API size_t ecr_serialize_size(void)
 {
-  return g_host_interface_storage.retro_serialize_size();
+  return g_host_interface_storage.ecr_serialize_size();
 }
 
-RETRO_API bool retro_serialize(void* data, size_t size)
+ECR_API bool ecr_serialize(void* data, size_t size)
 {
-  return g_host_interface_storage.retro_serialize(data, size);
+  return g_host_interface_storage.ecr_serialize(data, size);
 }
 
-RETRO_API bool retro_unserialize(const void* data, size_t size)
+ECR_API bool ecr_unserialize(const void* data, size_t size)
 {
-  return g_host_interface_storage.retro_unserialize(data, size);
+  return g_host_interface_storage.ecr_unserialize(data, size);
 }
 
-RETRO_API void retro_cheat_reset(void)
+ECR_API void ecr_cheat_reset(void)
 {
-  g_host_interface_storage.retro_cheat_reset();
+  g_host_interface_storage.ecr_cheat_reset();
 }
 
-RETRO_API void retro_cheat_set(unsigned index, bool enabled, const char* code)
+ECR_API void ecr_cheat_set(unsigned index, bool enabled, const char* code)
 {
-  g_host_interface_storage.retro_cheat_set(index, enabled, code);
+  g_host_interface_storage.ecr_cheat_set(index, enabled, code);
 }
 
-RETRO_API bool retro_load_game(const struct retro_game_info* game)
+ECR_API bool ecr_load_game(const struct ecr_game_info* game)
 {
-  return g_host_interface_storage.retro_load_game(game);
+  return g_host_interface_storage.ecr_load_game(game);
 }
 
-RETRO_API bool retro_load_game_special(unsigned game_type, const struct retro_game_info* info, size_t num_info)
+ECR_API bool ecr_load_game_special(unsigned game_type, const struct ecr_game_info* info, size_t num_info)
 {
   return false;
 }
 
-RETRO_API void retro_unload_game(void)
+ECR_API void ecr_unload_game(void)
 {
   g_host_interface_storage.DestroySystem();
 }
 
-RETRO_API unsigned retro_get_region(void)
+ECR_API unsigned ecr_get_region(void)
 {
-  return g_host_interface_storage.retro_get_region();
+  return g_host_interface_storage.ecr_get_region();
 }
 
-RETRO_API void* retro_get_memory_data(unsigned id)
+ECR_API void* ecr_get_memory_data(unsigned id)
 {
-  return g_host_interface_storage.retro_get_memory_data(id);
+  return g_host_interface_storage.ecr_get_memory_data(id);
 }
 
-RETRO_API size_t retro_get_memory_size(unsigned id)
+ECR_API size_t ecr_get_memory_size(unsigned id)
 {
-  return g_host_interface_storage.retro_get_memory_size(id);
+  return g_host_interface_storage.ecr_get_memory_size(id);
 }
 
-RETRO_API void retro_set_environment(retro_environment_t f)
+ECR_API void ecr_set_environment(ecr_environment_t f)
 {
-  struct retro_log_callback log_cb;
-  g_retro_environment_callback = f;
-  g_host_interface_storage.retro_set_environment();
+  struct ecr_log_callback log_cb;
+  g_ecr_environment_callback = f;
+  g_host_interface_storage.ecr_set_environment();
 
   // Local-first VFS dispatch with frontend fallback (VFS API v4,
   // degrading to v3/v1 frontends automatically): local files keep a
-  // real fd and stay mappable (RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS /
+  // real fd and stay mappable (ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS /
   // filestream_get_mapped_ptr), while URI-shaped paths - and, on
   // sandboxed platforms, local open failures - fall through to the
   // frontend interface.  Replaces the wholesale filestream_vfs_init()
   // pattern, which routed every read through the frontend and made
   // mappings unreachable.  No-op when the frontend has no VFS.
   log_cb.log = NULL;
-  g_retro_environment_callback(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &log_cb);
-  vfs_hybrid_init(g_retro_environment_callback, log_cb.log);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_GET_LOG_INTERFACE, &log_cb);
+  vfs_hybrid_init(g_ecr_environment_callback, log_cb.log);
 }
 
-RETRO_API void retro_set_video_refresh(retro_video_refresh_t f)
+ECR_API void ecr_set_video_refresh(ecr_video_refresh_t f)
 {
-  g_retro_video_refresh_callback = f;
+  g_ecr_video_refresh_callback = f;
 }
 
-RETRO_API void retro_set_audio_sample(retro_audio_sample_t f)
+ECR_API void ecr_set_audio_sample(ecr_audio_sample_t f)
 {
-  g_retro_audio_sample_callback = f;
+  g_ecr_audio_sample_callback = f;
 }
 
-RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t f)
+ECR_API void ecr_set_audio_sample_batch(ecr_audio_sample_batch_t f)
 {
-  g_retro_audio_sample_batch_callback = f;
+  g_ecr_audio_sample_batch_callback = f;
 }
 
-RETRO_API void retro_set_input_poll(retro_input_poll_t f)
+ECR_API void ecr_set_input_poll(ecr_input_poll_t f)
 {
-  g_retro_input_poll_callback = f;
+  g_ecr_input_poll_callback = f;
 }
 
-RETRO_API void retro_set_input_state(retro_input_state_t f)
+ECR_API void ecr_set_input_state(ecr_input_state_t f)
 {
-  g_retro_input_state_callback = f;
+  g_ecr_input_state_callback = f;
 }
 
 HostInterface g_host_interface_storage;
 HostInterface* g_host_interface;
 #define P_THIS (&g_host_interface_storage)
 
-#define RETRO_DEVICE_PS_CONTROLLER RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0)
-#define RETRO_DEVICE_PS_DUALSHOCK RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 0)
-#define RETRO_DEVICE_PS_ANALOG_JOYSTICK RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 1)
-#define RETRO_DEVICE_PS_NEGCON RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 2)
-#define RETRO_DEVICE_PS_NEGCON_RUMBLE RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 3)
-#define RETRO_DEVICE_PS_GUNCON RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_LIGHTGUN, 0)
-#define RETRO_DEVICE_PS_MOUSE RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_MOUSE, 0)
+#define ECR_DEVICE_PS_CONTROLLER ECR_DEVICE_SUBCLASS(ECR_DEVICE_JOYPAD, 0)
+#define ECR_DEVICE_PS_DUALSHOCK ECR_DEVICE_SUBCLASS(ECR_DEVICE_ANALOG, 0)
+#define ECR_DEVICE_PS_ANALOG_JOYSTICK ECR_DEVICE_SUBCLASS(ECR_DEVICE_ANALOG, 1)
+#define ECR_DEVICE_PS_NEGCON ECR_DEVICE_SUBCLASS(ECR_DEVICE_ANALOG, 2)
+#define ECR_DEVICE_PS_NEGCON_RUMBLE ECR_DEVICE_SUBCLASS(ECR_DEVICE_ANALOG, 3)
+#define ECR_DEVICE_PS_GUNCON ECR_DEVICE_SUBCLASS(ECR_DEVICE_LIGHTGUN, 0)
+#define ECR_DEVICE_PS_MOUSE ECR_DEVICE_SUBCLASS(ECR_DEVICE_MOUSE, 0)
 
-retro_environment_t g_retro_environment_callback;
-retro_video_refresh_t g_retro_video_refresh_callback;
-retro_audio_sample_t g_retro_audio_sample_callback;
-retro_audio_sample_batch_t g_retro_audio_sample_batch_callback;
-retro_input_poll_t g_retro_input_poll_callback;
-retro_input_state_t g_retro_input_state_callback;
+ecr_environment_t g_ecr_environment_callback;
+ecr_video_refresh_t g_ecr_video_refresh_callback;
+ecr_audio_sample_t g_ecr_audio_sample_callback;
+ecr_audio_sample_batch_t g_ecr_audio_sample_batch_callback;
+ecr_input_poll_t g_ecr_input_poll_callback;
+ecr_input_state_t g_ecr_input_state_callback;
 
-bool g_retro_skip_video_this_frame = false;
-bool g_retro_skip_audio_this_frame = false;
+bool g_ecr_skip_video_this_frame = false;
+bool g_ecr_skip_audio_this_frame = false;
 
-static retro_log_callback s_libecr_log_callback = {};
+static ecr_log_callback s_libecr_log_callback = {};
 static bool s_libecr_log_callback_valid = false;
 static bool s_libecr_log_callback_registered = false;
 static bool libecr_supports_option_categories = false;
@@ -499,9 +499,9 @@ static int analog_index = -1;
 static void LibecrLogCallback(void* pUserParam, const char* channelName, const char* functionName, LogLevel level,
                                 const char* message)
 {
-  static constexpr std::array<retro_log_level, static_cast<std::size_t>(LogLevel::Count)> levels = {
-    {RETRO_LOG_ERROR, RETRO_LOG_ERROR, RETRO_LOG_WARN, RETRO_LOG_INFO, RETRO_LOG_INFO, RETRO_LOG_INFO, RETRO_LOG_INFO,
-     RETRO_LOG_DEBUG, RETRO_LOG_DEBUG, RETRO_LOG_DEBUG}};
+  static constexpr std::array<ecr_log_level, static_cast<std::size_t>(LogLevel::Count)> levels = {
+    {ECR_LOG_ERROR, ECR_LOG_ERROR, ECR_LOG_WARN, ECR_LOG_INFO, ECR_LOG_INFO, ECR_LOG_INFO, ECR_LOG_INFO,
+     ECR_LOG_DEBUG, ECR_LOG_DEBUG, ECR_LOG_DEBUG}};
 
   s_libecr_log_callback.log(levels[static_cast<std::size_t>(level)], "[%s] %s\n",
                               (level <= LogLevel::Perf) ? functionName : channelName, message);
@@ -531,48 +531,48 @@ HostInterface::~HostInterface()
 
 #include "libecr/libecr_core_options.h"
 
-void HostInterface::retro_set_environment()
+void HostInterface::ecr_set_environment()
 {
   libecr_supports_option_categories = false;
-  libecr_set_core_options(g_retro_environment_callback, &libecr_supports_option_categories);
+  libecr_set_core_options(g_ecr_environment_callback, &libecr_supports_option_categories);
 
   // Allow the core to be started with no content, which boots into the BIOS.
   bool support_no_game = true;
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &support_no_game);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_SUPPORT_NO_GAME, &support_no_game);
 
-  retro_core_options_update_display_callback opts_update_display_cb = {UpdateCoreOptionsDisplayCallback};
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK, &opts_update_display_cb);
+  ecr_core_options_update_display_callback opts_update_display_cb = {UpdateCoreOptionsDisplayCallback};
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK, &opts_update_display_cb);
 
-  static const struct retro_controller_description pads[] = {
-      { "Digital Controller (Gamepad)", RETRO_DEVICE_JOYPAD },
-      { "Analog Controller (DualShock)", RETRO_DEVICE_PS_DUALSHOCK },
-      { "Analog Joystick", RETRO_DEVICE_PS_ANALOG_JOYSTICK },
-      { "NeGcon", RETRO_DEVICE_PS_NEGCON },
-      { "NeGcon Rumble", RETRO_DEVICE_PS_NEGCON_RUMBLE },
-      { "Namco GunCon", RETRO_DEVICE_PS_GUNCON },
-      { "PlayStation Mouse", RETRO_DEVICE_PS_MOUSE },
+  static const struct ecr_controller_description pads[] = {
+      { "Digital Controller (Gamepad)", ECR_DEVICE_JOYPAD },
+      { "Analog Controller (DualShock)", ECR_DEVICE_PS_DUALSHOCK },
+      { "Analog Joystick", ECR_DEVICE_PS_ANALOG_JOYSTICK },
+      { "NeGcon", ECR_DEVICE_PS_NEGCON },
+      { "NeGcon Rumble", ECR_DEVICE_PS_NEGCON_RUMBLE },
+      { "Namco GunCon", ECR_DEVICE_PS_GUNCON },
+      { "PlayStation Mouse", ECR_DEVICE_PS_MOUSE },
       { NULL, 0 },
   };
 
-  static const struct retro_controller_description pads_mt[] = {
-      { "Digital Controller (Gamepad)", RETRO_DEVICE_JOYPAD },
-      { "Analog Controller (DualShock)", RETRO_DEVICE_PS_DUALSHOCK },
-      { "Analog Joystick", RETRO_DEVICE_PS_ANALOG_JOYSTICK },
-      { "NeGcon", RETRO_DEVICE_PS_NEGCON },
-      { "NeGcon Rumble", RETRO_DEVICE_PS_NEGCON_RUMBLE },
-      { "PlayStation Mouse", RETRO_DEVICE_PS_MOUSE },
+  static const struct ecr_controller_description pads_mt[] = {
+      { "Digital Controller (Gamepad)", ECR_DEVICE_JOYPAD },
+      { "Analog Controller (DualShock)", ECR_DEVICE_PS_DUALSHOCK },
+      { "Analog Joystick", ECR_DEVICE_PS_ANALOG_JOYSTICK },
+      { "NeGcon", ECR_DEVICE_PS_NEGCON },
+      { "NeGcon Rumble", ECR_DEVICE_PS_NEGCON_RUMBLE },
+      { "PlayStation Mouse", ECR_DEVICE_PS_MOUSE },
       { NULL, 0 },
   };
 
-  static const struct retro_controller_description pads_mt2[] = {
-      { "Digital Controller (Gamepad)", RETRO_DEVICE_JOYPAD },
-      { "Analog Controller (DualShock)", RETRO_DEVICE_PS_DUALSHOCK },
-      { "Analog Joystick", RETRO_DEVICE_PS_ANALOG_JOYSTICK },
-      { "PlayStation Mouse", RETRO_DEVICE_PS_MOUSE },
+  static const struct ecr_controller_description pads_mt2[] = {
+      { "Digital Controller (Gamepad)", ECR_DEVICE_JOYPAD },
+      { "Analog Controller (DualShock)", ECR_DEVICE_PS_DUALSHOCK },
+      { "Analog Joystick", ECR_DEVICE_PS_ANALOG_JOYSTICK },
+      { "PlayStation Mouse", ECR_DEVICE_PS_MOUSE },
       { NULL, 0 },
   };
 
-  static const struct retro_controller_info ports[] = {
+  static const struct ecr_controller_info ports[] = {
    	  { pads, 8 },
    	  { pads, 8 },
    	  { pads_mt, 7 },
@@ -584,7 +584,7 @@ void HostInterface::retro_set_environment()
       { NULL, 0 },
   };
 
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void *)ports);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CONTROLLER_INFO, (void *)ports);
 
   InitLogging();
 }
@@ -595,10 +595,10 @@ void HostInterface::InitInterfaces()
   InitDiskControlInterface();
 
   libecr_msg_interface_version = 0;
-  g_retro_environment_callback(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION, &libecr_msg_interface_version);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION, &libecr_msg_interface_version);
 
   unsigned dummy = 0;
-  m_supports_input_bitmasks = g_retro_environment_callback(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS, &dummy);
+  m_supports_input_bitmasks = g_ecr_environment_callback(ECR_ENVIRONMENT_GET_INPUT_BITMASKS, &dummy);
 }
 
 void HostInterface::InitLogging()
@@ -607,7 +607,7 @@ void HostInterface::InitLogging()
     return;
 
   s_libecr_log_callback_valid =
-    g_retro_environment_callback(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &s_libecr_log_callback);
+    g_ecr_environment_callback(ECR_ENVIRONMENT_GET_LOG_INTERFACE, &s_libecr_log_callback);
 
   if (s_libecr_log_callback_valid)
   {
@@ -686,7 +686,7 @@ void HostInterface::GetGameInfo(const char* path, CDImage* image, std::string* c
 static const char* GetSaveDirectory()
 {
   const char* save_directory = nullptr;
-  if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_directory) || !save_directory)
+  if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_directory) || !save_directory)
     save_directory = "saves";
 
   return save_directory;
@@ -712,10 +712,10 @@ std::string HostInterface::GetShaderCacheBasePath() const
 {
   // Use the system directory, and failing that, the downloads directory.
   const char* cache_directory_ptr = nullptr;
-  if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &cache_directory_ptr) || !cache_directory_ptr)
+  if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &cache_directory_ptr) || !cache_directory_ptr)
   {
     cache_directory_ptr = nullptr;
-    if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY, &cache_directory_ptr) ||
+    if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY, &cache_directory_ptr) ||
         !cache_directory_ptr)
     {
       Log_WarningPrint("No shader cache directory available, startup will be slower.");
@@ -742,14 +742,14 @@ std::string HostInterface::GetStringSettingValue(const char* section, const char
 {
   TinyString name;
   name.Format("ecr_%s_%s", section, key);
-  retro_variable var{name, default_value};
-  if (g_retro_environment_callback(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+  ecr_variable var{name, default_value};
+  if (g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
     return var.value;
 
-  // Legacy SwanStation frontend option key fallback for external libretro hosts.
+  // Legacy SwanStation frontend option key fallback for external ECR hosts.
   name.Format("swanstation_%s_%s", section, key);
-  retro_variable legacy_var{name, default_value};
-  if (g_retro_environment_callback(RETRO_ENVIRONMENT_GET_VARIABLE, &legacy_var) && legacy_var.value)
+  ecr_variable legacy_var{name, default_value};
+  if (g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE, &legacy_var) && legacy_var.value)
     return legacy_var.value;
   return default_value;
 }
@@ -757,7 +757,7 @@ std::string HostInterface::GetStringSettingValue(const char* section, const char
 void HostInterface::DisplayLoadingScreen(const char* message, int progress_min /*= -1*/,
 		                                 int progress_max /*= -1*/, int progress_value /*= -1*/)
 {
-  // Render progress feedback through the libretro frontend so that
+  // Render progress feedback through the ECR frontend so that
   // long-running setup steps (shader precompilation, texture preload)
   // don't look like the core has hung.
   //
@@ -773,9 +773,9 @@ void HostInterface::DisplayLoadingScreen(const char* message, int progress_min /
   //     texture)
   //   - HostInterfaceProgressCallback (legacy generic progress)
   //
-  // For the libretro target, the cleanest mapping is
-  // RETRO_ENVIRONMENT_SET_MESSAGE_EXT with type =
-  // RETRO_MESSAGE_TYPE_PROGRESS, which RetroArch renders as a
+  // For the ECR target, the cleanest mapping is
+  // ECR_ENVIRONMENT_SET_MESSAGE_EXT with type =
+  // ECR_MESSAGE_TYPE_PROGRESS, which RetroArch renders as a
   // dedicated progress widget in the upper-right corner rather
   // than a generic OSD line. When the frontend's message interface
   // version is too old to support EXT (libecr_msg_interface_version
@@ -805,7 +805,7 @@ void HostInterface::DisplayLoadingScreen(const char* message, int progress_min /
 
   // Build the displayed string. Including the percentage in the
   // text body matters even when SET_MESSAGE_EXT is available,
-  // because the libretro spec explicitly says progress is a hint
+  // because the ECR spec explicitly says progress is a hint
   // - some frontends (and RetroArch with certain notification
   // styles) drop the progress widget and only show the text.
   char text[256];
@@ -821,7 +821,7 @@ void HostInterface::DisplayLoadingScreen(const char* message, int progress_min /
 
   if (libecr_msg_interface_version >= 1)
   {
-    retro_message_ext msg = {};
+    ecr_message_ext msg = {};
     msg.msg = text;
     // 1000 ms duration with ~10 Hz update cadence means each frame
     // of the progress is overwritten by the next one well before
@@ -829,30 +829,30 @@ void HostInterface::DisplayLoadingScreen(const char* message, int progress_min /
     // call (after CompileShaders returns) ages out naturally after
     // one second.
     msg.duration = 1000u;
-    // Priority 3 matches what the libretro header documents as
+    // Priority 3 matches what the ECR header documents as
     // 'frontend-generated notifications' tier; shader compilation
     // is roughly that level of importance and we don't want to
     // outrank game-relevant messages with lower priority later.
     msg.priority = 3u;
-    msg.level = RETRO_LOG_INFO;
-    msg.target = RETRO_MESSAGE_TARGET_OSD;
-    msg.type = RETRO_MESSAGE_TYPE_PROGRESS;
+    msg.level = ECR_LOG_INFO;
+    msg.target = ECR_MESSAGE_TARGET_OSD;
+    msg.type = ECR_MESSAGE_TYPE_PROGRESS;
     msg.progress = static_cast<int8_t>(progress_pct);
-    g_retro_environment_callback(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &msg);
+    g_ecr_environment_callback(ECR_ENVIRONMENT_SET_MESSAGE_EXT, &msg);
     return;
   }
 
   // Fallback for frontends without SET_MESSAGE_EXT. The text
   // already contains 'N/M', so the user gets the same information
   // (minus the progress widget).
-  retro_message legacy = {};
+  ecr_message legacy = {};
   legacy.msg = text;
   // SET_MESSAGE measures duration in frames; assume the
   // ~60 fps NTSC refresh rate if the system isn't running yet (we're
   // most often called from CompileShaders during boot, before
   // System::GetVerticalFrequency() can return a real value).
   legacy.frames = 60u;
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_MESSAGE, &legacy);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_MESSAGE, &legacy);
 }
 
 
@@ -861,10 +861,10 @@ void HostInterface::AddOSDMessage(std::string message, float duration /*= 2.0f*/
   if (!g_settings.display_show_osd_messages)
     return;
 
-  retro_message msg = {};
+  ecr_message msg = {};
   msg.msg = message.c_str();
   msg.frames = static_cast<uint32_t>(duration * (System::IsShutdown() ? 60.0f : System::GetVerticalFrequency()));
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_MESSAGE, &msg);
 }
 
 void HostInterface::OnMemoryCardEvent(const std::string& path, MemoryCardEvent event)
@@ -875,25 +875,25 @@ void HostInterface::OnMemoryCardEvent(const std::string& path, MemoryCardEvent e
     return;
 
   emucorer_memory_card_event data = {path.c_str(), static_cast<emucorer_memory_card_event_type>(event)};
-  g_retro_environment_callback(EMUCORER_ENVIRONMENT_MEMORY_CARD_EVENT, &data);
+  g_ecr_environment_callback(EMUCORER_ENVIRONMENT_MEMORY_CARD_EVENT, &data);
 }
 
-void HostInterface::retro_get_system_av_info(struct retro_system_av_info* info)
+void HostInterface::ecr_get_system_av_info(struct ecr_system_av_info* info)
 {
   const bool use_resolution_scale = (g_settings.gpu_renderer != GPURenderer::Software);
   // The app asks for the frame rate at any time, which must not hide a change it has not been told of yet.
   GetSystemAVInfo(info, use_resolution_scale);
 }
 
-void HostInterface::GetSystemAVInfo(struct retro_system_av_info* info, bool use_resolution_scale)
+void HostInterface::GetSystemAVInfo(struct ecr_system_av_info* info, bool use_resolution_scale)
 {
   // base reflects the current output texture size, which CAN change
   // with downsample mode (Box pre-scales internal rendering down to
   // 1x so the frontend texture is base_width = display * 1, while
   // Disabled / Adaptive keep the upscaled output at display *
   // gpu_resolution_scale). base changes are picked up by
-  // UpdateGeometry via RETRO_ENVIRONMENT_SET_GEOMETRY which the
-  // libretro spec guarantees will NOT reinitialise drivers.
+  // UpdateGeometry via ECR_ENVIRONMENT_SET_GEOMETRY which the
+  // ECR spec guarantees will NOT reinitialise drivers.
   //
   // max reflects the upper bound on the texture handed to the
   // frontend across the entire session. Critically, max is keyed
@@ -901,12 +901,12 @@ void HostInterface::GetSystemAVInfo(struct retro_system_av_info* info, bool use_
   // GetResolutionScale() helper. Box mode could in principle hand
   // back a smaller texture (VRAM_WIDTH * 1) than max
   // (VRAM_WIDTH * gpu_resolution_scale), and that is perfectly
-  // legal libretro behaviour - the frontend allocates the larger
+  // legal ECR behaviour - the frontend allocates the larger
   // backing texture, the core fills only the lower-left
   // base_width x base_height region. Locking max to
   // gpu_resolution_scale means toggling downsample mode does NOT
   // change max and therefore does NOT require
-  // RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO (which forces a libretro
+  // ECR_ENVIRONMENT_SET_SYSTEM_AV_INFO (which forces an ECR
   // hw context reinit and a multi-second freeze). Only an actual
   // gpu_resolution_scale change needs SET_SYSTEM_AV_INFO; downsample
   // mode changes route through SET_GEOMETRY instead.
@@ -927,9 +927,9 @@ void HostInterface::GetSystemAVInfo(struct retro_system_av_info* info, bool use_
 
 bool HostInterface::UpdateSystemAVInfo(bool use_resolution_scale)
 {
-  struct retro_system_av_info avi;
+  struct ecr_system_av_info avi;
   GetSystemAVInfo(&avi, use_resolution_scale);
-  if (!g_retro_environment_callback(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &avi))
+  if (!g_ecr_environment_callback(ECR_ENVIRONMENT_SET_SYSTEM_AV_INFO, &avi))
     return false;
 
   m_display->ResizeRenderWindow(avi.geometry.base_width, avi.geometry.base_height);
@@ -940,11 +940,11 @@ bool HostInterface::UpdateSystemAVInfo(bool use_resolution_scale)
 
 void HostInterface::UpdateGeometry()
 {
-  struct retro_system_av_info avi;
+  struct ecr_system_av_info avi;
   const bool use_resolution_scale = (g_settings.gpu_renderer != GPURenderer::Software);
   GetSystemAVInfo(&avi, use_resolution_scale);
 
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_GEOMETRY, &avi.geometry);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_GEOMETRY, &avi.geometry);
 
   m_display->ResizeRenderWindow(avi.geometry.base_width, avi.geometry.base_height);
   m_last_aspect_ratio = avi.geometry.aspect_ratio;
@@ -981,7 +981,7 @@ void HostInterface::ApplyGameSettings()
   m_game_settings->ApplySettings(System::GetState() == System::State::Starting);
 }
 
-bool HostInterface::retro_load_game(const struct retro_game_info* game)
+bool HostInterface::ecr_load_game(const struct ecr_game_info* game)
 {
   std::shared_ptr<SystemBootParameters> bp = std::make_shared<SystemBootParameters>();
   // A null game (or null path) means the frontend started the core with no
@@ -992,35 +992,35 @@ bool HostInterface::retro_load_game(const struct retro_game_info* game)
   bp->media_playlist_index = P_THIS->m_disk_control_info.initial_image_index;
   bp->force_software_renderer = !m_hw_render_callback_valid;
 
-  struct retro_input_descriptor desc[] = {
+  struct ecr_input_descriptor desc[] = {
 #define JOYP(port)                                                                                                     \
-  {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT, "D-Pad Left"},                                           \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP, "D-Pad Up"},                                             \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN, "D-Pad Down"},                                         \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "D-Pad Right"},                                       \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B, "Cross"},                                                 \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "Circle"},                                                \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X, "Triangle"},                                              \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y, "Square"},                                                \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "L1"},                                                    \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2, "L2"},                                                   \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3, "L3"},                                                   \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "R1"},                                                    \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2, "R2"},                                                   \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3, "R3"},                                                   \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Select"},                                           \
-    {port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Start"},                                             \
-    {port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, "Left Analog X"},            \
-    {port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, "Left Analog Y"},            \
-    {port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Right Analog X"},          \
-    {port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "Right Analog Y"},
+  {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_LEFT, "D-Pad Left"},                                           \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_UP, "D-Pad Up"},                                             \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_DOWN, "D-Pad Down"},                                         \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_RIGHT, "D-Pad Right"},                                       \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_B, "Cross"},                                                 \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_A, "Circle"},                                                \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_X, "Triangle"},                                              \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_Y, "Square"},                                                \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_L, "L1"},                                                    \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_L2, "L2"},                                                   \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_L3, "L3"},                                                   \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_R, "R1"},                                                    \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_R2, "R2"},                                                   \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_R3, "R3"},                                                   \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_SELECT, "Select"},                                           \
+    {port, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_START, "Start"},                                             \
+    {port, ECR_DEVICE_ANALOG, ECR_DEVICE_INDEX_ANALOG_LEFT, ECR_DEVICE_ID_ANALOG_X, "Left Analog X"},            \
+    {port, ECR_DEVICE_ANALOG, ECR_DEVICE_INDEX_ANALOG_LEFT, ECR_DEVICE_ID_ANALOG_Y, "Left Analog Y"},            \
+    {port, ECR_DEVICE_ANALOG, ECR_DEVICE_INDEX_ANALOG_RIGHT, ECR_DEVICE_ID_ANALOG_X, "Right Analog X"},          \
+    {port, ECR_DEVICE_ANALOG, ECR_DEVICE_INDEX_ANALOG_RIGHT, ECR_DEVICE_ID_ANALOG_Y, "Right Analog Y"},
 
     JOYP(0) JOYP(1) JOYP(2) JOYP(3) JOYP(4) JOYP(5) JOYP(6) JOYP(7)
 
       {},
   };
 
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, desc);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_INPUT_DESCRIPTORS, desc);
 
   if (!BootSystem(std::move(bp)))
     return false;
@@ -1096,16 +1096,16 @@ bool HostInterface::retro_load_game(const struct retro_game_info* game)
     }
   }
 
-  struct retro_core_option_display option_display;
+  struct ecr_core_option_display option_display;
   option_display.visible = false;
   switch (System::GetRegion())
   {
       case  ConsoleRegion::NTSC_J:
       {
          option_display.key = "ecr_BIOS_PathNTSCU";
-         g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+         g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          option_display.key = "ecr_BIOS_PathPAL";
-         g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+         g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
          break;
       }
@@ -1113,9 +1113,9 @@ bool HostInterface::retro_load_game(const struct retro_game_info* game)
       case  ConsoleRegion::NTSC_U:
       {
          option_display.key = "ecr_BIOS_PathNTSCJ";
-         g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+         g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          option_display.key = "ecr_BIOS_PathPAL";
-         g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+         g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
          break;
       }
@@ -1123,9 +1123,9 @@ bool HostInterface::retro_load_game(const struct retro_game_info* game)
       case  ConsoleRegion::PAL:
       {
          option_display.key = "ecr_BIOS_PathNTSCU";
-         g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+         g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          option_display.key = "ecr_BIOS_PathNTSCJ";
-         g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+         g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
          break;
       }
@@ -1134,34 +1134,34 @@ bool HostInterface::retro_load_game(const struct retro_game_info* game)
   return true;
 }
 
-void HostInterface::retro_set_controller_port_device(uint32_t port, uint32_t device)
+void HostInterface::ecr_set_controller_port_device(uint32_t port, uint32_t device)
 {
-  if (retropad_device[port] != device)
+  if (pad_device[port] != device)
   {
     controller_dirty = true;
-    retropad_device[port] = device;
+    pad_device[port] = device;
   }
 }
 
-void HostInterface::retro_run_frame()
+void HostInterface::ecr_run_frame()
 {
   // Refresh the per-frame A/V skip flags. If the frontend is doing
   // single-instance runahead (or any equivalent skip-frame mechanism) it
-  // calls retro_run with AV bits cleared; we still simulate the frame but
+  // calls ecr_run with AV bits cleared; we still simulate the frame but
   // suppress audio output and video output to the frontend for that frame.
   // Failure or unsupported callback => assume both enabled (the spec says
   // "the core should assume that the frontend will not skip any steps").
   {
     int flags = 0;
-    if (g_retro_environment_callback(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &flags))
+    if (g_ecr_environment_callback(ECR_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &flags))
     {
-      g_retro_skip_video_this_frame = (flags & RETRO_AV_ENABLE_VIDEO) == 0;
-      g_retro_skip_audio_this_frame = (flags & RETRO_AV_ENABLE_AUDIO) == 0;
+      g_ecr_skip_video_this_frame = (flags & ECR_AV_ENABLE_VIDEO) == 0;
+      g_ecr_skip_audio_this_frame = (flags & ECR_AV_ENABLE_AUDIO) == 0;
     }
     else
     {
-      g_retro_skip_video_this_frame = false;
-      g_retro_skip_audio_this_frame = false;
+      g_ecr_skip_video_this_frame = false;
+      g_ecr_skip_audio_this_frame = false;
     }
   }
 
@@ -1220,53 +1220,53 @@ void HostInterface::ShowFrame()
   m_display->Render();
 }
 
-unsigned HostInterface::retro_get_region()
+unsigned HostInterface::ecr_get_region()
 {
-  return System::IsPALRegion() ? RETRO_REGION_PAL : RETRO_REGION_NTSC;
+  return System::IsPALRegion() ? ECR_REGION_PAL : ECR_REGION_NTSC;
 }
 
-size_t HostInterface::retro_serialize_size()
+size_t HostInterface::ecr_serialize_size()
 {
   return System::MAX_SAVE_STATE_SIZE;
 }
 
-bool HostInterface::retro_serialize(void* data, size_t size)
+bool HostInterface::ecr_serialize(void* data, size_t size)
 {
   std::unique_ptr<ByteStream> stream = ByteStream_CreateMemoryStream(data, static_cast<uint32_t>(size));
   return System::SaveState(stream.get());
 }
 
-bool HostInterface::retro_unserialize(const void* data, size_t size)
+bool HostInterface::ecr_unserialize(const void* data, size_t size)
 {
   // Same-binary runahead can retain compiled CPU blocks. The frontend state
-  // still uses the full serialized layout produced by retro_serialize.
-  retro_savestate_context ctx = RETRO_SAVESTATE_CONTEXT_NORMAL;
+  // still uses the full serialized layout produced by ecr_serialize.
+  ecr_savestate_context ctx = ECR_SAVESTATE_CONTEXT_NORMAL;
   bool preserve_code_cache = false;
-  if (g_retro_environment_callback(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &ctx))
+  if (g_ecr_environment_callback(ECR_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &ctx))
   {
-    preserve_code_cache = (ctx == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE ||
-                           ctx == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_BINARY);
+    preserve_code_cache = (ctx == ECR_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE ||
+                           ctx == ECR_SAVESTATE_CONTEXT_RUNAHEAD_SAME_BINARY);
   }
 
   std::unique_ptr<ByteStream> stream = ByteStream_CreateReadOnlyMemoryStream(data, static_cast<uint32_t>(size));
   // Runahead and netplay states come from this core; only a state from elsewhere (a file, normal context)
   // can be rejected part way through, so only those pay for a copy of the running state to fall back to.
-  const bool restore_on_failure = !preserve_code_cache && ctx != RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY;
+  const bool restore_on_failure = !preserve_code_cache && ctx != ECR_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY;
   return System::LoadState(stream.get(), preserve_code_cache, restore_on_failure);
 }
 
-void* HostInterface::retro_get_memory_data(unsigned id)
+void* HostInterface::ecr_get_memory_data(unsigned id)
 {
   switch (id)
   {
-    case RETRO_MEMORY_SYSTEM_RAM:
+    case ECR_MEMORY_SYSTEM_RAM:
       if (!System::IsShutdown())
         return Bus::g_ram;
       break;
-    case RETRO_MEMORY_SAVE_RAM:
+    case ECR_MEMORY_SAVE_RAM:
     {
       const MemoryCardType type = g_settings.memory_card_types[0];
-      if (System::IsShutdown()  || type != MemoryCardType::Libretro)
+      if (System::IsShutdown()  || type != MemoryCardType::Ecr)
         break;
       MemoryCard* const card               = g_pad.GetMemoryCard(0);
       MemoryCardImage::DataArray& data     = card->GetData();
@@ -1280,17 +1280,17 @@ void* HostInterface::retro_get_memory_data(unsigned id)
   return nullptr;
 }
 
-size_t HostInterface::retro_get_memory_size(unsigned id)
+size_t HostInterface::ecr_get_memory_size(unsigned id)
 {
   switch (id)
   {
-    case RETRO_MEMORY_SYSTEM_RAM:
+    case ECR_MEMORY_SYSTEM_RAM:
       return Bus::g_ram_size;
 
-    case RETRO_MEMORY_SAVE_RAM:
+    case ECR_MEMORY_SAVE_RAM:
     {
       const MemoryCardType type = g_settings.memory_card_types[0];
-      if (System::IsShutdown()  || type != MemoryCardType::Libretro)
+      if (System::IsShutdown()  || type != MemoryCardType::Ecr)
         break;
       return 128 * 1024;
     }
@@ -1300,12 +1300,12 @@ size_t HostInterface::retro_get_memory_size(unsigned id)
   return 0;
 }
 
-void HostInterface::retro_cheat_reset()
+void HostInterface::ecr_cheat_reset()
 {
   System::SetCheatList(nullptr);
 }
 
-void HostInterface::retro_cheat_set(unsigned index, bool enabled, const char* code)
+void HostInterface::ecr_cheat_set(unsigned index, bool enabled, const char* code)
 {
   CheatList* cl = System::GetCheatList();
   if (!cl)
@@ -1327,7 +1327,7 @@ void HostInterface::AcquireHostDisplay()
 {
   WindowInfo wi;
   // start in software mode, switch to hardware later
-  struct retro_system_av_info avi;
+  struct ecr_system_av_info avi;
   g_host_interface_storage.GetSystemAVInfo(&avi, false);
 
   wi.surface_width  = avi.geometry.base_width;
@@ -1424,79 +1424,79 @@ bool HostInterface::UpdateCoreOptionsDisplay(bool controller)
   aspect_ratio_prev = aspect_ratio;
   pgxp_depth_buffer_enable_prev = pgxp_depth_buffer_enable;
 
-  struct retro_core_option_display option_display;
+  struct ecr_core_option_display option_display;
 
   option_display.visible = cpu_recompiler;
   option_display.key = "ecr_CPU_RecompilerICache";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_CPU_RecompilerBlockLinking";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_CPU_RecompilerMemoryExceptions";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_CPU_FastmemMode";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
   option_display.visible = cpu_fastmem_rewrite;
   option_display.key = "ecr_CPU_FastmemRewrite";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
   option_display.visible = hardware_renderer;
   option_display.key = "ecr_GPU_UseSoftwareRendererForReadbacks";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_MSAA";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_TrueColor";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_ScaledDithering";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_ChromaSmoothing24Bit";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_TextureFilter";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_DownsampleMode";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_ResolutionScale";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_TextureReplacements_EnableVRAMWriteReplacements";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_PGXPEnable";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
   option_display.visible = !hardware_renderer;
   option_display.key = "ecr_GPU_UseThread";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
   option_display.visible = pgxp_enable;
   option_display.key = "ecr_GPU_PGXPCulling";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_PGXPTextureCorrection";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_PGXPDepthBuffer";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_PGXPVertexCache";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_PGXPCPU";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_PGXPPreserveProjFP";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_GPU_PGXPTolerance";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
   option_display.visible = support_perspective;
   option_display.key = "ecr_GPU_PGXPColorCorrection";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
   option_display.visible = vram_rewrite_replacements;
   option_display.key = "ecr_TextureReplacements_PreloadTextures";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
   option_display.visible = !cdrom_preload_enable;
   option_display.key = "ecr_CDROM_PreCacheCHD";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
   option_display.visible = pgxp_depth_buffer_enable;
   option_display.key = "ecr_GPU_PGXPDepthClearThreshold";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
@@ -1507,68 +1507,68 @@ bool HostInterface::UpdateCoreOptionsDisplay(bool controller)
     else
       port_allowed = (i < 2);
 
-    const uint32_t active_controller = retropad_device[i];
-    const bool analog_active = (port_allowed && (active_controller == RETRO_DEVICE_PS_DUALSHOCK || active_controller == RETRO_DEVICE_PS_ANALOG_JOYSTICK ||
-                                active_controller == RETRO_DEVICE_PS_NEGCON || active_controller == RETRO_DEVICE_PS_NEGCON_RUMBLE));
-    const bool dualshock_active = (port_allowed && active_controller == RETRO_DEVICE_PS_DUALSHOCK);
-    const bool negcon_active = (port_allowed && (active_controller == RETRO_DEVICE_PS_NEGCON || active_controller == RETRO_DEVICE_PS_NEGCON_RUMBLE));
-    const bool guncon_active = (port_allowed && active_controller == RETRO_DEVICE_PS_GUNCON);
+    const uint32_t active_controller = pad_device[i];
+    const bool analog_active = (port_allowed && (active_controller == ECR_DEVICE_PS_DUALSHOCK || active_controller == ECR_DEVICE_PS_ANALOG_JOYSTICK ||
+                                active_controller == ECR_DEVICE_PS_NEGCON || active_controller == ECR_DEVICE_PS_NEGCON_RUMBLE));
+    const bool dualshock_active = (port_allowed && active_controller == ECR_DEVICE_PS_DUALSHOCK);
+    const bool negcon_active = (port_allowed && (active_controller == ECR_DEVICE_PS_NEGCON || active_controller == ECR_DEVICE_PS_NEGCON_RUMBLE));
+    const bool guncon_active = (port_allowed && active_controller == ECR_DEVICE_PS_GUNCON);
 
     option_display.visible = analog_active;
     option_display.key = (TinyString::FromFormat("ecr_Controller%u_AxisScale", (i + 1)));
-    g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+    g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
     option_display.key = (TinyString::FromFormat("ecr_Controller%u_VibrationBias", (i + 1)));
-    g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+    g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
     option_display.visible = dualshock_active;
     option_display.key = (TinyString::FromFormat("ecr_Controller%u_AnalogDPadInDigitalMode", (i + 1)));
-    g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+    g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
     option_display.key = (TinyString::FromFormat("ecr_Controller%u_ForceAnalog", (i + 1)));
-    g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+    g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
     option_display.visible = negcon_active;
     option_display.key = (TinyString::FromFormat("ecr_Controller%u_SteeringDeadzone", (i + 1)));
-    g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+    g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
     option_display.key = (TinyString::FromFormat("ecr_Controller%u_TwistResponse", (i + 1)));
-    g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+    g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
     option_display.visible = guncon_active;
     option_display.key = (TinyString::FromFormat("ecr_Controller%u_XScale", (i + 1)));
-    g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+    g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
     option_display.key = (TinyString::FromFormat("ecr_Controller%u_YScale", (i + 1)));
-    g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+    g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   }
 
-  const bool guncon_aspect = (retropad_device[0] == RETRO_DEVICE_PS_GUNCON || retropad_device[1] == RETRO_DEVICE_PS_GUNCON);
+  const bool guncon_aspect = (pad_device[0] == ECR_DEVICE_PS_GUNCON || pad_device[1] == ECR_DEVICE_PS_GUNCON);
   const bool show_custom_ar = (!guncon_aspect && custom_aspect_ratio);
 
   option_display.visible = guncon_aspect;
   option_display.key = "ecr_Controller_ShowCrosshair";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
   option_display.visible = !guncon_aspect;
   option_display.key = "ecr_Display_AspectRatio";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
   option_display.visible = show_custom_ar;
   option_display.key = "ecr_Display_CustomAspectRatioNumerator";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   option_display.key = "ecr_Display_CustomAspectRatioDenominator";
-  g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
   return true;
 }
 bool HostInterface::HasCoreVariablesChanged()
 {
   bool changed = false;
-  return (g_retro_environment_callback(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &changed) && changed);
+  return (g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE_UPDATE, &changed) && changed);
 }
 
 std::string HostInterface::GetBIOSDirectory()
 {
   // Assume BIOS files are located in system directory.
   const char* system_directory = nullptr;
-  if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system_directory))
+  if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system_directory))
     return {};
   return system_directory;
 }
@@ -1593,38 +1593,38 @@ void HostInterface::LoadSettings()
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
     // workaround to make sure controller specific settings don't require a re-init
-    switch (retropad_device[i])
+    switch (pad_device[i])
     {
-      case RETRO_DEVICE_JOYPAD:
-      case RETRO_DEVICE_PS_CONTROLLER:
+      case ECR_DEVICE_JOYPAD:
+      case ECR_DEVICE_PS_CONTROLLER:
         g_settings.controller_types[i] = ControllerType::DigitalController;
         break;
 
-      case RETRO_DEVICE_PS_DUALSHOCK:
+      case ECR_DEVICE_PS_DUALSHOCK:
         g_settings.controller_types[i] = ControllerType::AnalogController;
         break;
 
-      case RETRO_DEVICE_PS_ANALOG_JOYSTICK:
+      case ECR_DEVICE_PS_ANALOG_JOYSTICK:
         g_settings.controller_types[i] = ControllerType::AnalogJoystick;
         break;
 
-      case RETRO_DEVICE_PS_NEGCON:
+      case ECR_DEVICE_PS_NEGCON:
         g_settings.controller_types[i] = ControllerType::NeGcon;
         break;
 
-      case RETRO_DEVICE_PS_NEGCON_RUMBLE:
+      case ECR_DEVICE_PS_NEGCON_RUMBLE:
         g_settings.controller_types[i] = ControllerType::NeGconRumble;
         break;
 
-      case RETRO_DEVICE_PS_GUNCON:
+      case ECR_DEVICE_PS_GUNCON:
         g_settings.controller_types[i] = ControllerType::NamcoGunCon;
         break;
 
-      case RETRO_DEVICE_PS_MOUSE:
+      case ECR_DEVICE_PS_MOUSE:
         g_settings.controller_types[i] = ControllerType::PlayStationMouse;
         break;
 
-      case RETRO_DEVICE_NONE:
+      case ECR_DEVICE_NONE:
       default:
         g_settings.controller_types[i] = ControllerType::None;
         break;
@@ -1661,7 +1661,7 @@ void HostInterface::UpdateSettings()
     if ((resolution_scale_changed || downsample_mode_changed) &&
         g_settings.gpu_renderer != GPURenderer::Software)
     {
-      // RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO is heavy: most libretro
+      // ECR_ENVIRONMENT_SET_SYSTEM_AV_INFO is heavy: most ECR
       // frontends respond to it by tearing down the hardware
       // rendering context (swapchain, FBOs, the lot) and asking the
       // core to rebuild from scratch. On Vulkan with the new
@@ -1671,7 +1671,7 @@ void HostInterface::UpdateSettings()
       // cache warm-up.
       //
       // We only need the heavy path when geometry.max_width /
-      // max_height ACTUALLY change. Per libretro spec
+      // max_height ACTUALLY change. Per ECR spec
       // SET_SYSTEM_AV_INFO is the only way to grow those.
       // SET_GEOMETRY explicitly ignores max changes but updates base
       // dimensions and aspect ratio without driver reinit.
@@ -1743,12 +1743,12 @@ void HostInterface::OnRunningGameChanged(const std::string& path, CDImage* image
 
 void HostInterface::InitRumbleInterface()
 {
-  m_rumble_interface_valid = g_retro_environment_callback(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &m_rumble_interface);
+  m_rumble_interface_valid = g_ecr_environment_callback(ECR_ENVIRONMENT_GET_RUMBLE_INTERFACE, &m_rumble_interface);
 }
 
 void HostInterface::UpdateControllers()
 {
-  g_retro_input_poll_callback();
+  g_ecr_input_poll_callback();
 
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
@@ -1808,24 +1808,24 @@ void HostInterface::UpdateControllersDigitalController(uint32_t index)
   DigitalController* controller = static_cast<DigitalController*>(System::GetController(index));
 
   static constexpr std::array<std::pair<DigitalController::Button, uint32_t>, 14> mapping = {
-    {{DigitalController::Button::Left, RETRO_DEVICE_ID_JOYPAD_LEFT},
-     {DigitalController::Button::Right, RETRO_DEVICE_ID_JOYPAD_RIGHT},
-     {DigitalController::Button::Up, RETRO_DEVICE_ID_JOYPAD_UP},
-     {DigitalController::Button::Down, RETRO_DEVICE_ID_JOYPAD_DOWN},
-     {DigitalController::Button::Circle, RETRO_DEVICE_ID_JOYPAD_A},
-     {DigitalController::Button::Cross, RETRO_DEVICE_ID_JOYPAD_B},
-     {DigitalController::Button::Triangle, RETRO_DEVICE_ID_JOYPAD_X},
-     {DigitalController::Button::Square, RETRO_DEVICE_ID_JOYPAD_Y},
-     {DigitalController::Button::Start, RETRO_DEVICE_ID_JOYPAD_START},
-     {DigitalController::Button::Select, RETRO_DEVICE_ID_JOYPAD_SELECT},
-     {DigitalController::Button::L1, RETRO_DEVICE_ID_JOYPAD_L},
-     {DigitalController::Button::L2, RETRO_DEVICE_ID_JOYPAD_L2},
-     {DigitalController::Button::R1, RETRO_DEVICE_ID_JOYPAD_R},
-     {DigitalController::Button::R2, RETRO_DEVICE_ID_JOYPAD_R2}}};
+    {{DigitalController::Button::Left, ECR_DEVICE_ID_JOYPAD_LEFT},
+     {DigitalController::Button::Right, ECR_DEVICE_ID_JOYPAD_RIGHT},
+     {DigitalController::Button::Up, ECR_DEVICE_ID_JOYPAD_UP},
+     {DigitalController::Button::Down, ECR_DEVICE_ID_JOYPAD_DOWN},
+     {DigitalController::Button::Circle, ECR_DEVICE_ID_JOYPAD_A},
+     {DigitalController::Button::Cross, ECR_DEVICE_ID_JOYPAD_B},
+     {DigitalController::Button::Triangle, ECR_DEVICE_ID_JOYPAD_X},
+     {DigitalController::Button::Square, ECR_DEVICE_ID_JOYPAD_Y},
+     {DigitalController::Button::Start, ECR_DEVICE_ID_JOYPAD_START},
+     {DigitalController::Button::Select, ECR_DEVICE_ID_JOYPAD_SELECT},
+     {DigitalController::Button::L1, ECR_DEVICE_ID_JOYPAD_L},
+     {DigitalController::Button::L2, ECR_DEVICE_ID_JOYPAD_L2},
+     {DigitalController::Button::R1, ECR_DEVICE_ID_JOYPAD_R},
+     {DigitalController::Button::R2, ECR_DEVICE_ID_JOYPAD_R2}}};
 
   if (m_supports_input_bitmasks)
   {
-    const uint16_t active = g_retro_input_state_callback(index, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+    const uint16_t active = g_ecr_input_state_callback(index, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_MASK);
     for (const auto& it : mapping)
       controller->SetButtonState(it.first, (active & (static_cast<uint16_t>(1u) << it.second)) != 0u);
   }
@@ -1833,7 +1833,7 @@ void HostInterface::UpdateControllersDigitalController(uint32_t index)
   {
     for (const auto& it : mapping)
     {
-      const int16_t state = g_retro_input_state_callback(index, RETRO_DEVICE_JOYPAD, 0, it.second);
+      const int16_t state = g_ecr_input_state_callback(index, ECR_DEVICE_JOYPAD, 0, it.second);
       controller->SetButtonState(it.first, state != 0);
     }
   }
@@ -1844,47 +1844,47 @@ void HostInterface::UpdateControllersAnalogController(uint32_t index)
   AnalogController* controller = static_cast<AnalogController*>(System::GetController(index));
 
   static constexpr std::array<std::pair<AnalogController::Button, uint32_t>, 16> button_mapping = {
-    {{AnalogController::Button::Left, RETRO_DEVICE_ID_JOYPAD_LEFT},
-     {AnalogController::Button::Right, RETRO_DEVICE_ID_JOYPAD_RIGHT},
-     {AnalogController::Button::Up, RETRO_DEVICE_ID_JOYPAD_UP},
-     {AnalogController::Button::Down, RETRO_DEVICE_ID_JOYPAD_DOWN},
-     {AnalogController::Button::Circle, RETRO_DEVICE_ID_JOYPAD_A},
-     {AnalogController::Button::Cross, RETRO_DEVICE_ID_JOYPAD_B},
-     {AnalogController::Button::Triangle, RETRO_DEVICE_ID_JOYPAD_X},
-     {AnalogController::Button::Square, RETRO_DEVICE_ID_JOYPAD_Y},
-     {AnalogController::Button::Start, RETRO_DEVICE_ID_JOYPAD_START},
-     {AnalogController::Button::Select, RETRO_DEVICE_ID_JOYPAD_SELECT},
-     {AnalogController::Button::L1, RETRO_DEVICE_ID_JOYPAD_L},
-     {AnalogController::Button::L2, RETRO_DEVICE_ID_JOYPAD_L2},
-     {AnalogController::Button::L3, RETRO_DEVICE_ID_JOYPAD_L3},
-     {AnalogController::Button::R1, RETRO_DEVICE_ID_JOYPAD_R},
-     {AnalogController::Button::R2, RETRO_DEVICE_ID_JOYPAD_R2},
-     {AnalogController::Button::R3, RETRO_DEVICE_ID_JOYPAD_R3}}};
+    {{AnalogController::Button::Left, ECR_DEVICE_ID_JOYPAD_LEFT},
+     {AnalogController::Button::Right, ECR_DEVICE_ID_JOYPAD_RIGHT},
+     {AnalogController::Button::Up, ECR_DEVICE_ID_JOYPAD_UP},
+     {AnalogController::Button::Down, ECR_DEVICE_ID_JOYPAD_DOWN},
+     {AnalogController::Button::Circle, ECR_DEVICE_ID_JOYPAD_A},
+     {AnalogController::Button::Cross, ECR_DEVICE_ID_JOYPAD_B},
+     {AnalogController::Button::Triangle, ECR_DEVICE_ID_JOYPAD_X},
+     {AnalogController::Button::Square, ECR_DEVICE_ID_JOYPAD_Y},
+     {AnalogController::Button::Start, ECR_DEVICE_ID_JOYPAD_START},
+     {AnalogController::Button::Select, ECR_DEVICE_ID_JOYPAD_SELECT},
+     {AnalogController::Button::L1, ECR_DEVICE_ID_JOYPAD_L},
+     {AnalogController::Button::L2, ECR_DEVICE_ID_JOYPAD_L2},
+     {AnalogController::Button::L3, ECR_DEVICE_ID_JOYPAD_L3},
+     {AnalogController::Button::R1, ECR_DEVICE_ID_JOYPAD_R},
+     {AnalogController::Button::R2, ECR_DEVICE_ID_JOYPAD_R2},
+     {AnalogController::Button::R3, ECR_DEVICE_ID_JOYPAD_R3}}};
 
   static constexpr std::array<std::pair<AnalogController::Axis, std::pair<uint32_t, uint32_t>>, 4> axis_mapping = {
-    {{AnalogController::Axis::LeftX, {RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X}},
-     {AnalogController::Axis::LeftY, {RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y}},
-     {AnalogController::Axis::RightX, {RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X}},
-     {AnalogController::Axis::RightY, {RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y}}}};
+    {{AnalogController::Axis::LeftX, {ECR_DEVICE_INDEX_ANALOG_LEFT, ECR_DEVICE_ID_ANALOG_X}},
+     {AnalogController::Axis::LeftY, {ECR_DEVICE_INDEX_ANALOG_LEFT, ECR_DEVICE_ID_ANALOG_Y}},
+     {AnalogController::Axis::RightX, {ECR_DEVICE_INDEX_ANALOG_RIGHT, ECR_DEVICE_ID_ANALOG_X}},
+     {AnalogController::Axis::RightY, {ECR_DEVICE_INDEX_ANALOG_RIGHT, ECR_DEVICE_ID_ANALOG_Y}}}};
 
-  // Read all 16 RETRO_DEVICE_ID_JOYPAD_* buttons into a single uint16_t
+  // Read all 16 ECR_DEVICE_ID_JOYPAD_* buttons into a single uint16_t
   // bitmask so we can drive both SetButtonState() and the analog-mode
   // combo-press detection below from one source. The bitmask path
-  // costs one callback into the libretro frontend; the fallback path
+  // costs one callback into the ECR frontend; the fallback path
   // costs sixteen, but that's still strictly fewer than the previous
   // code, which made sixteen-or-one for the loop and then eight more
   // unconditionally for PadCombo_L1..PadCombo_Select.
   uint16_t active;
   if (m_supports_input_bitmasks)
   {
-    active = g_retro_input_state_callback(index, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+    active = g_ecr_input_state_callback(index, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_MASK);
   }
   else
   {
     active = 0u;
     for (uint32_t id = 0; id < 16u; id++)
     {
-      if (g_retro_input_state_callback(index, RETRO_DEVICE_JOYPAD, 0, id) != 0)
+      if (g_ecr_input_state_callback(index, ECR_DEVICE_JOYPAD, 0, id) != 0)
         active |= static_cast<uint16_t>(1u << id);
     }
   }
@@ -1894,7 +1894,7 @@ void HostInterface::UpdateControllersAnalogController(uint32_t index)
 
   for (const auto& it : axis_mapping)
   {
-    const int16_t state = g_retro_input_state_callback(index, RETRO_DEVICE_ANALOG, it.second.first, it.second.second);
+    const int16_t state = g_ecr_input_state_callback(index, ECR_DEVICE_ANALOG, it.second.first, it.second.second);
     controller->SetAxisState(static_cast<int32_t>(it.first), std::clamp(static_cast<float>(state) / 32767.0f, -1.0f, 1.0f));
   }
 
@@ -1902,22 +1902,22 @@ void HostInterface::UpdateControllersAnalogController(uint32_t index)
   {
     const uint16_t strong = static_cast<uint16_t>(static_cast<uint32_t>(controller->GetVibrationMotorStrength(0) * 65535.0f));
     const uint16_t weak = static_cast<uint16_t>(static_cast<uint32_t>(controller->GetVibrationMotorStrength(1) * 65535.0f));
-    m_rumble_interface.set_rumble_state(index, RETRO_RUMBLE_STRONG, strong);
-    m_rumble_interface.set_rumble_state(index, RETRO_RUMBLE_WEAK, weak);
+    m_rumble_interface.set_rumble_state(index, ECR_RUMBLE_STRONG, strong);
+    m_rumble_interface.set_rumble_state(index, ECR_RUMBLE_WEAK, weak);
   }
 
   // Derive the analog-mode combo-press flags from the bitmask we
   // already have, instead of re-querying the frontend eight more
   // times. Compiler will fold the shifts at compile time since the
-  // RETRO_DEVICE_ID_JOYPAD_* values are constants.
-  const bool PadCombo_L1     = (active & (1u << RETRO_DEVICE_ID_JOYPAD_L))      != 0u;
-  const bool PadCombo_R1     = (active & (1u << RETRO_DEVICE_ID_JOYPAD_R))      != 0u;
-  const bool PadCombo_L2     = (active & (1u << RETRO_DEVICE_ID_JOYPAD_L2))     != 0u;
-  const bool PadCombo_R2     = (active & (1u << RETRO_DEVICE_ID_JOYPAD_R2))     != 0u;
-  const bool PadCombo_L3     = (active & (1u << RETRO_DEVICE_ID_JOYPAD_L3))     != 0u;
-  const bool PadCombo_R3     = (active & (1u << RETRO_DEVICE_ID_JOYPAD_R3))     != 0u;
-  const bool PadCombo_Start  = (active & (1u << RETRO_DEVICE_ID_JOYPAD_START))  != 0u;
-  const bool PadCombo_Select = (active & (1u << RETRO_DEVICE_ID_JOYPAD_SELECT)) != 0u;
+  // ECR_DEVICE_ID_JOYPAD_* values are constants.
+  const bool PadCombo_L1     = (active & (1u << ECR_DEVICE_ID_JOYPAD_L))      != 0u;
+  const bool PadCombo_R1     = (active & (1u << ECR_DEVICE_ID_JOYPAD_R))      != 0u;
+  const bool PadCombo_L2     = (active & (1u << ECR_DEVICE_ID_JOYPAD_L2))     != 0u;
+  const bool PadCombo_R2     = (active & (1u << ECR_DEVICE_ID_JOYPAD_R2))     != 0u;
+  const bool PadCombo_L3     = (active & (1u << ECR_DEVICE_ID_JOYPAD_L3))     != 0u;
+  const bool PadCombo_R3     = (active & (1u << ECR_DEVICE_ID_JOYPAD_R3))     != 0u;
+  const bool PadCombo_Start  = (active & (1u << ECR_DEVICE_ID_JOYPAD_START))  != 0u;
+  const bool PadCombo_Select = (active & (1u << ECR_DEVICE_ID_JOYPAD_SELECT)) != 0u;
   int analog_press_status = 0;
 
   // Check if we're allowed to press the analog button, and then set the selected combo.
@@ -1995,32 +1995,32 @@ void HostInterface::UpdateControllersAnalogJoystick(uint32_t index)
   AnalogJoystick* controller = static_cast<AnalogJoystick*>(System::GetController(index));
 
   static constexpr std::array<std::pair<AnalogJoystick::Button, uint32_t>, 16> button_mapping = {
-    {{AnalogJoystick::Button::Left, RETRO_DEVICE_ID_JOYPAD_LEFT},
-     {AnalogJoystick::Button::Right, RETRO_DEVICE_ID_JOYPAD_RIGHT},
-     {AnalogJoystick::Button::Up, RETRO_DEVICE_ID_JOYPAD_UP},
-     {AnalogJoystick::Button::Down, RETRO_DEVICE_ID_JOYPAD_DOWN},
-     {AnalogJoystick::Button::Circle, RETRO_DEVICE_ID_JOYPAD_A},
-     {AnalogJoystick::Button::Cross, RETRO_DEVICE_ID_JOYPAD_B},
-     {AnalogJoystick::Button::Triangle, RETRO_DEVICE_ID_JOYPAD_X},
-     {AnalogJoystick::Button::Square, RETRO_DEVICE_ID_JOYPAD_Y},
-     {AnalogJoystick::Button::Start, RETRO_DEVICE_ID_JOYPAD_START},
-     {AnalogJoystick::Button::Select, RETRO_DEVICE_ID_JOYPAD_SELECT},
-     {AnalogJoystick::Button::L1, RETRO_DEVICE_ID_JOYPAD_L},
-     {AnalogJoystick::Button::L2, RETRO_DEVICE_ID_JOYPAD_L2},
-     {AnalogJoystick::Button::L3, RETRO_DEVICE_ID_JOYPAD_L3},
-     {AnalogJoystick::Button::R1, RETRO_DEVICE_ID_JOYPAD_R},
-     {AnalogJoystick::Button::R2, RETRO_DEVICE_ID_JOYPAD_R2},
-     {AnalogJoystick::Button::R3, RETRO_DEVICE_ID_JOYPAD_R3}}};
+    {{AnalogJoystick::Button::Left, ECR_DEVICE_ID_JOYPAD_LEFT},
+     {AnalogJoystick::Button::Right, ECR_DEVICE_ID_JOYPAD_RIGHT},
+     {AnalogJoystick::Button::Up, ECR_DEVICE_ID_JOYPAD_UP},
+     {AnalogJoystick::Button::Down, ECR_DEVICE_ID_JOYPAD_DOWN},
+     {AnalogJoystick::Button::Circle, ECR_DEVICE_ID_JOYPAD_A},
+     {AnalogJoystick::Button::Cross, ECR_DEVICE_ID_JOYPAD_B},
+     {AnalogJoystick::Button::Triangle, ECR_DEVICE_ID_JOYPAD_X},
+     {AnalogJoystick::Button::Square, ECR_DEVICE_ID_JOYPAD_Y},
+     {AnalogJoystick::Button::Start, ECR_DEVICE_ID_JOYPAD_START},
+     {AnalogJoystick::Button::Select, ECR_DEVICE_ID_JOYPAD_SELECT},
+     {AnalogJoystick::Button::L1, ECR_DEVICE_ID_JOYPAD_L},
+     {AnalogJoystick::Button::L2, ECR_DEVICE_ID_JOYPAD_L2},
+     {AnalogJoystick::Button::L3, ECR_DEVICE_ID_JOYPAD_L3},
+     {AnalogJoystick::Button::R1, ECR_DEVICE_ID_JOYPAD_R},
+     {AnalogJoystick::Button::R2, ECR_DEVICE_ID_JOYPAD_R2},
+     {AnalogJoystick::Button::R3, ECR_DEVICE_ID_JOYPAD_R3}}};
 
   static constexpr std::array<std::pair<AnalogJoystick::Axis, std::pair<uint32_t, uint32_t>>, 4> axis_mapping = {
-    {{AnalogJoystick::Axis::LeftX, {RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X}},
-     {AnalogJoystick::Axis::LeftY, {RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y}},
-     {AnalogJoystick::Axis::RightX, {RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X}},
-     {AnalogJoystick::Axis::RightY, {RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y}}}};
+    {{AnalogJoystick::Axis::LeftX, {ECR_DEVICE_INDEX_ANALOG_LEFT, ECR_DEVICE_ID_ANALOG_X}},
+     {AnalogJoystick::Axis::LeftY, {ECR_DEVICE_INDEX_ANALOG_LEFT, ECR_DEVICE_ID_ANALOG_Y}},
+     {AnalogJoystick::Axis::RightX, {ECR_DEVICE_INDEX_ANALOG_RIGHT, ECR_DEVICE_ID_ANALOG_X}},
+     {AnalogJoystick::Axis::RightY, {ECR_DEVICE_INDEX_ANALOG_RIGHT, ECR_DEVICE_ID_ANALOG_Y}}}};
 
   if (m_supports_input_bitmasks)
   {
-    const uint16_t active = g_retro_input_state_callback(index, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+    const uint16_t active = g_ecr_input_state_callback(index, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_MASK);
     for (const auto& it : button_mapping)
       controller->SetButtonState(it.first, (active & (static_cast<uint16_t>(1u) << it.second)) != 0u);
   }
@@ -2028,14 +2028,14 @@ void HostInterface::UpdateControllersAnalogJoystick(uint32_t index)
   {
     for (const auto& it : button_mapping)
     {
-      const int16_t state = g_retro_input_state_callback(index, RETRO_DEVICE_JOYPAD, 0, it.second);
+      const int16_t state = g_ecr_input_state_callback(index, ECR_DEVICE_JOYPAD, 0, it.second);
       controller->SetButtonState(it.first, state != 0);
     }
   }
 
   for (const auto& it : axis_mapping)
   {
-    const int16_t state = g_retro_input_state_callback(index, RETRO_DEVICE_ANALOG, it.second.first, it.second.second);
+    const int16_t state = g_ecr_input_state_callback(index, ECR_DEVICE_ANALOG, it.second.first, it.second.second);
     controller->SetAxisState(static_cast<int32_t>(it.first), std::clamp(static_cast<float>(state) / 32767.0f, -1.0f, 1.0f));
   }
 }
@@ -2045,24 +2045,24 @@ void HostInterface::UpdateControllersNeGcon(uint32_t index)
   NeGcon* controller = static_cast<NeGcon*>(System::GetController(index));
 
   static constexpr std::array<std::pair<NeGcon::Button, uint32_t>, 8> button_mapping = {
-    {{NeGcon::Button::Left, RETRO_DEVICE_ID_JOYPAD_LEFT},
-     {NeGcon::Button::Right, RETRO_DEVICE_ID_JOYPAD_RIGHT},
-     {NeGcon::Button::Up, RETRO_DEVICE_ID_JOYPAD_UP},
-     {NeGcon::Button::Down, RETRO_DEVICE_ID_JOYPAD_DOWN},
-     {NeGcon::Button::A, RETRO_DEVICE_ID_JOYPAD_A},
-     {NeGcon::Button::B, RETRO_DEVICE_ID_JOYPAD_X},
-     {NeGcon::Button::Start, RETRO_DEVICE_ID_JOYPAD_START},
-     {NeGcon::Button::R, RETRO_DEVICE_ID_JOYPAD_R}}};
+    {{NeGcon::Button::Left, ECR_DEVICE_ID_JOYPAD_LEFT},
+     {NeGcon::Button::Right, ECR_DEVICE_ID_JOYPAD_RIGHT},
+     {NeGcon::Button::Up, ECR_DEVICE_ID_JOYPAD_UP},
+     {NeGcon::Button::Down, ECR_DEVICE_ID_JOYPAD_DOWN},
+     {NeGcon::Button::A, ECR_DEVICE_ID_JOYPAD_A},
+     {NeGcon::Button::B, ECR_DEVICE_ID_JOYPAD_X},
+     {NeGcon::Button::Start, ECR_DEVICE_ID_JOYPAD_START},
+     {NeGcon::Button::R, ECR_DEVICE_ID_JOYPAD_R}}};
 
   static constexpr std::array<std::pair<NeGcon::Axis, std::pair<uint32_t, uint32_t>>, 4> axis_mapping = {
-    {{NeGcon::Axis::Steering, {RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X}},
-     {NeGcon::Axis::I, {RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_B}},
-     {NeGcon::Axis::II, {RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_Y}},
-     {NeGcon::Axis::L, {RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_L}}}};
+    {{NeGcon::Axis::Steering, {ECR_DEVICE_INDEX_ANALOG_LEFT, ECR_DEVICE_ID_ANALOG_X}},
+     {NeGcon::Axis::I, {ECR_DEVICE_INDEX_ANALOG_BUTTON, ECR_DEVICE_ID_JOYPAD_B}},
+     {NeGcon::Axis::II, {ECR_DEVICE_INDEX_ANALOG_BUTTON, ECR_DEVICE_ID_JOYPAD_Y}},
+     {NeGcon::Axis::L, {ECR_DEVICE_INDEX_ANALOG_BUTTON, ECR_DEVICE_ID_JOYPAD_L}}}};
 
   if (m_supports_input_bitmasks)
   {
-    const uint16_t active = g_retro_input_state_callback(index, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+    const uint16_t active = g_ecr_input_state_callback(index, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_MASK);
     for (const auto& it : button_mapping)
       controller->SetButtonState(it.first, (active & (static_cast<uint16_t>(1u) << it.second)) != 0u);
   }
@@ -2070,21 +2070,21 @@ void HostInterface::UpdateControllersNeGcon(uint32_t index)
   {
     for (const auto& it : button_mapping)
     {
-      const int16_t state = g_retro_input_state_callback(index, RETRO_DEVICE_JOYPAD, 0, it.second);
+      const int16_t state = g_ecr_input_state_callback(index, ECR_DEVICE_JOYPAD, 0, it.second);
       controller->SetButtonState(it.first, state != 0);
     }
   }
 
   for (const auto& it : axis_mapping)
   {
-    int16_t state = g_retro_input_state_callback(index, RETRO_DEVICE_ANALOG, it.second.first, it.second.second);
-    if (state == 0 && it.second.second == RETRO_DEVICE_ID_JOYPAD_B)
+    int16_t state = g_ecr_input_state_callback(index, ECR_DEVICE_ANALOG, it.second.first, it.second.second);
+    if (state == 0 && it.second.second == ECR_DEVICE_ID_JOYPAD_B)
     {
-        state = g_retro_input_state_callback(index, RETRO_DEVICE_ANALOG, it.second.first, RETRO_DEVICE_ID_JOYPAD_R2);
+        state = g_ecr_input_state_callback(index, ECR_DEVICE_ANALOG, it.second.first, ECR_DEVICE_ID_JOYPAD_R2);
     }
-    else if (state == 0 && it.second.second == RETRO_DEVICE_ID_JOYPAD_Y)
+    else if (state == 0 && it.second.second == ECR_DEVICE_ID_JOYPAD_Y)
     {
-        state = g_retro_input_state_callback(index, RETRO_DEVICE_ANALOG, it.second.first, RETRO_DEVICE_ID_JOYPAD_L2);
+        state = g_ecr_input_state_callback(index, ECR_DEVICE_ANALOG, it.second.first, ECR_DEVICE_ID_JOYPAD_L2);
     }
 
     controller->SetAxisState(static_cast<int32_t>(it.first), std::clamp(static_cast<float>(state) / 32767.0f, -1.0f, 1.0f));
@@ -2097,37 +2097,37 @@ void HostInterface::UpdateControllersNeGconRumble(uint32_t index)
   NeGconRumble* controller = static_cast<NeGconRumble*>(System::GetController(index));
 
   static constexpr std::array<std::pair<NeGconRumble::Button, uint32_t>, 8> button_mapping = {
-    {{NeGconRumble::Button::Left, RETRO_DEVICE_ID_JOYPAD_LEFT},
-     {NeGconRumble::Button::Right, RETRO_DEVICE_ID_JOYPAD_RIGHT},
-     {NeGconRumble::Button::Up, RETRO_DEVICE_ID_JOYPAD_UP},
-     {NeGconRumble::Button::Down, RETRO_DEVICE_ID_JOYPAD_DOWN},
-     {NeGconRumble::Button::A, RETRO_DEVICE_ID_JOYPAD_A},
-     {NeGconRumble::Button::B, RETRO_DEVICE_ID_JOYPAD_X},
-     {NeGconRumble::Button::Start, RETRO_DEVICE_ID_JOYPAD_START},
-     {NeGconRumble::Button::R, RETRO_DEVICE_ID_JOYPAD_R}}};
+    {{NeGconRumble::Button::Left, ECR_DEVICE_ID_JOYPAD_LEFT},
+     {NeGconRumble::Button::Right, ECR_DEVICE_ID_JOYPAD_RIGHT},
+     {NeGconRumble::Button::Up, ECR_DEVICE_ID_JOYPAD_UP},
+     {NeGconRumble::Button::Down, ECR_DEVICE_ID_JOYPAD_DOWN},
+     {NeGconRumble::Button::A, ECR_DEVICE_ID_JOYPAD_A},
+     {NeGconRumble::Button::B, ECR_DEVICE_ID_JOYPAD_X},
+     {NeGconRumble::Button::Start, ECR_DEVICE_ID_JOYPAD_START},
+     {NeGconRumble::Button::R, ECR_DEVICE_ID_JOYPAD_R}}};
 
   static constexpr std::array<std::pair<NeGconRumble::Axis, std::pair<uint32_t, uint32_t>>, 4> axis_mapping = {
-    {{NeGconRumble::Axis::Steering, {RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X}},
-     {NeGconRumble::Axis::I, {RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_B}},
-     {NeGconRumble::Axis::II, {RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_Y}},
-     {NeGconRumble::Axis::L, {RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_L}}}};
+    {{NeGconRumble::Axis::Steering, {ECR_DEVICE_INDEX_ANALOG_LEFT, ECR_DEVICE_ID_ANALOG_X}},
+     {NeGconRumble::Axis::I, {ECR_DEVICE_INDEX_ANALOG_BUTTON, ECR_DEVICE_ID_JOYPAD_B}},
+     {NeGconRumble::Axis::II, {ECR_DEVICE_INDEX_ANALOG_BUTTON, ECR_DEVICE_ID_JOYPAD_Y}},
+     {NeGconRumble::Axis::L, {ECR_DEVICE_INDEX_ANALOG_BUTTON, ECR_DEVICE_ID_JOYPAD_L}}}};
 
   // Same pattern as UpdateControllersAnalogController - read once into
-  // a uint16_t bitmask (one libretro callback when the frontend supports it,
+  // a uint16_t bitmask (one ECR callback when the frontend supports it,
   // eight buttons via the fallback loop when not), then drive both the
   // SetButtonState pass and the analog-mode-toggle detection from it
   // without re-querying.
   uint16_t active;
   if (m_supports_input_bitmasks)
   {
-    active = g_retro_input_state_callback(index, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+    active = g_ecr_input_state_callback(index, ECR_DEVICE_JOYPAD, 0, ECR_DEVICE_ID_JOYPAD_MASK);
   }
   else
   {
     active = 0u;
     for (uint32_t id = 0; id < 16u; id++)
     {
-      if (g_retro_input_state_callback(index, RETRO_DEVICE_JOYPAD, 0, id) != 0)
+      if (g_ecr_input_state_callback(index, ECR_DEVICE_JOYPAD, 0, id) != 0)
         active |= static_cast<uint16_t>(1u << id);
     }
   }
@@ -2137,14 +2137,14 @@ void HostInterface::UpdateControllersNeGconRumble(uint32_t index)
 
   for (const auto& it : axis_mapping)
   {
-    int16_t state = g_retro_input_state_callback(index, RETRO_DEVICE_ANALOG, it.second.first, it.second.second);
-    if (state == 0 && it.second.second == RETRO_DEVICE_ID_JOYPAD_B)
+    int16_t state = g_ecr_input_state_callback(index, ECR_DEVICE_ANALOG, it.second.first, it.second.second);
+    if (state == 0 && it.second.second == ECR_DEVICE_ID_JOYPAD_B)
     {
-        state = g_retro_input_state_callback(index, RETRO_DEVICE_ANALOG, it.second.first, RETRO_DEVICE_ID_JOYPAD_R2);
+        state = g_ecr_input_state_callback(index, ECR_DEVICE_ANALOG, it.second.first, ECR_DEVICE_ID_JOYPAD_R2);
     }
-    else if (state == 0 && it.second.second == RETRO_DEVICE_ID_JOYPAD_Y)
+    else if (state == 0 && it.second.second == ECR_DEVICE_ID_JOYPAD_Y)
     {
-        state = g_retro_input_state_callback(index, RETRO_DEVICE_ANALOG, it.second.first, RETRO_DEVICE_ID_JOYPAD_L2);
+        state = g_ecr_input_state_callback(index, ECR_DEVICE_ANALOG, it.second.first, ECR_DEVICE_ID_JOYPAD_L2);
     }
 
     controller->SetAxisState(static_cast<int32_t>(it.first), std::clamp(static_cast<float>(state) / 32767.0f, -1.0f, 1.0f));
@@ -2154,12 +2154,12 @@ void HostInterface::UpdateControllersNeGconRumble(uint32_t index)
   {
     const uint16_t strong = static_cast<uint16_t>(static_cast<uint32_t>(controller->GetVibrationMotorStrength(0) * 65535.0f));
     const uint16_t weak = static_cast<uint16_t>(static_cast<uint32_t>(controller->GetVibrationMotorStrength(1) * 65535.0f));
-    m_rumble_interface.set_rumble_state(index, RETRO_RUMBLE_STRONG, strong);
-    m_rumble_interface.set_rumble_state(index, RETRO_RUMBLE_WEAK, weak);
+    m_rumble_interface.set_rumble_state(index, ECR_RUMBLE_STRONG, strong);
+    m_rumble_interface.set_rumble_state(index, ECR_RUMBLE_WEAK, weak);
   }
 
   // All this is retained from UpdateControllersAnalogController because we can't map the Analog button normally due to input spam...
-  const bool Analog_Select = (active & (1u << RETRO_DEVICE_ID_JOYPAD_SELECT)) != 0u;
+  const bool Analog_Select = (active & (1u << ECR_DEVICE_ID_JOYPAD_SELECT)) != 0u;
   int analog_press_status = 0;
 
   // Check if we're allowed to press the analog button, and then set the selected combo.
@@ -2190,22 +2190,22 @@ void HostInterface::UpdateControllersNamcoGunCon(uint32_t index)
   NamcoGunCon* controller = static_cast<NamcoGunCon*>(System::GetController(index));
 
   static constexpr std::array<std::pair<NamcoGunCon::Button, uint32_t>, 4> button_mapping = {
-    {{NamcoGunCon::Button::Trigger, RETRO_DEVICE_ID_LIGHTGUN_TRIGGER},
-     {NamcoGunCon::Button::ShootOffscreen, RETRO_DEVICE_ID_LIGHTGUN_RELOAD},
-     {NamcoGunCon::Button::A, RETRO_DEVICE_ID_LIGHTGUN_AUX_A},
-     {NamcoGunCon::Button::B, RETRO_DEVICE_ID_LIGHTGUN_AUX_B}}};
+    {{NamcoGunCon::Button::Trigger, ECR_DEVICE_ID_LIGHTGUN_TRIGGER},
+     {NamcoGunCon::Button::ShootOffscreen, ECR_DEVICE_ID_LIGHTGUN_RELOAD},
+     {NamcoGunCon::Button::A, ECR_DEVICE_ID_LIGHTGUN_AUX_A},
+     {NamcoGunCon::Button::B, ECR_DEVICE_ID_LIGHTGUN_AUX_B}}};
 
   for (const auto& it : button_mapping)
   {
-    const int16_t state = g_retro_input_state_callback(index, RETRO_DEVICE_LIGHTGUN, 0, it.second);
+    const int16_t state = g_ecr_input_state_callback(index, ECR_DEVICE_LIGHTGUN, 0, it.second);
     controller->SetButtonState(it.first, state != 0);
   }
 
   // Mouse range is between -32767 & 32767
-  const int16_t gun_x = g_retro_input_state_callback(index, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X);
-  const int16_t gun_y = g_retro_input_state_callback(index, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y);
+  const int16_t gun_x = g_ecr_input_state_callback(index, ECR_DEVICE_LIGHTGUN, 0, ECR_DEVICE_ID_LIGHTGUN_SCREEN_X);
+  const int16_t gun_y = g_ecr_input_state_callback(index, ECR_DEVICE_LIGHTGUN, 0, ECR_DEVICE_ID_LIGHTGUN_SCREEN_Y);
   const bool offscreen =
-    g_retro_input_state_callback(index, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_IS_OFFSCREEN) != 0;
+    g_ecr_input_state_callback(index, ECR_DEVICE_LIGHTGUN, 0, ECR_DEVICE_ID_LIGHTGUN_IS_OFFSCREEN) != 0;
   const int32_t pos_x = offscreen ? 0 : (((static_cast<int32_t>(gun_x) + 0x7FFF) * m_display->GetWindowWidth())  / 0xFFFF);
   const int32_t pos_y = offscreen ? 0 : (((static_cast<int32_t>(gun_y) + 0x7FFF) * m_display->GetWindowHeight()) / 0xFFFF);
 
@@ -2222,7 +2222,7 @@ void HostInterface::UpdateControllersNamcoGunCon(uint32_t index)
   // use it to draw the cursor overlay at their own render-target
   // resolution; reading input again from inside Render() would be
   // a second input_state call without an intervening poll, which is
-  // undefined per the libretro spec.
+  // undefined per the ECR spec.
   m_display->SetLightgunState(gun_x, gun_y, offscreen);
 
 }
@@ -2232,17 +2232,17 @@ void HostInterface::UpdateControllersPlayStationMouse(uint32_t index)
   PlayStationMouse* controller = static_cast<PlayStationMouse*>(System::GetController(index));
 
   static constexpr std::array<std::pair<PlayStationMouse::Button, uint32_t>, 2> button_mapping = {
-    {{PlayStationMouse::Button::Left, RETRO_DEVICE_ID_MOUSE_LEFT},
-     {PlayStationMouse::Button::Right, RETRO_DEVICE_ID_MOUSE_RIGHT}}};
+    {{PlayStationMouse::Button::Left, ECR_DEVICE_ID_MOUSE_LEFT},
+     {PlayStationMouse::Button::Right, ECR_DEVICE_ID_MOUSE_RIGHT}}};
 
   for (const auto& it : button_mapping)
   {
-    const int16_t state = g_retro_input_state_callback(index, RETRO_DEVICE_MOUSE, 0, it.second);
+    const int16_t state = g_ecr_input_state_callback(index, ECR_DEVICE_MOUSE, 0, it.second);
     controller->SetButtonState(it.first, state != 0);
   }
 
-  const int16_t mouse_x = g_retro_input_state_callback(index, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
-  const int16_t mouse_y = g_retro_input_state_callback(index, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
+  const int16_t mouse_x = g_ecr_input_state_callback(index, ECR_DEVICE_MOUSE, 0, ECR_DEVICE_ID_MOUSE_X);
+  const int16_t mouse_y = g_ecr_input_state_callback(index, ECR_DEVICE_MOUSE, 0, ECR_DEVICE_ID_MOUSE_Y);
   const int32_t pos_x = (m_display->GetMousePositionX() + mouse_x);
   const int32_t pos_y = (m_display->GetMousePositionY() + mouse_y);
 
@@ -2262,17 +2262,17 @@ bool HostInterface::UpdateCoreOptionsDisplayCallback()
   return P_THIS->UpdateCoreOptionsDisplay(false);
 }
 
-static std::optional<GPURenderer> RetroHwContextToRenderer(retro_hw_context_type type)
+static std::optional<GPURenderer> EcrHwContextToRenderer(ecr_hw_context_type type)
 {
   switch (type)
   {
-    case RETRO_HW_CONTEXT_OPENGL:
-    case RETRO_HW_CONTEXT_OPENGL_CORE:
-    case RETRO_HW_CONTEXT_OPENGLES3:
-    case RETRO_HW_CONTEXT_OPENGLES_VERSION:
+    case ECR_HW_CONTEXT_OPENGL:
+    case ECR_HW_CONTEXT_OPENGL_CORE:
+    case ECR_HW_CONTEXT_OPENGLES3:
+    case ECR_HW_CONTEXT_OPENGLES_VERSION:
       return GPURenderer::HardwareOpenGL;
 
-    case RETRO_HW_CONTEXT_VULKAN:
+    case ECR_HW_CONTEXT_VULKAN:
       return GPURenderer::HardwareVulkan;
 
     default:
@@ -2298,23 +2298,23 @@ static std::optional<GPURenderer> RenderAPIToRenderer(HostDisplay::RenderAPI api
 
 bool HostInterface::RequestHardwareRendererContext()
 {
-  retro_variable renderer_variable{"ecr_GPU_Renderer",
+  ecr_variable renderer_variable{"ecr_GPU_Renderer",
                                    Settings::GetRendererName(Settings::DEFAULT_GPU_RENDERER)};
-  if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_VARIABLE, &renderer_variable) || !renderer_variable.value)
+  if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE, &renderer_variable) || !renderer_variable.value)
   {
     renderer_variable.key = "swanstation_GPU_Renderer";
     renderer_variable.value = Settings::GetRendererName(Settings::DEFAULT_GPU_RENDERER);
-    if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_VARIABLE, &renderer_variable) || !renderer_variable.value)
+    if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE, &renderer_variable) || !renderer_variable.value)
       renderer_variable.value = Settings::GetRendererName(Settings::DEFAULT_GPU_RENDERER);
   }
 
   GPURenderer renderer = Settings::ParseRendererName(renderer_variable.value).value_or(Settings::DEFAULT_GPU_RENDERER);
   unsigned preferred_renderer = 0;
-  g_retro_environment_callback(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred_renderer);
+  g_ecr_environment_callback(ECR_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred_renderer);
   if (std::strcmp(renderer_variable.value, "Auto") == 0)
   {
     std::optional<GPURenderer> preferred_gpu_renderer =
-      RetroHwContextToRenderer(static_cast<retro_hw_context_type>(preferred_renderer));
+      EcrHwContextToRenderer(static_cast<ecr_hw_context_type>(preferred_renderer));
     if (preferred_gpu_renderer.has_value())
       renderer = preferred_gpu_renderer.value();
   }
@@ -2341,7 +2341,7 @@ bool HostInterface::RequestHardwareRendererContext()
     case GPURenderer::HardwareOpenGL:
     {
       const bool prefer_gles =
-        (preferred_renderer == RETRO_HW_CONTEXT_OPENGLES2 || preferred_renderer == RETRO_HW_CONTEXT_OPENGLES_VERSION);
+        (preferred_renderer == ECR_HW_CONTEXT_OPENGLES2 || preferred_renderer == ECR_HW_CONTEXT_OPENGLES_VERSION);
       m_hw_render_callback_valid =
         LibecrOpenGLHostDisplay::RequestHardwareRendererContext(&m_hw_render_callback, prefer_gles);
     }
@@ -2367,7 +2367,7 @@ void HostInterface::HardwareRendererContextReset()
 
 void HostInterface::SwitchToHardwareRenderer()
 {
-  struct retro_system_av_info avi;
+  struct ecr_system_av_info avi;
   g_host_interface_storage.GetSystemAVInfo(&avi, true);
 
   WindowInfo wi;
@@ -2392,7 +2392,7 @@ void HostInterface::SwitchToHardwareRenderer()
 
   if (!display)
   {
-    renderer = RetroHwContextToRenderer(m_hw_render_callback.context_type);
+    renderer = EcrHwContextToRenderer(m_hw_render_callback.context_type);
     if (!renderer.has_value())
     {
       Log_ErrorPrintf("Unknown context type %u", static_cast<unsigned>(m_hw_render_callback.context_type));
@@ -2457,7 +2457,7 @@ void HostInterface::SwitchToSoftwareRenderer()
     m_using_hardware_renderer = false;
   }
 
-  struct retro_system_av_info avi;
+  struct ecr_system_av_info avi;
   g_host_interface_storage.GetSystemAVInfo(&avi, false);
 
   WindowInfo wi;
@@ -2568,7 +2568,7 @@ unsigned HostInterface::DiskControlGetNumImages()
   return (unsigned)P_THIS->m_disk_control_info.image_count;
 }
 
-bool HostInterface::DiskControlReplaceImageIndex(unsigned index, const retro_game_info* info)
+bool HostInterface::DiskControlReplaceImageIndex(unsigned index, const ecr_game_info* info)
 {
 #define CASE_COMPARE strcasecmp
 
@@ -2683,23 +2683,23 @@ bool HostInterface::DiskControlGetImageLabel(unsigned index, char* label, size_t
 void HostInterface::InitDiskControlInterface()
 {
   unsigned version = 0;
-  if (g_retro_environment_callback(RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION, &version) && version >= 1)
+  if (g_ecr_environment_callback(ECR_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION, &version) && version >= 1)
   {
-    retro_disk_control_ext_callback ext_cb = {
+    ecr_disk_control_ext_callback ext_cb = {
       &HostInterface::DiskControlSetEjectState, &HostInterface::DiskControlGetEjectState,
       &HostInterface::DiskControlGetImageIndex, &HostInterface::DiskControlSetImageIndex,
       &HostInterface::DiskControlGetNumImages,  &HostInterface::DiskControlReplaceImageIndex,
       &HostInterface::DiskControlAddImageIndex, &HostInterface::DiskControlSetInitialImage,
       &HostInterface::DiskControlGetImagePath,  &HostInterface::DiskControlGetImageLabel};
-    if (g_retro_environment_callback(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &ext_cb))
+    if (g_ecr_environment_callback(ECR_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &ext_cb))
       return;
   }
 
-  retro_disk_control_callback cb = {
+  ecr_disk_control_callback cb = {
     &HostInterface::DiskControlSetEjectState, &HostInterface::DiskControlGetEjectState,
     &HostInterface::DiskControlGetImageIndex, &HostInterface::DiskControlSetImageIndex,
     &HostInterface::DiskControlGetNumImages,  &HostInterface::DiskControlReplaceImageIndex,
     &HostInterface::DiskControlAddImageIndex};
-  if (!g_retro_environment_callback(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE, &cb))
+  if (!g_ecr_environment_callback(ECR_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE, &cb))
     Log_WarningPrint("Failed to set disk control interface");
 }

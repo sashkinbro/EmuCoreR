@@ -8,7 +8,7 @@
 #include "core/system/host_display.h"
 #include "core/system/host_interface.h"
 #include <cstring>
-#include <libretro.h>
+#include <ecr_api.h>
 #include "core/gpu/texture_replacements.h"
 #include "core/system/system.h"
 Log_SetChannel(GPU_HW_OpenGL);
@@ -211,7 +211,7 @@ static void APIENTRY GLDebugCallback(GLenum source, GLenum type, GLuint id, GLen
   }
 }
 
-static bool TryDesktopVersions(retro_hw_render_callback* cb)
+static bool TryDesktopVersions(ecr_hw_render_callback* cb)
 {
   static constexpr std::array<std::tuple<uint32_t, uint32_t>, 11> desktop_versions_to_try = {
     {/*{4, 6}, {4, 5}, {4, 4}, {4, 3}, {4, 2}, {4, 1}, {4, 0}, */ {3, 3}, {3, 2}, {3, 1}, {3, 0}}};
@@ -220,25 +220,25 @@ static bool TryDesktopVersions(retro_hw_render_callback* cb)
   {
     if (major > 3 || (major == 3 && minor >= 2))
     {
-      cb->context_type = RETRO_HW_CONTEXT_OPENGL_CORE;
+      cb->context_type = ECR_HW_CONTEXT_OPENGL_CORE;
       cb->version_major = major;
       cb->version_minor = minor;
     }
     else
     {
-      cb->context_type = RETRO_HW_CONTEXT_OPENGL;
+      cb->context_type = ECR_HW_CONTEXT_OPENGL;
       cb->version_major = 0;
       cb->version_minor = 0;
     }
 
-    if (g_retro_environment_callback(RETRO_ENVIRONMENT_SET_HW_RENDER, cb))
+    if (g_ecr_environment_callback(ECR_ENVIRONMENT_SET_HW_RENDER, cb))
       return true;
   }
 
   return false;
 }
 
-static bool TryESVersions(retro_hw_render_callback* cb)
+static bool TryESVersions(ecr_hw_render_callback* cb)
 {
   static constexpr std::array<std::tuple<uint32_t, uint32_t>, 4> es_versions_to_try = {{{3, 2}, {3, 1}, {3, 0}}};
 
@@ -246,25 +246,25 @@ static bool TryESVersions(retro_hw_render_callback* cb)
   {
     if (major >= 3 && minor > 0)
     {
-      cb->context_type = RETRO_HW_CONTEXT_OPENGLES_VERSION;
+      cb->context_type = ECR_HW_CONTEXT_OPENGLES_VERSION;
       cb->version_major = major;
       cb->version_minor = minor;
     }
     else
     {
-      cb->context_type = RETRO_HW_CONTEXT_OPENGLES3;
+      cb->context_type = ECR_HW_CONTEXT_OPENGLES3;
       cb->version_major = 0;
       cb->version_minor = 0;
     }
 
-    if (g_retro_environment_callback(RETRO_ENVIRONMENT_SET_HW_RENDER, cb))
+    if (g_ecr_environment_callback(ECR_ENVIRONMENT_SET_HW_RENDER, cb))
       return true;
   }
 
   return false;
 }
 
-bool LibecrOpenGLHostDisplay::RequestHardwareRendererContext(retro_hw_render_callback* cb, bool prefer_gles)
+bool LibecrOpenGLHostDisplay::RequestHardwareRendererContext(ecr_hw_render_callback* cb, bool prefer_gles)
 {
   // Prefer a desktop OpenGL context where possible. If we can't get this, try OpenGL ES.
   cb->cache_context = false;
@@ -289,11 +289,11 @@ bool LibecrOpenGLHostDisplay::CreateRenderDevice(const WindowInfo& wi, std::stri
                                                    bool debug_device, bool threaded_presentation)
 {
   // gross - but can't do much because of the GLADloadproc below.
-  static retro_hw_render_callback* cb;
-  cb = static_cast<retro_hw_render_callback*>(wi.display_connection);
+  static ecr_hw_render_callback* cb;
+  cb = static_cast<ecr_hw_render_callback*>(wi.display_connection);
 
   m_window_info = wi;
-  m_is_gles = (cb->context_type == RETRO_HW_CONTEXT_OPENGLES3 || cb->context_type == RETRO_HW_CONTEXT_OPENGLES_VERSION);
+  m_is_gles = (cb->context_type == ECR_HW_CONTEXT_OPENGLES3 || cb->context_type == ECR_HW_CONTEXT_OPENGLES_VERSION);
 
   const GLADloadproc get_proc_address = [](const char* sym) -> void* {
     return reinterpret_cast<void*>(cb->get_proc_address(sym));
@@ -477,7 +477,7 @@ void LibecrOpenGLHostDisplay::RenderSoftwareCursor(int32_t left, int32_t bottom,
 
 bool LibecrOpenGLHostDisplay::Render()
 {
-  // No display texture this frame -> send the libretro frame-dupe
+  // No display texture this frame -> send the ECR frame-dupe
   // signal (NULL frame), matching the software-renderer code path in
   // LibecrHostDisplay::Render(). Previously the HW renderers all
   // pushed a black-cleared FBO instead, which disagreed with the SW
@@ -486,12 +486,12 @@ bool LibecrOpenGLHostDisplay::Render()
   // backend would frame-dupe cleanly.
   if (!HasDisplayTexture())
   {
-    g_retro_video_refresh_callback(nullptr, 0, 0, 0);
+    g_ecr_video_refresh_callback(nullptr, 0, 0, 0);
     return true;
   }
 
   const GLuint fbo = static_cast<GLuint>(
-    static_cast<retro_hw_render_callback*>(m_window_info.display_connection)->get_current_framebuffer());
+    static_cast<ecr_hw_render_callback*>(m_window_info.display_connection)->get_current_framebuffer());
   const uint32_t resolution_scale = g_host_interface_storage.GetResolutionScale();
   uint32_t display_width = static_cast<uint32_t>(m_display_width) * resolution_scale;
   uint32_t display_height = static_cast<uint32_t>(m_display_height) * resolution_scale;
@@ -503,7 +503,7 @@ bool LibecrOpenGLHostDisplay::Render()
   if (display_width > 0 && display_height > 0)
   {
     emucorer_target_size target_size = {};
-    if (g_retro_environment_callback(EMUCORER_ENVIRONMENT_GET_TARGET_SIZE, &target_size) &&
+    if (g_ecr_environment_callback(EMUCORER_ENVIRONMENT_GET_TARGET_SIZE, &target_size) &&
         target_size.width > 0 && target_size.height > 0)
     {
       const double fit =
@@ -518,9 +518,9 @@ bool LibecrOpenGLHostDisplay::Render()
     }
   }
   // Lightgun state was cached at controller-update time; do NOT call
-  // g_retro_input_state_callback() from the renderer - that would
+  // g_ecr_input_state_callback() from the renderer - that would
   // sample input twice per frame across two callsites, which is
-  // undefined behavior per the libretro spec (frontends are not
+  // undefined behavior per the ECR spec (frontends are not
   // required to keep input_state values fresh outside of a poll).
   const int16_t  gun_x     = GetLightgunRawX();
   const int16_t  gun_y     = GetLightgunRawY();
@@ -563,7 +563,7 @@ bool LibecrOpenGLHostDisplay::Render()
     RenderSoftwareCursor(out_left, display_height - out_top - out_height, out_width, out_height, m_cursor_texture.get());
   }
 
-  g_retro_video_refresh_callback(RETRO_HW_FRAME_BUFFER_VALID, display_width, display_height, 0);
+  g_ecr_video_refresh_callback(ECR_HW_FRAME_BUFFER_VALID, display_width, display_height, 0);
 
   GL::Program::ResetLastProgram();
   return true;
@@ -1288,7 +1288,7 @@ bool GPU_HW_OpenGL::CompilePrograms()
     m_supports_dual_source_blend, true);
   GPU_HW_ShaderGen& shadergen = *m_shadergen;
 
-  // OpenGL is the odd one out: the libretro hardware-renderer
+  // OpenGL is the odd one out: the ECR hardware-renderer
   // protocol exposes only a single GL context bound to the
   // runloop, so there's no way to spin up a worker that compiles
   // in the background like Vulkan does. 'Lazy' therefore
@@ -1542,7 +1542,7 @@ bool GPU_HW_OpenGL::PrecompileBatchPrograms(ShaderCompileProgressTracker& progre
   // Walk the current m_texture_filtering sub-cube of m_render_programs
   // synchronously in Enabled and Lazy mode; do nothing in Disabled.
   //
-  // OpenGL cannot run a background-compile worker: the libretro
+  // OpenGL cannot run a background-compile worker: the ECR
   // hardware-renderer protocol gives one GL context bound to the
   // runloop, so there is no way to hand a second context to a worker.
   // 'Lazy' therefore blocks once at init to fill the sub-cube the game
@@ -1895,7 +1895,7 @@ void GPU_HW_OpenGL::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
   // so this is a fast IsValid() check + array index. In 'Lazy' /
   // 'Disabled' mode the slot is compiled on the first use of that
   // combination, then cached. Single-threaded - no mutex / no
-  // atomic - because the libretro hardware-renderer protocol only
+  // atomic - because the ECR hardware-renderer protocol only
   // gives us one GL context bound to this thread.
   //
   // m_texture_filtering selects the active filter's sub-cube. Filter

@@ -96,7 +96,7 @@ enum class GPUDitheringMode : uint8_t
 // 2160 PSO permutations on Vulkan, but most games only ever dispatch a
 // small subset of them at runtime. The historical behaviour was to
 // compile the entire matrix at GPU init - which is what 'Enabled' does
-// - and that's where the multi-second 'libretro looks hung' stall on
+// - and that's where the multi-second 'the emulator looks hung' stall on
 // texture-filter changes comes from.
 //
 //   - Disabled: no precompile at GPU init. Each batch shader / PSO is
@@ -180,7 +180,7 @@ enum class MemoryCardType
   PerGameTitle,
   PerGameFileTitle,
   NonPersistent,
-  Libretro,
+  Ecr,
   Count
 };
 

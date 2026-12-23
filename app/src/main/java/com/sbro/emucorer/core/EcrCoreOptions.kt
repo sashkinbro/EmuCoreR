@@ -640,7 +640,7 @@ object EcrCoreOptions {
         Option(
             key = "ecr_Display_AspectRatio",
             label = "Core Provided Aspect Ratio",
-            description = "Sets the preferred aspect ratio. Will only work when the 'Core Provided' aspect ratio is selected inside RetroArch's Video settings. Will be forced to 'Corrected (NTSC)' when using a Namco GunCon controller",
+            description = "Sets the preferred aspect ratio. Will be forced to 'Corrected (NTSC)' when using a Namco GunCon controller",
             category = "display",
             choices = listOf(
                 Choice("4:3", "4:3"),
@@ -1106,10 +1106,10 @@ object EcrCoreOptions {
         Option(
             key = "ecr_MemoryCards_Card1Type",
             label = "Memory Card 1 Type (Restart)",
-            description = "Sets the type of memory card for Slot 1. Restart the core when switching formats. 'Shared Between All Games' and both 'Separate Card Per Game' options may be used for legacy purposes, and are unsupported. 'Libretro' (.srm) and 'Separate Card Per Game (Game Title)' (.mcd) saves have internally identical formats and can be converted between one another via renaming the extension and removing/adding the slot number (_1)",
+            description = "Sets the type of memory card for Slot 1. Restart the core when switching formats. 'Shared Between All Games' and both 'Separate Card Per Game' options may be used for legacy purposes, and are unsupported. 'ECR' (.srm) and 'Separate Card Per Game (Game Title)' (.mcd) saves have internally identical formats and can be converted between one another via renaming the extension and removing/adding the slot number (_1)",
             category = "port",
             choices = listOf(
-                Choice("Libretro", "Libretro (Default)"),
+                Choice("Ecr", "ECR (Default)"),
                 Choice("Shared", "Shared Between All Games"),
                 Choice("PerGame", "Separate Card Per Game (Game Code)"),
                 Choice("PerGameTitle", "Separate Card Per Game (Game Title)"),
@@ -1117,7 +1117,7 @@ object EcrCoreOptions {
                 Choice("NonPersistent", "Non-Persistent Card (Do Not Save)"),
                 Choice("None", "No Memory Card"),
             ),
-            defaultValue = "Libretro",
+            defaultValue = "Ecr",
         ),
         Option(
             key = "ecr_MemoryCards_Card2Type",
@@ -4309,7 +4309,7 @@ object EcrCoreOptions {
         }
 
     /**
-     * The frontend feeds two libretro ports, so controller 3-8 options have no
+     * The frontend feeds two core ports, so controller 3-8 options have no
      * input source and must not be offered in the UI.
      */
     private fun Option.isUnsupportedControllerPort(): Boolean =

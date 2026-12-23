@@ -41,7 +41,7 @@ slock_t *rtime_localtime_lock = NULL;
 #endif
 #include <windows.h>
 
-/* Desktop Windows implementation of retro_sleep().
+/* Desktop Windows implementation of ecr_sleep().
  *
  * Sleep() rounds up to the global timer period, which is ~15.6 ms by
  * default - longer than one frame at any common refresh rate. Until
@@ -261,7 +261,7 @@ static HANDLE rtime_sleep_timer_get(void)
    return timer;
 }
 
-void retro_sleep_us(unsigned usec)
+void ecr_sleep_us(unsigned usec)
 {
    HANDLE timer;
    LARGE_INTEGER due;
@@ -312,7 +312,7 @@ void retro_sleep_us(unsigned usec)
    WaitForSingleObject(timer, timeout);
 }
 
-void retro_sleep(unsigned msec)
+void ecr_sleep(unsigned msec)
 {
    /* Guard the conversion rather than wrapping around. Nothing sleeps
     * for 49 days, but a bogus value must not turn into a short sleep. */
@@ -322,12 +322,12 @@ void retro_sleep(unsigned msec)
       return;
    }
 
-   retro_sleep_us(msec * 1000);
+   ecr_sleep_us(msec * 1000);
 }
 
 /* Called from rtime_deinit(), i.e. main thread only, at program or
  * core termination - by which point no other thread may still be
- * calling retro_sleep(). Timer handles belonging to threads that have
+ * calling ecr_sleep(). Timer handles belonging to threads that have
  * already exited are reclaimed by the OS. */
 static void rtime_sleep_deinit(void)
 {

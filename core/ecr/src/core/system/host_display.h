@@ -55,13 +55,13 @@ public:
   }
 
   // Lightgun position cached per frame at controller-update time, in
-  // libretro's normalized [-0x7FFF, 0x7FFF] screen coordinates. The HW
+  // ECR's normalized [-0x7FFF, 0x7FFF] screen coordinates. The HW
   // renderers consume these directly so they don't have to re-poll
-  // input from inside the render path - see retro_run_frame() in
+  // input from inside the render path - see ecr_run_frame() in
   // libecr_host_interface.cpp where they are populated. Reading
-  // input twice per frame is undefined per the libretro spec
+  // input twice per frame is undefined per the ECR spec
   // (frontends may return stale or fresh values), so renderers must
-  // never call g_retro_input_state_callback themselves.
+  // never call g_ecr_input_state_callback themselves.
   ALWAYS_INLINE int16_t GetLightgunRawX() const { return m_lightgun_raw_x; }
   ALWAYS_INLINE int16_t GetLightgunRawY() const { return m_lightgun_raw_y; }
   ALWAYS_INLINE bool IsLightgunOffscreen() const { return m_lightgun_offscreen; }
@@ -176,7 +176,7 @@ protected:
   int32_t m_mouse_position_x = 0;
   int32_t m_mouse_position_y = 0;
 
-  // Cached per-frame libretro lightgun state - see SetLightgunState().
+  // Cached per-frame ECR lightgun state - see SetLightgunState().
   int16_t  m_lightgun_raw_x = 0;
   int16_t  m_lightgun_raw_y = 0;
   bool m_lightgun_offscreen = true;

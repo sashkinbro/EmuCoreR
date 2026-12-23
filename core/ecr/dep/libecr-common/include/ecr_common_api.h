@@ -20,11 +20,11 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef _LIBRETRO_COMMON_RETRO_COMMON_API_H
-#define _LIBRETRO_COMMON_RETRO_COMMON_API_H
+#ifndef _ECR_COMMON_API_H
+#define _ECR_COMMON_API_H
 
 /*
-This file is designed to normalize the libretro-common compiling environment
+This file is designed to normalize the libecr-common compiling environment
 for public API headers. This should be leaner than a normal compiling environment,
 since it gets #included into other project's sources.
 */
@@ -38,27 +38,27 @@ However, we want to support building this library as C++ as well, so a
 special technique is called for.
 */
 
-#define RETRO_BEGIN_DECLS
-#define RETRO_END_DECLS
-#define RETRO_BEGIN_DECLS_CXX
-#define RETRO_END_DECLS_CXX
+#define ECR_BEGIN_DECLS
+#define ECR_END_DECLS
+#define ECR_BEGIN_DECLS_CXX
+#define ECR_END_DECLS_CXX
 
 #ifdef __cplusplus
 
 #ifdef CXX_BUILD
 /* build wants everything to be built as c++, so no extern "C" */
 #else
-#undef RETRO_BEGIN_DECLS
-#undef RETRO_END_DECLS
-#define RETRO_BEGIN_DECLS extern "C" {
-#define RETRO_END_DECLS }
+#undef ECR_BEGIN_DECLS
+#undef ECR_END_DECLS
+#define ECR_BEGIN_DECLS extern "C" {
+#define ECR_END_DECLS }
 /* Force C++ linkage for a region inside a header that may be included
  * from within a caller's extern "C" { ... } block -- needed when the
  * region pulls in a C++ standard library header (e.g. <atomic>). */
-#undef RETRO_BEGIN_DECLS_CXX
-#undef RETRO_END_DECLS_CXX
-#define RETRO_BEGIN_DECLS_CXX extern "C++" {
-#define RETRO_END_DECLS_CXX }
+#undef ECR_BEGIN_DECLS_CXX
+#undef ECR_END_DECLS_CXX
+#define ECR_BEGIN_DECLS_CXX extern "C++" {
+#define ECR_END_DECLS_CXX }
 #endif
 
 #else
@@ -110,28 +110,28 @@ typedef int ssize_t;
 #define STRING_REP_UINT64 "%" PRIu64
 #define STRING_REP_USIZE "%" PRIuPTR
 
-/* Wrap a declaration in RETRO_DEPRECATED() to produce a compiler warning when
+/* Wrap a declaration in ECR_DEPRECATED() to produce a compiler warning when
 it's used. This is intended for developer machines, so it won't work on ancient
 or obscure compilers */
 #if defined(_MSC_VER)
 #if _MSC_VER >= 1400 /* Visual C 2005 or later */
-#define RETRO_DEPRECATED(decl) __declspec(deprecated) decl
+#define ECR_DEPRECATED(decl) __declspec(deprecated) decl
 #endif
 #elif defined(__GNUC__)
 #if __GNUC__ >= 3 /* GCC 3 or later */
-#define RETRO_DEPRECATED(decl) decl __attribute__((deprecated))
+#define ECR_DEPRECATED(decl) decl __attribute__((deprecated))
 #endif
 #elif defined(__clang__)
 #if __clang_major__ >= 3 /* clang 3 or later */
-#define RETRO_DEPRECATED(decl) decl __attribute__((deprecated))
+#define ECR_DEPRECATED(decl) decl __attribute__((deprecated))
 #endif
 #endif
-#ifndef RETRO_DEPRECATED /* Unsupported compilers */
-#define RETRO_DEPRECATED(decl) decl
+#ifndef ECR_DEPRECATED /* Unsupported compilers */
+#define ECR_DEPRECATED(decl) decl
 #endif
 
 /*
-I would like to see retro_inline.h moved in here; possibly boolean too.
+I would like to see ecr_inline.h moved in here; possibly boolean too.
 
 rationale: these are used in public APIs, and it is easier to find problems
 and write code that works the first time portably when they are included uniformly
@@ -144,5 +144,5 @@ Of course, another school of thought is that you should do as little damage as p
 in as few places as possible...
 */
 
-/* _LIBRETRO_COMMON_RETRO_COMMON_API_H */
+/* _ECR_COMMON_API_H */
 #endif

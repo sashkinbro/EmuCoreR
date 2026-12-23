@@ -38,7 +38,7 @@
 #include <compat/msvc.h>
 #endif
 
-#include <retro_miscellaneous.h>
+#include <ecr_miscellaneous.h>
 #include <file/file_path.h>
 #include <streams/file_stream.h>
 #define VFS_FRONTEND
@@ -50,7 +50,7 @@
  * filestream_gets()/filestream_getc().  Large enough that the
  * per-call cost of crossing the VFS interface (which for a core
  * running under a frontend-supplied VFS is an indirect call across
- * the libretro ABI) amortizes to nothing, small enough to be an
+ * the ECR ABI) amortizes to nothing, small enough to be an
  * acceptable lazy per-handle heap cost on memory-constrained
  * platforms.  Handles that never touch gets/getc never allocate it.
  * Overridable for platforms that want a different trade-off. */
@@ -60,7 +60,7 @@
 
 struct RFILE
 {
-   struct retro_vfs_file_handle *hfile;
+   struct ecr_vfs_file_handle *hfile;
    bool err_flag;
    /* Sequential read lookahead.  Only filestream_rbuf_fill() ever
     * puts bytes here, and only filestream_gets()/filestream_getc()
@@ -105,24 +105,24 @@ static int64_t filestream_raw_tell(RFILE *stream);
 static void filestream_rbuf_discard(RFILE *stream);
 static int filestream_rbuf_fill(RFILE *stream);
 
-static retro_vfs_get_path_t filestream_get_path_cb = NULL;
-static retro_vfs_open_t filestream_open_cb         = NULL;
-static retro_vfs_close_t filestream_close_cb       = NULL;
-static retro_vfs_size_t filestream_size_cb         = NULL;
-static retro_vfs_truncate_t filestream_truncate_cb = NULL;
-static retro_vfs_tell_t filestream_tell_cb         = NULL;
-static retro_vfs_seek_t filestream_seek_cb         = NULL;
-static retro_vfs_read_t filestream_read_cb         = NULL;
-static retro_vfs_write_t filestream_write_cb       = NULL;
-static retro_vfs_flush_t filestream_flush_cb       = NULL;
-static retro_vfs_remove_t filestream_remove_cb     = NULL;
-static retro_vfs_rename_t filestream_rename_cb     = NULL;
+static ecr_vfs_get_path_t filestream_get_path_cb = NULL;
+static ecr_vfs_open_t filestream_open_cb         = NULL;
+static ecr_vfs_close_t filestream_close_cb       = NULL;
+static ecr_vfs_size_t filestream_size_cb         = NULL;
+static ecr_vfs_truncate_t filestream_truncate_cb = NULL;
+static ecr_vfs_tell_t filestream_tell_cb         = NULL;
+static ecr_vfs_seek_t filestream_seek_cb         = NULL;
+static ecr_vfs_read_t filestream_read_cb         = NULL;
+static ecr_vfs_write_t filestream_write_cb       = NULL;
+static ecr_vfs_flush_t filestream_flush_cb       = NULL;
+static ecr_vfs_remove_t filestream_remove_cb     = NULL;
+static ecr_vfs_rename_t filestream_rename_cb     = NULL;
 
 /* VFS Initialization */
 
-void filestream_vfs_init(const struct retro_vfs_interface_info* vfs_info)
+void filestream_vfs_init(const struct ecr_vfs_interface_info* vfs_info)
 {
-   const struct retro_vfs_interface *
+   const struct ecr_vfs_interface *
       vfs_iface           = vfs_info->iface;
 
    filestream_get_path_cb = NULL;
@@ -166,8 +166,8 @@ bool filestream_exists(const char *path)
    if (!path || !*path)
       return false;
    if (!(dummy = filestream_open(path,
-         RETRO_VFS_FILE_ACCESS_READ,
-         RETRO_VFS_FILE_ACCESS_HINT_NONE)))
+         ECR_VFS_FILE_ACCESS_READ,
+         ECR_VFS_FILE_ACCESS_HINT_NONE)))
       return false;
 
    if (filestream_close(dummy) != 0)
@@ -184,8 +184,8 @@ int64_t filestream_get_size(RFILE *stream)
    if (filestream_size_cb)
       output = filestream_size_cb(stream->hfile);
    else
-      output = retro_vfs_file_size_impl(
-            (libretro_vfs_implementation_file*)stream->hfile);
+      output = ecr_vfs_file_size_impl(
+            (ecr_vfs_implementation_file*)stream->hfile);
 
    if (output == VFS_ERROR_RETURN_VALUE)
       stream->err_flag = true;
@@ -205,8 +205,8 @@ int64_t filestream_truncate(RFILE *stream, int64_t length)
    if (filestream_truncate_cb)
       output = filestream_truncate_cb(stream->hfile, length);
    else
-      output = retro_vfs_file_truncate_impl(
-            (libretro_vfs_implementation_file*)stream->hfile, length);
+      output = ecr_vfs_file_truncate_impl(
+            (ecr_vfs_implementation_file*)stream->hfile, length);
 
    if (output == VFS_ERROR_RETURN_VALUE)
       stream->err_flag = true;
@@ -229,7 +229,7 @@ static void filestream_rbuf_discard(RFILE *stream)
       size_t unconsumed = stream->rbuf_len - stream->rbuf_pos;
       if (unconsumed != 0)
          filestream_raw_seek(stream, -(int64_t)unconsumed,
-               RETRO_VFS_SEEK_POSITION_CURRENT);
+               ECR_VFS_SEEK_POSITION_CURRENT);
       stream->rbuf_pos = 0;
       stream->rbuf_len = 0;
    }
@@ -270,18 +270,18 @@ static int filestream_rbuf_fill(RFILE *stream)
 
 RFILE* filestream_open(const char *path, unsigned mode, unsigned hints)
 {
-   struct retro_vfs_file_handle  *fp = NULL;
+   struct ecr_vfs_file_handle  *fp = NULL;
    RFILE* output                     = (RFILE*)malloc(sizeof(RFILE));
 
    if (!output)
       return NULL;
 
    if (filestream_open_cb)
-      fp = (struct retro_vfs_file_handle*)
+      fp = (struct ecr_vfs_file_handle*)
          filestream_open_cb(path, mode, hints);
    else
-      fp = (struct retro_vfs_file_handle*)
-         retro_vfs_file_open_impl(path, mode, hints);
+      fp = (struct ecr_vfs_file_handle*)
+         ecr_vfs_file_open_impl(path, mode, hints);
 
    if (!fp)
    {
@@ -317,7 +317,7 @@ char* filestream_gets(RFILE *stream, char *s, size_t len)
    want = len - 1;
 
    /* Zero-copy path: when the handle carries a file mapping
-    * (RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS, or a frontend
+    * (ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS, or a frontend
     * mapped-ptr callback), find the line bound with memchr() over the
     * mapping and copy exactly the bytes returned.  Only taken with an
     * empty lookahead so the two never both hold stream position. */
@@ -343,7 +343,7 @@ char* filestream_gets(RFILE *stream, char *s, size_t len)
                memcpy(s, map + pos, n);
                if (n != 0)
                   filestream_seek(stream, pos + (int64_t)n,
-                        RETRO_VFS_SEEK_POSITION_START);
+                        ECR_VFS_SEEK_POSITION_START);
             }
             s[n] = '\0';
             if (n == 0)
@@ -476,7 +476,7 @@ int filestream_getc(RFILE *stream)
  *   %p                     - via fs_scan_pointer (hex parse)
  *   %s %c %[..]            - via fs_scan_str/char/set (byte loop)
  *   %ls %lc %l[..]         - via fs_scan_wide (UTF-8 decoding via
- *                            libretro-common's utf8_walk; no
+ *                            libecr-common's utf8_walk; no
  *                            mbrtowc dependency)
  *   %n                     - direct write of chars-consumed-so-far
  *   %%                     - literal match
@@ -548,7 +548,7 @@ static const char *fs_parse_spec(const char *fmt, fs_scan_spec_t *sp)
       case 'L': sp->length_mod = FS_LM_BIG_L; fmt++; break;
       /* MSVC-style "I" size prefix: I64 -> __int64 (==int64_t), I32
        * -> 32-bit (==int), I alone -> ptrdiff_t / size_t.  This is a
-       * Microsoft extension some libretro core authors use on
+       * Microsoft extension some ECR core authors use on
        * older MSVC toolchains that predate full C99 %lld support. */
       case 'I':
          if (fmt[1] == '6' && fmt[2] == '4')
@@ -1037,7 +1037,7 @@ static bool fs_wscanset_match(const char *set, const char *end,
  *   'c' — read exactly width wide chars (default 1); no ws skip; no NUL
  *   '[' — read wide chars while scanset matches; NUL-terminate
  *
- * Multibyte input is decoded as UTF-8 via libretro-common's stateless
+ * Multibyte input is decoded as UTF-8 via libecr-common's stateless
  * utf8_walk(); this avoids any dependency on the host libc's
  * mbrtowc/mbstate_t (absent in DJGPP and other older toolchains) and
  * gives the same behavior across platforms. The lead byte's UTF-8
@@ -1269,7 +1269,7 @@ int filestream_vscanf(RFILE *stream, const char *format, va_list *args)
    /* Seek before the free: the new position is derived from how far
     * bufiter walked into buf. */
    filestream_seek(stream, startpos + (bufiter - buf),
-         RETRO_VFS_SEEK_POSITION_START);
+         ECR_VFS_SEEK_POSITION_START);
 
    free(buf);
    return ret;
@@ -1293,8 +1293,8 @@ static int64_t filestream_raw_seek(RFILE *stream,
    if (filestream_seek_cb)
       output = filestream_seek_cb(stream->hfile, offset, seek_position);
    else
-      output = retro_vfs_file_seek_impl(
-            (libretro_vfs_implementation_file*)stream->hfile,
+      output = ecr_vfs_file_seek_impl(
+            (ecr_vfs_implementation_file*)stream->hfile,
             offset, seek_position);
 
    if (output == VFS_ERROR_RETURN_VALUE)
@@ -1317,7 +1317,7 @@ int64_t filestream_seek(RFILE *stream, int64_t offset, int seek_position)
       /* The underlying handle sits past the logical position by the
        * unconsumed lookahead; a relative seek must be taken from the
        * logical position. */
-      if (seek_position == RETRO_VFS_SEEK_POSITION_CURRENT)
+      if (seek_position == ECR_VFS_SEEK_POSITION_CURRENT)
          adjusted -= (int64_t)(stream->rbuf_len - stream->rbuf_pos);
 
       output = filestream_raw_seek(stream, adjusted, seek_position);
@@ -1351,8 +1351,8 @@ static int64_t filestream_raw_tell(RFILE *stream)
    if (filestream_tell_cb)
       output = filestream_tell_cb(stream->hfile);
    else
-      output = retro_vfs_file_tell_impl(
-            (libretro_vfs_implementation_file*)stream->hfile);
+      output = ecr_vfs_file_tell_impl(
+            (ecr_vfs_implementation_file*)stream->hfile);
 
    if (output == VFS_ERROR_RETURN_VALUE)
       stream->err_flag = true;
@@ -1373,7 +1373,7 @@ void filestream_rewind(RFILE *stream)
 {
    if (!stream)
       return;
-   filestream_seek(stream, 0L, RETRO_VFS_SEEK_POSITION_START);
+   filestream_seek(stream, 0L, ECR_VFS_SEEK_POSITION_START);
    stream->err_flag = false;
 }
 
@@ -1386,14 +1386,14 @@ static int64_t filestream_raw_read(RFILE *stream, void *s, int64_t len)
     * back stale bytes.  A zero-byte relative seek is the cheapest
     * legal one. */
    if (stream->last_io == FILESTREAM_LAST_IO_WRITE)
-      filestream_raw_seek(stream, 0, RETRO_VFS_SEEK_POSITION_CURRENT);
+      filestream_raw_seek(stream, 0, ECR_VFS_SEEK_POSITION_CURRENT);
    stream->last_io = FILESTREAM_LAST_IO_READ;
 
    if (filestream_read_cb)
       output = filestream_read_cb(stream->hfile, s, len);
    else
-      output = retro_vfs_file_read_impl(
-            (libretro_vfs_implementation_file*)stream->hfile, s, len);
+      output = ecr_vfs_file_read_impl(
+            (ecr_vfs_implementation_file*)stream->hfile, s, len);
 
    if (output == VFS_ERROR_RETURN_VALUE)
       stream->err_flag = true;
@@ -1443,8 +1443,8 @@ int filestream_flush(RFILE *stream)
    if (filestream_flush_cb)
       output = filestream_flush_cb(stream->hfile);
    else
-      output = retro_vfs_file_flush_impl(
-            (libretro_vfs_implementation_file*)stream->hfile);
+      output = ecr_vfs_file_flush_impl(
+            (ecr_vfs_implementation_file*)stream->hfile);
 
    if (output == VFS_ERROR_RETURN_VALUE)
       stream->err_flag = true;
@@ -1460,7 +1460,7 @@ int filestream_delete(const char *path)
    if (filestream_remove_cb)
       return filestream_remove_cb(path);
 
-   return retro_vfs_file_remove_impl(path);
+   return ecr_vfs_file_remove_impl(path);
 }
 
 int filestream_rename(const char *old_path, const char *new_path)
@@ -1468,7 +1468,7 @@ int filestream_rename(const char *old_path, const char *new_path)
    if (filestream_rename_cb)
       return filestream_rename_cb(old_path, new_path);
 
-   return retro_vfs_file_rename_impl(old_path, new_path);
+   return ecr_vfs_file_rename_impl(old_path, new_path);
 }
 
 int filestream_copy(const char *src, const char *dst)
@@ -1478,8 +1478,8 @@ int filestream_copy(const char *src, const char *dst)
    int ret       = 0;
    char path_dst[PATH_MAX_LENGTH] = {0};
 
-   RFILE *fp_src = filestream_open(src, RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE);
-   RFILE *fp_dst = filestream_open(dst, RETRO_VFS_FILE_ACCESS_WRITE, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+   RFILE *fp_src = filestream_open(src, ECR_VFS_FILE_ACCESS_READ, ECR_VFS_FILE_ACCESS_HINT_NONE);
+   RFILE *fp_dst = filestream_open(dst, ECR_VFS_FILE_ACCESS_WRITE, ECR_VFS_FILE_ACCESS_HINT_NONE);
 
    if (!fp_src || !fp_dst)
       ret = -1;
@@ -1510,10 +1510,10 @@ close:
 int filestream_cmp(const char *src, const char *dst)
 {
    int ret           = 0;
-   RFILE *fp_src     = filestream_open(src, RETRO_VFS_FILE_ACCESS_READ,
-         RETRO_VFS_FILE_ACCESS_HINT_NONE);
-   RFILE *fp_dst     = filestream_open(dst, RETRO_VFS_FILE_ACCESS_READ,
-         RETRO_VFS_FILE_ACCESS_HINT_NONE);
+   RFILE *fp_src     = filestream_open(src, ECR_VFS_FILE_ACCESS_READ,
+         ECR_VFS_FILE_ACCESS_HINT_NONE);
+   RFILE *fp_dst     = filestream_open(dst, ECR_VFS_FILE_ACCESS_READ,
+         ECR_VFS_FILE_ACCESS_HINT_NONE);
 
    if (!fp_src || !fp_dst || filestream_get_size(fp_src) != filestream_get_size(fp_dst))
       ret = -1;
@@ -1547,8 +1547,8 @@ const char* filestream_get_path(RFILE *stream)
    if (filestream_get_path_cb)
       return filestream_get_path_cb(stream->hfile);
 
-   return retro_vfs_file_get_path_impl(
-         (libretro_vfs_implementation_file*)stream->hfile);
+   return ecr_vfs_file_get_path_impl(
+         (ecr_vfs_implementation_file*)stream->hfile);
 }
 
 bool filestream_matches_buf(const char *path, const void *data, size_t len)
@@ -1562,8 +1562,8 @@ bool filestream_matches_buf(const char *path, const void *data, size_t len)
    if (!path || !*path || (len && !data))
       return false;
 
-   if (!(file = filestream_open(path, RETRO_VFS_FILE_ACCESS_READ,
-               RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS)))
+   if (!(file = filestream_open(path, ECR_VFS_FILE_ACCESS_READ,
+               ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS)))
       return false;
 
    /* The cheap answer, before a byte moves.  Callers that slurped the
@@ -1581,7 +1581,7 @@ bool filestream_matches_buf(const char *path, const void *data, size_t len)
          match = (len == 0) || (memcmp(map, mem, len) == 0);
          goto done;
       }
-      if (filestream_seek(file, 0, RETRO_VFS_SEEK_POSITION_START) != 0)
+      if (filestream_seek(file, 0, ECR_VFS_SEEK_POSITION_START) != 0)
          goto done;
    }
 
@@ -1590,7 +1590,7 @@ bool filestream_matches_buf(const char *path, const void *data, size_t len)
        * thread stack in the tree rather than by throughput.  GEKKO
        * threads get 8 KiB (STACKSIZE in rthreads/gx_pthread.h), 3DS
        * 32 KiB (ctr_pthread.h) and Vita 64 KiB - and this is
-       * libretro-common API, so a caller on a spawned thread is not
+       * libecr-common API, so a caller on a spawned thread is not
        * hypothetical.  (psp_pthread.h declares 8 KiB too, but nothing
        * includes it: rthreads.c reaches for gx_pthread.h under GEKKO
        * and ctr_pthread.h under _3DS, and PSP falls through to plain
@@ -1665,8 +1665,8 @@ const uint8_t *filestream_get_mapped_ptr(RFILE *stream, int64_t *len)
        * the callbacks and has no mapping this side of them. */
       return NULL;
    }
-   return retro_vfs_file_get_mapped_ptr_impl(
-         (libretro_vfs_implementation_file*)stream->hfile, len);
+   return ecr_vfs_file_get_mapped_ptr_impl(
+         (ecr_vfs_implementation_file*)stream->hfile, len);
 }
 
 int64_t filestream_write(RFILE *stream, const void *s, int64_t len)
@@ -1682,15 +1682,15 @@ int64_t filestream_write(RFILE *stream, const void *s, int64_t len)
    {
       filestream_rbuf_discard(stream);
       if (stream->last_io == FILESTREAM_LAST_IO_READ)
-         filestream_raw_seek(stream, 0, RETRO_VFS_SEEK_POSITION_CURRENT);
+         filestream_raw_seek(stream, 0, ECR_VFS_SEEK_POSITION_CURRENT);
       stream->last_io = FILESTREAM_LAST_IO_WRITE;
    }
 
    if (filestream_write_cb)
       output = filestream_write_cb(stream->hfile, s, len);
    else
-      output = retro_vfs_file_write_impl(
-            (libretro_vfs_implementation_file*)stream->hfile, s, len);
+      output = ecr_vfs_file_write_impl(
+            (ecr_vfs_implementation_file*)stream->hfile, s, len);
 
    if (output == VFS_ERROR_RETURN_VALUE)
       stream->err_flag = true;
@@ -1738,13 +1738,13 @@ int filestream_error(RFILE *stream)
 int filestream_close(RFILE *stream)
 {
    int output;
-   struct retro_vfs_file_handle* fp = stream->hfile;
+   struct ecr_vfs_file_handle* fp = stream->hfile;
 
    if (filestream_close_cb)
       output = filestream_close_cb(fp);
    else
-      output = retro_vfs_file_close_impl(
-            (libretro_vfs_implementation_file*)fp);
+      output = ecr_vfs_file_close_impl(
+            (ecr_vfs_implementation_file*)fp);
 
    if (output == 0)
    {
@@ -1833,8 +1833,8 @@ int64_t filestream_read_file(const char *path, void **buf, int64_t *len)
    int64_t content_buf_size = 0;
    void *content_buf        = NULL;
    RFILE *file              = filestream_open(path,
-         RETRO_VFS_FILE_ACCESS_READ,
-         RETRO_VFS_FILE_ACCESS_HINT_NONE);
+         ECR_VFS_FILE_ACCESS_READ,
+         ECR_VFS_FILE_ACCESS_HINT_NONE);
 
    if (!file)
    {
@@ -1907,8 +1907,8 @@ bool filestream_write_file(const char *path, const void *data, int64_t size)
 {
    int64_t ret   = 0;
    RFILE *file   = filestream_open(path,
-         RETRO_VFS_FILE_ACCESS_WRITE,
-         RETRO_VFS_FILE_ACCESS_HINT_NONE);
+         ECR_VFS_FILE_ACCESS_WRITE,
+         ECR_VFS_FILE_ACCESS_HINT_NONE);
    if (!file)
       return false;
    ret = filestream_write(file, data, size);
@@ -1968,7 +1968,7 @@ char *filestream_getline(RFILE *stream)
    return newline;
 }
 
-libretro_vfs_implementation_file* filestream_get_vfs_handle(RFILE *stream)
+ecr_vfs_implementation_file* filestream_get_vfs_handle(RFILE *stream)
 {
-   return (libretro_vfs_implementation_file*)stream->hfile;
+   return (ecr_vfs_implementation_file*)stream->hfile;
 }

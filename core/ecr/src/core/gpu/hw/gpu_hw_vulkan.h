@@ -15,10 +15,10 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
-#include <libretro.h>
+#include <ecr_api.h>
 
 #define HAVE_VULKAN
-#include <libretro_vulkan.h>
+#include <ecr_vulkan.h>
 
 class LibecrVulkanHostDisplay final : public HostDisplay
 {
@@ -26,7 +26,7 @@ public:
   LibecrVulkanHostDisplay();
   ~LibecrVulkanHostDisplay();
 
-  static bool RequestHardwareRendererContext(retro_hw_render_callback* cb);
+  static bool RequestHardwareRendererContext(ecr_hw_render_callback* cb);
 
   RenderAPI GetRenderAPI() const override;
   void* GetRenderDevice() const override;
@@ -85,13 +85,13 @@ private:
   Vulkan::StagingTexture m_upload_staging_texture;
   Vulkan::StagingTexture m_readback_staging_texture;
 
-  retro_hw_render_interface_vulkan* m_ri = nullptr;
+  ecr_hw_render_interface_vulkan* m_ri = nullptr;
 
   /// Offers the display texture to the frontend, which saves a pass that would only copy it.
   bool ShowDisplayTexture(uint32_t frame_width, uint32_t frame_height);
 
   Vulkan::Texture m_frame_texture;
-  retro_vulkan_image m_frame_view = {};
+  ecr_vulkan_image m_frame_view = {};
   VkFramebuffer m_frame_framebuffer = VK_NULL_HANDLE;
   VkRenderPass m_frame_render_pass = VK_NULL_HANDLE;
 };

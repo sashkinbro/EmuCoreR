@@ -59,7 +59,7 @@ std::optional<std::vector<uint8_t>> ReadBinaryFile(const char* filename);
 RFILE *OpenRFile(const char* filename, const char* mode);
 
 /// Read-only open that asks the VFS for a memory mapping
-/// (RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS).  The hint is exactly
+/// (ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS).  The hint is exactly
 /// that: on platforms without mapping support, for frontend-backed
 /// (URI) handles, or when the map fails (e.g. >SIZE_MAX on 32-bit),
 /// the handle silently degrades to a plain descriptor and all the

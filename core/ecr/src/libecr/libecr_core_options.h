@@ -1,11 +1,11 @@
-#ifndef LIBRETRO_CORE_OPTIONS_H__
-#define LIBRETRO_CORE_OPTIONS_H__
+#ifndef ECR_CORE_OPTIONS_H__
+#define ECR_CORE_OPTIONS_H__
 
 #include <stdlib.h>
 #include <string.h>
 
-#include <libretro.h>
-#include <retro_inline.h>
+#include <ecr_api.h>
+#include <ecr_inline.h>
 
 #ifndef HAVE_NO_LANGEXTRA
 #include "libecr/libecr_core_options_intl.h"
@@ -23,9 +23,9 @@
  *        - Added HAVE_NO_LANGEXTRA flag to disable translations
  *          on platforms/compilers without BOM support
  * - 1.2: Use core options v1 interface when
- *        RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION is >= 1
- *        (previously required RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION == 1)
- * - 1.1: Support generation of core options v0 retro_core_option_value
+ *        ECR_ENVIRONMENT_GET_CORE_OPTIONS_VERSION is >= 1
+ *        (previously required ECR_ENVIRONMENT_GET_CORE_OPTIONS_VERSION == 1)
+ * - 1.1: Support generation of core options v0 ecr_core_option_value
  *        arrays containing options with a single value
  * - 1.0: First commit
 */
@@ -40,7 +40,7 @@ extern "C" {
  ********************************
 */
 
-/* RETRO_LANGUAGE_ENGLISH */
+/* ECR_LANGUAGE_ENGLISH */
 
 /* Default language:
  * - All other languages must include the same keys and values
@@ -49,7 +49,7 @@ extern "C" {
  * - Will be used as a fallback for any missing entries in
  *   frontend language definition */
 
-struct retro_core_option_v2_category option_cats_us[] = {
+struct ecr_core_option_v2_category option_cats_us[] = {
    {
       "console",
       "Console Settings",
@@ -78,7 +78,7 @@ struct retro_core_option_v2_category option_cats_us[] = {
    { NULL, NULL, NULL },
 };
 
-struct retro_core_option_v2_definition option_defs_us[] = {
+struct ecr_core_option_v2_definition option_defs_us[] = {
   {"ecr_Console_Region",
    "Console Region",
    NULL,
@@ -188,7 +188,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    "Preload CD-ROM Image To RAM",
    NULL,
    "Loads the disc image to RAM before starting emulation. May reduce hitching if you are running off a network share, "
-   "at a cost of a greater startup time. As libretro provides no way to draw overlays, the emulator will appear to "
+   "at a cost of a greater startup time. As ECR provides no way to draw overlays, the emulator will appear to "
    "lock up while the image is preloaded.",
    NULL,
    "console",
@@ -654,8 +654,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
   {"ecr_Display_AspectRatio",
    "Core Provided Aspect Ratio",
    NULL,
-   "Sets the preferred aspect ratio. Will only work when the 'Core Provided' aspect ratio is selected inside "
-   "RetroArch's Video settings. "
+   "Sets the preferred aspect ratio. "
    "Will be forced to 'Corrected (NTSC)' when using a Namco GunCon controller",
    NULL,
    "display",
@@ -841,13 +840,13 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    NULL,
    "Sets the type of memory card for Slot 1. Restart the core when switching formats. "
    "'Shared Between All Games' and both 'Separate Card Per Game' options may be used for legacy purposes, "
-   "and are unsupported. 'Libretro' (.srm) and 'Separate Card Per Game (Game Title)' (.mcd) saves "
+   "and are unsupported. 'ECR' (.srm) and 'Separate Card Per Game (Game Title)' (.mcd) saves "
    "have internally identical formats and can be converted between one another via renaming the extension "
    "and removing/adding the slot number (_1)",
    NULL,
    "port",
    {
-     {"Libretro", "Libretro (Default)"},
+     {"Ecr", "ECR (Default)"},
      {"Shared", "Shared Between All Games"},
      {"PerGame", "Separate Card Per Game (Game Code)"},
      {"PerGameTitle", "Separate Card Per Game (Game Title)"},
@@ -856,7 +855,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
      {"None", "No Memory Card"},
      {NULL, NULL},
    },
-   "Libretro"},
+   "Ecr"},
   {"ecr_MemoryCards_Card2Type",
    "Memory Card 2 Type",
    NULL,
@@ -2065,7 +2064,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    "Internal Run-Ahead",
    NULL,
    "Simulates the system ahead of time and rolls back/replays to reduce input lag. Has very high system "
-   "requirements. Most libretro frontends (including RetroArch) provide their own run-ahead implementation "
+   "requirements. Most frontends provide their own run-ahead implementation "
    "in their settings; the frontend version is generally more efficient and supports both single- and "
    "second-instance modes, so prefer it when available and leave this option at 0. Only enable this "
    "internal version if the frontend does not offer its own run-ahead, or to test against it.",
@@ -2135,7 +2134,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
   {NULL, NULL, NULL, NULL, NULL, NULL, {{NULL, NULL}}, NULL},
 };
 
-struct retro_core_options_v2 options_us = {
+struct ecr_core_options_v2 options_us = {
    option_cats_us,
    option_defs_us
 };
@@ -2147,26 +2146,26 @@ struct retro_core_options_v2 options_us = {
 */
 
 #ifndef HAVE_NO_LANGEXTRA
-struct retro_core_options_v2 *options_intl[RETRO_LANGUAGE_LAST] = {
-   &options_us,    /* RETRO_LANGUAGE_ENGLISH */
-   NULL,           /* RETRO_LANGUAGE_JAPANESE */
-   NULL,           /* RETRO_LANGUAGE_FRENCH */
-   NULL,           /* RETRO_LANGUAGE_SPANISH */
-   NULL,           /* RETRO_LANGUAGE_GERMAN */
-   NULL,           /* RETRO_LANGUAGE_ITALIAN */
-   NULL,           /* RETRO_LANGUAGE_DUTCH */
-   NULL,           /* RETRO_LANGUAGE_PORTUGUESE_BRAZIL */
-   NULL,           /* RETRO_LANGUAGE_PORTUGUESE_PORTUGAL */
-   NULL,           /* RETRO_LANGUAGE_RUSSIAN */
-   NULL,           /* RETRO_LANGUAGE_KOREAN */
-   NULL,           /* RETRO_LANGUAGE_CHINESE_TRADITIONAL */
-   NULL,           /* RETRO_LANGUAGE_CHINESE_SIMPLIFIED */
-   NULL,           /* RETRO_LANGUAGE_ESPERANTO */
-   NULL,           /* RETRO_LANGUAGE_POLISH */
-   NULL,           /* RETRO_LANGUAGE_VIETNAMESE */
-   NULL,           /* RETRO_LANGUAGE_ARABIC */
-   NULL,           /* RETRO_LANGUAGE_GREEK */
-   NULL,           /* RETRO_LANGUAGE_TURKISH */
+struct ecr_core_options_v2 *options_intl[ECR_LANGUAGE_LAST] = {
+   &options_us,    /* ECR_LANGUAGE_ENGLISH */
+   NULL,           /* ECR_LANGUAGE_JAPANESE */
+   NULL,           /* ECR_LANGUAGE_FRENCH */
+   NULL,           /* ECR_LANGUAGE_SPANISH */
+   NULL,           /* ECR_LANGUAGE_GERMAN */
+   NULL,           /* ECR_LANGUAGE_ITALIAN */
+   NULL,           /* ECR_LANGUAGE_DUTCH */
+   NULL,           /* ECR_LANGUAGE_PORTUGUESE_BRAZIL */
+   NULL,           /* ECR_LANGUAGE_PORTUGUESE_PORTUGAL */
+   NULL,           /* ECR_LANGUAGE_RUSSIAN */
+   NULL,           /* ECR_LANGUAGE_KOREAN */
+   NULL,           /* ECR_LANGUAGE_CHINESE_TRADITIONAL */
+   NULL,           /* ECR_LANGUAGE_CHINESE_SIMPLIFIED */
+   NULL,           /* ECR_LANGUAGE_ESPERANTO */
+   NULL,           /* ECR_LANGUAGE_POLISH */
+   NULL,           /* ECR_LANGUAGE_VIETNAMESE */
+   NULL,           /* ECR_LANGUAGE_ARABIC */
+   NULL,           /* ECR_LANGUAGE_GREEK */
+   NULL,           /* ECR_LANGUAGE_TURKISH */
 };
 #endif
 
@@ -2178,13 +2177,13 @@ struct retro_core_options_v2 *options_intl[RETRO_LANGUAGE_LAST] = {
 
 /* Handles configuration/setting of core options.
  * Should be called as early as possible - ideally inside
- * retro_set_environment(), and no later than retro_load_game()
+ * ecr_set_environment(), and no later than ecr_load_game()
  * > We place the function body in the header to avoid the
  *   necessity of adding more .c files (i.e. want this to
  *   be as painless as possible for core devs)
  */
 
-static INLINE void libecr_set_core_options(retro_environment_t cb,
+static INLINE void libecr_set_core_options(ecr_environment_t cb,
       bool *categories_supported)
 {
    unsigned version  = 0;
@@ -2197,25 +2196,25 @@ static INLINE void libecr_set_core_options(retro_environment_t cb,
 
    *categories_supported = false;
 
-   if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION, &version))
+   if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_CORE_OPTIONS_VERSION, &version))
       version = 0;
 
    if (version >= 2)
    {
 #ifndef HAVE_NO_LANGEXTRA
-      struct retro_core_options_v2_intl core_options_intl;
+      struct ecr_core_options_v2_intl core_options_intl;
 
       core_options_intl.us    = &options_us;
       core_options_intl.local = NULL;
 
-      if (g_retro_environment_callback(RETRO_ENVIRONMENT_GET_LANGUAGE, &language) &&
-          (language < RETRO_LANGUAGE_LAST) && (language != RETRO_LANGUAGE_ENGLISH))
+      if (g_ecr_environment_callback(ECR_ENVIRONMENT_GET_LANGUAGE, &language) &&
+          (language < ECR_LANGUAGE_LAST) && (language != ECR_LANGUAGE_ENGLISH))
          core_options_intl.local = options_intl[language];
 
-      *categories_supported = g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL,
+      *categories_supported = g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL,
             &core_options_intl);
 #else
-      *categories_supported = g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2,
+      *categories_supported = g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2,
             &options_us);
 #endif
    }
@@ -2224,18 +2223,18 @@ static INLINE void libecr_set_core_options(retro_environment_t cb,
       size_t i, j;
       size_t option_index              = 0;
       size_t num_options               = 0;
-      struct retro_core_option_definition
+      struct ecr_core_option_definition
             *option_v1_defs_us         = NULL;
 #ifndef HAVE_NO_LANGEXTRA
       size_t num_options_intl          = 0;
-      struct retro_core_option_v2_definition
+      struct ecr_core_option_v2_definition
             *option_defs_intl          = NULL;
-      struct retro_core_option_definition
+      struct ecr_core_option_definition
             *option_v1_defs_intl       = NULL;
-      struct retro_core_options_intl
+      struct ecr_core_options_intl
             core_options_v1_intl;
 #endif
-      struct retro_variable *variables = NULL;
+      struct ecr_variable *variables = NULL;
       char **values_buf                = NULL;
 
       /* Determine total number of options */
@@ -2250,16 +2249,16 @@ static INLINE void libecr_set_core_options(retro_environment_t cb,
       if (version >= 1)
       {
          /* Allocate US array */
-         option_v1_defs_us = (struct retro_core_option_definition *)
-               calloc(num_options + 1, sizeof(struct retro_core_option_definition));
+         option_v1_defs_us = (struct ecr_core_option_definition *)
+               calloc(num_options + 1, sizeof(struct ecr_core_option_definition));
 
          /* Copy parameters from option_defs_us array */
          for (i = 0; i < num_options; i++)
          {
-            struct retro_core_option_v2_definition *option_def_us = &option_defs_us[i];
-            struct retro_core_option_value *option_values         = option_def_us->values;
-            struct retro_core_option_definition *option_v1_def_us = &option_v1_defs_us[i];
-            struct retro_core_option_value *option_v1_values      = option_v1_def_us->values;
+            struct ecr_core_option_v2_definition *option_def_us = &option_defs_us[i];
+            struct ecr_core_option_value *option_values         = option_def_us->values;
+            struct ecr_core_option_definition *option_v1_def_us = &option_v1_defs_us[i];
+            struct ecr_core_option_value *option_v1_values      = option_v1_def_us->values;
 
             option_v1_def_us->key           = option_def_us->key;
             option_v1_def_us->desc          = option_def_us->desc;
@@ -2278,8 +2277,8 @@ static INLINE void libecr_set_core_options(retro_environment_t cb,
          }
 
 #ifndef HAVE_NO_LANGEXTRA
-         if (g_retro_environment_callback(RETRO_ENVIRONMENT_GET_LANGUAGE, &language) &&
-             (language < RETRO_LANGUAGE_LAST) && (language != RETRO_LANGUAGE_ENGLISH) &&
+         if (g_ecr_environment_callback(ECR_ENVIRONMENT_GET_LANGUAGE, &language) &&
+             (language < ECR_LANGUAGE_LAST) && (language != ECR_LANGUAGE_ENGLISH) &&
              options_intl[language])
             option_defs_intl = options_intl[language]->definitions;
 
@@ -2295,16 +2294,16 @@ static INLINE void libecr_set_core_options(retro_environment_t cb,
             }
 
             /* Allocate intl array */
-            option_v1_defs_intl = (struct retro_core_option_definition *)
-                  calloc(num_options_intl + 1, sizeof(struct retro_core_option_definition));
+            option_v1_defs_intl = (struct ecr_core_option_definition *)
+                  calloc(num_options_intl + 1, sizeof(struct ecr_core_option_definition));
 
             /* Copy parameters from option_defs_intl array */
             for (i = 0; i < num_options_intl; i++)
             {
-               struct retro_core_option_v2_definition *option_def_intl = &option_defs_intl[i];
-               struct retro_core_option_value *option_values           = option_def_intl->values;
-               struct retro_core_option_definition *option_v1_def_intl = &option_v1_defs_intl[i];
-               struct retro_core_option_value *option_v1_values        = option_v1_def_intl->values;
+               struct ecr_core_option_v2_definition *option_def_intl = &option_defs_intl[i];
+               struct ecr_core_option_value *option_values           = option_def_intl->values;
+               struct ecr_core_option_definition *option_v1_def_intl = &option_v1_defs_intl[i];
+               struct ecr_core_option_value *option_v1_values        = option_v1_def_intl->values;
 
                option_v1_def_intl->key           = option_def_intl->key;
                option_v1_def_intl->desc          = option_def_intl->desc;
@@ -2326,16 +2325,16 @@ static INLINE void libecr_set_core_options(retro_environment_t cb,
          core_options_v1_intl.us    = option_v1_defs_us;
          core_options_v1_intl.local = option_v1_defs_intl;
 
-         g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL, &core_options_v1_intl);
+         g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_INTL, &core_options_v1_intl);
 #else
-         g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS, option_v1_defs_us);
+         g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS, option_v1_defs_us);
 #endif
       }
       else
       {
          /* Allocate arrays */
-         variables  = (struct retro_variable *)calloc(num_options + 1,
-               sizeof(struct retro_variable));
+         variables  = (struct ecr_variable *)calloc(num_options + 1,
+               sizeof(struct ecr_variable));
          values_buf = (char **)calloc(num_options, sizeof(char *));
 
          if (!variables || !values_buf)
@@ -2347,7 +2346,7 @@ static INLINE void libecr_set_core_options(retro_environment_t cb,
             const char *key                        = option_defs_us[i].key;
             const char *desc                       = option_defs_us[i].desc;
             const char *default_value              = option_defs_us[i].default_value;
-            struct retro_core_option_value *values = option_defs_us[i].values;
+            struct ecr_core_option_value *values = option_defs_us[i].values;
             size_t buf_len                         = 3;
             size_t default_index                   = 0;
 
@@ -2408,7 +2407,7 @@ static INLINE void libecr_set_core_options(retro_environment_t cb,
          }
 
          /* Set variables */
-         g_retro_environment_callback(RETRO_ENVIRONMENT_SET_VARIABLES, variables);
+         g_ecr_environment_callback(ECR_ENVIRONMENT_SET_VARIABLES, variables);
       }
 
 error:

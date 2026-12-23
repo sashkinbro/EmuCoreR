@@ -6,7 +6,7 @@ if(NOT ANDROID OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   message(FATAL_ERROR "ECR builds for Android arm64-v8a only (got ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR})")
 endif()
 
-# Force PIC when compiling a libretro core.
+# Force PIC when compiling an ECR core.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Set _DEBUG macro for Debug builds.

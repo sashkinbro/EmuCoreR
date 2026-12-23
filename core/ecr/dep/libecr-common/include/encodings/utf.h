@@ -20,18 +20,18 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef _LIBRETRO_ENCODINGS_UTF_H
-#define _LIBRETRO_ENCODINGS_UTF_H
+#ifndef _ECR_ENCODINGS_UTF_H
+#define _ECR_ENCODINGS_UTF_H
 
 #include <stdint.h>
 #include <stddef.h>
 
 #include <boolean.h>
 
-#include <retro_common_api.h>
-#include <retro_inline.h>
+#include <ecr_common_api.h>
+#include <ecr_inline.h>
 
-RETRO_BEGIN_DECLS
+ECR_BEGIN_DECLS
 
 enum CodePage
 {
@@ -234,7 +234,7 @@ char *utf16_to_utf8_string_alloc(const wchar_t *str);
  *   LEGACY_WIN32 forced - the build has already said what it wants.
  *
  * The predicate is inline in this header on purpose: a new .c file in
- * libretro-common is a line every consuming repo has to add to its own
+ * libecr-common is a line every consuming repo has to add to its own
  * build, for a feature almost none of them want.  One cached int per
  * translation unit costs a probe each rather than one, which is 16 us
  * of startup in the only configuration that compiles it at all.
@@ -296,13 +296,13 @@ static INLINE int win32_needs_local_encoding(void)
 #if !defined(LEGACY_WIN32) && !defined(LEGACY_WIN32_NO_MIGRATION_NOTE)
 #if defined(_WIN32_WINNT) && _WIN32_WINNT < 0x0500 && !defined(_XBOX) && !defined(__WINRT__)
 #if defined(_MSC_VER)
-#pragma message("libretro-common: a low _WIN32_WINNT no longer implies the ANSI Win32 path. NT is Unicode-native; if this target runs on Windows 95/98/Me, define _WIN32_WINDOWS (or HAVE_WIN9X).")
+#pragma message("libecr-common: a low _WIN32_WINNT no longer implies the ANSI Win32 path. NT is Unicode-native; if this target runs on Windows 95/98/Me, define _WIN32_WINDOWS (or HAVE_WIN9X).")
 #elif defined(__GNUC__)
-#warning "libretro-common: a low _WIN32_WINNT no longer implies the ANSI Win32 path. NT is Unicode-native; if this target runs on Windows 95/98/Me, define _WIN32_WINDOWS (or HAVE_WIN9X)."
+#warning "libecr-common: a low _WIN32_WINNT no longer implies the ANSI Win32 path. NT is Unicode-native; if this target runs on Windows 95/98/Me, define _WIN32_WINDOWS (or HAVE_WIN9X)."
 #endif
 #endif
 #endif
 
-RETRO_END_DECLS
+ECR_END_DECLS
 
 #endif

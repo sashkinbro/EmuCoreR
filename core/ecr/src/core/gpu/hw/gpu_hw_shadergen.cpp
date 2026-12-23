@@ -1524,7 +1524,7 @@ std::string GPU_HW_ShaderGen::GenerateVRAMReadFragmentShader()
   // is zero. The loops can no longer be fully unrolled at compile
   // time, but the runtime loop overhead is microscopic compared
   // to the texture-load cost - and vram_read runs on-demand
-  // (screenshot capture, libretro readback) not every frame.
+  // (screenshot capture, ECR readback) not every frame.
   WriteCBufferResolutionScaleAliases(ss);
   WriteCommonFunctions(ss, true);
 

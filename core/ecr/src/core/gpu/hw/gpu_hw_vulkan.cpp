@@ -167,7 +167,7 @@ void LibecrVulkanHostDisplay::EndSetDisplayPixels()
                                          static_cast<uint32_t>(m_display_texture_view_height));
 }
 
-static bool RetroCreateVulkanDevice(struct retro_vulkan_context* context, VkInstance instance, VkPhysicalDevice gpu,
+static bool EcrCreateVulkanDevice(struct ecr_vulkan_context* context, VkInstance instance, VkPhysicalDevice gpu,
                                     VkSurfaceKHR surface, PFN_vkGetInstanceProcAddr get_instance_proc_addr,
                                     const char** required_device_extensions, unsigned num_required_device_extensions,
                                     const char** required_device_layers, unsigned num_required_device_layers,
@@ -224,35 +224,35 @@ static const VkApplicationInfo *get_application_info_vulkan(void)
 	return &app_info;
 }
 
-static retro_hw_render_context_negotiation_interface_vulkan s_vulkan_context_negotiation_interface = {
-  RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN,         // interface_type
-  RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION, // interface_version
+static ecr_hw_render_context_negotiation_interface_vulkan s_vulkan_context_negotiation_interface = {
+  ECR_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN,         // interface_type
+  ECR_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION, // interface_version
   get_application_info_vulkan,                                  // get_application_info
-  RetroCreateVulkanDevice,                                      // create_device
+  EcrCreateVulkanDevice,                                      // create_device
   nullptr                                                       // destroy_device
 };
 
-bool LibecrVulkanHostDisplay::RequestHardwareRendererContext(retro_hw_render_callback* cb)
+bool LibecrVulkanHostDisplay::RequestHardwareRendererContext(ecr_hw_render_callback* cb)
 {
   cb->cache_context = false;
   cb->bottom_left_origin = false;
-  cb->context_type = RETRO_HW_CONTEXT_VULKAN;
-  return g_retro_environment_callback(RETRO_ENVIRONMENT_SET_HW_RENDER, cb) &&
-         g_retro_environment_callback(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE,
+  cb->context_type = ECR_HW_CONTEXT_VULKAN;
+  return g_ecr_environment_callback(ECR_ENVIRONMENT_SET_HW_RENDER, cb) &&
+         g_ecr_environment_callback(ECR_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE,
                                       &s_vulkan_context_negotiation_interface);
 }
 
 bool LibecrVulkanHostDisplay::CreateRenderDevice(const WindowInfo& wi, std::string_view adapter_name,
                                                    bool debug_device, bool threaded_presentation)
 {
-  retro_hw_render_interface* ri = nullptr;
-  if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, &ri))
+  ecr_hw_render_interface* ri = nullptr;
+  if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_HW_RENDER_INTERFACE, &ri))
   {
     Log_ErrorPrint("Failed to get HW render interface");
     return false;
   }
-  else if (ri->interface_type != RETRO_HW_RENDER_INTERFACE_VULKAN ||
-           ri->interface_version != RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION)
+  else if (ri->interface_type != ECR_HW_RENDER_INTERFACE_VULKAN ||
+           ri->interface_version != ECR_HW_RENDER_INTERFACE_VULKAN_VERSION)
   {
     Log_ErrorPrintf("Unexpected HW interface - type %u version %u", static_cast<unsigned>(ri->interface_type),
                     static_cast<unsigned>(ri->interface_version));
@@ -266,7 +266,7 @@ bool LibecrVulkanHostDisplay::CreateRenderDevice(const WindowInfo& wi, std::stri
   }
 
   // TODO: Grab queue? it should be the same
-  m_ri = reinterpret_cast<retro_hw_render_interface_vulkan*>(ri);
+  m_ri = reinterpret_cast<ecr_hw_render_interface_vulkan*>(ri);
   return true;
 }
 
@@ -432,21 +432,21 @@ void LibecrVulkanHostDisplay::ResizeRenderWindow(int32_t new_window_width, int32
 bool LibecrVulkanHostDisplay::ChangeRenderWindow(const WindowInfo& new_wi)
 {
   // re-query hardware render interface - in vulkan, things get recreated without us being notified
-  retro_hw_render_interface* ri = nullptr;
-  if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, &ri))
+  ecr_hw_render_interface* ri = nullptr;
+  if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_HW_RENDER_INTERFACE, &ri))
   {
     Log_ErrorPrint("Failed to get HW render interface");
     return false;
   }
-  else if (ri->interface_type != RETRO_HW_RENDER_INTERFACE_VULKAN ||
-           ri->interface_version != RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION)
+  else if (ri->interface_type != ECR_HW_RENDER_INTERFACE_VULKAN ||
+           ri->interface_version != ECR_HW_RENDER_INTERFACE_VULKAN_VERSION)
   {
     Log_ErrorPrintf("Unexpected HW interface - type %u version %u", static_cast<unsigned>(ri->interface_type),
                     static_cast<unsigned>(ri->interface_version));
     return false;
   }
 
-  retro_hw_render_interface_vulkan* vri = reinterpret_cast<retro_hw_render_interface_vulkan*>(ri);
+  ecr_hw_render_interface_vulkan* vri = reinterpret_cast<ecr_hw_render_interface_vulkan*>(ri);
   if (vri != m_ri)
   {
     Log_WarningPrintf("HW render interface pointer changed without us being notified, this might cause issues?");
@@ -458,13 +458,13 @@ bool LibecrVulkanHostDisplay::ChangeRenderWindow(const WindowInfo& new_wi)
 
 bool LibecrVulkanHostDisplay::Render()
 {
-  // No display texture this frame -> send the libretro frame-dupe
+  // No display texture this frame -> send the ECR frame-dupe
   // signal (NULL frame), matching the SW path in
   // LibecrHostDisplay::Render(). See the equivalent comment in
   // gpu_hw_opengl.cpp::Render().
   if (!HasDisplayTexture())
   {
-    g_retro_video_refresh_callback(nullptr, 0, 0, 0);
+    g_ecr_video_refresh_callback(nullptr, 0, 0, 0);
     return true;
   }
 
@@ -489,7 +489,7 @@ bool LibecrVulkanHostDisplay::Render()
   if (display_width > 0 && display_height > 0)
   {
     emucorer_target_size target_size = {};
-    if (g_retro_environment_callback(EMUCORER_ENVIRONMENT_GET_TARGET_SIZE, &target_size) &&
+    if (g_ecr_environment_callback(EMUCORER_ENVIRONMENT_GET_TARGET_SIZE, &target_size) &&
         target_size.width > 0 && target_size.height > 0)
     {
       const double fit =
@@ -505,7 +505,7 @@ bool LibecrVulkanHostDisplay::Render()
   }
 
   // Lightgun state was cached at controller-update time; do NOT call
-  // g_retro_input_state_callback() from the renderer - see the matching
+  // g_ecr_input_state_callback() from the renderer - see the matching
   // comment in gpu_hw_opengl.cpp::Render().
   const int16_t  gun_x           = GetLightgunRawX();
   const int16_t  gun_y           = GetLightgunRawY();
@@ -519,7 +519,7 @@ bool LibecrVulkanHostDisplay::Render()
   if (!show_crosshair && ShowDisplayTexture(display_width, display_height))
   {
     g_vulkan_context->ExecuteCommandBuffer(false);
-    g_retro_video_refresh_callback(RETRO_HW_FRAME_BUFFER_VALID, display_width, display_height, 0);
+    g_ecr_video_refresh_callback(ECR_HW_FRAME_BUFFER_VALID, display_width, display_height, 0);
     return true;
   }
 
@@ -566,7 +566,7 @@ bool LibecrVulkanHostDisplay::Render()
   // The frontend uses the queue on this thread too, so there is no need to lock it.
   g_vulkan_context->ExecuteCommandBuffer(false);
 
-  g_retro_video_refresh_callback(RETRO_HW_FRAME_BUFFER_VALID, display_width, display_height, 0);
+  g_ecr_video_refresh_callback(ECR_HW_FRAME_BUFFER_VALID, display_width, display_height, 0);
   return true;
 }
 
@@ -575,7 +575,7 @@ bool LibecrVulkanHostDisplay::ShowDisplayTexture(uint32_t frame_width, uint32_t 
   Vulkan::Texture* const texture = static_cast<Vulkan::Texture*>(m_display_texture_handle);
   texture->TransitionToLayout(g_vulkan_context->GetCurrentCommandBuffer(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-  retro_vulkan_image image = {};
+  ecr_vulkan_image image = {};
   image.image_view = texture->GetView();
   image.image_layout = texture->GetLayout();
   image.create_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -599,7 +599,7 @@ bool LibecrVulkanHostDisplay::ShowDisplayTexture(uint32_t frame_width, uint32_t 
                                           height,
                                           frame_width,
                                           frame_height};
-  return g_retro_environment_callback(EMUCORER_ENVIRONMENT_SHOW_DISPLAY_TEXTURE, const_cast<emucorer_display_texture*>(&offer));
+  return g_ecr_environment_callback(EMUCORER_ENVIRONMENT_SHOW_DISPLAY_TEXTURE, const_cast<emucorer_display_texture*>(&offer));
 }
 
 void LibecrVulkanHostDisplay::RenderDisplay(int32_t left, int32_t top, int32_t width, int32_t height, void* texture_handle,

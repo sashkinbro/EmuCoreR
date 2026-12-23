@@ -37,7 +37,7 @@ extern const size_t k_uv_quad_vs_size_bytes;
 // Presentation-stage fullscreen-quad VS. Distinct from the GPU_HW screen
 // quad above - has a u_src_rect push constant. Used only by
 // LibecrVulkanHostDisplay to blit the rendered frame (and the software
-// cursor) into the libretro framebuffer.
+// cursor) into the ECR framebuffer.
 extern const uint32_t k_present_fullscreen_vs[];
 extern const size_t k_present_fullscreen_vs_size_bytes;
 

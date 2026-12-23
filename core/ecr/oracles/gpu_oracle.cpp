@@ -25,7 +25,7 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 #include <vulkan/vulkan.h>
-#include <libretro_vulkan.h>
+#include <ecr_vulkan.h>
 
 #include <algorithm>
 #include <chrono>
@@ -92,8 +92,8 @@ struct GpuEnv {
   bool capture_enabled = false;
   bool texture_pack = false;
   bool settings_changed = false;
-  retro_pixel_format pixel_format = RETRO_PIXEL_FORMAT_RGB565;
-  retro_hw_render_callback hw_cb{};
+  ecr_pixel_format pixel_format = ECR_PIXEL_FORMAT_RGB565;
+  ecr_hw_render_callback hw_cb{};
   bool hw_requested = false;
 
   // OpenGL ES 3.0 headless FBO
@@ -106,11 +106,11 @@ struct GpuEnv {
 
   // Vulkan 1.0 headless context + readback staging
   bool vk_negotiated = false;
-  retro_hw_render_context_negotiation_interface_vulkan vk_neg{};
+  ecr_hw_render_context_negotiation_interface_vulkan vk_neg{};
   VkInstance vk_instance = VK_NULL_HANDLE;
-  retro_vulkan_context vk_ctx{};
-  retro_hw_render_interface_vulkan vk_iface{};
-  retro_vulkan_image vk_current_image{};
+  ecr_vulkan_context vk_ctx{};
+  ecr_hw_render_interface_vulkan vk_iface{};
+  ecr_vulkan_image vk_current_image{};
   bool vk_has_image = false;
   std::mutex vk_queue_mutex;
   VkCommandPool vk_cmd_pool = VK_NULL_HANDLE;
@@ -221,7 +221,7 @@ void ShutdownHeadlessEgl(GpuEnv& env) {
 // ============================================================================
 // Headless Vulkan
 // ============================================================================
-void VkSetImage(void* handle, const struct retro_vulkan_image* image, uint32_t, const VkSemaphore*, uint32_t) {
+void VkSetImage(void* handle, const struct ecr_vulkan_image* image, uint32_t, const VkSemaphore*, uint32_t) {
   auto* env = static_cast<GpuEnv*>(handle);
   if (image) {
     env->vk_current_image = *image;
@@ -283,8 +283,8 @@ bool InitHeadlessVulkanForEnv(GpuEnv& env) {
     return false;
   }
 
-  env.vk_iface.interface_type = RETRO_HW_RENDER_INTERFACE_VULKAN;
-  env.vk_iface.interface_version = RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION;
+  env.vk_iface.interface_type = ECR_HW_RENDER_INTERFACE_VULKAN;
+  env.vk_iface.interface_version = ECR_HW_RENDER_INTERFACE_VULKAN_VERSION;
   env.vk_iface.handle = &env;
   env.vk_iface.instance = env.vk_instance;
   env.vk_iface.gpu = env.vk_ctx.gpu;
@@ -507,8 +507,8 @@ bool ReadbackVulkanFrame(GpuEnv& env, unsigned width, unsigned height) {
 int g_core_errors = 0;
 bool g_press_buttons = true;
 
-void LogCallback(enum retro_log_level level, const char* fmt, ...) {
-  if (level != RETRO_LOG_ERROR) return;
+void LogCallback(enum ecr_log_level level, const char* fmt, ...) {
+  if (level != ECR_LOG_ERROR) return;
   if (++g_core_errors > 20) return;
   va_list args;
   va_start(args, fmt);
@@ -526,15 +526,15 @@ int g_display_textures_taken = 0;
 
 bool EnvironmentCallback(unsigned command, void* data) {
   switch (command) {
-    case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
-      static_cast<retro_log_callback*>(data)->log = LogCallback;
+    case ECR_ENVIRONMENT_GET_LOG_INTERFACE:
+      static_cast<ecr_log_callback*>(data)->log = LogCallback;
       return true;
-    case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
-    case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+    case ECR_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+    case ECR_ENVIRONMENT_GET_SAVE_DIRECTORY:
       *static_cast<const char**>(data) = g_gpu->sys_dir.c_str();
       return true;
-    case RETRO_ENVIRONMENT_GET_VARIABLE: {
-      auto* var = static_cast<retro_variable*>(data);
+    case ECR_ENVIRONMENT_GET_VARIABLE: {
+      auto* var = static_cast<ecr_variable*>(data);
       const std::string key(var->key ? var->key : "");
       const char* val = nullptr;
       for (const auto& [name, value] : g_option_overrides) {
@@ -587,36 +587,36 @@ bool EnvironmentCallback(unsigned command, void* data) {
       var->value = val;
       return val != nullptr;
     }
-    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+    case ECR_ENVIRONMENT_GET_VARIABLE_UPDATE:
       *static_cast<bool*>(data) = std::exchange(g_gpu->settings_changed, false) || (g_gpu->texture_pack && g_gpu->frame == 1u) ||
                                    (g_gpu->opts.change_frame != 0 && g_gpu->frame == g_gpu->opts.change_frame);
       return true;
-    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+    case ECR_ENVIRONMENT_GET_CAN_DUPE:
       *static_cast<bool*>(data) = true;
       return true;
-    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+    case ECR_ENVIRONMENT_SET_PIXEL_FORMAT:
       if (!data) return false;
-      g_gpu->pixel_format = *static_cast<const retro_pixel_format*>(data);
+      g_gpu->pixel_format = *static_cast<const ecr_pixel_format*>(data);
       return true;
-    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
+    case ECR_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
       if (!data) return false;
       if (g_gpu->opts.renderer == "Vulkan") {
-        *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_VULKAN;
+        *static_cast<unsigned*>(data) = ECR_HW_CONTEXT_VULKAN;
         return true;
       }
       if (g_gpu->opts.renderer == "OpenGL") {
-        *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_OPENGLES_VERSION;
+        *static_cast<unsigned*>(data) = ECR_HW_CONTEXT_OPENGLES_VERSION;
         return true;
       }
       return false;
-    case RETRO_ENVIRONMENT_SET_HW_RENDER: {
+    case ECR_ENVIRONMENT_SET_HW_RENDER: {
       if (!data) return false;
-      auto* cb = static_cast<retro_hw_render_callback*>(data);
+      auto* cb = static_cast<ecr_hw_render_callback*>(data);
       if (g_gpu->opts.renderer == "OpenGL") {
-        if (cb->context_type != RETRO_HW_CONTEXT_OPENGLES3 &&
-            cb->context_type != RETRO_HW_CONTEXT_OPENGLES_VERSION) return false;
-        cb->get_proc_address = [](const char* sym) -> retro_proc_address_t {
-          return reinterpret_cast<retro_proc_address_t>(eglGetProcAddress(sym));
+        if (cb->context_type != ECR_HW_CONTEXT_OPENGLES3 &&
+            cb->context_type != ECR_HW_CONTEXT_OPENGLES_VERSION) return false;
+        cb->get_proc_address = [](const char* sym) -> ecr_proc_address_t {
+          return reinterpret_cast<ecr_proc_address_t>(eglGetProcAddress(sym));
         };
         cb->get_current_framebuffer = []() -> uintptr_t { return static_cast<uintptr_t>(g_gpu->fbo); };
         cb->depth = true;
@@ -626,25 +626,25 @@ bool EnvironmentCallback(unsigned command, void* data) {
         return true;
       }
       if (g_gpu->opts.renderer == "Vulkan") {
-        if (cb->context_type != RETRO_HW_CONTEXT_VULKAN) return false;
+        if (cb->context_type != ECR_HW_CONTEXT_VULKAN) return false;
         g_gpu->hw_cb = *cb;
         g_gpu->hw_requested = true;
         return true;
       }
       return false;
     }
-    case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: {
+    case ECR_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: {
       if (!data || g_gpu->opts.renderer != "Vulkan") return false;
-      const auto* hdr = static_cast<const retro_hw_render_context_negotiation_interface*>(data);
-      if (hdr->interface_type != RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN) return false;
-      g_gpu->vk_neg = *static_cast<const retro_hw_render_context_negotiation_interface_vulkan*>(data);
+      const auto* hdr = static_cast<const ecr_hw_render_context_negotiation_interface*>(data);
+      if (hdr->interface_type != ECR_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN) return false;
+      g_gpu->vk_neg = *static_cast<const ecr_hw_render_context_negotiation_interface_vulkan*>(data);
       g_gpu->vk_negotiated = true;
       return true;
     }
-    case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE: {
+    case ECR_ENVIRONMENT_GET_HW_RENDER_INTERFACE: {
       if (!data || g_gpu->opts.renderer != "Vulkan" || g_gpu->vk_ctx.device == VK_NULL_HANDLE) return false;
-      *static_cast<const retro_hw_render_interface**>(data) =
-        reinterpret_cast<const retro_hw_render_interface*>(&g_gpu->vk_iface);
+      *static_cast<const ecr_hw_render_interface**>(data) =
+        reinterpret_cast<const ecr_hw_render_interface*>(&g_gpu->vk_iface);
       return true;
     }
     case EMUCORER_ENVIRONMENT_SHOW_DISPLAY_TEXTURE: {
@@ -655,13 +655,13 @@ bool EnvironmentCallback(unsigned command, void* data) {
       g_display_textures_taken++;
       return true;
     }
-    case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
-    case RETRO_ENVIRONMENT_SET_GEOMETRY:
-    case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
+    case ECR_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+    case ECR_ENVIRONMENT_SET_GEOMETRY:
+    case ECR_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
       return true;
     default:
       return false;
@@ -671,7 +671,7 @@ bool EnvironmentCallback(unsigned command, void* data) {
 void VideoCallback(const void* data, unsigned width, unsigned height, size_t pitch) {
   if (!g_gpu || !g_gpu->capture_enabled || !data || width == 0 || height == 0) return;
 
-  if (data == RETRO_HW_FRAME_BUFFER_VALID) {
+  if (data == ECR_HW_FRAME_BUFFER_VALID) {
     if (g_gpu->opts.renderer == "Vulkan") {
       ReadbackVulkanFrame(*g_gpu, width, height);
       return;
@@ -700,7 +700,7 @@ void VideoCallback(const void* data, unsigned width, unsigned height, size_t pit
     return;
   }
 
-  const size_t bpp = (g_gpu->pixel_format == RETRO_PIXEL_FORMAT_XRGB8888) ? 4u : 2u;
+  const size_t bpp = (g_gpu->pixel_format == ECR_PIXEL_FORMAT_XRGB8888) ? 4u : 2u;
   g_gpu->capture.width = width;
   g_gpu->capture.height = height;
   g_gpu->capture.rgb.resize(static_cast<size_t>(width) * height * 3u);
@@ -711,14 +711,14 @@ void VideoCallback(const void* data, unsigned width, unsigned height, size_t pit
     const uint8_t* srow = src + y * pitch;
     std::memcpy(g_gpu->capture.raw_frame.data() + static_cast<size_t>(y) * width * bpp, srow, width * bpp);
     uint8_t* drow = g_gpu->capture.rgb.data() + static_cast<size_t>(y) * width * 3u;
-    if (g_gpu->pixel_format == RETRO_PIXEL_FORMAT_XRGB8888) {
+    if (g_gpu->pixel_format == ECR_PIXEL_FORMAT_XRGB8888) {
       for (unsigned x = 0; x < width; x++) {
         const uint32_t px = *reinterpret_cast<const uint32_t*>(srow + x * 4u);
         drow[x * 3u + 0u] = static_cast<uint8_t>((px >> 16) & 0xFFu);
         drow[x * 3u + 1u] = static_cast<uint8_t>((px >> 8) & 0xFFu);
         drow[x * 3u + 2u] = static_cast<uint8_t>(px & 0xFFu);
       }
-    } else if (g_gpu->pixel_format == RETRO_PIXEL_FORMAT_0RGB1555) {
+    } else if (g_gpu->pixel_format == ECR_PIXEL_FORMAT_0RGB1555) {
       for (unsigned x = 0; x < width; x++) {
         const uint16_t px = *reinterpret_cast<const uint16_t*>(srow + x * 2u);
         drow[x * 3u + 0u] = Expand5To8((px >> 10) & 31u);
@@ -2152,27 +2152,27 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
     return false;
   }
 
-  api.retro_set_environment(EnvironmentCallback);
-  api.retro_set_video_refresh(VideoCallback);
-  api.retro_set_audio_sample([](int16_t, int16_t) {});
-  api.retro_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
-  api.retro_set_input_poll([]() {});
+  api.ecr_set_environment(EnvironmentCallback);
+  api.ecr_set_video_refresh(VideoCallback);
+  api.ecr_set_audio_sample([](int16_t, int16_t) {});
+  api.ecr_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
+  api.ecr_set_input_poll([]() {});
   // Start and cross in turns get most games past their menus; left and right after that.
-  api.retro_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
-    if (!g_gpu || !g_gpu->game || !g_press_buttons || port != 0 || (device & RETRO_DEVICE_MASK) != RETRO_DEVICE_JOYPAD) return int16_t(0);
+  api.ecr_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
+    if (!g_gpu || !g_gpu->game || !g_press_buttons || port != 0 || (device & ECR_DEVICE_MASK) != ECR_DEVICE_JOYPAD) return int16_t(0);
     const uint32_t step = g_gpu->frame / 6u;
-    if (id == RETRO_DEVICE_ID_JOYPAD_START) return int16_t(step % 10u == 0u);
-    if (id == RETRO_DEVICE_ID_JOYPAD_B) return int16_t(step % 10u >= 5u && step % 10u < 9u);
-    if (id == RETRO_DEVICE_ID_JOYPAD_RIGHT) return int16_t(step % 40u >= 25u);
+    if (id == ECR_DEVICE_ID_JOYPAD_START) return int16_t(step % 10u == 0u);
+    if (id == ECR_DEVICE_ID_JOYPAD_B) return int16_t(step % 10u >= 5u && step % 10u < 9u);
+    if (id == ECR_DEVICE_ID_JOYPAD_RIGHT) return int16_t(step % 40u >= 25u);
     return int16_t(0);
   });
 
-  api.retro_init();
-  retro_game_info game_info{};
+  api.ecr_init();
+  ecr_game_info game_info{};
   if (game) game_info.path = game->path.c_str();
-  if (!api.retro_load_game(game ? &game_info : nullptr)) {
-    std::fprintf(stderr, "FAIL [%s] retro_load_game failed for %s\n", scene.name, opts.renderer.c_str());
-    api.retro_deinit();
+  if (!api.ecr_load_game(game ? &game_info : nullptr)) {
+    std::fprintf(stderr, "FAIL [%s] ecr_load_game failed for %s\n", scene.name, opts.renderer.c_str());
+    api.ecr_deinit();
     ShutdownHeadlessEgl(env);
     g_gpu = nullptr;
     return false;
@@ -2181,8 +2181,8 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
   if (is_gl) {
     if (!env.hw_requested || !env.hw_cb.context_reset) {
       std::fprintf(stderr, "FAIL [%s] Core did not negotiate GLES HW render\n", scene.name);
-      api.retro_unload_game();
-      api.retro_deinit();
+      api.ecr_unload_game();
+      api.ecr_deinit();
       ShutdownHeadlessEgl(env);
       g_gpu = nullptr;
       return false;
@@ -2193,8 +2193,8 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
     if (!env.hw_requested || !env.vk_negotiated || !InitHeadlessVulkanForEnv(env) || !env.hw_cb.context_reset) {
       std::fprintf(stderr, "FAIL [%s] Vulkan headless init/negotiation failed\n", scene.name);
       CleanupVulkanOracleResources(env);
-      api.retro_unload_game();
-      api.retro_deinit();
+      api.ecr_unload_game();
+      api.ecr_deinit();
       DestroyVulkanInstance(env);
       g_gpu = nullptr;
       return false;
@@ -2205,7 +2205,7 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
   const auto run_frame = [&](bool capture) {
     env.capture_enabled = capture;
     if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
-    api.retro_run();
+    api.ecr_run();
     if (is_gl) {
       for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError()) {
         std::printf("GL ERROR: 0x%x in frame %u of %s\n", error, env.frame, scene.name);
@@ -2216,9 +2216,9 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
   };
 
   if (!game) {
-    const auto serialize = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "retro_serialize"));
-    const auto unserialize = reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "retro_unserialize"));
-    const auto serialize_size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "retro_serialize_size"));
+    const auto serialize = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "ecr_serialize"));
+    const auto unserialize = reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "ecr_unserialize"));
+    const auto serialize_size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "ecr_serialize_size"));
     std::vector<uint8_t> state;
     for (uint32_t f = 0; f < scene.frames; f++) {
       if (scene.state_with_pack && with_pack) {
@@ -2245,17 +2245,17 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
 
     // The same frames once more from a state.
     constexpr uint32_t REPLAY = 8;
-    const auto serialize_size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "retro_serialize_size"));
-    const auto serialize = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "retro_serialize"));
-    const auto unserialize = reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "retro_unserialize"));
+    const auto serialize_size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "ecr_serialize_size"));
+    const auto serialize = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "ecr_serialize"));
+    const auto unserialize = reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "ecr_unserialize"));
     std::vector<uint8_t> state(serialize_size ? serialize_size() : 0u);
     *state_ok = !state.empty() && serialize && serialize(state.data(), state.size());
     // What the game has in memory tells a difference in the machine from one in the drawing.
-    const auto memory = reinterpret_cast<void* (*)(unsigned)>(dlsym(api.handle, "retro_get_memory_data"));
-    const auto memory_size = reinterpret_cast<size_t (*)(unsigned)>(dlsym(api.handle, "retro_get_memory_size"));
+    const auto memory = reinterpret_cast<void* (*)(unsigned)>(dlsym(api.handle, "ecr_get_memory_data"));
+    const auto memory_size = reinterpret_cast<size_t (*)(unsigned)>(dlsym(api.handle, "ecr_get_memory_size"));
     const auto ram_hash = [&]() -> uint64_t {
-      const void* ram = (memory && memory_size) ? memory(RETRO_MEMORY_SYSTEM_RAM) : nullptr;
-      return ram ? XXH3_64bits(ram, memory_size(RETRO_MEMORY_SYSTEM_RAM)) : 0u;
+      const void* ram = (memory && memory_size) ? memory(ECR_MEMORY_SYSTEM_RAM) : nullptr;
+      return ram ? XXH3_64bits(ram, memory_size(ECR_MEMORY_SYSTEM_RAM)) : 0u;
     };
     const uint32_t start = env.frame;
     std::vector<RgbImage> first;
@@ -2287,18 +2287,18 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
       eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
       env.hw_cb.context_destroy();
     }
-    api.retro_unload_game();
-    api.retro_deinit();
+    api.ecr_unload_game();
+    api.ecr_deinit();
     ShutdownHeadlessEgl(env);
   } else if (is_vk) {
     CleanupVulkanOracleResources(env);
     if (env.hw_cb.context_destroy) env.hw_cb.context_destroy();
-    api.retro_unload_game();
-    api.retro_deinit();
+    api.ecr_unload_game();
+    api.ecr_deinit();
     DestroyVulkanInstance(env);
   } else {
-    api.retro_unload_game();
-    api.retro_deinit();
+    api.ecr_unload_game();
+    api.ecr_deinit();
   }
 
   *out = std::move(env.capture);

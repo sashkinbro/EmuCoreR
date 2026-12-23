@@ -8,8 +8,8 @@ add_subdirectory(libecr-common)
 add_subdirectory(openbios)
 add_subdirectory(vixl)
 
-# Configure libchdr to use libecr-common file IO (LIBRETRO VFS).
-target_compile_definitions(chdr-static PUBLIC USE_LIBRETRO_VFS)
+# Configure libchdr to use libecr-common file IO (ECR VFS).
+target_compile_definitions(chdr-static PUBLIC USE_ECR_VFS)
 target_include_directories(chdr-static PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/libecr-common/include")
 
 # Make it easier to include miniz's header.

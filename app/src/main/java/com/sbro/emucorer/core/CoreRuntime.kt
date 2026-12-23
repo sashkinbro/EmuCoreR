@@ -391,7 +391,7 @@ internal object CoreRuntime {
     }
 
     /**
-     * Exposes the libretro VFS only when [gamePath] is an archive. Every other
+     * Exposes the core VFS only when [gamePath] is an archive. Every other
      * session keeps the plain file access the core had before archive support.
      */
     private fun applyArchiveDiskVfs(gamePath: String) {
@@ -404,7 +404,7 @@ internal object CoreRuntime {
 
     private fun createSessionLocked(gamePath: String, biosOnly: Boolean, stagedBios: String,
                                     coreRenderer: Int): Boolean = sessionLock.withLock {
-        // Publish core options before retro_init so the core's initial settings
+        // Publish core options before ecr_init so the core's initial settings
         // load already sees them.
         applyStartOptions(coreRenderer)
         val attachedSurface = surface
@@ -414,7 +414,7 @@ internal object CoreRuntime {
             return@withLock false
         }
         // Attach the surface before loading content: SET_HW_RENDER fires inside
-        // retro_load_game and needs a window to build the render context.
+        // ecr_load_game and needs a window to build the render context.
         if (bridge.setSurface(handle, attachedSurface, coreRenderer) != 0) {
             Log.e(TAG, "Failed to initialize ${RendererDefaults.coreRendererName(coreRenderer)} renderer")
             CrashLogger.logError(
@@ -432,14 +432,14 @@ internal object CoreRuntime {
         }
         if (biosOnly) {
             // Boot the core with no content so the GPU/display are created
-            // before the frame worker calls retro_run().
+            // before the frame worker calls ecr_run().
             if (bridge.loadBiosOnly(handle) != 0) {
-                CrashLogger.logError(TAG, "retro_load_game (BIOS only) failed")
+                CrashLogger.logError(TAG, "ecr_load_game (BIOS only) failed")
                 bridge.destroySession(handle)
                 return@withLock false
             }
         } else if (loadDisc(handle, gamePath) != 0) {
-            CrashLogger.logError(TAG, "retro_load_game failed for ${File(gamePath).name}")
+            CrashLogger.logError(TAG, "ecr_load_game failed for ${File(gamePath).name}")
             bridge.destroySession(handle)
             return@withLock false
         }
@@ -753,7 +753,7 @@ internal object CoreRuntime {
         }
     }
 
-    /** Writes the EmuCoreR state container (magic + version + libretro payload). */
+    /** Writes the EmuCoreR state container (magic + version + core payload). */
     private fun writeSaveStateFile(rawFile: File, target: File): Boolean {
         val payload = runCatching { rawFile.readBytes() }.getOrNull() ?: return false
         val staging = File(target.parentFile, ".${target.name}.tmp")

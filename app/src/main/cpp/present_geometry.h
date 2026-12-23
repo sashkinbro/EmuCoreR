@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cstdint>
 
-#include "libretro.h"
+#include "ecr_api.h"
 
 namespace emucorer::vulkan {
 

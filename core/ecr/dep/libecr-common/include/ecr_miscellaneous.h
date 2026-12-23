@@ -28,7 +28,7 @@
 
 #include <stdint.h>
 #include <boolean.h>
-#include <retro_inline.h>
+#include <ecr_inline.h>
 
 #if defined(_WIN32)
 
@@ -368,27 +368,27 @@ static INLINE bool bits_any_different(uint32_t *a, uint32_t *b, uint32_t count)
 #define BIT128_CLEAR_ALL_PTR(a)  BIT128_CLEAR_ALL(*a)
 
 /**
- * Sets a single bit from a 256-bit \c retro_bits_t to 1.
+ * Sets a single bit from a 256-bit \c ecr_bits_t to 1.
  *
- * @param a A 256-bit \c retro_bits_t.
+ * @param a A 256-bit \c ecr_bits_t.
  * @param bit Index of the bit to set,
  * where 0 is the least significant and 255 is the most.
  */
 #define BIT256_SET(a, bit)       BIT128_SET(a, bit)
 
 /**
- * Clears a single bit from a 256-bit \c retro_bits_t.
+ * Clears a single bit from a 256-bit \c ecr_bits_t.
  *
- * @param a A 256-bit \c retro_bits_t.
+ * @param a A 256-bit \c ecr_bits_t.
  * @param bit Index of the bit to clear,
  * where 0 is the least significant and 255 is the most.
  */
 #define BIT256_CLEAR(a, bit)     BIT128_CLEAR(a, bit)
 
 /**
- * Gets the value of a single bit from a 256-bit \c retro_bits_t.
+ * Gets the value of a single bit from a 256-bit \c ecr_bits_t.
  *
- * @param a A 256-bit \c retro_bits_t.
+ * @param a A 256-bit \c ecr_bits_t.
  * @param bit Index of the bit to get,
  * where 0 is the least significant and 255 is the most.
  * @return The value of the bit at the specified index.
@@ -396,46 +396,46 @@ static INLINE bool bits_any_different(uint32_t *a, uint32_t *b, uint32_t count)
 #define BIT256_GET(a, bit)       BIT128_GET(a, bit)
 
 /**
- * Clears all bits in a 256-bit \c retro_bits_t.
+ * Clears all bits in a 256-bit \c ecr_bits_t.
  *
- * @param a A 256-bit \c retro_bits_t.
+ * @param a A 256-bit \c ecr_bits_t.
  */
 #define BIT256_CLEAR_ALL(a)      BIT128_CLEAR_ALL(a)
 
-/** Variant of BIT256_SET() that takes a pointer to a \c retro_bits_t. */
+/** Variant of BIT256_SET() that takes a pointer to a \c ecr_bits_t. */
 #define BIT256_SET_PTR(a, bit)   BIT256_SET(*a, bit)
 
-/** Variant of BIT256_CLEAR() that takes a pointer to a \c retro_bits_t. */
+/** Variant of BIT256_CLEAR() that takes a pointer to a \c ecr_bits_t. */
 #define BIT256_CLEAR_PTR(a, bit) BIT256_CLEAR(*a, bit)
 
-/** Variant of BIT256_GET() that takes a pointer to a \c retro_bits_t. */
+/** Variant of BIT256_GET() that takes a pointer to a \c ecr_bits_t. */
 #define BIT256_GET_PTR(a, bit)   BIT256_GET(*a, bit)
 
-/** Variant of BIT256_CLEAR_ALL() that takes a pointer to a \c retro_bits_t. */
+/** Variant of BIT256_CLEAR_ALL() that takes a pointer to a \c ecr_bits_t. */
 #define BIT256_CLEAR_ALL_PTR(a)  BIT256_CLEAR_ALL(*a)
 
 /**
- * Sets a single bit from a 512-bit \c retro_bits_512_t to 1.
+ * Sets a single bit from a 512-bit \c ecr_bits_512_t to 1.
  *
- * @param a A 512-bit \c retro_bits_512_t.
+ * @param a A 512-bit \c ecr_bits_512_t.
  * @param bit Index of the bit to set,
  * where 0 is the least significant and 511 is the most.
  */
 #define BIT512_SET(a, bit)       BIT256_SET(a, bit)
 
 /**
- * Clears a single bit from a 512-bit \c retro_bits_512_t.
+ * Clears a single bit from a 512-bit \c ecr_bits_512_t.
  *
- * @param a A 512-bit \c retro_bits_512_t.
+ * @param a A 512-bit \c ecr_bits_512_t.
  * @param bit Index of the bit to clear,
  * where 0 is the least significant and 511 is the most.
  */
 #define BIT512_CLEAR(a, bit)     BIT256_CLEAR(a, bit)
 
 /**
- * Gets the value of a single bit from a 512-bit \c retro_bits_512_t.
+ * Gets the value of a single bit from a 512-bit \c ecr_bits_512_t.
  *
- * @param a A 512-bit \c retro_bits_512_t.
+ * @param a A 512-bit \c ecr_bits_512_t.
  * @param bit Index of the bit to get,
  * where 0 is the least significant and 511 is the most.
  * @return The value of the bit at the specified index.
@@ -443,22 +443,22 @@ static INLINE bool bits_any_different(uint32_t *a, uint32_t *b, uint32_t count)
 #define BIT512_GET(a, bit)       BIT256_GET(a, bit)
 
 /**
- * Clears all bits in a 512-bit \c retro_bits_512_t.
+ * Clears all bits in a 512-bit \c ecr_bits_512_t.
  *
- * @param a A 512-bit \c retro_bits_512_t.
+ * @param a A 512-bit \c ecr_bits_512_t.
  */
 #define BIT512_CLEAR_ALL(a)      BIT256_CLEAR_ALL(a)
 
-/** Variant of BIT512_SET() that takes a pointer to a \c retro_bits_512_t. */
+/** Variant of BIT512_SET() that takes a pointer to a \c ecr_bits_512_t. */
 #define BIT512_SET_PTR(a, bit)   BIT512_SET(*a, bit)
 
-/** Variant of BIT512_CLEAR() that takes a pointer to a \c retro_bits_512_t. */
+/** Variant of BIT512_CLEAR() that takes a pointer to a \c ecr_bits_512_t. */
 #define BIT512_CLEAR_PTR(a, bit) BIT512_CLEAR(*a, bit)
 
-/** Variant of BIT512_GET() that takes a pointer to a \c retro_bits_512_t. */
+/** Variant of BIT512_GET() that takes a pointer to a \c ecr_bits_512_t. */
 #define BIT512_GET_PTR(a, bit)   BIT512_GET(*a, bit)
 
-/** Variant of BIT512_CLEAR_ALL() that takes a pointer to a \c retro_bits_512_t. */
+/** Variant of BIT512_CLEAR_ALL() that takes a pointer to a \c ecr_bits_512_t. */
 #define BIT512_CLEAR_ALL_PTR(a)  BIT512_CLEAR_ALL(*a)
 
 #define BITS_COPY16_PTR(a,bits) \
@@ -487,14 +487,14 @@ typedef struct
 {
    /** @private 256 bits. Not intended for direct use. */
    uint32_t data[8];
-} retro_bits_t;
+} ecr_bits_t;
 
 /** A 512-bit boolean array. */
 typedef struct
 {
    /** @private 512 bits. Not intended for direct use. */
    uint32_t data[16];
-} retro_bits_512_t;
+} ecr_bits_512_t;
 
 /** @} */
 

@@ -42,7 +42,7 @@ std::map<unsigned, uint16_t> g_buttons;
 std::map<unsigned, unsigned> g_controllers;  // the port and its device; the core has digital ones by default
 uint32_t g_card_events[4] = {};  // by emucorer_memory_card_event_type
 uint32_t& g_card_saves = g_card_events[EMUCORER_MEMORY_CARD_SAVED];
-retro_disk_control_ext_callback g_disk = {};
+ecr_disk_control_ext_callback g_disk = {};
 int g_failures = 0;
 
 void Check(bool ok, const char* format, ...) {
@@ -58,45 +58,45 @@ void Check(bool ok, const char* format, ...) {
 
 bool EnvironmentCallback(unsigned command, void* data) {
   switch (command) {
-    case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
-    case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+    case ECR_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+    case ECR_ENVIRONMENT_GET_SAVE_DIRECTORY:
       *static_cast<const char**>(data) = g_dir.c_str();
       return true;
-    case RETRO_ENVIRONMENT_GET_VARIABLE: {
-      auto* var = static_cast<retro_variable*>(data);
+    case ECR_ENVIRONMENT_GET_VARIABLE: {
+      auto* var = static_cast<ecr_variable*>(data);
       const auto option = g_options.find(var->key ? var->key : "");
       var->value = option != g_options.end() ? option->second.c_str() : nullptr;
       return var->value != nullptr;
     }
-    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+    case ECR_ENVIRONMENT_GET_VARIABLE_UPDATE:
       *static_cast<bool*>(data) = false;
       return true;
-    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+    case ECR_ENVIRONMENT_GET_CAN_DUPE:
       *static_cast<bool*>(data) = true;
       return true;
-    case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+    case ECR_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
       *static_cast<int*>(data) = 3;
       return true;
-    case RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION:
+    case ECR_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION:
       *static_cast<unsigned*>(data) = 1;
       return true;
-    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
-      g_disk = *static_cast<const retro_disk_control_ext_callback*>(data);
+    case ECR_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
+      g_disk = *static_cast<const ecr_disk_control_ext_callback*>(data);
       return true;
     case EMUCORER_ENVIRONMENT_MEMORY_CARD_EVENT:
       g_card_events[static_cast<uint32_t>(static_cast<const emucorer_memory_card_event*>(data)->type) % 4u]++;
       return true;
-    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
-    case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
-    case RETRO_ENVIRONMENT_SET_GEOMETRY:
-    case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
-    case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
-    case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
-    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+    case ECR_ENVIRONMENT_SET_PIXEL_FORMAT:
+    case ECR_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+    case ECR_ENVIRONMENT_SET_GEOMETRY:
+    case ECR_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+    case ECR_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+    case ECR_ENVIRONMENT_SET_CONTROLLER_INFO:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
+    case ECR_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
       return true;
     default:
       return false;
@@ -239,17 +239,17 @@ T Symbol(const char* name) {
   return reinterpret_cast<T>(dlsym(g_api.handle, name));
 }
 
-uint8_t* Ram() { return static_cast<uint8_t*>(g_api.retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM)); }
+uint8_t* Ram() { return static_cast<uint8_t*>(g_api.ecr_get_memory_data(ECR_MEMORY_SYSTEM_RAM)); }
 uint32_t Read32(uint32_t address) { uint32_t v; std::memcpy(&v, Ram() + address, 4); return v; }
 void Write32(uint32_t address, uint32_t v) { std::memcpy(Ram() + address, &v, 4); }
-void Run(uint32_t frames) { for (uint32_t i = 0; i < frames; i++) g_api.retro_run(); }
+void Run(uint32_t frames) { for (uint32_t i = 0; i < frames; i++) g_api.ecr_run(); }
 
 Bytes Save() {
-  Bytes state(Symbol<size_t (*)()>("retro_serialize_size")());
-  if (!Symbol<bool (*)(void*, size_t)>("retro_serialize")(state.data(), state.size())) state.clear();
+  Bytes state(Symbol<size_t (*)()>("ecr_serialize_size")());
+  if (!Symbol<bool (*)(void*, size_t)>("ecr_serialize")(state.data(), state.size())) state.clear();
   return state;
 }
-bool Load(const Bytes& state) { return Symbol<bool (*)(const void*, size_t)>("retro_unserialize")(state.data(), state.size()); }
+bool Load(const Bytes& state) { return Symbol<bool (*)(const void*, size_t)>("ecr_unserialize")(state.data(), state.size()); }
 
 std::string GameCode() {
   const Bytes state = Save();
@@ -257,19 +257,19 @@ std::string GameCode() {
 }
 
 bool Start(const std::string& game = {}) {
-  g_api.retro_set_environment(EnvironmentCallback);
-  g_api.retro_set_video_refresh([](const void*, unsigned, unsigned, size_t) {});
-  g_api.retro_set_audio_sample([](int16_t, int16_t) {});
-  g_api.retro_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
-  g_api.retro_set_input_poll([]() {});
-  g_api.retro_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
-    return static_cast<int16_t>(((device & RETRO_DEVICE_MASK) == RETRO_DEVICE_JOYPAD && id < 16) ? ((g_buttons[port] >> id) & 1) : 0);
+  g_api.ecr_set_environment(EnvironmentCallback);
+  g_api.ecr_set_video_refresh([](const void*, unsigned, unsigned, size_t) {});
+  g_api.ecr_set_audio_sample([](int16_t, int16_t) {});
+  g_api.ecr_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
+  g_api.ecr_set_input_poll([]() {});
+  g_api.ecr_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
+    return static_cast<int16_t>(((device & ECR_DEVICE_MASK) == ECR_DEVICE_JOYPAD && id < 16) ? ((g_buttons[port] >> id) & 1) : 0);
   });
-  g_api.retro_init();
-  for (const auto& [port, device] : g_controllers) Symbol<void (*)(unsigned, unsigned)>("retro_set_controller_port_device")(port, device);
-  retro_game_info info{};
+  g_api.ecr_init();
+  for (const auto& [port, device] : g_controllers) Symbol<void (*)(unsigned, unsigned)>("ecr_set_controller_port_device")(port, device);
+  ecr_game_info info{};
   info.path = game.c_str();
-  return g_api.retro_load_game(game.empty() ? nullptr : &info);
+  return g_api.ecr_load_game(game.empty() ? nullptr : &info);
 }
 
 void MustStart(const std::string& game = {}) {
@@ -280,8 +280,8 @@ void MustStart(const std::string& game = {}) {
 }
 
 void Stop() {
-  g_api.retro_unload_game();
-  g_api.retro_deinit();
+  g_api.ecr_unload_game();
+  g_api.ecr_deinit();
 }
 
 // Sends the bytes and gives the answers, which end where the device stopped.
@@ -443,6 +443,8 @@ void CardUnreadableIsKept() {
 }
 
 void CardStorageComesBack() {
+  // Root writes to a read-only folder too, so the test goes on as the shell user.
+  if (geteuid() == 0) Check(chown(g_dir.c_str(), 2000, 2000) == 0 && seteuid(2000) == 0, "still root");
   MustStart();
   Run(5);
   WriteSector(70, 0xA1);
@@ -481,7 +483,7 @@ void CardWithRunahead() {
 Bytes ReadPad(uint32_t port) { return Exchange(port, {0x01, 0x42, 0, 0, 0}); }
 
 void PadModeInState() {
-  g_controllers[0] = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 0);
+  g_controllers[0] = ECR_DEVICE_SUBCLASS(ECR_DEVICE_ANALOG, 0);
   MustStart();
   Run(5);
   Bytes pad = ReadPad(0);
@@ -492,7 +494,7 @@ void PadModeInState() {
   pad = ReadPad(0);
   Check(pad.size() == 5 && pad[1] == 0x73, "after the switch it is %02X", pad.size() > 1 ? pad[1] : 0);
   const Bytes state = Save();
-  Symbol<void (*)()>("retro_reset")();
+  Symbol<void (*)()>("ecr_reset")();
   Run(5);
   pad = ReadPad(0);
   Check(pad.size() == 5 && pad[1] == 0x41, "after a reset it is %02X", pad.size() > 1 ? pad[1] : 0);
@@ -503,13 +505,13 @@ void PadModeInState() {
 }
 
 void MultitapSecondPort() {
-  for (unsigned i = 0; i < 5; i++) g_controllers[i] = RETRO_DEVICE_JOYPAD;
+  for (unsigned i = 0; i < 5; i++) g_controllers[i] = ECR_DEVICE_JOYPAD;
   g_options["ecr_ControllerPorts_MultitapMode"] = "Port1Only";
   MustStart();
   Run(5);
   const auto pressed = [](unsigned player) {
     g_buttons.clear();
-    g_buttons[player] = 1u << RETRO_DEVICE_ID_JOYPAD_START;
+    g_buttons[player] = 1u << ECR_DEVICE_ID_JOYPAD_START;
     Run(2);
     const Bytes pad = ReadPad(1);
     return pad.size() == 5 && (pad[3] != 0xFF || pad[4] != 0xFF);
@@ -794,7 +796,7 @@ Bytes MakeChd(const Bytes& raw, ChdKind kind, ChdLayout* layout = nullptr, int s
 
 // The core finds the code of the game in the files of the disc.
 std::string CodeOf(const std::string& path) {
-  if (!Start(path)) { g_api.retro_deinit(); return "refused"; }
+  if (!Start(path)) { g_api.ecr_deinit(); return "refused"; }
   const std::string code = GameCode();
   Run(3);
   Stop();
@@ -996,8 +998,8 @@ void StateOfAnotherDisc() {
 void Cheats() {
   MustStart();
   Run(5);
-  const auto set = Symbol<void (*)(unsigned, bool, const char*)>("retro_cheat_set");
-  const auto clear = Symbol<void (*)()>("retro_cheat_reset");
+  const auto set = Symbol<void (*)(unsigned, bool, const char*)>("ecr_cheat_set");
+  const auto clear = Symbol<void (*)()>("ecr_cheat_reset");
   constexpr uint32_t a = 0x12000, b = 0x12004, c1 = 0x12008, c2 = 0x1200C;
   const auto play = [&](const char* what, const std::string& code, uint32_t v1, uint32_t v2, uint32_t want_a, uint32_t want_b) {
     clear();
@@ -1306,7 +1308,7 @@ std::vector<int16_t> g_sound;
 // The noise has a new level after (20000h >> shift) / (4 + step) frames.
 void SpuNoise() {
   MustStart();
-  g_api.retro_set_audio_sample_batch([](const int16_t* data, size_t n) {
+  g_api.ecr_set_audio_sample_batch([](const int16_t* data, size_t n) {
     g_sound.insert(g_sound.end(), data, data + n * 2);
     return n;
   });
@@ -1388,7 +1390,7 @@ std::vector<SpuStep> PlayRandomVoices(uint32_t seed, bool every_frame) {
 
   g_options["ecr_SPU_MixEveryFrame"] = every_frame ? "true" : "false";
   MustStart();
-  g_api.retro_set_audio_sample_batch([](const int16_t* data, size_t n) {
+  g_api.ecr_set_audio_sample_batch([](const int16_t* data, size_t n) {
     g_sound.insert(g_sound.end(), data, data + n * 2);
     return n;
   });

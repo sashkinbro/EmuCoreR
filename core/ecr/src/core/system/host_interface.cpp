@@ -26,7 +26,7 @@ bool HostInterface::BootSystem(std::shared_ptr<SystemBootParameters> parameters)
 {
   AcquireHostDisplay();
 
-  // The libretro audio stream is configured at compile time (44.1 kHz
+  // The ECR audio stream is configured at compile time (44.1 kHz
   // stereo, 2048-frame slice budget; see libecr_audio_stream.h). There
   // is nothing to plumb at runtime, so the previous Reconfigure() call
   // and the unused base-class hook went away with it.

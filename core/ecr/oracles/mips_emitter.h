@@ -5,7 +5,7 @@
 // used by the EmuCoreR CPU and GPU accuracy oracles.
 #pragma once
 
-#include <libretro.h>
+#include <ecr_api.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -299,19 +299,19 @@ inline bool WriteRgbPng(const std::string& path, unsigned width, unsigned height
 
 struct EcrApi {
   void* handle = nullptr;
-  decltype(&::retro_set_environment) retro_set_environment = nullptr;
-  decltype(&::retro_set_video_refresh) retro_set_video_refresh = nullptr;
-  decltype(&::retro_set_audio_sample) retro_set_audio_sample = nullptr;
-  decltype(&::retro_set_audio_sample_batch) retro_set_audio_sample_batch = nullptr;
-  decltype(&::retro_set_input_poll) retro_set_input_poll = nullptr;
-  decltype(&::retro_set_input_state) retro_set_input_state = nullptr;
-  decltype(&::retro_init) retro_init = nullptr;
-  decltype(&::retro_deinit) retro_deinit = nullptr;
-  decltype(&::retro_load_game) retro_load_game = nullptr;
-  decltype(&::retro_unload_game) retro_unload_game = nullptr;
-  decltype(&::retro_run) retro_run = nullptr;
-  decltype(&::retro_get_memory_data) retro_get_memory_data = nullptr;
-  decltype(&::retro_get_memory_size) retro_get_memory_size = nullptr;
+  decltype(&::ecr_set_environment) ecr_set_environment = nullptr;
+  decltype(&::ecr_set_video_refresh) ecr_set_video_refresh = nullptr;
+  decltype(&::ecr_set_audio_sample) ecr_set_audio_sample = nullptr;
+  decltype(&::ecr_set_audio_sample_batch) ecr_set_audio_sample_batch = nullptr;
+  decltype(&::ecr_set_input_poll) ecr_set_input_poll = nullptr;
+  decltype(&::ecr_set_input_state) ecr_set_input_state = nullptr;
+  decltype(&::ecr_init) ecr_init = nullptr;
+  decltype(&::ecr_deinit) ecr_deinit = nullptr;
+  decltype(&::ecr_load_game) ecr_load_game = nullptr;
+  decltype(&::ecr_unload_game) ecr_unload_game = nullptr;
+  decltype(&::ecr_run) ecr_run = nullptr;
+  decltype(&::ecr_get_memory_data) ecr_get_memory_data = nullptr;
+  decltype(&::ecr_get_memory_size) ecr_get_memory_size = nullptr;
 
   bool Load(const char* so_path) {
     handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
@@ -322,19 +322,19 @@ struct EcrApi {
 #define LOAD_SYM(name) \
   name = reinterpret_cast<decltype(name)>(dlsym(handle, #name)); \
   if (!name) { std::fprintf(stderr, "Missing symbol: %s\n", #name); return false; }
-    LOAD_SYM(retro_set_environment);
-    LOAD_SYM(retro_set_video_refresh);
-    LOAD_SYM(retro_set_audio_sample);
-    LOAD_SYM(retro_set_audio_sample_batch);
-    LOAD_SYM(retro_set_input_poll);
-    LOAD_SYM(retro_set_input_state);
-    LOAD_SYM(retro_init);
-    LOAD_SYM(retro_deinit);
-    LOAD_SYM(retro_load_game);
-    LOAD_SYM(retro_unload_game);
-    LOAD_SYM(retro_run);
-    LOAD_SYM(retro_get_memory_data);
-    LOAD_SYM(retro_get_memory_size);
+    LOAD_SYM(ecr_set_environment);
+    LOAD_SYM(ecr_set_video_refresh);
+    LOAD_SYM(ecr_set_audio_sample);
+    LOAD_SYM(ecr_set_audio_sample_batch);
+    LOAD_SYM(ecr_set_input_poll);
+    LOAD_SYM(ecr_set_input_state);
+    LOAD_SYM(ecr_init);
+    LOAD_SYM(ecr_deinit);
+    LOAD_SYM(ecr_load_game);
+    LOAD_SYM(ecr_unload_game);
+    LOAD_SYM(ecr_run);
+    LOAD_SYM(ecr_get_memory_data);
+    LOAD_SYM(ecr_get_memory_size);
 #undef LOAD_SYM
     return true;
   }

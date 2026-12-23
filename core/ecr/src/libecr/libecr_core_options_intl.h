@@ -1,7 +1,7 @@
-﻿#ifndef LIBRETRO_CORE_OPTIONS_INTL_H__
-#define LIBRETRO_CORE_OPTIONS_INTL_H__
+﻿#ifndef ECR_CORE_OPTIONS_INTL_H__
+#define ECR_CORE_OPTIONS_INTL_H__
 
-#include <libretro.h>
+#include <ecr_api.h>
 
 /*
  ********************************
@@ -14,9 +14,9 @@
  *        - Added HAVE_NO_LANGEXTRA flag to disable translations
  *          on platforms/compilers without BOM support
  * - 1.2: Use core options v1 interface when
- *        RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION is >= 1
- *        (previously required RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION == 1)
- * - 1.1: Support generation of core options v0 retro_core_option_value
+ *        ECR_ENVIRONMENT_GET_CORE_OPTIONS_VERSION is >= 1
+ *        (previously required ECR_ENVIRONMENT_GET_CORE_OPTIONS_VERSION == 1)
+ * - 1.1: Support generation of core options v0 ecr_core_option_value
  *        arrays containing options with a single value
  * - 1.0: First commit
 */
@@ -31,41 +31,41 @@ extern "C" {
  ********************************
 */
 
-/* RETRO_LANGUAGE_JAPANESE */
+/* ECR_LANGUAGE_JAPANESE */
 
-/* RETRO_LANGUAGE_FRENCH */
+/* ECR_LANGUAGE_FRENCH */
 
-/* RETRO_LANGUAGE_SPANISH */
+/* ECR_LANGUAGE_SPANISH */
 
-/* RETRO_LANGUAGE_GERMAN */
+/* ECR_LANGUAGE_GERMAN */
 
-/* RETRO_LANGUAGE_ITALIAN */
+/* ECR_LANGUAGE_ITALIAN */
 
-/* RETRO_LANGUAGE_DUTCH */
+/* ECR_LANGUAGE_DUTCH */
 
-/* RETRO_LANGUAGE_PORTUGUESE_BRAZIL */
+/* ECR_LANGUAGE_PORTUGUESE_BRAZIL */
 
-/* RETRO_LANGUAGE_PORTUGUESE_PORTUGAL */
+/* ECR_LANGUAGE_PORTUGUESE_PORTUGAL */
 
-/* RETRO_LANGUAGE_RUSSIAN */
+/* ECR_LANGUAGE_RUSSIAN */
 
-/* RETRO_LANGUAGE_KOREAN */
+/* ECR_LANGUAGE_KOREAN */
 
-/* RETRO_LANGUAGE_CHINESE_TRADITIONAL */
+/* ECR_LANGUAGE_CHINESE_TRADITIONAL */
 
-/* RETRO_LANGUAGE_CHINESE_SIMPLIFIED */
+/* ECR_LANGUAGE_CHINESE_SIMPLIFIED */
 
-/* RETRO_LANGUAGE_ESPERANTO */
+/* ECR_LANGUAGE_ESPERANTO */
 
-/* RETRO_LANGUAGE_POLISH */
+/* ECR_LANGUAGE_POLISH */
 
-/* RETRO_LANGUAGE_VIETNAMESE */
+/* ECR_LANGUAGE_VIETNAMESE */
 
-/* RETRO_LANGUAGE_ARABIC */
+/* ECR_LANGUAGE_ARABIC */
 
-/* RETRO_LANGUAGE_GREEK */
+/* ECR_LANGUAGE_GREEK */
 
-/* RETRO_LANGUAGE_TURKISH */
+/* ECR_LANGUAGE_TURKISH */
 
 #ifdef __cplusplus
 }

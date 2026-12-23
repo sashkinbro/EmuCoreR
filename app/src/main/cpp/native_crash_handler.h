@@ -6,7 +6,7 @@
  * Native crash reporting for the emulator process.
  *
  * The Kotlin uncaught-exception handler can only see Java exceptions. A
- * SIGSEGV/SIGABRT/abort raised inside the libretro core, the GPU driver or
+ * SIGSEGV/SIGABRT/abort raised inside the ECR core, the GPU driver or
  * libvulkan kills the process without ever touching that handler, which is
  * why affected devices produced an empty logs/ folder. This module installs
  * fatal-signal handlers plus a C++ terminate hook, keeps a breadcrumb trail of

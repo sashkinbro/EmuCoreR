@@ -20,8 +20,8 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef __LIBRETRO_SDK_COMPAT_STRCASESTR_H
-#define __LIBRETRO_SDK_COMPAT_STRCASESTR_H
+#ifndef __ECR_SDK_COMPAT_STRCASESTR_H
+#define __ECR_SDK_COMPAT_STRCASESTR_H
 
 #include <string.h>
 
@@ -29,9 +29,9 @@
 #include "../../../config.h"
 #endif
 
-#include <retro_common_api.h>
+#include <ecr_common_api.h>
 
-RETRO_BEGIN_DECLS
+ECR_BEGIN_DECLS
 
 /**
  * Case-insensitive substring search.
@@ -56,6 +56,6 @@ RETRO_BEGIN_DECLS
  */
 char *compat_strcasestr(const char *haystack, const char *needle);
 
-RETRO_END_DECLS
+ECR_END_DECLS
 
 #endif

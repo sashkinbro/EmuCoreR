@@ -102,9 +102,9 @@ bool RecreateGPU(GPURenderer renderer, bool update_display = true);
 void RunFrame();
 
 /// Sets the emulated vertical refresh rate (Hz). This is reported to the
-/// libretro frontend via retro_system_av_info.timing.fps so it can pace and
+/// ECR frontend via ecr_system_av_info.timing.fps so it can pace and
 /// resample audio correctly; the core itself does no frame throttling - the
-/// frontend drives pacing by calling retro_run().
+/// frontend drives pacing by calling ecr_run().
 void SetVerticalFrequency(float frequency);
 
 // Access controllers for simulating input.

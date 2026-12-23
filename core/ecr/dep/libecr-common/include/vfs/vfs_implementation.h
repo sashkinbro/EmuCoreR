@@ -20,48 +20,48 @@
 * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 
-#ifndef __LIBRETRO_SDK_VFS_IMPLEMENTATION_H
-#define __LIBRETRO_SDK_VFS_IMPLEMENTATION_H
+#ifndef __ECR_SDK_VFS_IMPLEMENTATION_H
+#define __ECR_SDK_VFS_IMPLEMENTATION_H
 
 #include <stdio.h>
 #include <stdint.h>
-#include <libretro.h>
-#include <retro_environment.h>
+#include <ecr_api.h>
+#include <ecr_environment.h>
 #include <vfs/vfs.h>
 
-RETRO_BEGIN_DECLS
+ECR_BEGIN_DECLS
 
-libretro_vfs_implementation_file *retro_vfs_file_open_impl(const char *path, unsigned mode, unsigned hints);
+ecr_vfs_implementation_file *ecr_vfs_file_open_impl(const char *path, unsigned mode, unsigned hints);
 
-int retro_vfs_file_close_impl(libretro_vfs_implementation_file *stream);
+int ecr_vfs_file_close_impl(ecr_vfs_implementation_file *stream);
 
-int retro_vfs_file_error_impl(libretro_vfs_implementation_file *stream);
+int ecr_vfs_file_error_impl(ecr_vfs_implementation_file *stream);
 
-int64_t retro_vfs_file_size_impl(libretro_vfs_implementation_file *stream);
+int64_t ecr_vfs_file_size_impl(ecr_vfs_implementation_file *stream);
 
-int64_t retro_vfs_file_truncate_impl(libretro_vfs_implementation_file *stream, int64_t length);
+int64_t ecr_vfs_file_truncate_impl(ecr_vfs_implementation_file *stream, int64_t length);
 
-int64_t retro_vfs_file_tell_impl(libretro_vfs_implementation_file *stream);
+int64_t ecr_vfs_file_tell_impl(ecr_vfs_implementation_file *stream);
 
-int64_t retro_vfs_file_seek_impl(libretro_vfs_implementation_file *stream, int64_t offset, int seek_position);
+int64_t ecr_vfs_file_seek_impl(ecr_vfs_implementation_file *stream, int64_t offset, int seek_position);
 
-int64_t retro_vfs_file_read_impl(libretro_vfs_implementation_file *stream, void *s, uint64_t len);
+int64_t ecr_vfs_file_read_impl(ecr_vfs_implementation_file *stream, void *s, uint64_t len);
 
-int64_t retro_vfs_file_write_impl(libretro_vfs_implementation_file *stream, const void *s, uint64_t len);
+int64_t ecr_vfs_file_write_impl(ecr_vfs_implementation_file *stream, const void *s, uint64_t len);
 
-int retro_vfs_file_flush_impl(libretro_vfs_implementation_file *stream);
+int ecr_vfs_file_flush_impl(ecr_vfs_implementation_file *stream);
 
-int retro_vfs_file_remove_impl(const char *path);
+int ecr_vfs_file_remove_impl(const char *path);
 
-int retro_vfs_file_rename_impl(const char *old_path, const char *new_path);
+int ecr_vfs_file_rename_impl(const char *old_path, const char *new_path);
 
-const char *retro_vfs_file_get_path_impl(libretro_vfs_implementation_file *stream);
+const char *ecr_vfs_file_get_path_impl(ecr_vfs_implementation_file *stream);
 
 /* Borrowed pointer to the whole file, when this stream is backed by a
  * memory map, else NULL.  Valid until the stream is closed; read-only;
  * never freed by the caller.
  *
- * RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS already maps the file,
+ * ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS already maps the file,
  * but the mapping was reachable only from inside the read path, which
  * memcpy's out of it - so every consumer of the hint paid for a copy
  * of data that was already addressable, and the point of asking for
@@ -73,24 +73,24 @@ const char *retro_vfs_file_get_path_impl(libretro_vfs_implementation_file *strea
  * given, a write mode, a scheme with no mapping, or a frontend-
  * supplied VFS - so callers need the copying path anyway and should
  * treat this as a fast lane, never as the only one. */
-const uint8_t *retro_vfs_file_get_mapped_ptr_impl(
-      libretro_vfs_implementation_file *stream, int64_t *len);
+const uint8_t *ecr_vfs_file_get_mapped_ptr_impl(
+      ecr_vfs_implementation_file *stream, int64_t *len);
 
-int retro_vfs_stat_impl(const char *path, int32_t *size);
+int ecr_vfs_stat_impl(const char *path, int32_t *size);
 
-int retro_vfs_stat_64_impl(const char *path, int64_t *size);
+int ecr_vfs_stat_64_impl(const char *path, int64_t *size);
 
-int retro_vfs_mkdir_impl(const char *dir);
+int ecr_vfs_mkdir_impl(const char *dir);
 
-libretro_vfs_implementation_dir *retro_vfs_opendir_impl(const char *dir, bool include_hidden);
+ecr_vfs_implementation_dir *ecr_vfs_opendir_impl(const char *dir, bool include_hidden);
 
-bool retro_vfs_readdir_impl(libretro_vfs_implementation_dir *dirstream);
+bool ecr_vfs_readdir_impl(ecr_vfs_implementation_dir *dirstream);
 
-const char *retro_vfs_dirent_get_name_impl(libretro_vfs_implementation_dir *dirstream);
+const char *ecr_vfs_dirent_get_name_impl(ecr_vfs_implementation_dir *dirstream);
 
-bool retro_vfs_dirent_is_dir_impl(libretro_vfs_implementation_dir *dirstream);
+bool ecr_vfs_dirent_is_dir_impl(ecr_vfs_implementation_dir *dirstream);
 
-int retro_vfs_closedir_impl(libretro_vfs_implementation_dir *dirstream);
+int ecr_vfs_closedir_impl(ecr_vfs_implementation_dir *dirstream);
 
 #ifdef __WINRT__
 
@@ -98,6 +98,6 @@ void uwp_set_acl(const wchar_t* path, const wchar_t* AccessString);
 
 #endif
 
-RETRO_END_DECLS
+ECR_END_DECLS
 
 #endif

@@ -30,40 +30,40 @@ extern "C" char *rfgets(char *buffer, int maxCount, RFILE* stream)
 extern "C" RFILE* rfopen(const char *path, const char *mode)
 {
    RFILE          *output  = NULL;
-   unsigned int retro_mode = RETRO_VFS_FILE_ACCESS_READ;
+   unsigned int ecr_mode = ECR_VFS_FILE_ACCESS_READ;
    bool position_to_end    = false;
 
    if (strstr(mode, "r"))
    {
-      retro_mode = RETRO_VFS_FILE_ACCESS_READ;
+      ecr_mode = ECR_VFS_FILE_ACCESS_READ;
       if (strstr(mode, "+"))
       {
-         retro_mode = RETRO_VFS_FILE_ACCESS_READ_WRITE |
-            RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING;
+         ecr_mode = ECR_VFS_FILE_ACCESS_READ_WRITE |
+            ECR_VFS_FILE_ACCESS_UPDATE_EXISTING;
       }
    }
    else if (strstr(mode, "w"))
    {
-      retro_mode = RETRO_VFS_FILE_ACCESS_WRITE;
+      ecr_mode = ECR_VFS_FILE_ACCESS_WRITE;
       if (strstr(mode, "+"))
-         retro_mode = RETRO_VFS_FILE_ACCESS_READ_WRITE;
+         ecr_mode = ECR_VFS_FILE_ACCESS_READ_WRITE;
    }
    else if (strstr(mode, "a"))
    {
-      retro_mode = RETRO_VFS_FILE_ACCESS_WRITE |
-         RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING;
+      ecr_mode = ECR_VFS_FILE_ACCESS_WRITE |
+         ECR_VFS_FILE_ACCESS_UPDATE_EXISTING;
       position_to_end = true;
       if (strstr(mode, "+"))
       {
-         retro_mode = RETRO_VFS_FILE_ACCESS_READ_WRITE |
-            RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING;
+         ecr_mode = ECR_VFS_FILE_ACCESS_READ_WRITE |
+            ECR_VFS_FILE_ACCESS_UPDATE_EXISTING;
       }
    }
 
-   output = filestream_open(path, retro_mode,
-         RETRO_VFS_FILE_ACCESS_HINT_NONE);
+   output = filestream_open(path, ecr_mode,
+         ECR_VFS_FILE_ACCESS_HINT_NONE);
    if (output && position_to_end)
-      filestream_seek(output, 0, RETRO_VFS_SEEK_POSITION_END);
+      filestream_seek(output, 0, ECR_VFS_SEEK_POSITION_END);
 
    return output;
 }
@@ -103,13 +103,13 @@ extern "C" int64_t rfseek(RFILE* stream, int64_t offset, int origin)
    switch (origin)
    {
       case SEEK_SET:
-         seek_position = RETRO_VFS_SEEK_POSITION_START;
+         seek_position = ECR_VFS_SEEK_POSITION_START;
          break;
       case SEEK_CUR:
-         seek_position = RETRO_VFS_SEEK_POSITION_CURRENT;
+         seek_position = ECR_VFS_SEEK_POSITION_CURRENT;
          break;
       case SEEK_END:
-         seek_position = RETRO_VFS_SEEK_POSITION_END;
+         seek_position = ECR_VFS_SEEK_POSITION_END;
          break;
    }
 
@@ -397,8 +397,8 @@ bool FindFiles(const char* Path, const char* Pattern, uint32_t Flags, FindResult
 
 RFILE* OpenMappableRFile(const char* filename)
 {
-   return filestream_open(filename, RETRO_VFS_FILE_ACCESS_READ,
-         RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS);
+   return filestream_open(filename, ECR_VFS_FILE_ACCESS_READ,
+         ECR_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS);
 }
 
 const uint8_t* GetMappedView(RFILE* fp, int64_t* size)
@@ -411,40 +411,40 @@ const uint8_t* GetMappedView(RFILE* fp, int64_t* size)
 RFILE* OpenRFile(const char *filename, const char *mode)
 {
    RFILE          *output  = NULL;
-   unsigned int retro_mode = RETRO_VFS_FILE_ACCESS_READ;
+   unsigned int ecr_mode = ECR_VFS_FILE_ACCESS_READ;
    bool position_to_end    = false;
 
    if (strstr(mode, "r"))
    {
-      retro_mode = RETRO_VFS_FILE_ACCESS_READ;
+      ecr_mode = ECR_VFS_FILE_ACCESS_READ;
       if (strstr(mode, "+"))
       {
-         retro_mode = RETRO_VFS_FILE_ACCESS_READ_WRITE |
-            RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING;
+         ecr_mode = ECR_VFS_FILE_ACCESS_READ_WRITE |
+            ECR_VFS_FILE_ACCESS_UPDATE_EXISTING;
       }
    }
    else if (strstr(mode, "w"))
    {
-      retro_mode = RETRO_VFS_FILE_ACCESS_WRITE;
+      ecr_mode = ECR_VFS_FILE_ACCESS_WRITE;
       if (strstr(mode, "+"))
-         retro_mode = RETRO_VFS_FILE_ACCESS_READ_WRITE;
+         ecr_mode = ECR_VFS_FILE_ACCESS_READ_WRITE;
    }
    else if (strstr(mode, "a"))
    {
-      retro_mode = RETRO_VFS_FILE_ACCESS_WRITE |
-         RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING;
+      ecr_mode = ECR_VFS_FILE_ACCESS_WRITE |
+         ECR_VFS_FILE_ACCESS_UPDATE_EXISTING;
       position_to_end = true;
       if (strstr(mode, "+"))
       {
-         retro_mode = RETRO_VFS_FILE_ACCESS_READ_WRITE |
-            RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING;
+         ecr_mode = ECR_VFS_FILE_ACCESS_READ_WRITE |
+            ECR_VFS_FILE_ACCESS_UPDATE_EXISTING;
       }
    }
 
-   output = filestream_open(filename, retro_mode,
-         RETRO_VFS_FILE_ACCESS_HINT_NONE);
+   output = filestream_open(filename, ecr_mode,
+         ECR_VFS_FILE_ACCESS_HINT_NONE);
    if (output && position_to_end)
-      filestream_seek(output, 0, RETRO_VFS_SEEK_POSITION_END);
+      filestream_seek(output, 0, ECR_VFS_SEEK_POSITION_END);
 
    return output;
 }
@@ -459,13 +459,13 @@ int64_t FSeek64(RFILE* fp, int64_t offset, int whence)
    switch (whence)
    {
       case SEEK_SET:
-         seek_position = RETRO_VFS_SEEK_POSITION_START;
+         seek_position = ECR_VFS_SEEK_POSITION_START;
          break;
       case SEEK_CUR:
-         seek_position = RETRO_VFS_SEEK_POSITION_CURRENT;
+         seek_position = ECR_VFS_SEEK_POSITION_CURRENT;
          break;
       case SEEK_END:
-         seek_position = RETRO_VFS_SEEK_POSITION_END;
+         seek_position = ECR_VFS_SEEK_POSITION_END;
          break;
    }
 

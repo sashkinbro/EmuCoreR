@@ -197,7 +197,7 @@ object EmulatorBridge {
                         // the libecr host interface only in shared-card mode.
                         // Bind the resolved image path and force the matching type
                         // option so the core reads and writes the exact file the
-                        // memory card manager shows (Libretro's in-memory card
+                        // memory card manager shows (the core's in-memory card
                         // would silently ignore it).
                         val resolvedPath = resolveMemoryCardPath(fileName)
                         NativeApp.setMemoryCardPath(slotIndex - 1, resolvedPath)

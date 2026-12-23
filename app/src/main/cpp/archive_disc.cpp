@@ -121,24 +121,24 @@ bool Resolve(const std::string& path, std::shared_ptr<MountState>& mount, std::s
     auto it = g_mounts.find(id); if (it == g_mounts.end()) return false;
     mount = it->second; return mount->entries.count(entry) != 0;
 }
-const char* GetPath(retro_vfs_file_handle* h) { return reinterpret_cast<FileHandle*>(h)->path.c_str(); }
-retro_vfs_file_handle* Open(const char* path, unsigned mode, unsigned) {
-    if (!path || mode != RETRO_VFS_FILE_ACCESS_READ) return nullptr;
+const char* GetPath(ecr_vfs_file_handle* h) { return reinterpret_cast<FileHandle*>(h)->path.c_str(); }
+ecr_vfs_file_handle* Open(const char* path, unsigned mode, unsigned) {
+    if (!path || mode != ECR_VFS_FILE_ACCESS_READ) return nullptr;
     std::shared_ptr<MountState> mount; std::string entry;
     if (!Resolve(path, mount, entry)) return nullptr;
     auto f = std::make_unique<FileHandle>(); f->mount = mount; f->path = path; f->entry = entry; f->size = mount->entries.at(entry);
-    return reinterpret_cast<retro_vfs_file_handle*>(f.release());
+    return reinterpret_cast<ecr_vfs_file_handle*>(f.release());
 }
-int Close(retro_vfs_file_handle* h) { delete reinterpret_cast<FileHandle*>(h); return 0; }
-int64_t Size(retro_vfs_file_handle* h) { return reinterpret_cast<FileHandle*>(h)->size; }
-int64_t Tell(retro_vfs_file_handle* h) { return reinterpret_cast<FileHandle*>(h)->position; }
-int64_t Seek(retro_vfs_file_handle* h, int64_t offset, int origin) {
+int Close(ecr_vfs_file_handle* h) { delete reinterpret_cast<FileHandle*>(h); return 0; }
+int64_t Size(ecr_vfs_file_handle* h) { return reinterpret_cast<FileHandle*>(h)->size; }
+int64_t Tell(ecr_vfs_file_handle* h) { return reinterpret_cast<FileHandle*>(h)->position; }
+int64_t Seek(ecr_vfs_file_handle* h, int64_t offset, int origin) {
     auto& f = *reinterpret_cast<FileHandle*>(h);
-    int64_t base = origin == RETRO_VFS_SEEK_POSITION_START ? 0 : origin == RETRO_VFS_SEEK_POSITION_CURRENT ? f.position : origin == RETRO_VFS_SEEK_POSITION_END ? f.size : -1;
+    int64_t base = origin == ECR_VFS_SEEK_POSITION_START ? 0 : origin == ECR_VFS_SEEK_POSITION_CURRENT ? f.position : origin == ECR_VFS_SEEK_POSITION_END ? f.size : -1;
     if (base < 0 || offset < -base || (offset > 0 && base > INT64_MAX - offset)) return -1;
     f.position = base + offset; return f.position;
 }
-int64_t Read(retro_vfs_file_handle* h, void* output, uint64_t length) {
+int64_t Read(ecr_vfs_file_handle* h, void* output, uint64_t length) {
     auto& f = *reinterpret_cast<FileHandle*>(h);
     if (f.position >= f.size) return 0;
     const uint64_t wanted = std::min<uint64_t>(length, f.size - f.position);
@@ -190,17 +190,17 @@ int64_t Read(retro_vfs_file_handle* h, void* output, uint64_t length) {
     }
     return static_cast<int64_t>(copied);
 }
-int64_t Write(retro_vfs_file_handle*, const void*, uint64_t) { return -1; }
-int Flush(retro_vfs_file_handle*) { return 0; }
+int64_t Write(ecr_vfs_file_handle*, const void*, uint64_t) { return -1; }
+int Flush(ecr_vfs_file_handle*) { return 0; }
 int Remove(const char*) { return -1; }
 int Rename(const char*, const char*) { return -1; }
 int Stat(const char* path, int32_t* size) {
     std::shared_ptr<MountState> mount; std::string entry;
     if (!path || !Resolve(path, mount, entry)) return 0;
     if (size) *size = static_cast<int32_t>(std::min<int64_t>(mount->entries.at(entry), INT32_MAX));
-    return RETRO_VFS_STAT_IS_VALID;
+    return ECR_VFS_STAT_IS_VALID;
 }
-retro_vfs_interface g_interface = {GetPath, Open, Close, Size, Tell, Seek, Read, Write, Flush, Remove, Rename,
+ecr_vfs_interface g_interface = {GetPath, Open, Close, Size, Tell, Seek, Read, Write, Flush, Remove, Rename,
                                   nullptr, Stat, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 }
 std::string Mount(int fd) {
@@ -232,5 +232,5 @@ void Unmount(const std::string& path) {
     if (slash == std::string::npos) return;
     std::lock_guard lock(g_mutex); g_mounts.erase(path.substr(begin, slash - begin));
 }
-const retro_vfs_interface* Interface() { return &g_interface; }
+const ecr_vfs_interface* Interface() { return &g_interface; }
 }

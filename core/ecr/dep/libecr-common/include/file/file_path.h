@@ -20,25 +20,25 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef __LIBRETRO_SDK_FILE_PATH_H
-#define __LIBRETRO_SDK_FILE_PATH_H
+#ifndef __ECR_SDK_FILE_PATH_H
+#define __ECR_SDK_FILE_PATH_H
 
 #include <stdio.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <sys/types.h>
 
-#include <libretro.h>
-#include <retro_common_api.h>
+#include <ecr_api.h>
+#include <ecr_common_api.h>
 
 #include <boolean.h>
 
-RETRO_BEGIN_DECLS
+ECR_BEGIN_DECLS
 
 #define PATH_REQUIRED_VFS_VERSION 3
 #define STAT64_REQUIRED_VFS_VERSION 4
 
-void path_vfs_init(const struct retro_vfs_interface_info* vfs_info);
+void path_vfs_init(const struct ecr_vfs_interface_info* vfs_info);
 
 /* Order in this enum is equivalent to negative sort order in filelist
  *  (i.e. DIRECTORY is on top of PLAIN_FILE) */
@@ -687,6 +687,6 @@ int64_t path_get_size(const char *path);
 
 bool is_path_accessible_using_standard_io(const char *path);
 
-RETRO_END_DECLS
+ECR_END_DECLS
 
 #endif

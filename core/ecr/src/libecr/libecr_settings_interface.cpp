@@ -10,14 +10,14 @@ static T GetVariable(const char* section, const char* key, DefaultValueType defa
   TinyString full_key;
   full_key.Format("ecr_%s_%s", section, key);
 
-  retro_variable rv = {full_key.GetCharArray(), nullptr};
-  if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_VARIABLE, &rv) || !rv.value)
+  ecr_variable rv = {full_key.GetCharArray(), nullptr};
+  if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE, &rv) || !rv.value)
   {
-    // Legacy SwanStation frontend option key fallback for external libretro hosts.
+    // Legacy SwanStation frontend option key fallback for external ECR hosts.
     full_key.Format("swanstation_%s_%s", section, key);
     rv.key = full_key.GetCharArray();
     rv.value = nullptr;
-    if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_VARIABLE, &rv) || !rv.value)
+    if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE, &rv) || !rv.value)
       return T(default_value);
   }
 

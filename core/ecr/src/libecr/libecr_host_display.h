@@ -1,7 +1,7 @@
 #pragma once
 #include "core/system/host_display.h"
 #include <array>
-#include <libretro.h>
+#include <ecr_api.h>
 #include <vector>
 
 class LibecrHostDisplay final : public HostDisplay
@@ -37,10 +37,10 @@ public:
   void EndSetDisplayPixels() override;
 
 private:
-  bool CheckPixelFormat(retro_pixel_format new_format);
+  bool CheckPixelFormat(ecr_pixel_format new_format);
 
   std::vector<uint32_t> m_frame_buffer;
   uint32_t m_frame_buffer_pitch = 0;
   std::array<uint32_t, 5> m_frame_buffer_layout = {}; // where the borders are
-  retro_pixel_format m_current_pixel_format = RETRO_PIXEL_FORMAT_UNKNOWN;
+  ecr_pixel_format m_current_pixel_format = ECR_PIXEL_FORMAT_UNKNOWN;
 };

@@ -1,7 +1,7 @@
 # ECR — EmuCoreR PlayStation 1 Core
 [Features](#features) | [System Requirements](#system-requirements) | [Attribution & License](#attribution--license) | [Disclaimers](#disclaimers)
 
-ECR is the PlayStation 1 (PSX) libretro emulation core of EmuCoreR, derived from [SwanStation](https://github.com/libretro/swanstation) (which originated from [DuckStation](https://github.com/stenzek/duckstation)) and licensed under the GNU General Public License v3.0 or later. It focuses on accuracy, speed, ARM64 Android/mobile optimization, and long-term maintainability.
+ECR is the PlayStation 1 (PSX) emulation core of EmuCoreR, derived from [SwanStation](https://github.com/libretro/swanstation) (which originated from [DuckStation](https://github.com/stenzek/duckstation)) and licensed under the GNU General Public License v3.0 or later. It focuses on accuracy, speed, ARM64 Android/mobile optimization, and long-term maintainability.
 
 A "BIOS" ROM image can be used, but is not required. You can use an image from any hardware version or region, although mismatching game regions and BIOS regions may have compatibility issues. A ROM image is not provided with the emulator for legal reasons; you should dump this from your own console using Caetla or other means. If no ROM image is provided, [OpenBIOS](https://pcsx-redux.consoledev.net/openbios/) will be used instead.
 
@@ -57,7 +57,7 @@ For example, if your disc image was named `Spyro3.cue`, you would place the SBI 
 | `src/core/cdrom/` | Disc drive, MDEC, PSF files, LibCrypt list |
 | `src/core/input/` | Ports, controllers, multitap |
 | `src/core/system/` | The console as a whole: bus, DMA, timers, interrupts, events, SIO, memory cards, BIOS, cheats, settings, host interface, save state version |
-| `src/libecr/` | libretro API and core options |
+| `src/libecr/` | ECR API and core options |
 | `data/shaders/vulkan/` | GLSL sources of the embedded SPIR-V, built by `tools/regen_vulkan_spirv.py` |
 | `dep/` | Third-party code, only the parts an Android build needs |
 | `oracles/` | Accuracy tests and benchmarks that run on a device, see `oracles/README.md` |

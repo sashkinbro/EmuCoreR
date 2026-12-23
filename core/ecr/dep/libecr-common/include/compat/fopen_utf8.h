@@ -20,8 +20,8 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef __LIBRETRO_SDK_COMPAT_FOPEN_UTF8_H
-#define __LIBRETRO_SDK_COMPAT_FOPEN_UTF8_H
+#ifndef __ECR_SDK_COMPAT_FOPEN_UTF8_H
+#define __ECR_SDK_COMPAT_FOPEN_UTF8_H
 
 #ifdef _WIN32
 /* Defined to error rather than fopen_utf8, to make it clear to everyone reading the code that not worrying about utf16 is fine */

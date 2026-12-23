@@ -795,7 +795,7 @@ void Shutdown()
   // Wipe the cheat scratch register file so leftover state from this
   // session can't leak into the next game's cheats. This complements the
   // reset in SetCheatList, which catches the path where a frontend
-  // explicitly resets cheats (e.g. libretro's retro_cheat_reset) without
+  // explicitly resets cheats (e.g. ecr_cheat_reset) without
   // tearing the system down first.
   CheatList::ResetSharedScratchRegisters();
   s_state = State::Shutdown;
@@ -1824,7 +1824,7 @@ static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(uint32_t slot, MemoryCar
     case MemoryCardType::NonPersistent:
       return MemoryCard::Create();
 
-    case MemoryCardType::Libretro:
+    case MemoryCardType::Ecr:
       return MemoryCard::Create();
 
     case MemoryCardType::None:
@@ -1982,7 +1982,7 @@ bool CheckForSBIFile(CDImage* image)
   Log_WarningPrintf("SBI file missing but required for %s (%s)", s_running_game_code.c_str(),
                     s_running_game_title.c_str());
 
-  // The libretro frontend has no synchronous "are you sure?" UI hook,
+  // The ECR frontend has no synchronous "are you sure?" UI hook,
   // so this used to call ConfirmMessage which is a stub returning
   // false unconditionally - meaning users who explicitly opted in via
   // AllowBootingWithoutSBIFile=true were still blocked from booting.
@@ -2097,7 +2097,7 @@ CheatList* GetCheatList()
 void SetCheatList(std::unique_ptr<CheatList> cheats)
 {
   // Reset the shared cheat scratch registers used by D7/51/52 instruction
-  // families - the new cheat list (or null, for retro_cheat_reset) gets
+  // families - the new cheat list (or null, for ecr_cheat_reset) gets
   // its own clean register state rather than inheriting whatever the
   // previous list left behind.
   CheatList::ResetSharedScratchRegisters();
@@ -2208,7 +2208,7 @@ void DoRunahead()
     // Switch the host audio stream into silent mode for the replay
     // window: the SPU keeps producing samples for state correctness,
     // but the FIFO is drained inside EndWrite so nothing reaches the
-    // libretro frontend and back-pressure does not build up. This
+    // ECR frontend and back-pressure does not build up. This
     // replaces the previous pointer-swap-to-NullAudioStream pattern.
     LibecrAudioStream* const audio_stream = g_host_interface->GetAudioStream();
     audio_stream->SetSilentMode(true);

@@ -21,7 +21,7 @@
 #include <string>
 #include <thread>
 
-#include <libretro.h>
+#include <ecr_api.h>
 
 #include "rc_api_request.h"
 #include "rc_client.h"
@@ -161,8 +161,8 @@ void PushSimpleEvent(const char* type)
 // ---------------------------------------------------------------------------
 void GetCoreMemoryInfo(uint32_t id, rc_libretro_core_memory_info_t* info)
 {
-  info->data = static_cast<uint8_t*>(retro_get_memory_data(id));
-  info->size = (info->data != nullptr) ? retro_get_memory_size(id) : 0;
+  info->data = static_cast<uint8_t*>(ecr_get_memory_data(id));
+  info->size = (info->data != nullptr) ? ecr_get_memory_size(id) : 0;
 }
 
 uint32_t ReadMemory(uint32_t address, uint8_t* buffer, uint32_t num_bytes, rc_client_t*)

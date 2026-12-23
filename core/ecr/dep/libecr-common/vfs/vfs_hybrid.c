@@ -2,8 +2,8 @@
 ===========================================================================
 Hybrid VFS: frontend coverage without giving up direct I/O.
 
-Generic - intended for libretro-common. A core adopts it with one
-call at retro_set_environment:
+Generic - intended for libecr-common. A core adopts it with one
+call at ecr_set_environment:
 
     vfs_hybrid_init(environ_cb, log_cb);
 
@@ -19,7 +19,7 @@ an indirect call to every read on platforms that never needed it.
 
 Resolution: dispatch per FILE, local-first.
 
- - Every open tries the LOCAL implementation first (libretro-common's
+ - Every open tries the LOCAL implementation first (libecr-common's
    own vfs_implementation, the same code the frontend compiles): a
    real fd, mmap intact, zero-copy intact, byte-identical to the
    pre-hybrid behavior.
@@ -45,17 +45,17 @@ indirection.
 #include <stdlib.h>
 #include <string.h>
 
-#include <libretro.h>
+#include <ecr_api.h>
 #include <vfs/vfs_implementation.h>
 #include <streams/file_stream.h>
 #include <file/file_path.h>
-#include <retro_dirent.h>
+#include <ecr_dirent.h>
 
 enum { HYB_LOCAL = 1, HYB_FRONT = 2 };
 
 typedef struct {
 	int   be;
-	void *h;          /* libretro_vfs_implementation_file* or frontend handle */
+	void *h;          /* ecr_vfs_implementation_file* or frontend handle */
 	char *path;
 } hyb_file_t;
 
@@ -64,7 +64,7 @@ typedef struct {
 	void *h;
 } hyb_dir_t;
 
-static struct retro_vfs_interface *hyb_front;
+static struct ecr_vfs_interface *hyb_front;
 static uint32_t hyb_front_version;
 
 /* A sandboxed platform tries the frontend after ANY local failure;
@@ -85,16 +85,16 @@ static int hyb_is_uri( const char *path ) {
 
 /* ---- file ops ---- */
 
-static const char *hyb_get_path( struct retro_vfs_file_handle *fh ) {
+static const char *hyb_get_path( struct ecr_vfs_file_handle *fh ) {
 	hyb_file_t *f = (hyb_file_t *)fh;
 	if ( !f )
 		return NULL;
 	if ( f->be == HYB_FRONT && hyb_front->get_path )
-		return hyb_front->get_path( (struct retro_vfs_file_handle *)f->h );
+		return hyb_front->get_path( (struct ecr_vfs_file_handle *)f->h );
 	return f->path;
 }
 
-static struct retro_vfs_file_handle *hyb_open( const char *path, unsigned mode, unsigned hints ) {
+static struct ecr_vfs_file_handle *hyb_open( const char *path, unsigned mode, unsigned hints ) {
 	hyb_file_t *f;
 	void *h = NULL;
 	int be = 0;
@@ -102,7 +102,7 @@ static struct retro_vfs_file_handle *hyb_open( const char *path, unsigned mode, 
 	if ( !path )
 		return NULL;
 	if ( !hyb_is_uri( path ) ) {
-		h = retro_vfs_file_open_impl( path, mode, hints );
+		h = ecr_vfs_file_open_impl( path, mode, hints );
 		if ( h )
 			be = HYB_LOCAL;
 	}
@@ -116,9 +116,9 @@ static struct retro_vfs_file_handle *hyb_open( const char *path, unsigned mode, 
 	f = (hyb_file_t *)calloc( 1, sizeof( *f ) );
 	if ( !f ) {
 		if ( be == HYB_LOCAL )
-			retro_vfs_file_close_impl( (libretro_vfs_implementation_file *)h );
+			ecr_vfs_file_close_impl( (ecr_vfs_implementation_file *)h );
 		else
-			hyb_front->close( (struct retro_vfs_file_handle *)h );
+			hyb_front->close( (struct ecr_vfs_file_handle *)h );
 		return NULL;
 	}
 	f->be = be;
@@ -133,42 +133,42 @@ static struct retro_vfs_file_handle *hyb_open( const char *path, unsigned mode, 
 		if ( f->path )
 			memcpy( f->path, path, path_len );
 	}
-	return (struct retro_vfs_file_handle *)f;
+	return (struct ecr_vfs_file_handle *)f;
 }
 
-static int hyb_close( struct retro_vfs_file_handle *fh ) {
+static int hyb_close( struct ecr_vfs_file_handle *fh ) {
 	hyb_file_t *f = (hyb_file_t *)fh;
 	int r;
 	if ( !f )
 		return -1;
 	if ( f->be == HYB_LOCAL )
-		r = retro_vfs_file_close_impl( (libretro_vfs_implementation_file *)f->h );
+		r = ecr_vfs_file_close_impl( (ecr_vfs_implementation_file *)f->h );
 	else
-		r = hyb_front->close( (struct retro_vfs_file_handle *)f->h );
+		r = hyb_front->close( (struct ecr_vfs_file_handle *)f->h );
 	free( f->path );
 	free( f );
 	return r;
 }
 
 #define HYB_FWD1(name, ret) \
-	static ret hyb_##name( struct retro_vfs_file_handle *fh ) { \
+	static ret hyb_##name( struct ecr_vfs_file_handle *fh ) { \
 		hyb_file_t *f = (hyb_file_t *)fh; \
 		if ( !f ) return (ret)-1; \
 		if ( f->be == HYB_LOCAL ) \
-			return retro_vfs_file_##name##_impl( (libretro_vfs_implementation_file *)f->h ); \
-		return hyb_front->name( (struct retro_vfs_file_handle *)f->h ); \
+			return ecr_vfs_file_##name##_impl( (ecr_vfs_implementation_file *)f->h ); \
+		return hyb_front->name( (struct ecr_vfs_file_handle *)f->h ); \
 	}
 
 HYB_FWD1( size, int64_t )
 HYB_FWD1( tell, int64_t )
 HYB_FWD1( flush, int )
 
-static int64_t hyb_truncate( struct retro_vfs_file_handle *fh, int64_t length ) {
+static int64_t hyb_truncate( struct ecr_vfs_file_handle *fh, int64_t length ) {
 	hyb_file_t *f = (hyb_file_t *)fh;
 	if ( !f )
 		return -1;
 	if ( f->be == HYB_LOCAL )
-		return retro_vfs_file_truncate_impl( (libretro_vfs_implementation_file *)f->h, length );
+		return ecr_vfs_file_truncate_impl( (ecr_vfs_implementation_file *)f->h, length );
 	/* truncate is v2. A frontend that advertised v1 has not filled
 	   this member, so it must not be called - unlike the v3 members
 	   below, which are unreachable by construction because a
@@ -176,39 +176,39 @@ static int64_t hyb_truncate( struct retro_vfs_file_handle *fh, int64_t length ) 
 	   negotiated version is already 3. */
 	if ( hyb_front_version < 2 || !hyb_front->truncate )
 		return -1;
-	return hyb_front->truncate( (struct retro_vfs_file_handle *)f->h, length );
+	return hyb_front->truncate( (struct ecr_vfs_file_handle *)f->h, length );
 }
 
-static int64_t hyb_seek( struct retro_vfs_file_handle *fh, int64_t offset, int seek_position ) {
+static int64_t hyb_seek( struct ecr_vfs_file_handle *fh, int64_t offset, int seek_position ) {
 	hyb_file_t *f = (hyb_file_t *)fh;
 	if ( !f )
 		return -1;
 	if ( f->be == HYB_LOCAL )
-		return retro_vfs_file_seek_impl( (libretro_vfs_implementation_file *)f->h, offset, seek_position );
-	return hyb_front->seek( (struct retro_vfs_file_handle *)f->h, offset, seek_position );
+		return ecr_vfs_file_seek_impl( (ecr_vfs_implementation_file *)f->h, offset, seek_position );
+	return hyb_front->seek( (struct ecr_vfs_file_handle *)f->h, offset, seek_position );
 }
 
-static int64_t hyb_read( struct retro_vfs_file_handle *fh, void *s, uint64_t len ) {
+static int64_t hyb_read( struct ecr_vfs_file_handle *fh, void *s, uint64_t len ) {
 	hyb_file_t *f = (hyb_file_t *)fh;
 	if ( !f )
 		return -1;
 	if ( f->be == HYB_LOCAL )
-		return retro_vfs_file_read_impl( (libretro_vfs_implementation_file *)f->h, s, len );
-	return hyb_front->read( (struct retro_vfs_file_handle *)f->h, s, len );
+		return ecr_vfs_file_read_impl( (ecr_vfs_implementation_file *)f->h, s, len );
+	return hyb_front->read( (struct ecr_vfs_file_handle *)f->h, s, len );
 }
 
-static int64_t hyb_write( struct retro_vfs_file_handle *fh, const void *s, uint64_t len ) {
+static int64_t hyb_write( struct ecr_vfs_file_handle *fh, const void *s, uint64_t len ) {
 	hyb_file_t *f = (hyb_file_t *)fh;
 	if ( !f )
 		return -1;
 	if ( f->be == HYB_LOCAL )
-		return retro_vfs_file_write_impl( (libretro_vfs_implementation_file *)f->h, s, len );
-	return hyb_front->write( (struct retro_vfs_file_handle *)f->h, s, len );
+		return ecr_vfs_file_write_impl( (ecr_vfs_implementation_file *)f->h, s, len );
+	return hyb_front->write( (struct ecr_vfs_file_handle *)f->h, s, len );
 }
 
 static int hyb_remove( const char *path ) {
 	if ( !hyb_is_uri( path ) ) {
-		int r = retro_vfs_file_remove_impl( path );
+		int r = ecr_vfs_file_remove_impl( path );
 		if ( r == 0 || !( hyb_front && HYB_SANDBOXED ) )
 			return r;
 	}
@@ -219,7 +219,7 @@ static int hyb_remove( const char *path ) {
 
 static int hyb_rename( const char *old_path, const char *new_path ) {
 	if ( !hyb_is_uri( old_path ) && !hyb_is_uri( new_path ) ) {
-		int r = retro_vfs_file_rename_impl( old_path, new_path );
+		int r = ecr_vfs_file_rename_impl( old_path, new_path );
 		if ( r == 0 || !( hyb_front && HYB_SANDBOXED ) )
 			return r;
 	}
@@ -232,7 +232,7 @@ static int hyb_rename( const char *old_path, const char *new_path ) {
 
 static int hyb_stat( const char *path, int32_t *size ) {
 	if ( !hyb_is_uri( path ) ) {
-		int r = retro_vfs_stat_impl( path, size );
+		int r = ecr_vfs_stat_impl( path, size );
 		if ( r != 0 || !( hyb_front && HYB_SANDBOXED ) )
 			return r;
 	}
@@ -245,7 +245,7 @@ static int hyb_stat( const char *path, int32_t *size ) {
 
 static int hyb_stat_64( const char *path, int64_t *size ) {
 	if ( !hyb_is_uri( path ) ) {
-		int r = retro_vfs_stat_64_impl( path, size );
+		int r = ecr_vfs_stat_64_impl( path, size );
 		if ( r != 0 || !( hyb_front && HYB_SANDBOXED ) )
 			return r;
 	}
@@ -267,7 +267,7 @@ static int hyb_stat_64( const char *path, int64_t *size ) {
 
 static int hyb_mkdir( const char *dir ) {
 	if ( !hyb_is_uri( dir ) ) {
-		int r = retro_vfs_mkdir_impl( dir );
+		int r = ecr_vfs_mkdir_impl( dir );
 		if ( r != -1 || !( hyb_front && HYB_SANDBOXED ) )
 			return r;
 	}
@@ -276,14 +276,14 @@ static int hyb_mkdir( const char *dir ) {
 	return -1;
 }
 
-static struct retro_vfs_dir_handle *hyb_opendir( const char *dir, bool include_hidden ) {
+static struct ecr_vfs_dir_handle *hyb_opendir( const char *dir, bool include_hidden ) {
 	hyb_dir_t *d;
 	void *h = NULL;
 	int be = 0;
 	if ( !dir )
 		return NULL;
 	if ( !hyb_is_uri( dir ) ) {
-		h = retro_vfs_opendir_impl( dir, include_hidden );
+		h = ecr_vfs_opendir_impl( dir, include_hidden );
 		if ( h )
 			be = HYB_LOCAL;
 	}
@@ -300,52 +300,52 @@ static struct retro_vfs_dir_handle *hyb_opendir( const char *dir, bool include_h
 		/* the backend handle is already open; hyb_open() releases its
 		   own on this path and so must this one */
 		if ( be == HYB_LOCAL )
-			retro_vfs_closedir_impl( (libretro_vfs_implementation_dir *)h );
+			ecr_vfs_closedir_impl( (ecr_vfs_implementation_dir *)h );
 		else
-			hyb_front->closedir( (struct retro_vfs_dir_handle *)h );
+			hyb_front->closedir( (struct ecr_vfs_dir_handle *)h );
 		return NULL;
 	}
 	d->be = be;
 	d->h = h;
-	return (struct retro_vfs_dir_handle *)d;
+	return (struct ecr_vfs_dir_handle *)d;
 }
 
-static bool hyb_readdir( struct retro_vfs_dir_handle *dh ) {
+static bool hyb_readdir( struct ecr_vfs_dir_handle *dh ) {
 	hyb_dir_t *d = (hyb_dir_t *)dh;
 	if ( !d )
 		return false;
 	if ( d->be == HYB_LOCAL )
-		return retro_vfs_readdir_impl( (libretro_vfs_implementation_dir *)d->h );
-	return hyb_front->readdir( (struct retro_vfs_dir_handle *)d->h );
+		return ecr_vfs_readdir_impl( (ecr_vfs_implementation_dir *)d->h );
+	return hyb_front->readdir( (struct ecr_vfs_dir_handle *)d->h );
 }
 
-static const char *hyb_dirent_get_name( struct retro_vfs_dir_handle *dh ) {
+static const char *hyb_dirent_get_name( struct ecr_vfs_dir_handle *dh ) {
 	hyb_dir_t *d = (hyb_dir_t *)dh;
 	if ( !d )
 		return NULL;
 	if ( d->be == HYB_LOCAL )
-		return retro_vfs_dirent_get_name_impl( (libretro_vfs_implementation_dir *)d->h );
-	return hyb_front->dirent_get_name( (struct retro_vfs_dir_handle *)d->h );
+		return ecr_vfs_dirent_get_name_impl( (ecr_vfs_implementation_dir *)d->h );
+	return hyb_front->dirent_get_name( (struct ecr_vfs_dir_handle *)d->h );
 }
 
-static bool hyb_dirent_is_dir( struct retro_vfs_dir_handle *dh ) {
+static bool hyb_dirent_is_dir( struct ecr_vfs_dir_handle *dh ) {
 	hyb_dir_t *d = (hyb_dir_t *)dh;
 	if ( !d )
 		return false;
 	if ( d->be == HYB_LOCAL )
-		return retro_vfs_dirent_is_dir_impl( (libretro_vfs_implementation_dir *)d->h );
-	return hyb_front->dirent_is_dir( (struct retro_vfs_dir_handle *)d->h );
+		return ecr_vfs_dirent_is_dir_impl( (ecr_vfs_implementation_dir *)d->h );
+	return hyb_front->dirent_is_dir( (struct ecr_vfs_dir_handle *)d->h );
 }
 
-static int hyb_closedir( struct retro_vfs_dir_handle *dh ) {
+static int hyb_closedir( struct ecr_vfs_dir_handle *dh ) {
 	hyb_dir_t *d = (hyb_dir_t *)dh;
 	int r;
 	if ( !d )
 		return -1;
 	if ( d->be == HYB_LOCAL )
-		r = retro_vfs_closedir_impl( (libretro_vfs_implementation_dir *)d->h );
+		r = ecr_vfs_closedir_impl( (ecr_vfs_implementation_dir *)d->h );
 	else
-		r = hyb_front->closedir( (struct retro_vfs_dir_handle *)d->h );
+		r = hyb_front->closedir( (struct ecr_vfs_dir_handle *)d->h );
 	free( d );
 	return r;
 }
@@ -358,10 +358,10 @@ static const uint8_t *hyb_mapped_ptr( void *fh, int64_t *len ) {
 		*len = 0;
 	if ( !f || f->be != HYB_LOCAL )
 		return NULL;
-	return retro_vfs_file_get_mapped_ptr_impl( (libretro_vfs_implementation_file *)f->h, len );
+	return ecr_vfs_file_get_mapped_ptr_impl( (ecr_vfs_implementation_file *)f->h, len );
 }
 
-static struct retro_vfs_interface hyb_iface = {
+static struct ecr_vfs_interface hyb_iface = {
 	/* v1 */
 	hyb_get_path, hyb_open, hyb_close, hyb_size, hyb_tell, hyb_seek,
 	hyb_read, hyb_write, hyb_flush, hyb_remove, hyb_rename,
@@ -374,19 +374,19 @@ static struct retro_vfs_interface hyb_iface = {
 	hyb_stat_64
 };
 
-void vfs_hybrid_init( retro_environment_t env_cb, retro_log_printf_t log ) {
-	struct retro_vfs_interface_info info;
+void vfs_hybrid_init( ecr_environment_t env_cb, ecr_log_printf_t log ) {
+	struct ecr_vfs_interface_info info;
 
 	info.required_interface_version = 4;
 	info.iface = NULL;
-	if ( !env_cb( RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &info ) || !info.iface ) {
+	if ( !env_cb( ECR_ENVIRONMENT_GET_VFS_INTERFACE, &info ) || !info.iface ) {
 		info.required_interface_version = 3;
 		info.iface = NULL;
 	}
-	if ( !info.iface && ( !env_cb( RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &info ) || !info.iface ) ) {
+	if ( !info.iface && ( !env_cb( ECR_ENVIRONMENT_GET_VFS_INTERFACE, &info ) || !info.iface ) ) {
 		info.required_interface_version = 1;
 		info.iface = NULL;
-		if ( !env_cb( RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &info ) || !info.iface ) {
+		if ( !env_cb( ECR_ENVIRONMENT_GET_VFS_INTERFACE, &info ) || !info.iface ) {
 			/* no frontend VFS: keep filestream's direct local path,
 			   zero added indirection - today's exact behavior */
 			return;
@@ -396,7 +396,7 @@ void vfs_hybrid_init( retro_environment_t env_cb, retro_log_printf_t log ) {
 	hyb_front_version = info.required_interface_version;
 
 	{
-		struct retro_vfs_interface_info ours;
+		struct ecr_vfs_interface_info ours;
 		ours.required_interface_version = 4;
 		ours.iface = &hyb_iface;
 		filestream_vfs_init( &ours );
@@ -406,7 +406,7 @@ void vfs_hybrid_init( retro_environment_t env_cb, retro_log_printf_t log ) {
 	filestream_set_mapped_ptr_cb( hyb_mapped_ptr );
 
 	if ( log )
-		log( RETRO_LOG_INFO,
+		log( ECR_LOG_INFO,
 			"[vfs] hybrid: local-first with frontend v%u fallback%s\n",
 			hyb_front_version, HYB_SANDBOXED ? " (sandboxed platform: full fallback)" : " (URI paths only)" );
 }

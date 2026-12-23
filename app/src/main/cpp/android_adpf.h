@@ -37,7 +37,7 @@ inline int64_t ClampTargetNs(int64_t frameNs) {
 
 /**
  * Wall time between two completed frames, throttle wait included (like
- * EmuCoreX). retro_run() always emulates exactly one video frame, so no
+ * EmuCoreX). ecr_run() always emulates exactly one video frame, so no
  * normalization by emulated time is needed: a frame that keeps up reports the
  * target, a late frame reports more, and the scheduler raises clocks before the
  * guest slows down. Returns 0 when the sample is not a valid frame.

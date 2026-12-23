@@ -10,16 +10,16 @@
 #define VK_USE_PLATFORM_ANDROID_KHR
 #endif
 
-#include "libretro.h"
-#include "libretro_vulkan.h"
+#include "ecr_api.h"
+#include "ecr_vulkan.h"
 
 namespace emucorer::vulkan {
 
 bool Prepare(ANativeWindow* window, uint32_t window_generation);
 
-bool AcceptHardwareRender(retro_hw_render_callback* callback);
-bool AcceptNegotiationInterface(const retro_hw_render_context_negotiation_interface* negotiation);
-bool FillHardwareRenderInterface(retro_hw_render_interface** out_interface);
+bool AcceptHardwareRender(ecr_hw_render_callback* callback);
+bool AcceptNegotiationInterface(const ecr_hw_render_context_negotiation_interface* negotiation);
+bool FillHardwareRenderInterface(ecr_hw_render_interface** out_interface);
 
 bool IsRequested();
 bool IsActive();

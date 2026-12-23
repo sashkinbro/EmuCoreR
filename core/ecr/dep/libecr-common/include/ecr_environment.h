@@ -20,12 +20,12 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef __LIBRETRO_SDK_ENVIRONMENT_H
-#define __LIBRETRO_SDK_ENVIRONMENT_H
+#ifndef __ECR_SDK_ENVIRONMENT_H
+#define __ECR_SDK_ENVIRONMENT_H
 
 /*
 This file is designed to create a normalized environment for compiling
-libretro-common's private implementations, or any other sources which might
+libecr-common's private implementations, or any other sources which might
 enjoy use of it's environment (RetroArch for instance).
 This should be an elaborately crafted environment so that sources don't
 need to be full of platform-specific workarounds.

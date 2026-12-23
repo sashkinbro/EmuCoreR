@@ -4,7 +4,7 @@
 # This script is NOT invoked by the core build. It is run by contributors who
 # edit shader sources under data/shaders/vulkan/. The build itself only sees
 # the resulting .inc files (checked into src/common/vulkan/embedded_spirv/),
-# so the libretro core has zero glslangValidator dependency.
+# so the ECR core has zero glslangValidator dependency.
 #
 # Usage:
 #     python3 tools/regen_vulkan_spirv.py [--glslang PATH] [--glslc PATH]

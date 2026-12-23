@@ -20,10 +20,10 @@
 * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 
-#ifndef __LIBRETRO_SDK_VFS_H
-#define __LIBRETRO_SDK_VFS_H
+#ifndef __ECR_SDK_VFS_H
+#define __ECR_SDK_VFS_H
 
-#include <retro_common_api.h>
+#include <ecr_common_api.h>
 #include <boolean.h>
 #include <stdint.h>
 
@@ -33,7 +33,7 @@
 #endif
 #endif
 
-RETRO_BEGIN_DECLS
+ECR_BEGIN_DECLS
 
 #ifdef _WIN32
 typedef void* HANDLE;
@@ -75,9 +75,9 @@ enum vfs_scheme
 
 #if !(defined(__WINRT__) && defined(__cplusplus_winrt))
 #ifdef VFS_FRONTEND
-struct retro_vfs_file_handle
+struct ecr_vfs_file_handle
 #else
-struct libretro_vfs_implementation_file
+struct ecr_vfs_implementation_file
 #endif
 {
    int64_t size;
@@ -96,9 +96,9 @@ struct libretro_vfs_implementation_file
    unsigned hints;
    enum vfs_scheme scheme;
 #ifdef HAVE_CDROM
-   /* Allocated by retro_vfs_file_open_impl() only when the path
+   /* Allocated by ecr_vfs_file_open_impl() only when the path
     * carries the cdrom:// scheme, and freed by
-    * retro_vfs_file_close_impl(). It used to be an inline member at
+    * ecr_vfs_file_close_impl(). It used to be an inline member at
     * the head of this struct, which is a poor trade: vfs_cdrom_t
     * embeds a 2352-byte sector cache, so every open file handle in a
     * build with HAVE_CDROM cost 2464 bytes instead of 72, and the
@@ -127,17 +127,17 @@ struct libretro_vfs_implementation_file
  */
 
 #ifdef VFS_FRONTEND
-typedef struct retro_vfs_file_handle libretro_vfs_implementation_file;
+typedef struct ecr_vfs_file_handle ecr_vfs_implementation_file;
 #else
-typedef struct libretro_vfs_implementation_file libretro_vfs_implementation_file;
+typedef struct ecr_vfs_implementation_file ecr_vfs_implementation_file;
 #endif
 
 #ifdef VFS_FRONTEND
-typedef struct retro_vfs_dir_handle libretro_vfs_implementation_dir;
+typedef struct ecr_vfs_dir_handle ecr_vfs_implementation_dir;
 #else
-typedef struct libretro_vfs_implementation_dir libretro_vfs_implementation_dir;
+typedef struct ecr_vfs_implementation_dir ecr_vfs_implementation_dir;
 #endif
 
-RETRO_END_DECLS
+ECR_END_DECLS
 
 #endif

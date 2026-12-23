@@ -31,7 +31,7 @@
 
 #include <boolean.h>
 #include <file/file_path.h>
-#include <retro_miscellaneous.h>
+#include <ecr_miscellaneous.h>
 #include <time/rtime.h>
 
 /* TODO: There are probably some unnecessary things on this huge include list now but I'm too afraid to touch it */
@@ -996,7 +996,7 @@ size_t fill_pathname_join(char *s, const char *dir,
  * saving), which made any aliased call undefined: strlcpy aborts
  * via __chk_fail_overlap under fortified libc on macOS while the
  * portable fallback hides the defect on other platforms.
- * libretro-common is vendored into cores that never see RetroArch's
+ * libecr-common is vendored into cores that never see RetroArch's
  * overlap_copy_check CI gate, so the safe semantics have to live in
  * the header rather than in a caller-side contract. */
 

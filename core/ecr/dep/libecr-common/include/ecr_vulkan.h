@@ -20,41 +20,41 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef LIBRETRO_VULKAN_H__
-#define LIBRETRO_VULKAN_H__
+#ifndef ECR_VULKAN_H__
+#define ECR_VULKAN_H__
 
-#include <libretro.h>
+#include <ecr_api.h>
 #include <vulkan/vulkan.h>
 
-#define RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION 5
-#define RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION 2
+#define ECR_HW_RENDER_INTERFACE_VULKAN_VERSION 5
+#define ECR_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION 2
 
-struct retro_vulkan_image
+struct ecr_vulkan_image
 {
    VkImageView image_view;
    VkImageLayout image_layout;
    VkImageViewCreateInfo create_info;
 };
 
-typedef void (*retro_vulkan_set_image_t)(void *handle,
-      const struct retro_vulkan_image *image,
+typedef void (*ecr_vulkan_set_image_t)(void *handle,
+      const struct ecr_vulkan_image *image,
       uint32_t num_semaphores,
       const VkSemaphore *semaphores,
       uint32_t src_queue_family);
 
-typedef uint32_t (*retro_vulkan_get_sync_index_t)(void *handle);
-typedef uint32_t (*retro_vulkan_get_sync_index_mask_t)(void *handle);
-typedef void (*retro_vulkan_set_command_buffers_t)(void *handle,
+typedef uint32_t (*ecr_vulkan_get_sync_index_t)(void *handle);
+typedef uint32_t (*ecr_vulkan_get_sync_index_mask_t)(void *handle);
+typedef void (*ecr_vulkan_set_command_buffers_t)(void *handle,
       uint32_t num_cmd,
       const VkCommandBuffer *cmd);
-typedef void (*retro_vulkan_wait_sync_index_t)(void *handle);
-typedef void (*retro_vulkan_lock_queue_t)(void *handle);
-typedef void (*retro_vulkan_unlock_queue_t)(void *handle);
-typedef void (*retro_vulkan_set_signal_semaphore_t)(void *handle, VkSemaphore semaphore);
+typedef void (*ecr_vulkan_wait_sync_index_t)(void *handle);
+typedef void (*ecr_vulkan_lock_queue_t)(void *handle);
+typedef void (*ecr_vulkan_unlock_queue_t)(void *handle);
+typedef void (*ecr_vulkan_set_signal_semaphore_t)(void *handle, VkSemaphore semaphore);
 
-typedef const VkApplicationInfo *(*retro_vulkan_get_application_info_t)(void);
+typedef const VkApplicationInfo *(*ecr_vulkan_get_application_info_t)(void);
 
-struct retro_vulkan_context
+struct ecr_vulkan_context
 {
    VkPhysicalDevice gpu;
    VkDevice device;
@@ -66,8 +66,8 @@ struct retro_vulkan_context
 
 /* This is only used in v1 of the negotiation interface.
  * It is deprecated since it cannot express PDF2 features or optional extensions. */
-typedef bool (*retro_vulkan_create_device_t)(
-      struct retro_vulkan_context *context,
+typedef bool (*ecr_vulkan_create_device_t)(
+      struct ecr_vulkan_context *context,
       VkInstance instance,
       VkPhysicalDevice gpu,
       VkSurfaceKHR surface,
@@ -78,53 +78,53 @@ typedef bool (*retro_vulkan_create_device_t)(
       unsigned num_required_device_layers,
       const VkPhysicalDeviceFeatures *required_features);
 
-typedef void (*retro_vulkan_destroy_device_t)(void);
+typedef void (*ecr_vulkan_destroy_device_t)(void);
 
 /* v2 CONTEXT_NEGOTIATION_INTERFACE only. */
-typedef VkInstance (*retro_vulkan_create_instance_wrapper_t)(
+typedef VkInstance (*ecr_vulkan_create_instance_wrapper_t)(
       void *opaque, const VkInstanceCreateInfo *create_info);
 
 /* v2 CONTEXT_NEGOTIATION_INTERFACE only. */
-typedef VkInstance (*retro_vulkan_create_instance_t)(
+typedef VkInstance (*ecr_vulkan_create_instance_t)(
       PFN_vkGetInstanceProcAddr get_instance_proc_addr,
       const VkApplicationInfo *app,
-      retro_vulkan_create_instance_wrapper_t create_instance_wrapper,
+      ecr_vulkan_create_instance_wrapper_t create_instance_wrapper,
       void *opaque);
 
 /* v2 CONTEXT_NEGOTIATION_INTERFACE only. */
-typedef VkDevice (*retro_vulkan_create_device_wrapper_t)(
+typedef VkDevice (*ecr_vulkan_create_device_wrapper_t)(
       VkPhysicalDevice gpu, void *opaque,
       const VkDeviceCreateInfo *create_info);
 
 /* v2 CONTEXT_NEGOTIATION_INTERFACE only. */
-typedef bool (*retro_vulkan_create_device2_t)(
-      struct retro_vulkan_context *context,
+typedef bool (*ecr_vulkan_create_device2_t)(
+      struct ecr_vulkan_context *context,
       VkInstance instance,
       VkPhysicalDevice gpu,
       VkSurfaceKHR surface,
       PFN_vkGetInstanceProcAddr get_instance_proc_addr,
-      retro_vulkan_create_device_wrapper_t create_device_wrapper,
+      ecr_vulkan_create_device_wrapper_t create_device_wrapper,
       void *opaque);
 
 /* Note on thread safety:
  * The Vulkan API is heavily designed around multi-threading, and
- * the libretro interface for it should also be threading friendly.
+ * the ECR interface for it should also be threading friendly.
  * A core should be able to build command buffers and submit
  * command buffers to the GPU from any thread.
  */
 
-struct retro_hw_render_context_negotiation_interface_vulkan
+struct ecr_hw_render_context_negotiation_interface_vulkan
 {
-   /* Must be set to RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN. */
-   enum retro_hw_render_context_negotiation_interface_type interface_type;
-   /* Usually set to RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
+   /* Must be set to ECR_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN. */
+   enum ecr_hw_render_context_negotiation_interface_type interface_type;
+   /* Usually set to ECR_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
     * but can be lower depending on GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT. */
    unsigned interface_version;
 
    /* If non-NULL, returns a VkApplicationInfo struct that the frontend can use instead of
     * its "default" application info.
     * VkApplicationInfo::apiVersion also controls the target core Vulkan version for instance level functionality.
-    * Lifetime of the returned pointer must remain until the retro_vulkan_context is initialized.
+    * Lifetime of the returned pointer must remain until the ecr_vulkan_context is initialized.
     *
     * NOTE: For optimal compatibility with e.g. Android which is very slow to update its loader,
     * a core version of 1.1 should be requested. Features beyond that can be requested with extensions.
@@ -136,9 +136,9 @@ struct retro_hw_render_context_negotiation_interface_vulkan
     *     Frontends should be defensive and provide a default VkApplicationInfo
     *     if this function returns NULL or if this function is NULL.
     */
-   retro_vulkan_get_application_info_t get_application_info;
+   ecr_vulkan_get_application_info_t get_application_info;
 
-   /* If non-NULL, the libretro core will choose one or more physical devices,
+   /* If non-NULL, the ECR core will choose one or more physical devices,
     * create one or more logical devices and create one or more queues.
     * The core must prepare a designated PhysicalDevice, Device, Queue and queue family index
     * which the frontend will use for its internal operation.
@@ -163,7 +163,7 @@ struct retro_hw_render_context_negotiation_interface_vulkan
     * If false, none of the above have been initialized and the frontend will attempt
     * to fallback to "default" device creation, as if this function was never called.
     */
-   retro_vulkan_create_device_t create_device;
+   ecr_vulkan_create_device_t create_device;
 
    /* If non-NULL, this callback is called similar to context_destroy for HW_RENDER_INTERFACE.
     * However, it will be called even if context_reset was not called.
@@ -172,10 +172,10 @@ struct retro_hw_render_context_negotiation_interface_vulkan
     * of the frontend is destroyed if create_device was called successfully so that the core has a chance of
     * tearing down its own device resources.
     *
-    * Only auxiliary resources should be freed here, i.e. resources which are not part of retro_vulkan_context.
+    * Only auxiliary resources should be freed here, i.e. resources which are not part of ecr_vulkan_context.
     * v2: Auxiliary instance resources created during create_instance can also be freed here.
     */
-   retro_vulkan_destroy_device_t destroy_device;
+   ecr_vulkan_destroy_device_t destroy_device;
 
    /* v2 API: If interface_version is < 2, fields below must be ignored.
     * If the frontend does not support interface version 2, the v1 entry points will be used instead. */
@@ -191,7 +191,7 @@ struct retro_hw_render_context_negotiation_interface_vulkan
     * VkInstance instance = create_instance_wrapper(opaque, &create_info);
     * If the core wishes to create a private instance for whatever reason (relying on shared memory for example),
     * it may call vkCreateInstance directly. */
-   retro_vulkan_create_instance_t create_instance;
+   ecr_vulkan_create_instance_t create_instance;
 
    /* If non-NULL and frontend recognizes negotiation interface >= 2, create_device2 takes precedence over create_device.
     * Similar to create_device, but is extended to better understand new core versions and PDF2 feature enablement.
@@ -209,7 +209,7 @@ struct retro_hw_render_context_negotiation_interface_vulkan
     *
     * A core must assume that the explicitly provided GPU is the only guaranteed attempt it has to create a device.
     * A fallback may not be attempted if there are particular reasons why only a specific physical device can work,
-    * but these situations should be esoteric and rare in nature, e.g. a libretro frontend is implemented with external memory
+    * but these situations should be esoteric and rare in nature, e.g. an ECR frontend is implemented with external memory
     * and only LUID matching would work.
     * Cores and frontends should ensure "best effort" when negotiating like this and appropriate logging is encouraged.
     *
@@ -230,27 +230,27 @@ struct retro_hw_render_context_negotiation_interface_vulkan
     * NOTE: The frontend must not add any robustness features as some API behavior may change (VK_EXT_descriptor_buffer comes to mind).
     * I.e. robustBufferAccess and the like. (nullDescriptor from robustness2 is allowed to be enabled).
     */
-   retro_vulkan_create_device2_t create_device2;
+   ecr_vulkan_create_device2_t create_device2;
 };
 
-struct retro_hw_render_interface_vulkan
+struct ecr_hw_render_interface_vulkan
 {
-   /* Must be set to RETRO_HW_RENDER_INTERFACE_VULKAN. */
-   enum retro_hw_render_interface_type interface_type;
-   /* Must be set to RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION. */
+   /* Must be set to ECR_HW_RENDER_INTERFACE_VULKAN. */
+   enum ecr_hw_render_interface_type interface_type;
+   /* Must be set to ECR_HW_RENDER_INTERFACE_VULKAN_VERSION. */
    unsigned interface_version;
 
    /* Opaque handle to the Vulkan backend in the frontend
     * which must be passed along to all function pointers
     * in this interface.
     *
-    * The rationale for including a handle here (which libretro v1
+    * The rationale for including a handle here (which ECR v1
     * doesn't currently do in general) is:
     *
     * - Vulkan cores should be able to be freely threaded without lots of fuzz.
     *   This would break frontends which currently rely on TLS
     *   to deal with multiple cores loaded at the same time.
-    * - Fixing this in general is TODO for an eventual libretro v2.
+    * - Fixing this in general is TODO for an eventual ECR v2.
     */
    void *handle;
 
@@ -276,7 +276,7 @@ struct retro_hw_render_interface_vulkan
    VkQueue queue;
    unsigned queue_index;
 
-   /* Before calling retro_video_refresh_t with RETRO_HW_FRAME_BUFFER_VALID,
+   /* Before calling ecr_video_refresh_t with ECR_HW_FRAME_BUFFER_VALID,
     * set which image to use for this frame.
     *
     * If num_semaphores is non-zero, the frontend will wait for the
@@ -339,15 +339,15 @@ struct retro_hw_render_interface_vulkan
     * The data in the pointer to the image struct will not be copied
     * as the pNext field in create_info cannot be reliably deep-copied.
     * The image pointer passed to set_image must be valid until
-    * retro_video_refresh_t has returned.
+    * ecr_video_refresh_t has returned.
     *
-    * If frame duping is used when passing NULL to retro_video_refresh_t,
+    * If frame duping is used when passing NULL to ecr_video_refresh_t,
     * the frontend is free to either use the latest image passed to
     * set_image or reuse the older pointer passed to set_image the
-    * frame RETRO_HW_FRAME_BUFFER_VALID was last used.
+    * frame ECR_HW_FRAME_BUFFER_VALID was last used.
     *
     * Essentially, the lifetime of the pointer passed to
-    * retro_video_refresh_t should be extended if frame duping is used
+    * ecr_video_refresh_t should be extended if frame duping is used
     * so that the frontend can reuse the older pointer.
     *
     * The image itself however, must not be touched by the core until
@@ -386,11 +386,11 @@ struct retro_hw_render_interface_vulkan
     * Since the frontend releases ownership, we cannot necessarily dupe the frame because
     * the core needs to make the roundtrip of ownership transfer.
     */
-   retro_vulkan_set_image_t set_image;
+   ecr_vulkan_set_image_t set_image;
 
    /* Get the current sync index for this frame which is obtained in
     * frontend by calling e.g. vkAcquireNextImageKHR before calling
-    * retro_run().
+    * ecr_run().
     *
     * This index will correspond to which swapchain buffer is currently
     * the active one.
@@ -420,7 +420,7 @@ struct retro_hw_render_interface_vulkan
     * VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT cannot
     * start until the frontend is done with the image.
     */
-   retro_vulkan_get_sync_index_t get_sync_index;
+   ecr_vulkan_get_sync_index_t get_sync_index;
 
    /* Returns a bitmask of how many swapchain images we currently have
     * in the frontend.
@@ -437,7 +437,7 @@ struct retro_hw_render_interface_vulkan
     * is completely idle and all synchronization objects can be deleted
     * right away as desired.
     */
-   retro_vulkan_get_sync_index_mask_t get_sync_index_mask;
+   ecr_vulkan_get_sync_index_mask_t get_sync_index_mask;
 
    /* Instead of submitting the command buffer to the queue first, the core
     * can pass along its command buffer to the frontend, and the frontend
@@ -455,40 +455,40 @@ struct retro_hw_render_interface_vulkan
     * which should be duped instead.
     *
     * Command buffers passed to the frontend with set_command_buffers
-    * must not actually be submitted to the GPU until retro_video_refresh_t
+    * must not actually be submitted to the GPU until ecr_video_refresh_t
     * is called.
     *
     * The frontend must submit the command buffer before submitting any
     * other command buffers provided by set_command_buffers. */
-   retro_vulkan_set_command_buffers_t set_command_buffers;
+   ecr_vulkan_set_command_buffers_t set_command_buffers;
 
    /* Waits on CPU for device activity for the current sync index to complete.
     * This is useful since the core will not have a relevant fence to sync with
     * when the frontend is submitting the command buffers. */
-   retro_vulkan_wait_sync_index_t wait_sync_index;
+   ecr_vulkan_wait_sync_index_t wait_sync_index;
 
    /* If the core submits command buffers itself to any of the queues provided
     * in this interface, the core must lock and unlock the frontend from
     * racing on the VkQueue.
     *
     * Queue submission can happen on any thread.
-    * Even if queue submission happens on the same thread as retro_run(),
+    * Even if queue submission happens on the same thread as ecr_run(),
     * the lock/unlock functions must still be called.
     *
     * NOTE: Queue submissions are heavy-weight. */
-   retro_vulkan_lock_queue_t lock_queue;
-   retro_vulkan_unlock_queue_t unlock_queue;
+   ecr_vulkan_lock_queue_t lock_queue;
+   ecr_vulkan_unlock_queue_t unlock_queue;
 
    /* Sets a semaphore which is signaled when the image in set_image can safely be reused.
-    * The semaphore is consumed next call to retro_video_refresh_t.
+    * The semaphore is consumed next call to ecr_video_refresh_t.
     * The semaphore will be signalled even for duped frames.
     * The semaphore will be signalled only once, so set_signal_semaphore should be called every frame.
-    * The semaphore may be VK_NULL_HANDLE, which disables semaphore signalling for next call to retro_video_refresh_t.
+    * The semaphore may be VK_NULL_HANDLE, which disables semaphore signalling for next call to ecr_video_refresh_t.
     *
     * This is mostly useful to support use cases where you're rendering to a single image that
     * is recycled in a ping-pong fashion with the frontend to save memory (but potentially less throughput).
     */
-   retro_vulkan_set_signal_semaphore_t set_signal_semaphore;
+   ecr_vulkan_set_signal_semaphore_t set_signal_semaphore;
 };
 
 #endif

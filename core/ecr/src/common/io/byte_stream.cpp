@@ -667,7 +667,7 @@ std::unique_ptr<ByteStream> ByteStream_OpenFileStream(const char* fileName, uint
     char* temporaryFileName = (char*)alloca(fileNameLength + 8);
     std::snprintf(temporaryFileName, fileNameLength + 8, "%s.tmp", fileName);
 
-    // open the temporary file through libretro VFS.  The temporary
+    // open the temporary file through ECR VFS.  The temporary
     // must always be created fresh (pre-VFS this was CREATE_NEW):
     // passing the caller's append mode through maps to VFS
     // UPDATE_EXISTING, which fails when the tmp does not exist yet -

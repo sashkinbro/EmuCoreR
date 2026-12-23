@@ -43,7 +43,9 @@ add_library(rcheevos STATIC
     src/rhash/md5.c
 )
 
-target_include_directories(rcheevos PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_include_directories(rcheevos PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/compat")
 
 # Hash/identify support: lets rc_client identify a game straight from the
 # disc image path instead of requiring the frontend to hash it first.

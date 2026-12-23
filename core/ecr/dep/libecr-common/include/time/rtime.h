@@ -20,16 +20,16 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef __LIBRETRO_SDK_RTIME_H__
-#define __LIBRETRO_SDK_RTIME_H__
+#ifndef __ECR_SDK_RTIME_H__
+#define __ECR_SDK_RTIME_H__
 
-#include <retro_common_api.h>
+#include <ecr_common_api.h>
 
 #include <stdint.h>
 #include <stddef.h>
 #include <time.h>
 
-RETRO_BEGIN_DECLS
+ECR_BEGIN_DECLS
 
 /* TODO/FIXME: Move all generic time handling functions
  * to this file */
@@ -58,6 +58,6 @@ void rtime_deinit(void);
  */
 struct tm *rtime_localtime(const time_t *timep, struct tm *result);
 
-RETRO_END_DECLS
+ECR_END_DECLS
 
 #endif

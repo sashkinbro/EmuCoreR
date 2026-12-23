@@ -74,12 +74,12 @@ uint32_t g_fuzz_kinds = 0x3FFu;
 
 bool EnvironmentCallback(unsigned command, void* data) {
   switch (command) {
-    case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
-    case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+    case ECR_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+    case ECR_ENVIRONMENT_GET_SAVE_DIRECTORY:
       *static_cast<const char**>(data) = g_env->sys_dir.c_str();
       return true;
-    case RETRO_ENVIRONMENT_GET_VARIABLE: {
-      auto* var = static_cast<retro_variable*>(data);
+    case ECR_ENVIRONMENT_GET_VARIABLE: {
+      auto* var = static_cast<ecr_variable*>(data);
       const std::string key(var->key ? var->key : "");
       const char* val = nullptr;
       if (key == "ecr_GPU_Renderer") val = "Software";
@@ -111,27 +111,27 @@ bool EnvironmentCallback(unsigned command, void* data) {
       var->value = val;
       return val != nullptr;
     }
-    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+    case ECR_ENVIRONMENT_GET_VARIABLE_UPDATE:
       *static_cast<bool*>(data) = false;
       return true;
-    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+    case ECR_ENVIRONMENT_GET_CAN_DUPE:
       *static_cast<bool*>(data) = true;
       return true;
-    case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+    case ECR_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
       *static_cast<int*>(data) = 3;  // VIDEO | AUDIO
       return true;
-    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
-    case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
-    case RETRO_ENVIRONMENT_SET_GEOMETRY:
-    case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
-    case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
-    case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
-    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
-    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
+    case ECR_ENVIRONMENT_SET_PIXEL_FORMAT:
+    case ECR_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+    case ECR_ENVIRONMENT_SET_GEOMETRY:
+    case ECR_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+    case ECR_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+    case ECR_ENVIRONMENT_SET_CONTROLLER_INFO:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+    case ECR_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
+    case ECR_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+    case ECR_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
       return true;
     default:
       return false;
@@ -139,7 +139,7 @@ bool EnvironmentCallback(unsigned command, void* data) {
 }
 
 void VideoCallback(const void* data, unsigned width, unsigned height, size_t pitch) {
-  if (!data || data == RETRO_HW_FRAME_BUFFER_VALID || width == 0 || height == 0 || !g_env) return;
+  if (!data || data == ECR_HW_FRAME_BUFFER_VALID || width == 0 || height == 0 || !g_env) return;
   g_env->last_w = width;
   g_env->last_h = height;
   const size_t row_bytes = width * 2u;  // RGB565 default in LibecrHostDisplay
@@ -181,8 +181,8 @@ constexpr size_t kPreciseValues = kPreciseRegisters + (2u * 1024u * 1024u + 1024
 // Takes the precise values out of a save state. They follow the bus, which starts with the size of the RAM, 15 access
 // times and the RAM itself.
 bool ReadPreciseValues(EcrApi& api, const std::vector<uint8_t>& ram, std::vector<uint8_t>* out) {
-  const auto serialize_size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "retro_serialize_size"));
-  const auto serialize = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "retro_serialize"));
+  const auto serialize_size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "ecr_serialize_size"));
+  const auto serialize = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "ecr_serialize"));
   if (!serialize_size || !serialize) return false;
   std::vector<uint8_t> state(serialize_size());
   if (!serialize(state.data(), state.size())) return false;
@@ -2950,38 +2950,38 @@ bool RunInstance(EcrApi& api, const std::string& sys_dir, const std::string& bio
   cfg.target = target;
   g_env = &cfg;
 
-  api.retro_set_environment(EnvironmentCallback);
-  api.retro_set_video_refresh(VideoCallback);
-  api.retro_set_audio_sample([](int16_t, int16_t) {});
-  api.retro_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
-  api.retro_set_input_poll([]() {});
-  api.retro_set_input_state([](unsigned, unsigned, unsigned, unsigned) { return int16_t(0); });
+  api.ecr_set_environment(EnvironmentCallback);
+  api.ecr_set_video_refresh(VideoCallback);
+  api.ecr_set_audio_sample([](int16_t, int16_t) {});
+  api.ecr_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
+  api.ecr_set_input_poll([]() {});
+  api.ecr_set_input_state([](unsigned, unsigned, unsigned, unsigned) { return int16_t(0); });
 
-  api.retro_init();
-  retro_game_info gi{};
+  api.ecr_init();
+  ecr_game_info gi{};
   gi.path = game_path.empty() ? nullptr : game_path.c_str();
-  if (!api.retro_load_game(game_path.empty() ? nullptr : &gi)) {
-    std::fprintf(stderr, "retro_load_game(%s) failed for target=%s\n",
+  if (!api.ecr_load_game(game_path.empty() ? nullptr : &gi)) {
+    std::fprintf(stderr, "ecr_load_game(%s) failed for target=%s\n",
                  game_path.empty() ? "BIOS" : game_path.c_str(), target.name);
-    api.retro_deinit();
+    api.ecr_deinit();
     g_env = nullptr;
     return false;
   }
 
   for (uint32_t f = 0; f < frames; f++) {
-    api.retro_run();
+    api.ecr_run();
     if (!game_path.empty()) {
-      const void* frame_ram = api.retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+      const void* frame_ram = api.ecr_get_memory_data(ECR_MEMORY_SYSTEM_RAM);
       out->frame_hashes.push_back(frame_ram ? HashWords(frame_ram, 2u * 1024u * 1024u) : 0);
     }
   }
 
-  const void* ram = api.retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
-  const size_t ram_sz = api.retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
+  const void* ram = api.ecr_get_memory_data(ECR_MEMORY_SYSTEM_RAM);
+  const size_t ram_sz = api.ecr_get_memory_size(ECR_MEMORY_SYSTEM_RAM);
   if (!ram || ram_sz < 2u * 1024u * 1024u) {
     std::fprintf(stderr, "Missing 2 MiB PS1 RAM for target=%s (sz=%zu)\n", target.name, ram_sz);
-    api.retro_unload_game();
-    api.retro_deinit();
+    api.ecr_unload_game();
+    api.ecr_deinit();
     g_env = nullptr;
     return false;
   }
@@ -2997,8 +2997,8 @@ bool RunInstance(EcrApi& api, const std::string& sys_dir, const std::string& bio
   std::memcpy(out->results.data(), static_cast<const uint8_t*>(ram) + kResultRamOffset,
               kResultWords * sizeof(uint32_t));
 
-  api.retro_unload_game();
-  api.retro_deinit();
+  api.ecr_unload_game();
+  api.ecr_deinit();
   g_env = nullptr;
   return true;
 }

@@ -7,7 +7,7 @@ import android.view.Surface
 /**
  * JNI surface over the bundled ECR (libecr) frontend.
  *
- * The native side drives the core through the libretro API (video, audio,
+ * The native side drives the core through its C interface (video, audio,
  * input, environment); the frame loop and pad state stay on the Kotlin side.
  */
 class NativeCoreBridge {
@@ -53,7 +53,7 @@ class NativeCoreBridge {
     external fun nativeMarkStage(stage: String)
 
     external fun nativeSetSaveDirectory(saveDir: String)
-    /** Enables the libretro VFS that serves discs from inside zip/7z/rar archives. */
+    /** Enables the core VFS that serves discs from inside zip/7z/rar archives. */
     external fun nativeSetArchiveDiskVfs(enabled: Boolean)
     external fun nativeMountArchive(fd: Int): String?
     external fun nativeUnmountArchive(path: String)

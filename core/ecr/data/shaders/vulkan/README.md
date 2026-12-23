@@ -13,7 +13,7 @@ handed the text to a vendored glslang to produce SPIR-V.
 
 Pre-baking the SPIR-V removed:
 
-* the glslang dependency from the libretro core build,
+* the glslang dependency from the ECR core build,
 * the per-launch shader compilation stall, and
 * a class of "stale cache after glslang version bump" runtime failures.
 

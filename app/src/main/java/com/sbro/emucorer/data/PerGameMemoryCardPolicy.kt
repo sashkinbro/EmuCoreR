@@ -39,7 +39,7 @@ val LEGACY_MEMORY_CARD_CORE_OPTION_KEYS = setOf(
 
 /**
  * The bundled ECR core only opens the bound memcards image in shared
- * mode; every other type (Libretro/PerGame/...) bypasses the path override.
+ * mode; every other type (Ecr/PerGame/...) bypasses the path override.
  * A bound path therefore always maps to a shared card, an empty slot to none.
  */
 fun ecrCardTypeForPath(resolvedPath: String?): String =

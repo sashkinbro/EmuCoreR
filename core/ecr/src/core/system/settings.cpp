@@ -494,7 +494,7 @@ float Settings::GetDisplayAspectRatioValue() const
 }
 
 static std::array<const char*, 7> s_memory_card_type_names = {
-  {"None", "Shared", "PerGame", "PerGameTitle", "PerGameFileTitle", "NonPersistent", "Libretro"}};
+  {"None", "Shared", "PerGame", "PerGameTitle", "PerGameFileTitle", "NonPersistent", "Ecr"}};
 
 std::optional<MemoryCardType> Settings::ParseMemoryCardTypeName(const char* str)
 {

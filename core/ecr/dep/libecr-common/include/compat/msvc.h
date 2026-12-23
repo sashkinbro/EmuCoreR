@@ -20,8 +20,8 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef __LIBRETRO_SDK_COMPAT_MSVC_H
-#define __LIBRETRO_SDK_COMPAT_MSVC_H
+#ifndef __ECR_SDK_COMPAT_MSVC_H
+#define __ECR_SDK_COMPAT_MSVC_H
 
 #ifdef _MSC_VER
 
@@ -36,14 +36,14 @@ extern "C"  {
    #include <stdlib.h>
 
    #ifndef snprintf
-      #define snprintf c99_snprintf_retro__
+      #define snprintf c99_snprintf_ecr__
    #endif
-   int c99_snprintf_retro__(char *s, size_t len, const char *format, ...);
+   int c99_snprintf_ecr__(char *s, size_t len, const char *format, ...);
 
    #ifndef vsnprintf
-      #define vsnprintf c99_vsnprintf_retro__
+      #define vsnprintf c99_vsnprintf_ecr__
    #endif
-   int c99_vsnprintf_retro__(char *s, size_t len, const char *format, va_list ap);
+   int c99_vsnprintf_ecr__(char *s, size_t len, const char *format, va_list ap);
 #endif
 
 #ifdef __cplusplus

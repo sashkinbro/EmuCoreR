@@ -16,7 +16,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
-#include <libretro.h>
+#include <ecr_api.h>
 
 class LibecrOpenGLHostDisplay final : public HostDisplay
 {
@@ -24,7 +24,7 @@ public:
   LibecrOpenGLHostDisplay();
   ~LibecrOpenGLHostDisplay();
 
-  static bool RequestHardwareRendererContext(retro_hw_render_callback* cb, bool prefer_gles);
+  static bool RequestHardwareRendererContext(ecr_hw_render_callback* cb, bool prefer_gles);
 
   RenderAPI GetRenderAPI() const override;
   void* GetRenderDevice() const override;
@@ -161,7 +161,7 @@ private:
   // warm filter cycling.
   bool PrecompileBatchPrograms(ShaderCompileProgressTracker& progress);
 
-  // Lazy batch-program compile path. The libretro hardware-renderer
+  // Lazy batch-program compile path. The ECR hardware-renderer
   // protocol gives us a single GL context bound to the runloop
   // thread; there's no way to compile shaders on a background
   // worker (no second context, no glShareLists hand-off), so
