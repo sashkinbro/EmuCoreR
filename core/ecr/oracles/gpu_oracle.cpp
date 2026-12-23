@@ -2583,6 +2583,7 @@ int main(int argc, char** argv) {
     game.bios = slash == std::string::npos ? bios : bios.substr(slash + 1u);
     int failures = CompareGame(api, dir, game, run_gl, run_vulkan, dump_dir);
     if (g_core_errors > 0) failures++;
+    if (g_lose_device > 0) std::printf("devices lost: %u\n", g_devices_lost);
     std::printf("Game Summary: %d failures, %d errors from the core or GL\n", failures, g_core_errors);
     std::error_code ignored;
     std::filesystem::remove_all(sys_dir, ignored);
