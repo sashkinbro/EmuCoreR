@@ -15,7 +15,7 @@
             android:turnScreenOn="true" />
         <provider
             android:name="com.sbro.emucorer.core.TestGameDocumentsProvider"
-            android:authorities="com.sbro.emucorer.test.documents"
+            android:authorities="${applicationId}.documents"
             android:exported="true"
             android:grantUriPermissions="true" />
     </application>

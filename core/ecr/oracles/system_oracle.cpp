@@ -548,23 +548,25 @@ void CardSavedWhilePaused() {
   Stop();
 }
 
-// The file the card is written to is a pipe that nobody reads yet: a storage that takes its time.
+// The file the card is written to is a pipe that nobody reads yet: a storage that takes its time. It is a link to a pipe
+// of this program, because the shell of some phones may not make a named one.
 void CardOnSlowStorage() {
   MustStart();
   Run(5);
   WriteSector(70, 0xA1);
-  const std::string pipe = CardPath() + ".tmp";
-  Check(mkfifo(pipe.c_str(), 0666) == 0, "no pipe");
+  int ends[2] = {-1, -1};
+  Check(pipe2(ends, O_CLOEXEC) == 0, "no pipe");
+  Check(symlink(("/proc/self/fd/" + std::to_string(ends[1])).c_str(), (CardPath() + ".tmp").c_str()) == 0, "no link to the pipe");
   signal(SIGALRM, [](int) { constexpr char text[] = "  the game waits for the storage\nFAIL card_on_slow_storage\n"; (void)!write(1, text, sizeof(text) - 1); _exit(1); });
   alarm(20);
   Run(700);
   Check(WriteSector(71, 0xC3) && ReadSector(71) == 0xC3, "the card can't be used meanwhile");
   alarm(0);
-  const int reader = open(pipe.c_str(), O_RDWR | O_NONBLOCK);
+  fcntl(ends[0], F_SETFL, O_NONBLOCK);
   size_t size = 0;
   for (uint32_t i = 0; i < 400 && size < 128 * 1024; i++) {
     char data[4096];
-    const ssize_t got = read(reader, data, sizeof(data));
+    const ssize_t got = read(ends[0], data, sizeof(data));
     if (got > 0) { size += static_cast<size_t>(got); i = 0; } else usleep(5000);
   }
   Check(size == 128 * 1024, "%zu bytes came", size);
@@ -572,7 +574,8 @@ void CardOnSlowStorage() {
   RunUntilSaved();
   Check(FileSector(71) == 0xC3 && FileSector(70) == 0xA1, "the file has %d and %d", FileSector(70), FileSector(71));
   Stop();
-  close(reader);
+  close(ends[0]);
+  close(ends[1]);
 }
 
 // ---- Controllers

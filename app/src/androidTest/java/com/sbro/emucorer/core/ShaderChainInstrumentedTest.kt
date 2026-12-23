@@ -98,7 +98,7 @@ class ShaderChainInstrumentedTest {
     private fun statePayload(file: File): ByteArray {
         val bytes = file.readBytes()
         val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        assertEquals(59, header.getInt(4))
+        assertEquals(62, header.getInt(4))
         val offset = header.getInt(212)
         val size = header.getInt(208)
         if (header.getInt(200) == 0) return bytes.copyOfRange(offset, offset + size)
@@ -184,7 +184,7 @@ class ShaderChainInstrumentedTest {
             withScene(renderer, counterShader, cropPattern = true) { bridge, session, reader, root ->
                 bridge.setDisplayCrop(64, 64, 0, 0)
                 fun frame(count: Int, stage: String, history: Int = 255) = awaitPixel(bridge, session, reader,
-                    intArrayOf(0, count, history), "$stage renderer=$renderer", frames = 1)
+                    intArrayOf(0, count, history), "$stage renderer=$renderer", frames = 1, tolerance = 0)
                 for (i in 0..6) frame(i, "initial timeline", if (i >= 6) 255 else -1)
                 val state = File(root, "temporal.sav")
                 assertEquals(0, bridge.saveState(session, state.absolutePath))
@@ -336,9 +336,12 @@ class ShaderChainInstrumentedTest {
     }
 
     private fun awaitPixel(bridge: NativeCoreBridge, session: Long, reader: ImageReader,
-                           expected: IntArray, stage: String, frames: Int = 20, pixelY: Int? = null) {
+                           expected: IntArray, stage: String, frames: Int = 20, pixelY: Int? = null, tolerance: Int = 3) {
         var actual = intArrayOf(-1, -1, -1)
-        repeat(frames) {
+        // A frame that is the same as the one before it isn't shown again, and only the shown ones count.
+        var shown = 0
+        var run = 0
+        while (shown < frames && run++ < frames + 10) {
             bridge.runFrame(session)
             val deadline = System.nanoTime() + 100_000_000
             while (System.nanoTime() < deadline) {
@@ -348,9 +351,10 @@ class ShaderChainInstrumentedTest {
                     val offset = (pixelY ?: (it.height / 2)) * plane.rowStride + (it.width / 2) * plane.pixelStride
                     actual = IntArray(3) { c -> plane.buffer.get(offset + c).toInt() and 255 }
                 }
+                shown++
                 break
             }
-            if (expected.indices.all { expected[it] < 0 || kotlin.math.abs(actual[it] - expected[it]) <= 3 }) return
+            if (shown > 0 && expected.indices.all { expected[it] < 0 || kotlin.math.abs(actual[it] - expected[it]) <= tolerance }) return
         }
         fail("$stage expected=${expected.toList()} actual=${actual.toList()}")
     }

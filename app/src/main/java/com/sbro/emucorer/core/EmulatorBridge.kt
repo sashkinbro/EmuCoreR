@@ -9,7 +9,6 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.view.PixelCopy
 import android.view.Surface
-import com.sbro.emucorer.BuildConfig
 import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.ecrCardTypeForPath
 import com.sbro.emucorer.data.DisplayCrop
@@ -277,10 +276,6 @@ object EmulatorBridge {
 
         try {
             NativeApp.initializeOnce(context.applicationContext)
-            if (BuildConfig.DEBUG) {
-                val jitSmokeOk = runCatching { NativeApp.runJitExecutableMemorySmokeTest() }.getOrDefault(false)
-                Log.i(TAG, "JIT executable-memory smoke result=$jitSmokeOk")
-            }
             val emulatorDataPath = AppPreferences(context.applicationContext).getEmulatorDataPathSync()
             NativeApp.reloadDataRoot(emulatorDataPath ?: "")
             Log.i(TAG, "initializeOnce completed")

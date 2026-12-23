@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 EmuCoreR contributors
 // SPDX-License-Identifier: MIT
 
+#include "jni_string.h"
+
 #include <jni.h>
 #include <android/log.h>
 
@@ -54,17 +56,6 @@ namespace
 
 	constexpr uint64_t kApplicationId = 1536775623287115786ull;
 	constexpr const char* kRedirectUri = "discord-1536775623287115786:/authorize/callback";
-
-	std::string JString(JNIEnv* env, jstring value)
-	{
-		if (!value)
-			return {};
-		const char* chars = env->GetStringUTFChars(value, nullptr);
-		std::string result = chars ? chars : "";
-		if (chars)
-			env->ReleaseStringUTFChars(value, chars);
-		return result;
-	}
 
 	std::string ProtocolField(std::string value)
 	{
@@ -202,7 +193,7 @@ Java_com_sbro_emucorer_discord_DiscordNative_available(JNIEnv*, jclass)
 JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_discord_DiscordNative_start(JNIEnv* env, jclass, jstring saved_token)
 {
-	const std::string token = JString(env, saved_token);
+	const std::string token = emucorer::jni::ToString(env, saved_token);
 	{
 		std::lock_guard<std::mutex> lock(S().mutex);
 		if (!S().client)
@@ -279,7 +270,7 @@ Java_com_sbro_emucorer_discord_DiscordNative_takeToken(JNIEnv* env, jclass)
 		std::lock_guard<std::mutex> lock(S().mutex);
 		token.swap(S().fresh_token);
 	}
-	return token.empty() ? nullptr : env->NewStringUTF(token.c_str());
+	return token.empty() ? nullptr : emucorer::jni::NewString(env, token);
 }
 
 JNIEXPORT jint JNICALL
@@ -292,7 +283,7 @@ JNIEXPORT jstring JNICALL
 Java_com_sbro_emucorer_discord_DiscordNative_error(JNIEnv* env, jclass)
 {
 	std::lock_guard<std::mutex> lock(S().mutex);
-	return S().error.empty() ? nullptr : env->NewStringUTF(S().error.c_str());
+	return S().error.empty() ? nullptr : emucorer::jni::NewString(env, S().error);
 }
 
 JNIEXPORT void JNICALL
@@ -301,9 +292,9 @@ Java_com_sbro_emucorer_discord_DiscordNative_setPresence(
 {
 	{
 		std::lock_guard<std::mutex> lock(S().mutex);
-		S().details = JString(env, details);
-		S().state = JString(env, state);
-		S().cover_url = JString(env, cover_url);
+		S().details = emucorer::jni::ToString(env, details);
+		S().state = emucorer::jni::ToString(env, state);
+		S().cover_url = emucorer::jni::ToString(env, cover_url);
 	}
 	if (S().status.load(std::memory_order_acquire) == static_cast<int>(BridgeStatus::Connected))
 		PushPresence();
@@ -320,7 +311,7 @@ Java_com_sbro_emucorer_discord_DiscordNative_self(JNIEnv* env, jclass)
 		result.push_back('\x1f');
 		result += S().self_avatar;
 	}
-	return env->NewStringUTF(result.c_str());
+	return emucorer::jni::NewString(env, result);
 }
 
 JNIEXPORT jstring JNICALL
@@ -332,7 +323,7 @@ Java_com_sbro_emucorer_discord_DiscordNative_friends(JNIEnv* env, jclass)
 		client = S().client;
 	}
 	if (!client || S().status.load(std::memory_order_acquire) != static_cast<int>(BridgeStatus::Connected))
-		return env->NewStringUTF("");
+		return emucorer::jni::NewString(env, "");
 
 	std::string encoded;
 	for (const auto& relationship :
@@ -361,7 +352,7 @@ Java_com_sbro_emucorer_discord_DiscordNative_friends(JNIEnv* env, jclass)
 		encoded.push_back('\x1f');
 		encoded += avatar;
 	}
-	return env->NewStringUTF(encoded.c_str());
+	return emucorer::jni::NewString(env, encoded);
 }
 
 JNIEXPORT void JNICALL

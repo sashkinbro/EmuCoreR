@@ -117,6 +117,14 @@ Compares the resampling of XA audio with vectors (`core/cdrom/xa_math.h`) with t
 
 Checks the queue between the emulation and the thread of the software renderer (`core/gpu/gpu_backend.cpp`) with commands of all sizes and a reader that stalls until the queue is full: every command arrives once, in order and with its data. It needs neither the core nor a game.
 
+## Achievements Oracle (`achievements_oracle.c`)
+
+Runs the achievement library (`third_party/rcheevos`) with a server of its own and takes the connection away at the moment of an unlock: the unlock has to get through later, while the game is paused and also after it was closed, and unloading a game whose mastery was not shown yet must not crash. It needs neither the core nor an account; build it with the C files of `src`, `src/rcheevos` and `src/rapi` and with `src/rhash/md5.c`.
+
+## Archive Oracle (`archive_disc_oracle.cpp`)
+
+Reads a disc out of a ZIP, 7z or RAR (`app/src/main/cpp/archive_disc.cpp`) from two places in turns and at random, compares every byte with the disc image next to it and prints the slowest read. It needs libarchive and liblzma from a build of the app.
+
 ## Headless Performance Benchmark (`perf_bench.cpp`)
 
 Benchmarks synthetic CPU ALU/Mem, GTE 3D PGXP, real PS1 BIOS boot, and real PS1 games across Interpreter/Cached/JIT and Software/OpenGL/Vulkan (`1x` and `2x`).

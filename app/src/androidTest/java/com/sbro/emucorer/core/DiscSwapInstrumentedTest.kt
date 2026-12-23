@@ -39,7 +39,7 @@ class DiscSwapInstrumentedTest {
         val state = File(root, "probe.rstate")
         val consumer = HandlerThread("DiscSwap-ImageConsumer").apply { start() }
         val handler = Handler(consumer.looper)
-        val authority = "com.sbro.emucorer.test.documents"
+        val authority = "${InstrumentationRegistry.getInstrumentation().context.packageName}.documents"
         val tree = DocumentsContract.buildTreeDocumentUri(authority, "root")
         val cueUri = DocumentsContract.buildDocumentUriUsingTree(tree, "root/cue")
         val document = DocumentsContract.buildDocumentUri(authority, "root")

@@ -4728,7 +4728,8 @@ static void rc_client_award_achievement_callback(const rc_api_server_response_t*
             ach_data->hardcore ? award_achievement_response.new_player_score : award_achievement_response.new_player_score_softcore);
       }
 
-      if (award_achievement_response.achievements_remaining == 0) {
+      /* EmuCoreR: the game may have been unloaded by the time a repeated unlock gets through */
+      if (award_achievement_response.achievements_remaining == 0 && ach_data->client->game) {
         rc_client_subset_info_t* subset;
         for (subset = ach_data->client->game->subsets; subset; subset = subset->next) {
           if (subset->mastery == RC_CLIENT_MASTERY_STATE_NONE &&
@@ -6221,7 +6222,8 @@ static void rc_client_raise_mastery_event(rc_client_t* client, rc_client_subset_
   memset(&client_event, 0, sizeof(client_event));
   client_event.subset = &subset->public_;
 
-  if (subset == client->game->subsets)
+  /* EmuCoreR: there is no game when this is still pending as it gets unloaded */
+  if (!client->game || subset == client->game->subsets)
     client_event.type = RC_CLIENT_EVENT_GAME_COMPLETED;
   else
     client_event.type = RC_CLIENT_EVENT_SUBSET_COMPLETED;

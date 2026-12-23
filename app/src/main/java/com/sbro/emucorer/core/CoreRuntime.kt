@@ -50,11 +50,12 @@ internal object CoreRuntime {
     val failure = _failure.asStateFlow()
 
     private val lifecycleLock = ReentrantLock()
-    private val sessionLock = ReentrantLock()
+    // Fair, or without a frame limit the frame worker would take it again before anybody who waits for it.
+    private val sessionLock = ReentrantLock(true)
     private var context: Context? = null
     @Volatile private var session = 0L
     @Volatile private var worker: Thread? = null
-    private var audioOutput: NativeAudioOutput? = null
+    @Volatile private var audioOutput: NativeAudioOutput? = null
 
     private var systemDirectory = ""
     private var saveDirectory = ""
@@ -62,6 +63,9 @@ internal object CoreRuntime {
 
     @Volatile private var running = false
     @Volatile private var paused = false
+    // What was asked for last. A game that is being started or loaded is paused for a while without anybody asking.
+    @Volatile private var pauseWanted = false
+    private val pauseLock = Any()
     @Volatile private var surface: Surface? = null
     @Volatile private var surfaceWidth = 0
     @Volatile private var surfaceHeight = 0
@@ -238,6 +242,7 @@ internal object CoreRuntime {
     }
 
     fun start(gamePath: String, biosOnly: Boolean): Boolean = lifecycleLock.withLock {
+        pauseWanted = false
         startSession(gamePath, biosOnly)
     }
 
@@ -255,7 +260,6 @@ internal object CoreRuntime {
             return@lock true
         }
         val biosOnly = currentBiosOnly
-        val wasPaused = paused
         val stateFile = context?.let { File(it.cacheDir, "renderer-switch.rstate") }
         val statePath = stateFile?.absolutePath
         val stateSaved = statePath != null && runOnFrameThread {
@@ -287,7 +291,7 @@ internal object CoreRuntime {
         } finally {
             stateFile?.delete()
         }
-        if (started && !wasPaused) resume()
+        if (started) applyWantedPause()
         started
     }
 
@@ -315,6 +319,12 @@ internal object CoreRuntime {
 
         shutdownSession()
         applyArchiveDiskVfs(gamePath)
+        // May copy a whole disc, and the surface can go away meanwhile, so this is not under the session lock.
+        CrashLogger.stage("prepare disc")
+        val disc = if (biosOnly) null else prepareDisc(gamePath) ?: run {
+            CrashLogger.logError(TAG, "Unable to open ${File(gamePath).name}")
+            return false
+        }
         // The native audio ring is shared between sessions; clear it so the new
         // AAudio stream does not replay the tail of the previous game.
         bridge.resetAudioQueue()
@@ -322,7 +332,7 @@ internal object CoreRuntime {
         var created = false
         for (candidate in candidates) {
             CrashLogger.stage("create session", RendererDefaults.coreRendererName(candidate))
-            if (createSessionLocked(gamePath, biosOnly, stagedBios, candidate)) {
+            if (createSessionLocked(disc, stagedBios, candidate)) {
                 coreRenderer = candidate
                 created = true
                 break
@@ -338,6 +348,7 @@ internal object CoreRuntime {
             }
         }
         if (!created) {
+            disc?.close()
             CrashLogger.logError(
                 TAG,
                 "Emulator session could not be created with any renderer " +
@@ -350,14 +361,14 @@ internal object CoreRuntime {
         currentGamePath = gamePath
         currentBiosOnly = biosOnly
         running = true
-        paused = startPaused
+        paused = true
         renderedFirstFrame = false
         sessionStartedAtNanos = startupStartedAtNanos
         var started = false
         try {
             val output = NativeAudioOutput()
             audioOutput = output
-            if (!startPaused) output.play()
+            if (!startPaused) applyWantedPause()
             worker = thread(name = "EmuCoreR-Frame", isDaemon = true, start = true) {
                 // The frame loop shares the CPU with the UI, background work
                 // and the audio output. A display-level priority keeps the
@@ -404,7 +415,8 @@ internal object CoreRuntime {
         CrashLogger.stage("disc vfs", if (archive) "archive" else "file")
     }
 
-    private fun createSessionLocked(gamePath: String, biosOnly: Boolean, stagedBios: String,
+    /** Without a [disc] only the BIOS runs. */
+    private fun createSessionLocked(disc: PreparedDisc?, stagedBios: String,
                                     coreRenderer: Int): Boolean = sessionLock.withLock {
         // Publish core options before ecr_init so the core's initial settings
         // load already sees them.
@@ -432,7 +444,7 @@ internal object CoreRuntime {
             bridge.destroySession(handle)
             return@withLock false
         }
-        if (biosOnly) {
+        if (disc == null) {
             // Boot the core with no content so the GPU/display are created
             // before the frame worker calls ecr_run().
             if (bridge.loadBiosOnly(handle) != 0) {
@@ -440,10 +452,12 @@ internal object CoreRuntime {
                 bridge.destroySession(handle)
                 return@withLock false
             }
-        } else if (loadDisc(handle, gamePath) != 0) {
-            CrashLogger.logError(TAG, "ecr_load_game failed for ${File(gamePath).name}")
+        } else if (bridge.loadDisc(handle, disc.path) != 0) {
+            CrashLogger.logError(TAG, "ecr_load_game failed for ${File(disc.path).name}")
             bridge.destroySession(handle)
             return@withLock false
+        } else {
+            adoptDisc(disc)
         }
         session = handle
         activeCoreRenderer = coreRenderer
@@ -625,15 +639,22 @@ internal object CoreRuntime {
         return target.absolutePath
     }
 
-    fun pause() = lifecycleLock.withLock {
+    /** Doesn't wait for a game that is being started or loaded: the main thread calls it when the surface goes away. */
+    fun pause() = synchronized(pauseLock) {
+        pauseWanted = true
         paused = true
         audioOutput?.pause()
     }
 
+    private fun applyWantedPause() = synchronized(pauseLock) {
+        if (!pauseWanted && running) audioOutput?.play()
+        paused = pauseWanted
+    }
+
     fun resume() = lifecycleLock.withLock {
         if (!running) return@withLock
-        audioOutput?.play()
-        paused = false
+        pauseWanted = false
+        applyWantedPause()
     }
 
     fun shutdown() = lifecycleLock.withLock {
@@ -721,7 +742,6 @@ internal object CoreRuntime {
         if (NativeApp.achievementsHardcoreState() == 1) return@lifecycle false
         val file = File(path)
         if (!file.isFile) return@lifecycle false
-        val wasPaused = paused
         paused = true
         try {
             audioOutput?.pause()
@@ -750,8 +770,7 @@ internal object CoreRuntime {
             }
             loaded
         } finally {
-            if (!wasPaused && running) audioOutput?.play()
-            paused = wasPaused
+            applyWantedPause()
         }
     }
 
@@ -884,10 +903,10 @@ internal object CoreRuntime {
 
     fun detachSurface() {
         sessionLock.withLock {
+            surface = null
             if (session != 0L && bridge.setSurface(session, null, activeCoreRenderer) != 0)
                 Log.w(TAG, "Failed to detach presentation surface")
         }
-        surface = null
         surfaceWidth = 0
         surfaceHeight = 0
         renderedFirstFrame = false
@@ -1053,7 +1072,7 @@ internal object CoreRuntime {
             while (running) {
                 // Owns the thread-affine EGL context, so any queued save/load
                 // task must wait until the hardware context is ready here.
-                bridge.ensureHardwareContext()
+                sessionLock.withLock { bridge.ensureHardwareContext() }
                 drainFrameTasks()
                 if (paused) {
                     updatePerformanceHint(0L)
@@ -1168,13 +1187,6 @@ internal object CoreRuntime {
 
     private fun reportFailure(detail: String) {
         if (_failure.compareAndSet(null, RuntimeFailure(detail))) Log.e(TAG, detail)
-    }
-
-    private fun loadDisc(handle: Long, gamePath: String): Int {
-        val prepared = prepareDisc(gamePath) ?: return -1
-        val result = bridge.loadDisc(handle, prepared.path)
-        if (result == 0) adoptDisc(prepared) else prepared.close()
-        return result
     }
 
     private class PreparedDisc(val path: String, val descriptor: ParcelFileDescriptor? = null,

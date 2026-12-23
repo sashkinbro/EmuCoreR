@@ -13,6 +13,7 @@
 #include <android/log.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -23,6 +24,7 @@
 
 #include <ecr_api.h>
 
+#include "jni_string.h"
 #include "rc_api_request.h"
 #include "rc_client.h"
 #include "rc_consoles.h"
@@ -86,14 +88,15 @@ struct AchievementsState
   std::atomic<bool> has_game{false};
   // Hardcore was turned on in the middle of a game, so the game has to start over.
   std::atomic<bool> game_reset_wanted{false};
+  bool login_pending = false;
+  int login_result = RC_OK;
+  int load_result = RC_OK;
 
   // HTTP worker.
-  std::thread http_thread;
   std::mutex http_mutex;
   std::condition_variable http_cv;
   std::deque<PendingHttpRequest> http_queue;
   std::deque<CompletedHttpResponse> http_completed;
-  bool http_stopping = false;
   bool http_started = false;
 };
 
@@ -183,9 +186,9 @@ void PerformJavaRequest(JNIEnv* env, const PendingHttpRequest& request, Complete
       g_http_request_method == nullptr)
     return;
 
-  jstring url = env->NewStringUTF(request.url.c_str());
-  jstring post_data = request.post_data.empty() ? nullptr : env->NewStringUTF(request.post_data.c_str());
-  jstring content_type = request.content_type.empty() ? nullptr : env->NewStringUTF(request.content_type.c_str());
+  jstring url = emucorer::jni::NewString(env, request.url);
+  jstring post_data = request.post_data.empty() ? nullptr : emucorer::jni::NewString(env, request.post_data);
+  jstring content_type = request.content_type.empty() ? nullptr : emucorer::jni::NewString(env, request.content_type);
 
   jobject result = env->CallStaticObjectMethod(g_http_class, g_http_request_method, url, post_data,
                                                content_type);
@@ -219,8 +222,23 @@ void PerformJavaRequest(JNIEnv* env, const PendingHttpRequest& request, Complete
     env->DeleteLocalRef(content_type);
 }
 
+void PumpHttpResponsesLocked();
+
+// rcheevos sends an unlock that didn't get through again after up to two minutes, but only when it is called. No frames
+// call it while the game is paused or closed.
+void IdleLocked()
+{
+  PumpHttpResponsesLocked();
+  if (g_state.client != nullptr && g_state.enabled)
+    rc_client_idle(g_state.client);
+}
+
 void HttpWorkerMain()
 {
+  using Clock = std::chrono::steady_clock;
+  static constexpr std::chrono::seconds TIME_FOR_RETRIES{180};
+  Clock::time_point retries_until{};
+
   JNIEnv* env = nullptr;
   if (g_vm != nullptr && g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK)
     env = nullptr;
@@ -230,30 +248,40 @@ void HttpWorkerMain()
     PendingHttpRequest request;
     {
       std::unique_lock<std::mutex> lock(g_state.http_mutex);
-      g_state.http_cv.wait(lock, [] { return g_state.http_stopping || !g_state.http_queue.empty(); });
-      if (g_state.http_queue.empty())
+      const auto has_request = [] { return !g_state.http_queue.empty(); };
+      if (Clock::now() >= retries_until)
+        g_state.http_cv.wait(lock, has_request);
+      else
+        g_state.http_cv.wait_for(lock, std::chrono::seconds(1), has_request);
+      if (has_request())
       {
-        if (g_state.http_stopping)
-          break;
-        continue;
+        request = std::move(g_state.http_queue.front());
+        g_state.http_queue.pop_front();
       }
-      request = std::move(g_state.http_queue.front());
-      g_state.http_queue.pop_front();
+    }
+    if (request.callback == nullptr)
+    {
+      std::lock_guard<std::recursive_mutex> lock(g_state.mutex);
+      if (!g_state.has_game.load(std::memory_order_relaxed))
+        IdleLocked();
+      continue;
     }
 
     CompletedHttpResponse response;
     response.callback = request.callback;
     response.callback_data = request.callback_data;
     PerformJavaRequest(env, request, &response);
+    if (response.status < 0 || response.status == 429 || response.status >= 500)
+      retries_until = Clock::now() + TIME_FOR_RETRIES;
 
     {
       std::lock_guard<std::mutex> lock(g_state.http_mutex);
       g_state.http_completed.push_back(std::move(response));
     }
+    std::lock_guard<std::recursive_mutex> lock(g_state.mutex);
+    if (!g_state.has_game.load(std::memory_order_relaxed))
+      IdleLocked();
   }
-
-  if (env != nullptr && g_vm != nullptr)
-    g_vm->DetachCurrentThread();
 }
 
 void StartHttpWorkerLocked()
@@ -261,25 +289,7 @@ void StartHttpWorkerLocked()
   if (g_state.http_started)
     return;
   g_state.http_started = true;
-  g_state.http_stopping = false;
-  g_state.http_thread = std::thread(HttpWorkerMain);
-}
-
-void StopHttpWorkerLocked()
-{
-  if (!g_state.http_started)
-    return;
-
-  {
-    std::lock_guard<std::mutex> lock(g_state.http_mutex);
-    g_state.http_stopping = true;
-    g_state.http_queue.clear();
-  }
-  g_state.http_cv.notify_all();
-  if (g_state.http_thread.joinable())
-    g_state.http_thread.join();
-  g_state.http_completed.clear(); // their client is gone
-  g_state.http_started = false;
+  std::thread(HttpWorkerMain).detach(); // for as long as the app runs
 }
 
 void ServerCall(const rc_api_request_t* request, rc_client_server_callback_t callback, void* callback_data,
@@ -437,7 +447,8 @@ void EventHandler(const rc_client_event_t* event, rc_client_t* client)
 
 void LoginCallback(int result, const char* error_message, rc_client_t* client, void*)
 {
-  (void)client;
+  g_state.login_pending = false;
+  g_state.login_result = result;
   if (result == RC_OK)
   {
     g_state.last_error.clear();
@@ -459,6 +470,7 @@ void LoginCallback(int result, const char* error_message, rc_client_t* client, v
 
 void LoadGameCallback(int result, const char* error_message, rc_client_t* client, void*)
 {
+  g_state.load_result = result;
   if (result == RC_OK)
   {
     g_state.last_error.clear();
@@ -626,6 +638,19 @@ extern "C" void EmuCoreRAchievementsOnFrame()
   rc_client_do_frame(g_state.client);
 }
 
+// Called over and over while the game is paused.
+extern "C" void EmuCoreRAchievementsWhilePaused()
+{
+  static std::chrono::steady_clock::time_point next{};
+  const auto now = std::chrono::steady_clock::now();
+  if (!g_state.has_game.load(std::memory_order_relaxed) || now < next)
+    return;
+
+  next = now + std::chrono::milliseconds(250);
+  std::lock_guard<std::recursive_mutex> lock(g_state.mutex);
+  IdleLocked();
+}
+
 // The game starts anew or goes on from another moment, so what the achievements had counted up to now is void.
 extern "C" void EmuCoreRAchievementsOnReset()
 {
@@ -649,19 +674,6 @@ extern "C" void EmuCoreRAchievementsOnSessionEnd()
   if (g_state.client != nullptr)
     rc_client_unload_game(g_state.client);
   ReleaseMemoryLocked();
-}
-
-extern "C" void EmuCoreRAchievementsShutdown()
-{
-  std::lock_guard<std::recursive_mutex> lock(g_state.mutex);
-  if (g_state.client != nullptr)
-  {
-    rc_client_destroy(g_state.client);
-    g_state.client = nullptr;
-  }
-  ReleaseMemoryLocked();
-  StopHttpWorkerLocked();
-  g_state.has_game.store(false, std::memory_order_relaxed);
 }
 
 // ---------------------------------------------------------------------------
@@ -732,28 +744,21 @@ jstring LoginWithCredentials(JNIEnv* env, jobject, jstring user, jstring secret,
   if (user == nullptr || secret == nullptr)
     return nullptr;
 
-  const char* user_chars = env->GetStringUTFChars(user, nullptr);
-  const char* secret_chars = env->GetStringUTFChars(secret, nullptr);
-  if (user_chars == nullptr || secret_chars == nullptr)
-  {
-    if (user_chars != nullptr)
-      env->ReleaseStringUTFChars(user, user_chars);
-    if (secret_chars != nullptr)
-      env->ReleaseStringUTFChars(secret, secret_chars);
-    return nullptr;
-  }
-
-  const std::string user_value = user_chars;
-  const std::string secret_value = secret_chars;
-  env->ReleaseStringUTFChars(user, user_chars);
-  env->ReleaseStringUTFChars(secret, secret_chars);
+  const std::string user_value = emucorer::jni::ToString(env, user);
+  const std::string secret_value = emucorer::jni::ToString(env, secret);
 
   std::lock_guard<std::recursive_mutex> lock(g_state.mutex);
   EnsureClientLocked();
   if (g_state.client == nullptr)
     return nullptr;
 
+  // The token is given anew with every game, as there may have been no connection before.
+  const rc_client_user_t* logged_in = rc_client_get_user_info(g_state.client);
+  if (use_token && (logged_in != nullptr || g_state.login_pending))
+    return logged_in != nullptr ? emucorer::jni::NewString(env, logged_in->token != nullptr ? logged_in->token : "") : nullptr;
+
   StartHttpWorkerLocked();
+  g_state.login_pending = true;
   if (use_token)
     rc_client_begin_login_with_token(g_state.client, user_value.c_str(), secret_value.c_str(), LoginCallback, nullptr);
   else
@@ -762,7 +767,7 @@ jstring LoginWithCredentials(JNIEnv* env, jobject, jstring user, jstring secret,
   PumpHttpResponsesLocked();
 
   const rc_client_user_t* info = rc_client_get_user_info(g_state.client);
-  return info != nullptr ? env->NewStringUTF(info->token != nullptr ? info->token : "") : nullptr;
+  return info != nullptr ? emucorer::jni::NewString(env, info->token != nullptr ? info->token : "") : nullptr;
 }
 
 }  // namespace
@@ -787,6 +792,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsLogout(JNIEnv*, jobject
   std::lock_guard<std::recursive_mutex> lock(g_state.mutex);
   if (g_state.client != nullptr)
     rc_client_logout(g_state.client);
+  g_state.login_pending = false;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -795,11 +801,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsLoadGame(JNIEnv* env, j
   if (path == nullptr)
     return;
 
-  const char* chars = env->GetStringUTFChars(path, nullptr);
-  if (chars == nullptr)
-    return;
-  const std::string game_path = chars;
-  env->ReleaseStringUTFChars(path, chars);
+  const std::string game_path = emucorer::jni::ToString(env, path);
   if (game_path.empty())
     return;
 
@@ -813,6 +815,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsLoadGame(JNIEnv* env, j
   if (rc_libretro_memory_init(&g_state.memory_regions, nullptr, GetCoreMemoryInfo, RC_CONSOLE_PLAYSTATION))
     g_state.memory_initialized = true;
   g_state.last_error.clear();
+  g_state.load_result = RC_OK;
 
   StartHttpWorkerLocked();
   rc_client_begin_identify_and_load_game(g_state.client, RC_CONSOLE_PLAYSTATION, game_path.c_str(), nullptr, 0,
@@ -829,15 +832,6 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsUnloadGame(JNIEnv*, job
   if (g_state.client != nullptr)
     rc_client_unload_game(g_state.client);
   ReleaseMemoryLocked();
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsPump(JNIEnv*, jobject)
-{
-  std::lock_guard<std::recursive_mutex> lock(g_state.mutex);
-  PumpHttpResponsesLocked();
-  if (g_state.client != nullptr && g_state.has_game.load(std::memory_order_relaxed) && g_state.enabled)
-    rc_client_idle(g_state.client);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -904,6 +898,9 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsStateJson(JNIEnv* env, 
   json += user != nullptr ? "true" : "false";
   json += ",\"gameLoaded\":";
   json += game != nullptr ? "true" : "false";
+  json += ",\"loadCanBeRetried\":";
+  json += (g_state.load_result == RC_NO_RESPONSE ||
+           (g_state.load_result == RC_LOGIN_REQUIRED && g_state.login_result == RC_NO_RESPONSE)) ? "true" : "false";
   json += ",\"loadState\":";
   json += std::to_string(client != nullptr ? rc_client_get_load_game_state(client) : 0);
   json += ",\"richPresence\":";
@@ -955,7 +952,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsStateJson(JNIEnv* env, 
   json += ",\"beatenTime\":" + std::to_string(static_cast<long long>(summary.beaten_time));
   json += ",\"completedTime\":" + std::to_string(static_cast<long long>(summary.completed_time));
   json += "}}";
-  return env->NewStringUTF(json.c_str());
+  return emucorer::jni::NewString(env, json);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -963,12 +960,12 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsAchievementsJson(JNIEnv
 {
   std::lock_guard<std::recursive_mutex> lock(g_state.mutex);
   if (g_state.client == nullptr)
-    return env->NewStringUTF("[]");
+    return emucorer::jni::NewString(env, "[]");
 
   rc_client_achievement_list_t* list = rc_client_create_achievement_list(
     g_state.client, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_PROGRESS);
   if (list == nullptr)
-    return env->NewStringUTF("[]");
+    return emucorer::jni::NewString(env, "[]");
 
   std::string json = "[";
   bool first_item = true;
@@ -1016,7 +1013,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsAchievementsJson(JNIEnv
   json += "]";
 
   rc_client_destroy_achievement_list(list);
-  return env->NewStringUTF(json.c_str());
+  return emucorer::jni::NewString(env, json);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -1026,7 +1023,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsPollEventsJson(JNIEnv* 
   PumpHttpResponsesLocked();
 
   if (g_state.events.empty())
-    return env->NewStringUTF("[]");
+    return emucorer::jni::NewString(env, "[]");
 
   std::string json = "[";
   bool first = true;
@@ -1039,5 +1036,5 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsPollEventsJson(JNIEnv* 
   }
   json += "]";
   g_state.events.clear();
-  return env->NewStringUTF(json.c_str());
+  return emucorer::jni::NewString(env, json);
 }

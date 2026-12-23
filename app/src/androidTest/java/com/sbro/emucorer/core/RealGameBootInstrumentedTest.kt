@@ -79,7 +79,7 @@ class RealGameBootInstrumentedTest {
         val previous = CoreRuntime.settings.toMap()
         val image = ImageReader.newInstance(640, 480, PixelFormat.RGBA_8888, 3)
         val useSaf = args.getString("archiveSaf") == "true"
-        val document = DocumentsContract.buildDocumentUri("com.sbro.emucorer.test.documents", "root/archive")
+        val document = DocumentsContract.buildDocumentUri("${InstrumentationRegistry.getInstrumentation().context.packageName}.documents", "root/archive")
         try {
             val gamePath = if (useSaf) {
                 context.contentResolver.call(document, "grantArchiveFixture", context.packageName, null)

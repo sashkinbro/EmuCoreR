@@ -12,14 +12,7 @@ static T GetVariable(const char* section, const char* key, DefaultValueType defa
 
   ecr_variable rv = {full_key.GetCharArray(), nullptr};
   if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE, &rv) || !rv.value)
-  {
-    // Legacy SwanStation frontend option key fallback for external ECR hosts.
-    full_key.Format("swanstation_%s_%s", section, key);
-    rv.key = full_key.GetCharArray();
-    rv.value = nullptr;
-    if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE, &rv) || !rv.value)
-      return T(default_value);
-  }
+    return T(default_value);
 
   if constexpr (std::is_same_v<T, std::string>)
   {

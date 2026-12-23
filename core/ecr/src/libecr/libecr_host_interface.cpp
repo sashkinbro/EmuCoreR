@@ -757,12 +757,6 @@ std::string HostInterface::GetStringSettingValue(const char* section, const char
   ecr_variable var{name, default_value};
   if (g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
     return var.value;
-
-  // Legacy SwanStation frontend option key fallback for external ECR hosts.
-  name.Format("swanstation_%s_%s", section, key);
-  ecr_variable legacy_var{name, default_value};
-  if (g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE, &legacy_var) && legacy_var.value)
-    return legacy_var.value;
   return default_value;
 }
 
@@ -2319,12 +2313,7 @@ bool HostInterface::RequestHardwareRendererContext()
   ecr_variable renderer_variable{"ecr_GPU_Renderer",
                                    Settings::GetRendererName(Settings::DEFAULT_GPU_RENDERER)};
   if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE, &renderer_variable) || !renderer_variable.value)
-  {
-    renderer_variable.key = "swanstation_GPU_Renderer";
     renderer_variable.value = Settings::GetRendererName(Settings::DEFAULT_GPU_RENDERER);
-    if (!g_ecr_environment_callback(ECR_ENVIRONMENT_GET_VARIABLE, &renderer_variable) || !renderer_variable.value)
-      renderer_variable.value = Settings::GetRendererName(Settings::DEFAULT_GPU_RENDERER);
-  }
 
   GPURenderer renderer = Settings::ParseRendererName(renderer_variable.value).value_or(Settings::DEFAULT_GPU_RENDERER);
   unsigned preferred_renderer = 0;

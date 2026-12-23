@@ -60,7 +60,6 @@ class NativeCoreBridge {
     external fun createSession(): Long
     external fun destroySession(handle: Long)
     external fun nativeSetOption(key: String, value: String)
-    external fun nativeGetOption(key: String): String?
     /** Frontend post-processing effect derived from the selected shader preset. */
     external fun nativeSetShaderEffect(effect: Int)
 
@@ -76,7 +75,6 @@ class NativeCoreBridge {
     external fun loadDisc(handle: Long, path: String): Int
     /** Replaces media in the current CD drive without booting or resetting the core. */
     external fun changeDisc(handle: Long, path: String): Int
-    external fun loadDiscFd(handle: Long, fd: Int, offset: Long, size: Long): Int
     external fun reset(handle: Long): Int
 
     /**
@@ -136,7 +134,6 @@ class NativeCoreBridge {
      * `{left, top, right, bottom}` (null until a window is attached).
      */
     external fun getPresentRect(): FloatArray?
-    external fun getAvInfo(handle: Long): LongArray?
     /** Emulated vertical refresh in Hz, used for audio-synced frame pacing. */
     external fun getFrameRate(handle: Long): Double
 
@@ -172,7 +169,6 @@ class NativeCoreBridge {
     external fun achievementsLogout()
     external fun achievementsLoadGame(path: String)
     external fun achievementsUnloadGame()
-    external fun achievementsPump()
     external fun achievementsStateJson(): String
     external fun achievementsAchievementsJson(): String
     external fun achievementsPollEventsJson(): String

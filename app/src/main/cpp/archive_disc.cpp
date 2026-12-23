@@ -21,6 +21,10 @@ constexpr const char* kPrefix = "archive://";
 constexpr size_t kMaxEntries = 5000;
 constexpr int64_t kBlockSize = 1024 * 1024;
 constexpr size_t kMaxBlocks = 32;
+// A reader can only go forwards. A game that reads from two places in turns gets one for each, as going back means to
+// decompress all from the start. In a solid archive a reader keeps up to 64 MB of what it has read, in a ZIP 32 KB.
+constexpr size_t kMaxReaders = 2;
+constexpr size_t kMaxZipReaders = 4;
 struct MountState {
     int fd = -1;
     std::map<std::string, int64_t> entries;
@@ -33,14 +37,17 @@ struct MountState {
 struct Source { std::shared_ptr<MountState> mount; int64_t offset = 0; std::array<char, 65536> buffer{}; };
 struct Reader {
     Source source;
+    int64_t decoded = 0;
+    uint64_t used = 0;
     struct archive* archive = nullptr;
     ~Reader() { if (archive) archive_read_free(archive); }
 };
 struct FileHandle {
     std::shared_ptr<MountState> mount;
     std::string path, entry;
-    int64_t position = 0, size = 0, decoded = 0;
-    std::unique_ptr<Reader> reader;
+    int64_t position = 0, size = 0;
+    std::vector<std::unique_ptr<Reader>> readers;
+    uint64_t clock = 0;
 };
 std::mutex g_mutex;
 std::map<std::string, std::shared_ptr<MountState>> g_mounts;
@@ -101,15 +108,63 @@ const char* EntryName(struct archive_entry* entry) {
     const char* name = archive_entry_pathname_utf8(entry);
     return name ? name : archive_entry_pathname(entry);
 }
-bool PositionReader(FileHandle& file) {
-    if (file.reader && file.position >= file.decoded) return true;
-    file.reader = NewReader(file.mount); file.decoded = 0;
-    if (!file.reader) return false;
+Reader* NewEntryReader(const FileHandle& file, std::unique_ptr<Reader>& reader) {
+    reader = NewReader(file.mount);
+    if (!reader) return nullptr;
     struct archive_entry* entry = nullptr;
-    while (archive_read_next_header(file.reader->archive, &entry) == ARCHIVE_OK) {
-        if (Normalize(EntryName(entry)) == file.entry) return true;
+    while (archive_read_next_header(reader->archive, &entry) == ARCHIVE_OK) {
+        if (Normalize(EntryName(entry)) == file.entry) return reader.get();
     }
-    file.reader.reset(); return false;
+    return nullptr;
+}
+// The reader with the least to go through on the way to [start].
+Reader* FindReader(FileHandle& file, int64_t start) {
+    Reader* best = nullptr;
+    for (const auto& reader : file.readers) {
+        if (reader->decoded <= start && (!best || reader->decoded > best->decoded)) best = reader.get();
+    }
+    if (!best) {
+        const bool zip = !file.readers.empty() &&
+            (archive_format(file.readers[0]->archive) & ARCHIVE_FORMAT_BASE_MASK) == ARCHIVE_FORMAT_ZIP;
+        if (file.readers.size() >= (zip ? kMaxZipReaders : kMaxReaders)) {
+            file.readers.erase(std::min_element(file.readers.begin(), file.readers.end(),
+                [](const auto& a, const auto& b) { return a->used < b->used; }));
+        }
+        std::unique_ptr<Reader> reader;
+        best = NewEntryReader(file, reader);
+        if (!best) return nullptr;
+        file.readers.push_back(std::move(reader));
+    }
+    best->used = ++file.clock;
+    return best;
+}
+bool ReadData(Reader& reader, uint8_t* data, size_t size) {
+    while (size > 0) {
+        const la_ssize_t n = archive_read_data(reader.archive, data, size);
+        if (n <= 0) return false;
+        data += n; size -= static_cast<size_t>(n); reader.decoded += n;
+    }
+    return true;
+}
+bool DecodeBlock(FileHandle& file, int64_t start, std::vector<uint8_t>& data) {
+    Reader* const reader = FindReader(file, start);
+    if (!reader) {
+        __android_log_print(ANDROID_LOG_ERROR, "EmuCoreR-Archive", "cannot open entry %s", file.entry.c_str());
+        return false;
+    }
+    std::array<uint8_t, 65536> discard;
+    bool ok = true;
+    while (ok && reader->decoded < start)
+        ok = ReadData(*reader, discard.data(), static_cast<size_t>(std::min<int64_t>(discard.size(), start - reader->decoded)));
+    data.resize(static_cast<size_t>(std::min<int64_t>(kBlockSize, file.size - start)));
+    if (ok && ReadData(*reader, data.data(), data.size())) return true;
+    const char* const error = archive_error_string(reader->archive);
+    __android_log_print(ANDROID_LOG_ERROR, "EmuCoreR-Archive", "read %s offset=%lld error=%s", file.entry.c_str(),
+        static_cast<long long>(reader->decoded), error ? error : "none");
+    // It is somewhere in the middle of an error, the next read starts anew.
+    file.readers.erase(std::find_if(file.readers.begin(), file.readers.end(),
+        [reader](const auto& r) { return r.get() == reader; }));
+    return false;
 }
 bool Resolve(const std::string& path, std::shared_ptr<MountState>& mount, std::string& entry) {
     if (path.rfind(kPrefix, 0) != 0) return false;
@@ -153,25 +208,8 @@ int64_t Read(ecr_vfs_file_handle* h, void* output, uint64_t length) {
         const auto key = std::make_pair(f.entry, block);
         auto it = f.mount->blocks.find(key);
         if (it == f.mount->blocks.end()) {
-            const int64_t requested_pos = f.position;
-            f.position = block_start;
-            if (!PositionReader(f)) { __android_log_print(ANDROID_LOG_ERROR, "EmuCoreR-Archive", "cannot open entry %s", f.entry.c_str()); f.position = requested_pos; return copied ? copied : -1; }
-            std::array<char, 65536> discard{};
-            while (f.decoded < block_start) {
-                const size_t nbytes = static_cast<size_t>(std::min<int64_t>(discard.size(), block_start - f.decoded));
-                const la_ssize_t n = archive_read_data(f.reader->archive, discard.data(), nbytes);
-                if (n <= 0) { __android_log_print(ANDROID_LOG_ERROR, "EmuCoreR-Archive", "read %s offset=%lld n=%lld error=%s", f.entry.c_str(), static_cast<long long>(f.decoded), static_cast<long long>(n), archive_error_string(f.reader->archive) ? archive_error_string(f.reader->archive) : "none"); f.position = requested_pos; return copied ? copied : -1; }
-                f.decoded += n;
-            }
             MountState::Block decoded;
-            const size_t size = static_cast<size_t>(std::min<int64_t>(kBlockSize, f.size - block_start));
-            decoded.data.resize(size);
-            size_t filled = 0;
-            while (filled < size) {
-                const la_ssize_t n = archive_read_data(f.reader->archive, decoded.data.data() + filled, size - filled);
-                if (n <= 0) { __android_log_print(ANDROID_LOG_ERROR, "EmuCoreR-Archive", "read %s offset=%lld n=%lld error=%s", f.entry.c_str(), static_cast<long long>(f.decoded), static_cast<long long>(n), archive_error_string(f.reader->archive) ? archive_error_string(f.reader->archive) : "none"); f.position = requested_pos; return copied ? copied : -1; }
-                filled += static_cast<size_t>(n); f.decoded += n;
-            }
+            if (!DecodeBlock(f, block_start, decoded.data)) return copied ? static_cast<int64_t>(copied) : -1;
             decoded.used = ++f.mount->cache_clock;
             if (f.mount->blocks.size() >= kMaxBlocks) {
                 auto oldest = std::min_element(f.mount->blocks.begin(), f.mount->blocks.end(),
@@ -179,7 +217,6 @@ int64_t Read(ecr_vfs_file_handle* h, void* output, uint64_t length) {
                 f.mount->blocks.erase(oldest);
             }
             it = f.mount->blocks.emplace(key, std::move(decoded)).first;
-            f.position = requested_pos;
         }
         it->second.used = ++f.mount->cache_clock;
         const size_t in_block = static_cast<size_t>(f.position - block_start);

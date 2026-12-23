@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DocumentPathResolverInstrumentedTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val authority = "com.sbro.emucorer.test.documents"
+    private val authority = "${InstrumentationRegistry.getInstrumentation().context.packageName}.documents"
     private val single = DocumentsContract.buildDocumentUri(authority, "root/track")
     private val tree = DocumentsContract.buildTreeDocumentUri(authority, "root")
     // A file-provider style URI has a display name but no SAF document ID.

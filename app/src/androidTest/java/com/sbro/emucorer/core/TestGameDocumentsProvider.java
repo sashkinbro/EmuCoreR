@@ -75,19 +75,24 @@ public final class TestGameDocumentsProvider extends ContentProvider {
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
+    /** The app under test, which may be installed under a name of its own next to the real one. */
+    private String target() { return getContext().getPackageName().replaceFirst("\\.test$", ""); }
+
+    private String authority() { return getContext().getPackageName() + ".documents"; }
+
     @Override public Bundle call(String method, String arg, Bundle extras) {
         if (method.equals("clearArchiveFixture")) {
-            if (!"com.sbro.emucorer".equals(arg)) throw new IllegalArgumentException("Test target only");
+            if (!target().equals(arg)) throw new IllegalArgumentException("Test target only");
             new File(getContext().getCacheDir(), "archive-game.fixture").delete();
             return new Bundle();
         }
         if (!method.equals("grantFixture") && !method.equals("grantSingleFixture") && !method.equals("grantArchiveFixture")) return super.call(method, arg, extras);
-        if (!"com.sbro.emucorer".equals(arg)) throw new IllegalArgumentException("Test target only");
+        if (!target().equals(arg)) throw new IllegalArgumentException("Test target only");
         Uri tree = method.equals("grantArchiveFixture")
-            ? DocumentsContract.buildDocumentUri("com.sbro.emucorer.test.documents", "root/archive")
+            ? DocumentsContract.buildDocumentUri(authority(), "root/archive")
             : method.equals("grantSingleFixture")
-            ? DocumentsContract.buildDocumentUri("com.sbro.emucorer.test.documents", "root/track")
-            : DocumentsContract.buildTreeDocumentUri("com.sbro.emucorer.test.documents", "root");
+            ? DocumentsContract.buildDocumentUri(authority(), "root/track")
+            : DocumentsContract.buildTreeDocumentUri(authority(), "root");
         int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION |
             Intent.FLAG_GRANT_PREFIX_URI_PERMISSION;
         if (method.equals("grantArchiveFixture")) flags |= Intent.FLAG_GRANT_WRITE_URI_PERMISSION;

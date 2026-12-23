@@ -46,6 +46,7 @@
 #include "ecr_api.h"
 #include "android_adpf.h"
 #include "audio_output.h"
+#include "jni_string.h"
 #include "shader_chain.h"
 #include "vulkan_frontend.h"
 #include "archive_disc.h"
@@ -285,6 +286,8 @@ struct GlRenderState {
     bool pending = false;
     bool ready = false;
     bool failed = false;
+    bool context_lost = false;
+    int swap_failures = 0;
     bool has_window = false;  // else [surface] is a small one off the screen, which only keeps the context usable
     uint32_t window_generation = 0;
 
@@ -320,6 +323,7 @@ struct GlShaderChainState {
     void* chain = nullptr;
     std::string preset;
     uint64_t generation = 0;
+    uint64_t history = 0;
     bool failed = false;
     uint64_t frame_count = 0;
     GLuint input_texture = 0;
@@ -477,6 +481,7 @@ bool EnsureGlShaderChain() {
         return false;
     }
     g_gl_chain.chain = chain;
+    g_gl_chain.history = emucorer::shader_chain::HistoryGeneration();
     g_gl_chain.frame_count = 0;
     LOGI("librashader GL: loaded preset '%s'", path.c_str());
     return true;
@@ -890,6 +895,11 @@ void PresentHardwareFrame(int frame_width, int frame_height) {
         frame_options.frames_per_second = static_cast<float>(fps);
         frame_options.frametime_delta = static_cast<uint32_t>(std::lround(1000.0 / fps));
         frame_options.brightness_nits = 200.0f;
+        if (const uint64_t history = emucorer::shader_chain::HistoryGeneration(); history != g_gl_chain.history) {
+            g_gl_chain.history = history;
+            g_gl_chain.frame_count = 0;
+            frame_options.clear_history = true;
+        }
         libra_error_t chain_error =
             libra_gl_filter_chain_frame(&chain, g_gl_chain.frame_count, in, out, &viewport, nullptr, &frame_options);
         RestoreGlStateAfterShaderChain();
@@ -937,10 +947,11 @@ void PresentHardwareFrame(int frame_width, int frame_height) {
 // Makes the context current on the window, or without one on a small surface off the screen: the core still draws
 // and reads its memory back for a save state then.
 bool CreateEglContext(ANativeWindow* window) {
-    if (g_gl.display == EGL_NO_DISPLAY) {
+    if (g_gl.context == EGL_NO_CONTEXT) {
         g_gl.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         if (g_gl.display == EGL_NO_DISPLAY || eglInitialize(g_gl.display, nullptr, nullptr) != EGL_TRUE) {
             LOGE("EGL: eglInitialize failed (0x%x)", eglGetError());
+            g_gl.display = EGL_NO_DISPLAY;
             return false;
         }
         const EGLint config_attribs[] = {
@@ -988,6 +999,56 @@ bool CreateEglContext(ANativeWindow* window) {
     return true;
 }
 
+void ReleaseEglSurface() {
+    if (g_gl.surface == EGL_NO_SURFACE) return;
+    eglMakeCurrent(g_gl.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglDestroySurface(g_gl.display, g_gl.surface);
+    g_gl.surface = EGL_NO_SURFACE;
+    g_gl.has_window = false;
+}
+
+void DestroyHardwareRendererContext();
+void DestroyHardwareContext();
+
+// Everything in a lost context is gone. The core draws with its software renderer until it gets another one.
+void LeaveLostGlContext() {
+    ecr_hw_render_callback* const callback = g_gl.callback;
+    DestroyHardwareRendererContext();
+    DestroyHardwareContext();
+    g_gl.callback = callback;
+    g_gl.pending = true;
+
+    static constexpr int kMaxLosses = 3;
+    static constexpr std::chrono::seconds kLossesTime{60};
+    static int losses = 0;
+    static std::chrono::steady_clock::time_point first_loss{};
+    const auto now = std::chrono::steady_clock::now();
+    if (losses == 0 || now - first_loss > kLossesTime) {
+        losses = 0;
+        first_loss = now;
+    }
+    if (++losses <= kMaxLosses) return;
+    LOGE("The OpenGL context was lost %d times in a minute", losses);
+    losses = 0;
+    std::lock_guard<std::mutex> lock(g_frontend.mutex);
+    g_gl.failed = true;
+    g_gl.window_generation = g_frontend.window_generation;
+}
+
+void HandleFailedSwap() {
+    static constexpr int kMaxSwapFailures = 3;
+    const EGLint error = eglGetError();
+    LOGE("EGL: eglSwapBuffers failed (0x%x)", error);
+    g_frontend.redrawn = false;
+    if (error == EGL_CONTEXT_LOST) {
+        g_gl.context_lost = true;
+    } else if (++g_gl.swap_failures <= kMaxSwapFailures) {
+        // Counts as another window, so the next frame makes the surface anew.
+        std::lock_guard<std::mutex> lock(g_frontend.mutex);
+        g_gl.window_generation = g_frontend.window_generation - 1;
+    }
+}
+
 // Runs on the frame worker thread. Creates the EGL surface for the current
 // window and, the first time, tells the core its context is ready. The context
 // and all the core has in it stay when the window goes away or another comes.
@@ -1007,7 +1068,8 @@ bool EnsureHardwareContext() {
         return ready;
     }
 
-    if (g_gl.callback == nullptr || g_gl.failed) return g_gl.ready;
+    if (g_gl.callback == nullptr) return false;
+    if (g_gl.context_lost) LeaveLostGlContext();
 
     const bool first = !g_gl.ready || g_gl.pending;
     ANativeWindow* window = nullptr;
@@ -1015,7 +1077,7 @@ bool EnsureHardwareContext() {
     {
         std::lock_guard<std::mutex> lock(g_frontend.mutex);
         generation = g_frontend.window_generation;
-        if (!first && generation == g_gl.window_generation) return true;
+        if (generation == g_gl.window_generation && (!first || g_gl.failed)) return !first;
         window = g_frontend.window;
         if (window == nullptr && first) return false;
         if (window != nullptr) ANativeWindow_acquire(window);
@@ -1026,8 +1088,11 @@ bool EnsureHardwareContext() {
     if (!current || (first && !g_gl.has_window)) {
         g_gl.failed = first;
         g_gl.window_generation = generation;
+        // The software renderer draws to the window until another one comes.
+        if (first) ReleaseEglSurface();
         return false;
     }
+    g_gl.failed = false;
     // The core renders into an offscreen framebuffer; allocate it while the
     // context is current and before the core builds its resources.
     CreatePresentFramebuffer();
@@ -1505,8 +1570,12 @@ void EcrVideoRefresh(const void* data, unsigned width, unsigned height, size_t p
         // it to the window, then present. width/height are the frame size the
         // core actually rendered (display pass capped to the surface).
         PresentHardwareFrame(static_cast<int>(width), static_cast<int>(height));
-        if (g_gl.ready && g_gl.has_window)
-            eglSwapBuffers(g_gl.display, g_gl.surface);
+        if (g_gl.ready && g_gl.has_window) {
+            if (eglSwapBuffers(g_gl.display, g_gl.surface) == EGL_TRUE)
+                g_gl.swap_failures = 0;
+            else
+                HandleFailedSwap();
+        }
         return;
     }
 
@@ -1754,6 +1823,7 @@ extern const char* EmuCoreRGetDiscGameCodeFromFd(int fd);
 extern void EmuCoreRAchievementsInitializeJava(JNIEnv* env);
 extern void EmuCoreRAchievementsSetJavaVm(JavaVM* vm);
 extern void EmuCoreRAchievementsOnFrame();
+extern void EmuCoreRAchievementsWhilePaused();
 extern void EmuCoreRAchievementsOnReset();
 extern bool EmuCoreRAchievementsTakeGameReset();
 extern void EmuCoreRAchievementsOnSessionEnd();
@@ -1775,37 +1845,22 @@ JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_nativeInstallCrashHandler(JNIEnv* env, jobject,
                                                                        jstring logDirectory) {
     if (logDirectory == nullptr) return;
-    const char* chars = env->GetStringUTFChars(logDirectory, nullptr);
-    if (chars != nullptr) {
-        crash::Install(chars);
-        env->ReleaseStringUTFChars(logDirectory, chars);
-    }
+    crash::Install(emucorer::jni::ToString(env, logDirectory).c_str());
 }
 
 JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_nativeMarkStage(JNIEnv* env, jobject, jstring stage) {
     if (stage == nullptr) return;
-    const char* chars = env->GetStringUTFChars(stage, nullptr);
-    if (chars != nullptr) {
-        crash::Mark("%s", chars);
-        env->ReleaseStringUTFChars(stage, chars);
-    }
+    crash::Mark("%s", emucorer::jni::ToString(env, stage).c_str());
 }
 
 JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_nativeInit(JNIEnv* env, jobject, jstring systemDir,
                                                          jstring saveDir, jstring coreAssetsDir) {
     std::lock_guard<std::mutex> lock(g_frontend.mutex);
-    auto to_string = [&](jstring value) -> std::string {
-        if (value == nullptr) return {};
-        const char* chars = env->GetStringUTFChars(value, nullptr);
-        std::string result = chars != nullptr ? chars : "";
-        if (chars != nullptr) env->ReleaseStringUTFChars(value, chars);
-        return result;
-    };
-    g_frontend.system_dir = to_string(systemDir);
-    g_frontend.save_dir = to_string(saveDir);
-    g_frontend.core_assets_dir = to_string(coreAssetsDir);
+    g_frontend.system_dir = emucorer::jni::ToString(env, systemDir);
+    g_frontend.save_dir = emucorer::jni::ToString(env, saveDir);
+    g_frontend.core_assets_dir = emucorer::jni::ToString(env, coreAssetsDir);
     LOGI("nativeInit system=%s save=%s assets=%s", g_frontend.system_dir.c_str(),
          g_frontend.save_dir.c_str(), g_frontend.core_assets_dir.c_str());
     crash::Mark("core paths configured");
@@ -1814,14 +1869,13 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_nativeInit(JNIEnv* env, jobject, js
 JNIEXPORT jstring JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_nativeMountArchive(JNIEnv* env, jobject, jint fd) {
     const std::string path = emucorer::archive_disc::Mount(fd);
-    return path.empty() ? nullptr : env->NewStringUTF(path.c_str());
+    return path.empty() ? nullptr : emucorer::jni::NewString(env, path);
 }
 
 JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_nativeUnmountArchive(JNIEnv* env, jobject, jstring path) {
     if (!path) return;
-    const char* value = env->GetStringUTFChars(path, nullptr);
-    if (value) { emucorer::archive_disc::Unmount(value); env->ReleaseStringUTFChars(path, value); }
+    emucorer::archive_disc::Unmount(emucorer::jni::ToString(env, path));
 }
 
 JNIEXPORT void JNICALL
@@ -1835,9 +1889,7 @@ JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_nativeSetSaveDirectory(JNIEnv* env, jobject,
                                                                     jstring saveDir) {
     std::lock_guard<std::mutex> lock(g_frontend.mutex);
-    const char* chars = saveDir != nullptr ? env->GetStringUTFChars(saveDir, nullptr) : nullptr;
-    g_frontend.save_dir = chars != nullptr ? chars : "";
-    if (chars != nullptr) env->ReleaseStringUTFChars(saveDir, chars);
+    g_frontend.save_dir = emucorer::jni::ToString(env, saveDir);
     LOGI("nativeSetSaveDirectory save=%s", g_frontend.save_dir.c_str());
 }
 
@@ -1916,15 +1968,8 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_nativeSetShaderEffect(JNIEnv*, jobj
 JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_nativeSetShaderPreset(JNIEnv* env, jobject, jstring path,
                                                                     jboolean enabled) {
-    std::string value;
-    if (path != nullptr) {
-        const char* chars = env->GetStringUTFChars(path, nullptr);
-        if (chars != nullptr) {
-            value = chars;
-            env->ReleaseStringUTFChars(path, chars);
-        }
-    }
-    emucorer::shader_chain::SetPreset(std::move(value), enabled == JNI_TRUE);
+    const std::string value = emucorer::jni::ToString(env, path);
+    emucorer::shader_chain::SetPreset(value, enabled == JNI_TRUE);
     g_frontend.redraw_wanted = true;
     LOGI("Shader preset enabled=%d path=%s", enabled == JNI_TRUE ? 1 : 0,
          emucorer::shader_chain::PresetPath().c_str());
@@ -1934,42 +1979,19 @@ JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_nativeSetOption(JNIEnv* env, jobject, jstring key,
                                                               jstring value) {
     if (key == nullptr || value == nullptr) return;
-    const char* key_chars = env->GetStringUTFChars(key, nullptr);
-    const char* value_chars = env->GetStringUTFChars(value, nullptr);
-    if (key_chars != nullptr && value_chars != nullptr) {
-        std::lock_guard<std::mutex> lock(g_frontend.mutex);
-        const auto [option, added] = g_frontend.options.try_emplace(key_chars, value_chars);
-        // The same value again must not make the core read all of its settings and
-        // drop its run-ahead states.
-        if (added || option->second != value_chars) {
-            option->second = value_chars;
-            g_frontend.options_dirty.store(true);
-            // Option changes can move the display crop or aspect, so the cached
-            // AV info has to be taken again from the core on the next frame.
-            g_frontend.av_info_refresh_pending.store(true);
-            g_frontend.redraw_wanted = true;
-        }
-    }
-    if (value_chars != nullptr) env->ReleaseStringUTFChars(value, value_chars);
-    if (key_chars != nullptr) env->ReleaseStringUTFChars(key, key_chars);
-}
-
-JNIEXPORT jstring JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_nativeGetOption(JNIEnv* env, jobject, jstring key) {
-    if (key == nullptr) return nullptr;
-    const char* key_chars = env->GetStringUTFChars(key, nullptr);
-    std::string value;
-    bool found = false;
-    if (key_chars != nullptr) {
-        std::lock_guard<std::mutex> lock(g_frontend.mutex);
-        const auto it = g_frontend.options.find(key_chars);
-        if (it != g_frontend.options.end()) {
-            value = it->second;
-            found = true;
-        }
-    }
-    if (key_chars != nullptr) env->ReleaseStringUTFChars(key, key_chars);
-    return found ? env->NewStringUTF(value.c_str()) : nullptr;
+    const std::string name = emucorer::jni::ToString(env, key);
+    std::string text = emucorer::jni::ToString(env, value);
+    std::lock_guard<std::mutex> lock(g_frontend.mutex);
+    const auto [option, added] = g_frontend.options.try_emplace(name, text);
+    // The same value again must not make the core read all of its settings and
+    // drop its run-ahead states.
+    if (!added && option->second == text) return;
+    option->second = std::move(text);
+    g_frontend.options_dirty.store(true);
+    // Option changes can move the display crop or aspect, so the cached
+    // AV info has to be taken again from the core on the next frame.
+    g_frontend.av_info_refresh_pending.store(true);
+    g_frontend.redraw_wanted = true;
 }
 
 // BIOS is handled by the core's directory scanner: the Kotlin layer places the
@@ -1978,9 +2000,7 @@ JNIEXPORT jint JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_loadBios(JNIEnv* env, jobject, jlong handle,
                                                        jstring path) {
     if (handle == 0 || path == nullptr) return -1;
-    const char* chars = env->GetStringUTFChars(path, nullptr);
-    const std::string bios_path = chars != nullptr ? chars : "";
-    if (chars != nullptr) env->ReleaseStringUTFChars(path, chars);
+    const std::string bios_path = emucorer::jni::ToString(env, path);
     if (bios_path.empty()) return -2;
     std::lock_guard<std::mutex> lock(g_frontend.mutex);
     // Expose the exact file to the core's BIOS auto-detection by pointing all
@@ -2030,9 +2050,7 @@ JNIEXPORT jint JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_loadDisc(JNIEnv* env, jobject, jlong handle,
                                                        jstring path) {
     if (handle == 0 || path == nullptr) return -1;
-    const char* chars = env->GetStringUTFChars(path, nullptr);
-    const std::string game_path = chars != nullptr ? chars : "";
-    if (chars != nullptr) env->ReleaseStringUTFChars(path, chars);
+    const std::string game_path = emucorer::jni::ToString(env, path);
     if (game_path.empty()) return -2;
 
     std::lock_guard<std::mutex> lock(g_frontend.core_mutex);
@@ -2085,9 +2103,7 @@ JNIEXPORT jint JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_changeDisc(JNIEnv* env, jobject, jlong handle,
                                                        jstring path) {
     if (handle == 0 || path == nullptr) return -1;
-    const char* chars = env->GetStringUTFChars(path, nullptr);
-    const std::string game_path = chars != nullptr ? chars : "";
-    if (chars != nullptr) env->ReleaseStringUTFChars(path, chars);
+    const std::string game_path = emucorer::jni::ToString(env, path);
     if (game_path.empty()) return -2;
     std::lock_guard<std::mutex> lock(g_frontend.core_mutex);
     if (!g_frontend.game_loaded) return -1;
@@ -2101,7 +2117,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_pollMemoryCardEvent(JNIEnv* env, jo
         return nullptr;
     const std::string path = g_memory_card_events.front();
     g_memory_card_events.pop_front();
-    return env->NewStringUTF(path.c_str());
+    return emucorer::jni::NewString(env, path);
 }
 
 JNIEXPORT jint JNICALL
@@ -2136,6 +2152,7 @@ JNIEXPORT jboolean JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_redrawFrame(JNIEnv*, jobject, jlong handle) {
     if (handle == 0) return JNI_FALSE;
     EmuCoreRSaveCardsWhilePaused();
+    EmuCoreRAchievementsWhilePaused();
     if (!g_frontend.redraw_wanted.load(std::memory_order_relaxed)) return JNI_FALSE;
     {
         std::lock_guard<std::mutex> lock(g_frontend.mutex);
@@ -2143,9 +2160,11 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_redrawFrame(JNIEnv*, jobject, jlong
     }
     // Asked for before the frame is drawn: a change during it needs another one.
     g_frontend.redraw_wanted = false;
-    // Without a Vulkan device that lasts, the game goes on with the software renderer.
-    if (!EnsureHardwareContext() && g_frontend.requested_renderer != core_renderer::kSoftware && !vulkan::IsGivenUp())
+    // Where the graphics API doesn't work, the game goes on with the software renderer.
+    if (!EnsureHardwareContext() && g_frontend.requested_renderer != core_renderer::kSoftware &&
+        !vulkan::IsGivenUp() && !g_gl.failed) {
         return JNI_FALSE;
+    }
     g_frontend.redrawn = false;
     g_frontend.redrawing = true;
     // No later frame makes up for one that is lost, as when the window was turned and its images are made anew.
@@ -2285,89 +2304,58 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_saveState(JNIEnv* env, jobject, jlo
     const std::unique_ptr<uint8_t[]> buffer(new uint8_t[size]);  // the size is the largest one, so not cleared
     if (!ecr_serialize(buffer.get(), size)) return -3;
     const size_t payload_size = SerializedStatePayloadSize(buffer.get(), size);
-    const char* chars = env->GetStringUTFChars(path, nullptr);
-    int result = -4;
-    if (chars != nullptr) {
-        FILE* file = fopen(chars, "wb");
-        if (file != nullptr) {
-            const size_t written = fwrite(buffer.get(), 1, payload_size, file);
-            const bool closed = fclose(file) == 0;
-            result = written == payload_size && closed ? 0 : -5;
-        }
-        env->ReleaseStringUTFChars(path, chars);
-    }
-    return result;
+    FILE* file = fopen(emucorer::jni::ToString(env, path).c_str(), "wb");
+    if (file == nullptr) return -4;
+    const size_t written = fwrite(buffer.get(), 1, payload_size, file);
+    const bool closed = fclose(file) == 0;
+    return written == payload_size && closed ? 0 : -5;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_loadState(JNIEnv* env, jobject, jlong handle,
                                                         jstring path) {
     if (handle == 0 || path == nullptr) return -1;
-    const char* chars = env->GetStringUTFChars(path, nullptr);
-    int result = -2;
-    if (chars != nullptr) {
-        FILE* file = fopen(chars, "rb");
-        if (file != nullptr) {
-            fseek(file, 0, SEEK_END);
-            const long length = ftell(file);
-            fseek(file, 0, SEEK_SET);
-            if (length > 0) {
-                std::vector<uint8_t> buffer(static_cast<size_t>(length));
-                const size_t read = fread(buffer.data(), 1, buffer.size(), file);
-                if (read == buffer.size() && ecr_unserialize(buffer.data(), buffer.size())) {
-                    emucorer::shader_chain::ResetHistory();
-                    AdpfBreakChain();
-                    EmuCoreRAchievementsOnReset();
-                    result = 0;
-                } else {
-                    result = -3;
-                }
-            }
-            fclose(file);
-        }
-        env->ReleaseStringUTFChars(path, chars);
-    }
-    return result;
+    FILE* file = fopen(emucorer::jni::ToString(env, path).c_str(), "rb");
+    if (file == nullptr) return -2;
+    fseek(file, 0, SEEK_END);
+    const long length = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    std::vector<uint8_t> buffer(length > 0 ? static_cast<size_t>(length) : 0);
+    const size_t read = fread(buffer.data(), 1, buffer.size(), file);
+    fclose(file);
+    if (buffer.empty()) return -2;
+    if (read != buffer.size() || !ecr_unserialize(buffer.data(), buffer.size())) return -3;
+    emucorer::shader_chain::ResetHistory();
+    AdpfBreakChain();
+    EmuCoreRAchievementsOnReset();
+    return 0;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_createMemoryCard(JNIEnv* env, jobject, jstring path) {
     if (path == nullptr) return -1;
-    const char* chars = env->GetStringUTFChars(path, nullptr);
-    int result = -2;
-    if (chars != nullptr) {
-        FILE* file = fopen(chars, "rb");
-        if (file != nullptr) {
-            fclose(file);
-            result = 0;
-        } else {
-            file = fopen(chars, "wb");
-            if (file != nullptr) {
-                const std::vector<uint8_t> formatted = BuildFormattedMemoryCard();
-                const size_t written = fwrite(formatted.data(), 1, formatted.size(), file);
-                // What is still in the buffer is written now, and the storage may be full.
-                const bool closed = fclose(file) == 0;
-                result = written == formatted.size() && closed ? 0 : -3;
-                if (result != 0) remove(chars);  // half a card would pass for a card the next time
-            }
-        }
-        env->ReleaseStringUTFChars(path, chars);
+    const std::string card_path = emucorer::jni::ToString(env, path);
+    FILE* file = fopen(card_path.c_str(), "rb");
+    if (file != nullptr) {
+        fclose(file);
+        return 0;
     }
-    return result;
+    file = fopen(card_path.c_str(), "wb");
+    if (file == nullptr) return -2;
+    const std::vector<uint8_t> formatted = BuildFormattedMemoryCard();
+    const size_t written = fwrite(formatted.data(), 1, formatted.size(), file);
+    // What is still in the buffer is written now, and the storage may be full.
+    const bool closed = fclose(file) == 0;
+    if (written == formatted.size() && closed) return 0;
+    remove(card_path.c_str());  // half a card would pass for a card the next time
+    return -3;
 }
 
 JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_setMemoryCardPath(JNIEnv* env, jobject, jint slot,
                                                                 jstring path) {
     if (slot < 0 || slot > 1) return;
-    std::string value;
-    if (path != nullptr) {
-        const char* chars = env->GetStringUTFChars(path, nullptr);
-        if (chars != nullptr) {
-            value = chars;
-            env->ReleaseStringUTFChars(path, chars);
-        }
-    }
+    const std::string value = emucorer::jni::ToString(env, path);
     EmuCoreRSetMemoryCardPathOverride(static_cast<unsigned>(slot),
                                       value.empty() ? nullptr : value.c_str());
 }
@@ -2376,14 +2364,7 @@ JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_setTextureReplacementsPathOverride(JNIEnv* env,
                                                                                 jobject,
                                                                                 jstring path) {
-    std::string value;
-    if (path != nullptr) {
-        const char* chars = env->GetStringUTFChars(path, nullptr);
-        if (chars != nullptr) {
-            value = chars;
-            env->ReleaseStringUTFChars(path, chars);
-        }
-    }
+    const std::string value = emucorer::jni::ToString(env, path);
     EmuCoreRSetTextureReplacementsPathOverride(value.empty() ? nullptr : value.c_str());
 }
 
@@ -2398,14 +2379,11 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_hasDiscMedia(JNIEnv*, jobject, jlon
 JNIEXPORT jstring JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_getDiscMetadata(JNIEnv* env, jobject, jstring path) {
     if (path == nullptr) return nullptr;
-    const char* chars = env->GetStringUTFChars(path, nullptr);
-    if (chars == nullptr) return nullptr;
-    const char* code = EmuCoreRGetDiscGameCode(chars);
+    const char* code = EmuCoreRGetDiscGameCode(emucorer::jni::ToString(env, path).c_str());
     const std::string serial = code != nullptr ? code : "";
-    env->ReleaseStringUTFChars(path, chars);
     if (serial.empty()) return nullptr;
     const std::string payload = serial + "\n" + serial + "\n" + serial;
-    return env->NewStringUTF(payload.c_str());
+    return emucorer::jni::NewString(env, payload);
 }
 
 JNIEXPORT jstring JNICALL
@@ -2416,7 +2394,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getDiscMetadataFd(JNIEnv* env, jobj
     const std::string serial = code;
     if (serial.empty()) return nullptr;
     const std::string payload = serial + "\n" + serial + "\n" + serial;
-    return env->NewStringUTF(payload.c_str());
+    return emucorer::jni::NewString(env, payload);
 }
 
 // ---------------------------------------------------------------------------
@@ -2428,10 +2406,7 @@ JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_loadCheats(JNIEnv* env, jobject, jstring path) {
     ecr_cheat_reset();
     if (path == nullptr) return;
-    const char* chars = env->GetStringUTFChars(path, nullptr);
-    if (chars == nullptr) return;
-    std::ifstream file(chars);
-    env->ReleaseStringUTFChars(path, chars);
+    std::ifstream file(emucorer::jni::ToString(env, path));
     if (!file.is_open()) return;
 
     std::string line;
@@ -2485,7 +2460,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getSystemInfo(JNIEnv* env, jobject)
     std::string text = name;
     text += " ";
     text += info.library_version != nullptr ? info.library_version : "unknown";
-    return env->NewStringUTF(text.c_str());
+    return emucorer::jni::NewString(env, text);
 }
 
 JNIEXPORT jstring JNICALL
@@ -2496,7 +2471,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getDiagnostics(JNIEnv* env, jobject
              "{\"core\":\"ECR\",\"initialized\":%d,\"game\":%d,\"renderer\":%d,\"w\":%u,\"h\":%u}",
              g_frontend.core_initialized ? 1 : 0, g_frontend.game_loaded ? 1 : 0,
              g_frontend.requested_renderer, g_frontend.frame_width, g_frontend.frame_height);
-    return env->NewStringUTF(buffer);
+    return emucorer::jni::NewString(env, buffer);
 }
 
 JNIEXPORT jint JNICALL

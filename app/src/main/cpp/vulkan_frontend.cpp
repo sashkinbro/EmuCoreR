@@ -106,6 +106,7 @@ struct State {
     void* shader_chain = nullptr;
     std::string shader_chain_preset;
     uint64_t shader_chain_generation = 0;
+    uint64_t shader_chain_history = 0;
     bool shader_chain_failed = false;
     uint64_t shader_frame_count = 0;
     ShaderChainImage chain_target;
@@ -118,7 +119,6 @@ struct State {
     VkFence frame_fence = VK_NULL_HANDLE;
 
     ANativeWindow* preparation_window = nullptr;
-    uint32_t window_generation = 0;
     uint32_t preparation_generation = 0;
     int window_width = 0;
     int window_height = 0;
@@ -151,6 +151,12 @@ bool g_given_up = false;
 std::deque<std::chrono::steady_clock::time_point> g_losses;
 constexpr size_t kMaxLosses = 3;
 constexpr std::chrono::seconds kLossesTime{60};
+// How often Vulkan failed on the window it has now.
+int g_failures = 0;
+uint32_t g_failures_generation = 0;
+std::chrono::steady_clock::time_point g_next_attempt{};
+constexpr int kMaxFailures = 8;
+constexpr std::chrono::milliseconds kAttemptsInterval{300};
 std::atomic<int> g_shader_effect{0};
 // Source-pixel crop applied before presentation and shader processing. A choice of the user, so it outlives a session.
 std::atomic<int> g_crop_left{0};
@@ -905,6 +911,7 @@ bool EnsureShaderChain() {
         return false;
     }
     g_vk.shader_chain = chain;
+    g_vk.shader_chain_history = shader_chain::HistoryGeneration();
     g_vk.shader_frame_count = 0;
     VK_LOGI("librashader: loaded preset '%s'", path.c_str());
     return true;
@@ -1558,6 +1565,11 @@ bool RecordPresentShaderChain(uint32_t swapchain_index, uint32_t source_width, u
     frame_options.frames_per_second = static_cast<float>(fps);
     frame_options.frametime_delta = static_cast<uint32_t>(std::lround(1000.0 / fps));
     frame_options.brightness_nits = 200.0f;
+    if (const uint64_t history = shader_chain::HistoryGeneration(); history != g_vk.shader_chain_history) {
+        g_vk.shader_chain_history = history;
+        g_vk.shader_frame_count = 0;
+        frame_options.clear_history = true;
+    }
     if (libra_error_t err =
             libra_vk_filter_chain_frame(&chain, command_buffer, g_vk.shader_frame_count, in, out, &viewport,
                                         nullptr, &frame_options)) {
@@ -1664,7 +1676,6 @@ bool Prepare(ANativeWindow* window, uint32_t window_generation) {
         Destroy();
         return false;
     }
-    g_vk.window_generation = window_generation;
     crash::Mark("vulkan prepared");
     return true;
 }
@@ -1766,6 +1777,35 @@ bool IsGivenUp() {
     return g_given_up;
 }
 
+// The game goes on with the software renderer, which needs the window for itself.
+void GiveUp() {
+    crash::Mark("vulkan: given up");
+    NotifyContextDestroy();
+    Destroy();
+    g_losses.clear();
+    g_given_up = true;
+}
+
+// A window may be in use for a moment after it came, so what failed is tried again for some time.
+bool CanTryAgain(uint32_t window_generation) {
+    const auto now = std::chrono::steady_clock::now();
+    if (g_failures_generation != window_generation || now - g_next_attempt > kLossesTime) {
+        g_failures_generation = window_generation;
+        g_failures = 0;
+        g_next_attempt = now;
+    }
+    if (now < g_next_attempt) return false;
+    if (++g_failures > kMaxFailures) {
+        VK_LOGE("Vulkan failed %d times on one window", kMaxFailures);
+        GiveUp();
+        return false;
+    }
+    g_next_attempt = now + kAttemptsInterval;
+    g_vk.failed = false;
+    g_vk.swapchain_failures = 0;
+    return true;
+}
+
 // Everything made on the lost device goes, and what the core asked for at its start stays. The core draws with its
 // software renderer until its context is reset, which hands its video memory from one renderer to the other.
 void LeaveLostDevice() {
@@ -1773,15 +1813,14 @@ void LeaveLostDevice() {
     while (!g_losses.empty() && now - g_losses.front() > kLossesTime) g_losses.pop_front();
     g_losses.push_back(now);
 
+    if (g_losses.size() > kMaxLosses) {
+        VK_LOGE("The Vulkan device was lost %zu times in a minute", g_losses.size());
+        GiveUp();
+        return;
+    }
     ecr_hw_render_callback* const callback = g_vk.callback;
     NotifyContextDestroy();
     Destroy();
-    if (g_losses.size() > kMaxLosses) {
-        VK_LOGE("The Vulkan device was lost %zu times in a minute", g_losses.size());
-        g_losses.clear();
-        g_given_up = true;
-        return;
-    }
     g_vk.requested = true;
     g_vk.callback = callback;
     g_vk.context_reset_pending = true;
@@ -1792,11 +1831,9 @@ bool EnsureContext(ANativeWindow* window, uint32_t window_generation) {
     if (window == nullptr) return false;
     if (g_device_lost) LeaveLostDevice();
     if (!g_vk.requested) return false;
-    if (g_vk.failed) {
-        if (window_generation == g_vk.window_generation) return false;
-        g_vk.failed = false;
-        g_vk.swapchain_failures = 0;
-    }
+    // A window without a size can't be drawn to, and that is no fault of Vulkan.
+    if (ANativeWindow_getWidth(window) <= 0 || ANativeWindow_getHeight(window) <= 0) return false;
+    if (g_vk.failed && !CanTryAgain(window_generation)) return false;
 
     const bool window_changed =
         window_generation != g_vk.preparation_generation || g_vk.preparation_window != window;
@@ -1816,7 +1853,6 @@ bool EnsureContext(ANativeWindow* window, uint32_t window_generation) {
         if (!RecreateSwapchain()) return false;
     }
 
-    g_vk.window_generation = window_generation;
     g_vk.active = true;
     g_vk.has_frame_image = false;
     const bool need_reset = !was_active || g_vk.context_reset_pending;

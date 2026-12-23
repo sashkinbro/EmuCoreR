@@ -9,10 +9,12 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -147,6 +149,8 @@ class RetroAchievementsRepository private constructor(context: Context) {
     @Volatile
     private var pendingGamePath: String? = null
 
+    private var gameLoadWatch: Job? = null
+
     // RetroAchievements is opt-in; until the user enables it the native client
     // is neither fed a game nor allowed to process frames.
     @Volatile
@@ -220,20 +224,15 @@ class RetroAchievementsRepository private constructor(context: Context) {
             if (!username.isNullOrBlank() && !token.isNullOrBlank()) {
                 NativeApp.achievementsLoginWithToken(username, token)
             }
+            loadPendingGame()
 
             scope.launch {
                 preferences.retroAchievementsEnabled.collect { value ->
-                    val wasEnabled = enabled
                     enabled = value
                     NativeApp.achievementsSetEnabled(value)
-                    if (value && !wasEnabled) {
-                        pendingGamePath?.let { path ->
-                            if (loadedGamePath != path) {
-                                loadedGamePath = path
-                                NativeApp.achievementsLoadGame(path)
-                            }
-                        }
-                    } else if (!value && loadedGamePath != null) {
+                    if (value) {
+                        loadPendingGame()
+                    } else if (loadedGamePath != null) {
                         loadedGamePath = null
                         clearCachedGame()
                         NativeApp.achievementsUnloadGame()
@@ -766,9 +765,40 @@ class RetroAchievementsRepository private constructor(context: Context) {
         ensureInitialized()
         val hashablePath = runCatching { resolveHashablePath(path) }.getOrNull() ?: path
         pendingGamePath = hashablePath
-        if (!enabled || loadedGamePath == hashablePath) return
-        loadedGamePath = hashablePath
-        NativeApp.achievementsLoadGame(hashablePath)
+        loadPendingGame()
+    }
+
+    private fun loadPendingGame() {
+        val path = synchronized(this) {
+            val pending = pendingGamePath
+            if (!enabled || pending == null || loadedGamePath == pending) return
+            loadedGamePath = pending
+            pending
+        }
+        loginAndLoadGame(path)
+        gameLoadWatch?.cancel()
+        gameLoadWatch = scope.launch { loadGameWhenConnected(path) }
+    }
+
+    private fun loginAndLoadGame(path: String) {
+        // Does nothing for somebody who is logged in already.
+        val username = storedUsername
+        val token = storedToken
+        if (!username.isNullOrBlank() && !token.isNullOrBlank()) NativeApp.achievementsLoginWithToken(username, token)
+        NativeApp.achievementsLoadGame(path)
+    }
+
+    /** A game started without a connection gets its achievements later. Not with hardcore, which counts from the start of a game. */
+    private suspend fun loadGameWhenConnected(path: String) {
+        var wait = GAME_LOAD_RETRY_MS
+        while (true) {
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(GAME_LOAD_RETRY_MAX_MS)
+            if (loadedGamePath != path) return
+            val state = runCatching { JSONObject(NativeApp.achievementsStateJson()) }.getOrNull() ?: return
+            if (state.optBoolean("hardcore") || state.optBoolean("gameLoaded")) return
+            if (state.optBoolean("loadCanBeRetried")) loginAndLoadGame(path) else if (state.optInt("loadState") !in 1..4) return
+        }
     }
 
     /**
@@ -850,6 +880,8 @@ class RetroAchievementsRepository private constructor(context: Context) {
 
     companion object {
         private const val PLAYSTATION_CONSOLE_ID = 12
+        private const val GAME_LOAD_RETRY_MS = 30_000L
+        private const val GAME_LOAD_RETRY_MAX_MS = 5L * 60L * 1000L
         private const val ACCOUNT_PROGRESS_TTL_MS = 15L * 60L * 1000L
         private const val LIBRARY_CACHE_TTL_MS = 15L * 60L * 1000L
 

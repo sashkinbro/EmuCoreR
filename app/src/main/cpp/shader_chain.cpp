@@ -12,6 +12,7 @@ std::mutex g_mutex;
 std::string g_path;
 bool g_enabled = false;
 uint64_t g_generation = 0;
+uint64_t g_history_generation = 0;
 
 }  // namespace
 
@@ -24,7 +25,7 @@ void SetPreset(std::string path, bool enabled) {
 
 void ResetHistory() {
     std::lock_guard<std::mutex> lock(g_mutex);
-    ++g_generation;
+    ++g_history_generation;
 }
 
 bool IsEnabled() {
@@ -40,6 +41,11 @@ std::string PresetPath() {
 uint64_t Generation() {
     std::lock_guard<std::mutex> lock(g_mutex);
     return g_generation;
+}
+
+uint64_t HistoryGeneration() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_history_generation;
 }
 
 }  // namespace emucorer::shader_chain

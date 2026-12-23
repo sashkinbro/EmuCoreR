@@ -316,9 +316,6 @@ object NativeApp {
     }
     @JvmStatic fun restartRenderer(renderer: Int): Boolean = CoreRuntime.restartWithRenderer(renderer)
     @JvmStatic fun changeDisc(path: String): Boolean = CoreRuntime.changeDisc(path)
-    @JvmStatic fun runJitExecutableMemorySmokeTest(): Boolean = runCatching {
-        CoreRuntime.bridge.getDiagnostics().contains("\"jit_w_x_ok\": 1")
-    }.getOrDefault(false)
     @JvmStatic fun pause() = CoreRuntime.pause()
     @JvmStatic fun resume() = CoreRuntime.resume()
     @JvmStatic fun shutdown() = CoreRuntime.shutdown()
