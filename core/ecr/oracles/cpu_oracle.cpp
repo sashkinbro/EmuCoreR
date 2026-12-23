@@ -1808,6 +1808,188 @@ std::vector<SyntheticTest> BuildSuite() {
     if ((b.CurrentWord() - start) * 4u > kCopyBytes) std::fprintf(stderr, "block_entries: the code is too long\n");
   }});
 
+  // 5d. What stands behind branches that are not taken, or always are: code changed just before it is reached, data that
+  // changes on every pass, and words that are no valid code. The code is in RAM, and timer 2 shows the cycles.
+  tests.push_back({"code_behind_branches", 6, kMagicBase + 23u, false, true, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    constexpr uint32_t kCodeRom = 0xBFC03000u, kCodeRam = 0x80050000u;
+    b.Li32(T0, kCodeRom);
+    b.Li32(T1, kCodeRam);
+    b.Li32(T2, 0x200u);
+    BiosBuilder::Label copy;
+    b.Bind(copy);
+    b.Lw(T3, 0, T0);
+    b.Addiu(T0, T0, 4);
+    b.Sw(T3, 0, T1);
+    b.Addiu(T2, T2, -1);
+    b.Bne(T2, ZERO, copy);
+    b.Addiu(T1, T1, 4);
+
+    b.Li32(S0, 0x80030000u);
+    b.Li32(S1, 1u);
+    b.Li32(S2, 0u);              // checksum
+    b.Li32(S3, 60u);
+    b.Li32(S4, 0x1F801120u);
+    b.Sw(ZERO, 4, S4);
+    b.Li32(S5, 0x80010004u);
+    b.Li32(T0, kCodeRam);
+    b.Jr(T0);
+    b.Nop();
+
+    b.Seek(kCodeRom - 0xBFC00000u);
+    const uint32_t start = b.CurrentWord();
+    const auto here = [&] { return kCodeRam + (b.CurrentWord() - start) * 4u; };
+    const auto mix = [&b](uint32_t r) {
+      b.Sll(T7, S2, 5);
+      b.Addu(S2, S2, T7);
+      b.Xor(S2, S2, r);
+    };
+    // Loads an address that is only known later.
+    const auto load_address = [&b](uint32_t reg) {
+      const uint32_t word = b.CurrentWord();
+      b.Lui(reg, 0u);
+      b.Ori(reg, reg, 0u);
+      return word;
+    };
+    const auto set_address = [&](uint32_t word, uint32_t reg, uint32_t address) {
+      const uint32_t current = b.CurrentWord();
+      b.Seek(word * 4u);
+      b.Lui(reg, address >> 16);
+      b.Ori(reg, reg, address & 0xFFFFu);
+      b.Seek(current * 4u);
+    };
+    // S7 is the address to write to: the instruction on some passes, plain data on the others.
+    const auto choose = [&](uint32_t mask, uint32_t value) {
+      BiosBuilder::Label data;
+      b.Li32(S7, 0x80030100u);
+      b.Andi(T0, S3, mask);
+      b.Xori(T0, T0, value);
+      b.Bne(T0, ZERO, data);
+      b.Nop();
+      const uint32_t word = load_address(S7);
+      b.Bind(data);
+      b.J(here() + 8u);  // a block starts behind this
+      b.Nop();
+      return word;
+    };
+    const uint32_t loop_word = b.CurrentWord();
+    b.Lhu(T9, 0, S4);
+
+    // The instruction behind one branch, two and three, changed on the first pass or only later.
+    for (uint32_t i = 0; i < 6u; i++) {
+      const uint32_t address = choose(3u, i & 2u);
+      b.Li32(T1, BiosBuilder::I(0x09u, V0, V0, 0x100));
+      b.Or(T1, T1, S3);
+      b.Addiu(V0, S3, 3);
+      b.Sw(T1, 0, S7);
+      for (uint32_t j = 0; j <= i / 2u; j++) {
+        b.Bne(S1, S1, 8);
+        b.Addiu(V0, V0, 1);
+        b.Sll(V1, V0, 2);
+        b.Addu(V0, V0, V1);
+      }
+      set_address(address, S7, here());
+      b.Addiu(V0, V0, 5);        // changed
+      b.Xor(V1, V1, V0);
+      for (int j = 0; j < 6; j++) b.Nop();
+      mix(V0);
+      mix(V1);
+    }
+
+    // The store in the delay slot of the branch before the instruction.
+    for (uint32_t i = 0; i < 2u; i++) {
+      const uint32_t address = choose(1u, i);
+      b.Li32(T1, BiosBuilder::I(0x09u, V0, V0, 0x200));
+      b.Or(T1, T1, S3);
+      b.Addiu(V0, S3, 7);
+      b.Bltz(S1, 2);
+      b.Sw(T1, 0, S7);
+      set_address(address, S7, here());
+      b.Addiu(V0, V0, 5);        // changed
+      b.Nop();
+      mix(V0);
+    }
+
+    // A function that is written again as a whole, in the end the same up to its branch.
+    b.Li32(S7, 0x80020200u);
+    b.Sw(ZERO, 0, S7);
+    b.Li32(T1, BiosBuilder::I(0x09u, A0, V0, 1));
+    b.Sw(T1, 4, S7);
+    b.Li32(T1, BiosBuilder::I(0x09u, V0, V0, 0x300));
+    b.Or(T1, T1, S3);
+    b.Sw(T1, 8, S7);
+    b.Li32(T1, BiosBuilder::R(RA, 0u, 0u, 0u, 0x08u));
+    b.Sw(T1, 12, S7);
+    b.Sw(ZERO, 16, S7);
+    b.Li32(T1, BiosBuilder::I(0x01u, A0, 0u, 2));
+    b.Sw(T1, 0, S7);
+    b.Li32(A0, 5u);
+    b.Jalr(RA, S7);
+    b.Nop();
+    mix(V0);
+
+    // Data behind a branch that is always taken.
+    const uint32_t data_address = load_address(T2);
+    b.Addu(V0, S3, S2);
+    b.Bgtz(S1, 4);
+    b.Sw(V0, 0, T2);
+    set_address(data_address, T2, here());
+    b.Nop();
+    b.Nop();
+    b.Nop();
+    b.Lw(V1, 0, T2);
+    b.Nop();
+    mix(V1);
+
+    // No code at all: a branch in the delay slot of another, and words that are not instructions.
+    b.Bgtz(S1, 5);
+    b.Addiu(V0, V0, 9);
+    b.Beq(ZERO, ZERO, 3);
+    b.Beq(ZERO, ZERO, 3);
+    b.Nop();
+    b.Nop();
+    mix(V0);
+    b.Bne(S1, ZERO, 4);
+    b.Addiu(V0, V0, 11);
+    b.Emit(0xFFFFFFFFu);
+    b.Emit(0x7C000000u);
+    b.Emit(0x4BFFFFFFu);
+    mix(V0);
+
+    // Constants and loads that are still in progress on every way out.
+    for (int taken = 0; taken < 2; taken++) {
+      b.Li32(V0, 0x12345678u);
+      b.Lui(V1, 0x4321u);
+      b.Addiu(T3, ZERO, 0);
+      b.Addiu(T4, S3, 1);
+      b.Sw(S2, 0, S0);
+      b.Andi(T5, S3, 1u);
+      b.Li32(T6, static_cast<uint32_t>(taken));
+      b.Beq(T5, T6, 4);
+      b.Lw(V0, 0, S0);
+      b.Addu(T3, V0, V1);        // the value from before
+      b.Addiu(V1, V1, 3);
+      b.Addu(T4, T4, V0);
+      b.Addu(T4, T4, V0);
+      for (uint32_t r : {V0, V1, T3, T4}) mix(r);
+    }
+
+    b.Lhu(T8, 0, S4);
+    b.Nop();
+    b.Subu(T8, T8, T9);
+    b.Andi(T8, T8, 0xFFFFu);
+    b.Sw(S2, 0, S5);
+    b.Sw(T8, 4, S5);
+    b.Addiu(S5, S5, 8);
+    b.Addiu(S3, S3, -1);
+    b.Beq(S3, ZERO, 3);
+    b.Nop();
+    b.J(kCodeRam + (loop_word - start) * 4u);
+    b.Nop();
+    EmitDoneMagic(b, kMagicBase + 23u);
+    if ((b.CurrentWord() - start) > 0x200u) std::fprintf(stderr, "code_behind_branches: the code is too long\n");
+  }});
+
   // 6. cop0_exceptions_traps (non-alignment traps so runs on Fastmem modes too!)
   tests.push_back({"cop0_exceptions_traps", 4, kMagicBase + 6u, false, false, [](BiosBuilder& b) {
     EmitCommonPrologue(b, false);  // CU2=0 initially to test CpU!
