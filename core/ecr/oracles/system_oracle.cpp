@@ -644,6 +644,154 @@ Bytes MakeEcm(const Bytes& raw, bool finish = true) {
   return d;
 }
 
+// ---- CHD, version 5
+constexpr uint32_t kChdFrames = 8, kChdHunk = kChdFrames * 2448u;
+enum ChdKind : uint8_t { kChdZlib, kChdLzma, kChdZstd, kChdStored = 4, kChdSame = 5, kChdNoCodecs = 255 };
+
+void Big(Bytes& d, size_t at, uint64_t v, int size) {
+  if (d.size() < at + static_cast<size_t>(size)) d.resize(at + static_cast<size_t>(size));
+  for (int i = 0; i < size; i++) d[at + static_cast<size_t>(i)] = static_cast<uint8_t>(v >> ((size - 1 - i) * 8));
+}
+
+uint16_t Crc16(const Bytes& d) {
+  uint16_t crc = 0xFFFF;
+  for (const uint8_t b : d) {
+    crc = static_cast<uint16_t>(crc ^ (b << 8));
+    for (int i = 0; i < 8; i++) crc = static_cast<uint16_t>((crc << 1) ^ ((crc & 0x8000) ? 0x1021 : 0));
+  }
+  return crc;
+}
+
+Bytes Deflated(const Bytes& d) {  // one stored block
+  const uint16_t size = static_cast<uint16_t>(d.size());
+  Bytes out = {1, static_cast<uint8_t>(size), static_cast<uint8_t>(size >> 8), static_cast<uint8_t>(~size), static_cast<uint8_t>(~size >> 8)};
+  Append(out, d);
+  return out;
+}
+
+// What a sector says beside its data: nothing here. A hunk that doesn't get smaller is not kept compressed.
+const Bytes kNoCodesDeflated = {0x63, 0x60, 0x18, 0x05, 0xA3, 0x60, 0xE4, 0x02, 0x00};
+const Bytes kNoCodesZstd = {0x28, 0xB5, 0x2F, 0xFD, 0x60, 0x00, 0x02, 0x03, 0x18, 0x00, 0x00};  // 768 times 0
+
+Bytes ZstdStored(const Bytes& d) {  // one raw block
+  const uint32_t size = static_cast<uint32_t>(d.size()), head = size - 256u, block = (size << 3) | 1u;
+  Bytes out = {0x28, 0xB5, 0x2F, 0xFD, 0x60, static_cast<uint8_t>(head), static_cast<uint8_t>(head >> 8),
+               static_cast<uint8_t>(block), static_cast<uint8_t>(block >> 8), static_cast<uint8_t>(block >> 16)};
+  Append(out, d);
+  return out;
+}
+
+// Literals only, lc = 3, lp = 0, pb = 2.
+Bytes LzmaLiterals(const Bytes& d) {
+  Bytes out;
+  uint64_t low = 0;
+  uint32_t range = 0xFFFFFFFFu, pending = 1;
+  uint8_t cache = 0;
+  const auto shift = [&] {
+    if (low < 0xFF000000u || low > 0xFFFFFFFFu) {
+      do { out.push_back(static_cast<uint8_t>(cache + (low >> 32))); cache = 0xFF; } while (--pending != 0);
+      cache = static_cast<uint8_t>(low >> 24);
+    }
+    pending++;
+    low = (low & 0x00FFFFFFu) << 8;
+  };
+  const auto bit = [&](uint16_t& p, uint32_t b) {
+    const uint32_t bound = (range >> 11) * p;
+    if (b == 0) { range = bound; p = static_cast<uint16_t>(p + ((2048 - p) >> 5)); }
+    else { low += bound; range -= bound; p = static_cast<uint16_t>(p - (p >> 5)); }
+    while (range < (1u << 24)) { range <<= 8; shift(); }
+  };
+  std::vector<uint16_t> is_match(4, 1024), literal(8 * 0x300, 1024);
+  uint8_t last = 0;
+  for (size_t i = 0; i < d.size(); i++) {
+    bit(is_match[i & 3], 0);
+    uint16_t* tree = &literal[static_cast<size_t>(last >> 5) * 0x300];
+    for (uint32_t m = 1, n = 8; n-- > 0;) { const uint32_t b = (d[i] >> n) & 1u; bit(tree[m], b); m = (m << 1) | b; }
+    last = d[i];
+  }
+  for (int i = 0; i < 5; i++) shift();
+  return out;
+}
+
+struct ChdLayout { size_t meta = 0, map = 0; };  // where they are in the file
+
+// [same] is the hunk that says it has what another one has.
+Bytes MakeChd(const Bytes& raw, ChdKind kind, ChdLayout* layout = nullptr, int same = -1, uint32_t same_as = 0) {
+  const uint32_t hunks = kDiscSectors / kChdFrames;
+  Bytes d(124);
+  std::memcpy(&d[0], "MComprHD", 8);
+  Big(d, 8, 124, 4);
+  Big(d, 12, 5, 4);
+  if (kind != kChdNoCodecs) std::memcpy(&d[16], "cdzlcdlzcdzs", 12);
+  Big(d, 32, uint64_t(kDiscSectors) * 2448u, 8);
+  Big(d, 48, 124, 8);
+  Big(d, 56, kChdHunk, 4);
+  Big(d, 60, 2448, 4);
+  char track[128];
+  const int length = std::snprintf(track, sizeof(track), "TRACK:1 TYPE:MODE2_RAW SUBTYPE:NONE FRAMES:%u PREGAP:0 PGTYPE:MODE1 PGSUB:RW POSTGAP:0", kDiscSectors) + 1;
+  Append(d, "CHT2", 4);
+  Big(d, 128, (1u << 24) | static_cast<uint32_t>(length), 4);
+  Big(d, 132, 0, 8);
+  Append(d, track, static_cast<size_t>(length));
+  if (layout) layout->meta = 124;
+
+  const auto hunk = [&raw](uint32_t n) {
+    Bytes h(kChdHunk);
+    for (uint32_t i = 0; i < kChdFrames; i++) std::memcpy(&h[i * 2448u], &raw[(n * kChdFrames + i) * kRaw], kRaw);
+    return h;
+  };
+  if (kind == kChdNoCodecs) {
+    Big(d, 40, d.size(), 8);
+    if (layout) layout->map = d.size();
+    for (uint32_t n = 0; n < hunks; n++) Big(d, d.size(), n + 1u, 4);
+    d.resize(kChdHunk);
+    for (uint32_t n = 0; n < hunks; n++) Append(d, hunk(n));
+    return d;
+  }
+
+  const size_t first = d.size();
+  Bytes map;
+  std::string bits;
+  const auto put = [&bits](uint32_t v, int count) { while (count-- > 0) bits.push_back(static_cast<char>('0' + ((v >> count) & 1u))); };
+  for (int i = 0; i < 16; i++) put(i < 8 ? 3 : 0, 4);  // eight types of three bits each
+  for (uint32_t n = 0; n < hunks; n++) put(static_cast<int>(n) == same ? uint32_t(kChdSame) : uint32_t(kind), 3);
+  for (uint32_t n = 0; n < hunks; n++) {
+    const size_t at = map.size(), offset = d.size();
+    if (static_cast<int>(n) == same) {
+      Big(map, at, kChdSame, 1); Big(map, at + 1, 0, 3); Big(map, at + 4, same_as, 6); Big(map, at + 10, 0, 2);
+      put(same_as, 8);
+      continue;
+    }
+    const Bytes h = hunk(n);
+    Bytes packed = h;
+    if (kind != kChdStored) {
+      Bytes sectors;
+      for (uint32_t i = 0; i < kChdFrames; i++) Append(sectors, &h[i * 2448u], kRaw);
+      const Bytes base = kind == kChdZlib ? Deflated(sectors) : kind == kChdLzma ? LzmaLiterals(sectors) : ZstdStored(sectors);
+      packed = Bytes(1);
+      Big(packed, 1, base.size(), 2);
+      Append(packed, base);
+      Append(packed, kind == kChdZstd ? kNoCodesZstd : kNoCodesDeflated);
+    }
+    const uint16_t crc = Crc16(h);
+    const uint32_t size = static_cast<uint32_t>(packed.size());
+    Big(map, at, kind, 1); Big(map, at + 1, size, 3); Big(map, at + 4, offset, 6); Big(map, at + 10, crc, 2);
+    if (kind != kChdStored) put(size, 20);
+    put(crc, 16);
+    Append(d, packed);
+  }
+  while (bits.size() % 8) bits.push_back('0');
+  Big(d, 40, d.size(), 8);
+  if (layout) layout->map = d.size();
+  const size_t at = d.size();
+  Big(d, at, bits.size() / 8, 4);
+  Big(d, at + 4, first, 6);
+  Big(d, at + 10, Crc16(map), 2);
+  Big(d, at + 12, 20, 1); Big(d, at + 13, 8, 1); Big(d, at + 14, 0, 2);
+  for (size_t i = 0; i < bits.size(); i += 8) d.push_back(static_cast<uint8_t>(std::stoul(bits.substr(i, 8), nullptr, 2)));
+  return d;
+}
+
 // The core finds the code of the game in the files of the disc.
 std::string CodeOf(const std::string& path) {
   if (!Start(path)) { g_api.retro_deinit(); return "refused"; }
@@ -665,8 +813,14 @@ void DiscFormats() {
   WriteFile(g_dir + "/data2336.cue", std::string("FILE \"data2336.bin\" BINARY\n  TRACK 01 MODE2/2336\n    INDEX 01 00:00:00\n"));
   WriteFile(g_dir + "/one.pbp", MakePbp({raw}));
   WriteFile(g_dir + "/raw.ecm", MakeEcm(raw));
+  WriteFile(g_dir + "/none.chd", MakeChd(raw, kChdNoCodecs));
+  WriteFile(g_dir + "/zlib.chd", MakeChd(raw, kChdZlib));
+  WriteFile(g_dir + "/lzma.chd", MakeChd(raw, kChdLzma));
+  WriteFile(g_dir + "/zstd.chd", MakeChd(raw, kChdZstd));
+  WriteFile(g_dir + "/stored.chd", MakeChd(raw, kChdStored));
   WriteFile(g_dir + "/list.m3u", std::string("\xEF\xBB\xBF# a list\r\nraw.bin\r\n"));
-  for (const char* name : {"raw.bin", "raw.cue", "data.iso", "data.cue", "data2336.cue", "one.pbp", "raw.ecm", "list.m3u"}) {
+  for (const char* name : {"raw.bin", "raw.cue", "data.iso", "data.cue", "data2336.cue", "one.pbp", "raw.ecm", "list.m3u", "none.chd",
+                           "zlib.chd", "lzma.chd", "zstd.chd", "stored.chd"}) {
     const std::string code = CodeOf(g_dir + "/" + name);
     Check(code == "SLUS-12345", "%s: %s", name, code.c_str());
   }
@@ -704,6 +858,39 @@ void DiscOfSeveral() {
   Run(3);
   Check(!g_disk.get_eject_state(), "there is no disc after a refused state");
   Stop();
+}
+
+// A few bytes of what describes a CHD are changed; the numbers of a run that stops the process are printed before it.
+void ChdDamagedAtRandom() {
+  const Bytes raw = MakeRaw(MakeDiscData("SLUS_123.45"));
+  uint32_t seed = 1;
+  const auto random = [&seed](size_t below) {
+    seed = seed * 1664525u + 1013904223u;
+    return static_cast<size_t>((seed >> 8) % below);
+  };
+  uint32_t played = 0;
+  for (const ChdKind kind : {kChdNoCodecs, kChdZlib, kChdLzma, kChdZstd, kChdStored}) {
+    ChdLayout at;
+    const Bytes whole = MakeChd(raw, kind, &at);
+    for (uint32_t n = 0; n < 80; n++) {
+      Bytes d = whole;
+      std::string what;
+      for (size_t i = 1 + random(4); i > 0; i--) {
+        const size_t where = random(4);
+        const size_t offset = where == 0 ? 12 + random(52) : where == 1 ? at.meta + random(110) : where == 2 ? at.map + random(60) : random(d.size());
+        if (offset >= d.size()) continue;
+        d[offset] = random(3) == 0 ? 0xFF : static_cast<uint8_t>(random(256));
+        what += " " + std::to_string(offset) + "=" + std::to_string(d[offset]);
+      }
+      std::printf("  - kind %u%s\n", kind, what.c_str());
+      std::fflush(stdout);
+      WriteFile(g_dir + "/random.chd", d);
+      alarm(10);
+      if (CodeOf(g_dir + "/random.chd") == "SLUS-12345") played++;
+      alarm(0);
+    }
+  }
+  Check(played > 20 && played < 380, "%u of 400 play", played);
 }
 
 // Each of these is refused or plays without what is damaged, and does not stop the process or take long.
@@ -747,6 +934,17 @@ void DiscDamaged() {
   d = {'E', 'C', 'M', 0};
   d.insert(d.end(), 100000, 0xFF);
   check("ecm: endless number", "c.ecm", d);
+
+  ChdLayout at_chd;
+  d = MakeChd(raw, kChdZlib, &at_chd);
+  Big(d, at_chd.meta + 8, at_chd.meta, 8);
+  Big(d, at_chd.meta, 0x41414141u, 4);
+  check("chd: metadata in a circle", "a.chd", d);
+  check("chd: a block that is itself", "b.chd", MakeChd(raw, kChdZlib, nullptr, 2, 2));
+  check("chd: a block past the end", "c.chd", MakeChd(raw, kChdZlib, nullptr, 2, 200));
+  d = MakeChd(raw, kChdNoCodecs);
+  Big(d, 56, 0, 4);
+  check("chd: blocks of nothing", "d.chd", d);
 
   const std::string own_list = "self.m3u\n";
   check("m3u: a list of itself", "self.m3u", Bytes(own_list.begin(), own_list.end()));
@@ -1074,6 +1272,7 @@ constexpr Test kTests[] = {
   {"disc_formats", DiscFormats},
   {"disc_of_several", DiscOfSeveral},
   {"disc_damaged", DiscDamaged},
+  {"chd_damaged_at_random", ChdDamagedAtRandom},
   {"state_of_another_disc", StateOfAnotherDisc},
   {"cheats", Cheats},
   {"psf_is_whole", PsfIsWhole},

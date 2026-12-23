@@ -36,7 +36,7 @@ void Writev(const char* channelName, const char* functionName, LogLevel level, c
 } // namespace Log
 
 // log wrappers
-#define Log_SetChannel(ChannelName) static const char* ___LogChannel___ = #ChannelName;
+#define Log_SetChannel(ChannelName) [[maybe_unused]] static const char* ___LogChannel___ = #ChannelName;
 #define Log_ErrorPrint(msg) Log::Write(___LogChannel___, __func__, LogLevel::Error, msg)
 #define Log_ErrorPrintf(...) Log::Writef(___LogChannel___, __func__, LogLevel::Error, __VA_ARGS__)
 #define Log_WarningPrint(msg) Log::Write(___LogChannel___, __func__, LogLevel::Warning, msg)

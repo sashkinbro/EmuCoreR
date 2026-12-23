@@ -224,7 +224,7 @@ bool CDImageCHD::Open(const char* filename, Common::Error* error)
   int num_tracks = 0;
   for (;;)
   {
-    char metadata_str[256];
+    char metadata_str[256] = {};  // the last byte stays zero
     char type_str[256];
     char subtype_str[256];
     char pgtype_str[256];
@@ -232,7 +232,7 @@ bool CDImageCHD::Open(const char* filename, Common::Error* error)
     uint32_t metadata_length;
 
     int track_num = 0, frames = 0, pregap_frames = 0, postgap_frames = 0;
-    err = chd_get_metadata(m_chd, CDROM_TRACK_METADATA2_TAG, num_tracks, metadata_str, sizeof(metadata_str),
+    err = chd_get_metadata(m_chd, CDROM_TRACK_METADATA2_TAG, num_tracks, metadata_str, sizeof(metadata_str) - 1,
                            &metadata_length, nullptr, nullptr);
     if (err == CHDERR_NONE)
     {
@@ -251,7 +251,7 @@ bool CDImageCHD::Open(const char* filename, Common::Error* error)
     else
     {
       // try old version
-      err = chd_get_metadata(m_chd, CDROM_TRACK_METADATA_TAG, num_tracks, metadata_str, sizeof(metadata_str),
+      err = chd_get_metadata(m_chd, CDROM_TRACK_METADATA_TAG, num_tracks, metadata_str, sizeof(metadata_str) - 1,
                              &metadata_length, nullptr, nullptr);
       if (err != CHDERR_NONE)
       {
@@ -279,6 +279,16 @@ bool CDImageCHD::Open(const char* filename, Common::Error* error)
         error->SetFormattedMessage("Incorrect track number at index %d, expected %d got %d", num_tracks,
                                    (num_tracks + 1), track_num);
       }
+
+      return false;
+    }
+
+    constexpr int MAX_FRAMES = 100 * 60 * FRAMES_PER_SECOND;
+    if (frames < 0 || frames > MAX_FRAMES || pregap_frames < 0 || pregap_frames > MAX_FRAMES)
+    {
+      Log_ErrorPrintf("Invalid length of track %d: %d frames, pregap %d", track_num, frames, pregap_frames);
+      if (error)
+        error->SetFormattedMessage("Invalid length of track %d", track_num);
 
       return false;
     }

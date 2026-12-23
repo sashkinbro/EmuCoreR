@@ -1819,10 +1819,15 @@ static chd_error hunk_read_into_memory(chd_file *chd, uint32_t hunknum, uint8_t 
 
 			/* self-referenced data */
 			case V34_MAP_ENTRY_TYPE_SELF_HUNK:
+				/* ECR: an earlier hunk, a damaged file could name itself and never end */
+				if (entry->offset >= hunknum)
+					return CHDERR_INVALID_DATA;
 				return hunk_read_into_memory(chd, entry->offset, dest);
 
 			/* parent-referenced data */
 			case V34_MAP_ENTRY_TYPE_PARENT_HUNK:
+				if (chd->parent == NULL)
+					return CHDERR_REQUIRES_PARENT;
 				err = hunk_read_into_memory(chd->parent, entry->offset, dest);
 				if (err != CHDERR_NONE)
 					return err;
@@ -1939,6 +1944,9 @@ static chd_error hunk_read_into_memory(chd_file *chd, uint32_t hunknum, uint8_t 
 				return CHDERR_NONE;
 
 			case COMPRESSION_SELF:
+				/* ECR: an earlier hunk, a damaged file could name itself and never end */
+				if (blockoffs >= hunknum)
+					return CHDERR_INVALID_DATA;
 				return hunk_read_into_memory(chd, blockoffs, dest);
 
 			case COMPRESSION_PARENT:
@@ -2063,12 +2071,15 @@ cleanup:
 
 static chd_error metadata_find_entry(chd_file *chd, uint32_t metatag, uint32_t metaindex, metadata_entry *metaentry)
 {
+	/* ECR: the entries of a damaged file can go in a circle; a disc has at most 99 tracks */
+	int left = 1024;
+
 	/* start at the beginning */
 	metaentry->offset = chd->header.metaoffset;
 	metaentry->prev = 0;
 
 	/* loop until we run out of options */
-	while (metaentry->offset != 0)
+	while (metaentry->offset != 0 && left-- > 0)
 	{
 		uint8_t	raw_meta_header[METADATA_HEADER_SIZE];
 
