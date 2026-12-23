@@ -24,7 +24,6 @@ internal data class CheatPackBrowserState(
     val phase: CheatPackBrowserPhase = CheatPackBrowserPhase.Idle,
     val identityKey: String = "",
     val serial: String = "",
-    val crc: String = "",
     val compatiblePacks: List<RemoteCheatPack> = emptyList(),
     val otherVersionPacks: List<RemoteCheatPack> = emptyList(),
     val workingPackId: String? = null,
@@ -38,27 +37,12 @@ internal data class CheatPackBrowserState(
 }
 
 /**
- * Resolves the PNACH file name/key for the running game. The CRC-qualified key
- * is preferred because it is what [com.sbro.emucorer.data.CheatRepository]
- * looks up first and what the emulator expects for an active cheat file. When
- * the CRC is unknown the serial is used so the installed pack can still be
- * found by the in-game cheat refresh; a user-supplied file name is the last
- * resort for imports without any detectable game identity.
+ * Resolves the PNACH file name/key for the running game: its serial, which is
+ * what the in-game cheat refresh looks for. A user-supplied file name is the
+ * last resort for imports without any detectable game identity.
  */
-internal fun resolveCheatPackGameKey(
-    serial: String,
-    crc: String,
-    fallbackName: String? = null
-): String? {
-    val normalizedSerial = serial.trim()
-    val normalizedCrc = crc.trim().uppercase(Locale.US)
-    return when {
-        normalizedSerial.isNotEmpty() && normalizedCrc.isNotEmpty() -> "${normalizedSerial}_$normalizedCrc"
-        normalizedCrc.isNotEmpty() -> normalizedCrc
-        normalizedSerial.isNotEmpty() -> normalizedSerial
-        else -> fallbackName?.trim()?.takeIf(String::isNotEmpty)
-    }
-}
+internal fun resolveCheatPackGameKey(serial: String, fallbackName: String? = null): String? =
+    serial.trim().ifEmpty { fallbackName?.trim()?.takeIf(String::isNotEmpty) }
 
 /**
  * The online catalog intentionally lists every upstream collection, so one game
@@ -80,13 +64,11 @@ internal fun distinctCheatPacksForGame(packs: List<RemoteCheatPack>): List<Remot
 internal fun selectInGameCheatPacks(
     entries: List<RemoteCheatPack>,
     serial: String,
-    crc: String,
     gameTitle: String
 ): RemoteCheatSelection {
     val selection = selectRemoteCheatPacks(
         index = indexRemoteCheatCatalog(entries),
         serial = serial,
-        crc = crc,
         gameTitle = gameTitle
     )
     return RemoteCheatSelection(
@@ -98,13 +80,11 @@ internal fun selectInGameCheatPacks(
 /** Puts the browser into the loading state for one game identity. */
 internal fun CheatPackBrowserState.beginCatalogLoad(
     identityKey: String,
-    serial: String,
-    crc: String
+    serial: String
 ): CheatPackBrowserState = copy(
     phase = CheatPackBrowserPhase.Loading,
     identityKey = identityKey,
     serial = serial,
-    crc = crc,
     compatiblePacks = emptyList(),
     otherVersionPacks = emptyList(),
     workingPackId = null,

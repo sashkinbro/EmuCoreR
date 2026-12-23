@@ -70,11 +70,10 @@ internal fun MiniScene.drawShooter(c: Canvas, w: Float, h: Float, t: Float, o: S
         val d2 = r + 2f - fs
         if (d2 <= 0.5f) continue
         val mid = (d1 + d2) / 2f
-        val blur = blurFor(o.floor, mid)
         val fog = smooth(4f, 17f, mid) * 0.9f
         val zi = r + base
-        fun paint(color: Int, average: Int) {
-            fill.color = mix(mix(color, average, blur), HAZE, fog)
+        fun paint(color: Int) {
+            fill.color = mix(color, HAZE, fog)
         }
         val yn = floorY(d1)
         val yf = floorY(d2)
@@ -82,32 +81,32 @@ internal fun MiniScene.drawShooter(c: Canvas, w: Float, h: Float, t: Float, o: S
         // Dusty concrete slabs with tyre tracks worn into them.
         var x = -4
         while (x < 4) {
-            paint(if ((x + zi) and 1 == 0) DUST_A else DUST_B, mix(DUST_A, DUST_B, 0.5f))
+            paint(if ((x + zi) and 1 == 0) DUST_A else DUST_B)
             quad(c, cx, k, max(x.toFloat(), -WALL_X), minOf(x + 1f, WALL_X), d1, d2, yn, yf)
             x++
         }
-        paint(TRACK, mix(TRACK, DUST_A, 0.4f))
+        paint(TRACK)
         quad(c, cx, k, -1.5f, -1.15f, d1, d2, yn, yf)
         quad(c, cx, k, 1.15f, 1.5f, d1, d2, yn, yf)
         // Painted lane marks every other row.
         if (zi and 1 == 0) {
-            paint(0xFFE8E2CF.toInt(), mix(0xFFE8E2CF.toInt(), DUST_A, 0.5f))
+            paint(0xFFE8E2CF.toInt())
             quad(c, cx, k, -0.05f, 0.05f, d1, d2, yn, yf)
         }
 
         for (side in intArrayOf(-1, 1)) {
             val wx = side * WALL_X
             // Concrete wall, darker window openings every other bay, sandbags along the bottom.
-            paint(if ((zi shr 1) and 1 == 0) WALL_A else WALL_B, mix(WALL_A, WALL_B, 0.5f))
+            paint(if ((zi shr 1) and 1 == 0) WALL_A else WALL_B)
             wall(c, cx, k, wx, d1, d2, 0f, wallHeight, ::heightY)
             if (zi and 1 == 0) {
-                paint(WINDOW, mix(WINDOW, WALL_A, 0.4f))
+                paint(WINDOW)
                 wall(c, cx, k, wx, d1 + 0.15f, d2 - 0.15f, wallHeight * 0.45f, wallHeight * 0.72f, ::heightY)
             }
-            paint(if (zi and 1 == 0) SANDBAG else SANDBAG_DARK, mix(SANDBAG, SANDBAG_DARK, 0.5f))
+            paint(if (zi and 1 == 0) SANDBAG else SANDBAG_DARK)
             wall(c, cx, k, wx - side * 0.25f, d1, d2, 0f, wallHeight * 0.16f, ::heightY)
             // Wall seam.
-            paint(0xFF7E725E.toInt(), mix(0xFF7E725E.toInt(), WALL_A, 0.5f))
+            paint(0xFF7E725E.toInt())
             wall(c, cx, k, wx, d1, d1 + 0.05f, 0f, wallHeight, ::heightY)
         }
     }

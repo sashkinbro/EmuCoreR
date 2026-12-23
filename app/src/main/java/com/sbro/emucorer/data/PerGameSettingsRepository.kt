@@ -142,9 +142,6 @@ class PerGameSettingsRepository internal constructor(private val store: PerGameS
 
     fun deleteAll() = store.change { emptyMap() }
 
-    /** Waits until everything changed so far is in the file. */
-    fun flush() = store.flush()
-
     fun exportJson(): JSONObject = getAll().toProfilesJson()
 
     fun importJson(json: JSONObject) {

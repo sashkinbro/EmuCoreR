@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -111,8 +110,8 @@ object EmulatorBridge {
         val descriptor: ParcelFileDescriptor? = null
     )
 
-    private fun settingOp(section: String, key: String, type: String, value: String) =
-        RuntimeOp("setting", listOf(section, key, type, value))
+    private fun settingOp(section: String, key: String, value: String) =
+        RuntimeOp("setting", listOf(section, key, value))
 
     private fun upscaleOp(value: Float) = RuntimeOp("upscale", listOf(value.toString()))
 
@@ -153,7 +152,7 @@ object EmulatorBridge {
     private fun rendererExecutionOps(renderer: Int): List<RuntimeOp> {
         val resolved = normalizeRenderer(renderer)
         return listOf(
-            settingOp("EmuCore/GS", "Renderer", "int", resolved.toString())
+            settingOp("EmuCore/GS", "Renderer", resolved.toString())
         )
     }
 
@@ -167,59 +166,48 @@ object EmulatorBridge {
         if (!isNativeLoaded || ops.isEmpty()) return true
         return runSerial {
             var succeeded = true
-            NativeApp.beginSettingsBatch()
-            try {
-                ops.forEach { op ->
-                    when (op.kind) {
-                        "setting" -> {
-                            val section = op.fields.getOrNull(0) ?: return@forEach
-                            val key = op.fields.getOrNull(1) ?: return@forEach
-                            val type = op.fields.getOrNull(2) ?: return@forEach
-                            val value = op.fields.getOrNull(3) ?: return@forEach
-                            val applied = applyAudioOutputSetting(section, key, value) ||
-                                NativeApp.setSetting(section, key, type, value)
-                            // Every way a value reaches the core counts, also a new session.
-                            if (applied) settingsCache["$section:$key"] = value else succeeded = false
-                        }
-                        "upscale" -> {
-                            val value = op.fields.firstOrNull()?.toFloatOrNull() ?: return@forEach
-                            NativeApp.renderUpscalemultiplier(normalizeUpscale(value))
-                        }
-                        "frame_skip" -> {
-                            val value = op.fields.firstOrNull()?.toIntOrNull() ?: return@forEach
-                            NativeApp.setFrameSkip(value.coerceIn(0, 4))
-                        }
-                        "aspect" -> {
-                            val type = op.fields.firstOrNull()?.toIntOrNull() ?: return@forEach
-                            NativeApp.setAspectRatio(type)
-                        }
-                        "memory_card_slot" -> {
-                            val slot = op.fields.getOrNull(0)?.toIntOrNull() ?: return@forEach
-                            val slotIndex = slot.coerceIn(1, 2)
-                            val fileName = op.fields.getOrNull(1).orEmpty()
-                            val hasCard = fileName.isNotBlank()
-                            if (!NativeApp.setSetting("MemoryCards", "Slot${slotIndex}_Enable", "bool", hasCard.toString()))
-                                succeeded = false
-                            if (!NativeApp.setSetting("MemoryCards", "Slot${slotIndex}_Filename", "string", fileName))
-                                succeeded = false
-                            // The bundled ECR core opens memory cards through
-                            // the libecr host interface only in shared-card mode.
-                            // Bind the resolved image path and force the matching type
-                            // option so the core reads and writes the exact file the
-                            // memory card manager shows (Libretro's in-memory card
-                            // would silently ignore it).
-                            val resolvedPath = resolveMemoryCardPath(fileName)
-                            NativeApp.setMemoryCardPath(slotIndex - 1, resolvedPath)
-                            val cardTypeKey = "ecr_MemoryCards_Card${slotIndex}Type"
-                            NativeApp.setCoreOption(
-                                cardTypeKey,
-                                ecrCardTypeForPath(resolvedPath)
-                            )
-                        }
+            ops.forEach { op ->
+                when (op.kind) {
+                    "setting" -> {
+                        val section = op.fields.getOrNull(0) ?: return@forEach
+                        val key = op.fields.getOrNull(1) ?: return@forEach
+                        val value = op.fields.getOrNull(2) ?: return@forEach
+                        val applied = applyAudioOutputSetting(section, key, value) ||
+                            NativeApp.setSetting(section, key, value)
+                        // Every way a value reaches the core counts, also a new session.
+                        if (applied) settingsCache["$section:$key"] = value else succeeded = false
+                    }
+                    "upscale" -> {
+                        val value = op.fields.firstOrNull()?.toFloatOrNull() ?: return@forEach
+                        NativeApp.renderUpscalemultiplier(normalizeUpscale(value))
+                    }
+                    "frame_skip" -> {
+                        val value = op.fields.firstOrNull()?.toIntOrNull() ?: return@forEach
+                        NativeApp.setFrameSkip(value.coerceIn(0, 4))
+                    }
+                    "aspect" -> {
+                        val type = op.fields.firstOrNull()?.toIntOrNull() ?: return@forEach
+                        NativeApp.setAspectRatio(type)
+                    }
+                    "memory_card_slot" -> {
+                        val slot = op.fields.getOrNull(0)?.toIntOrNull() ?: return@forEach
+                        val slotIndex = slot.coerceIn(1, 2)
+                        val fileName = op.fields.getOrNull(1).orEmpty()
+                        // The bundled ECR core opens memory cards through
+                        // the libecr host interface only in shared-card mode.
+                        // Bind the resolved image path and force the matching type
+                        // option so the core reads and writes the exact file the
+                        // memory card manager shows (Libretro's in-memory card
+                        // would silently ignore it).
+                        val resolvedPath = resolveMemoryCardPath(fileName)
+                        NativeApp.setMemoryCardPath(slotIndex - 1, resolvedPath)
+                        val cardTypeKey = "ecr_MemoryCards_Card${slotIndex}Type"
+                        NativeApp.setCoreOption(
+                            cardTypeKey,
+                            ecrCardTypeForPath(resolvedPath)
+                        )
                     }
                 }
-            } finally {
-                NativeApp.endSettingsBatch()
             }
             succeeded
         }
@@ -293,11 +281,7 @@ object EmulatorBridge {
                 val jitSmokeOk = runCatching { NativeApp.runJitExecutableMemorySmokeTest() }.getOrDefault(false)
                 Log.i(TAG, "JIT executable-memory smoke result=$jitSmokeOk")
             }
-            val (preferEnglishTitles, emulatorDataPath) = runBlocking {
-                val preferences = AppPreferences(context.applicationContext)
-                preferences.preferEnglishGameTitles.first() to preferences.getEmulatorDataPathSync()
-            }
-            NativeApp.setSetting("UI", "PreferEnglishGameTitles", "bool", preferEnglishTitles.toString())
+            val emulatorDataPath = AppPreferences(context.applicationContext).getEmulatorDataPathSync()
             NativeApp.reloadDataRoot(emulatorDataPath ?: "")
             Log.i(TAG, "initializeOnce completed")
         } catch (error: Exception) {
@@ -364,31 +348,30 @@ object EmulatorBridge {
                 addAll(rendererExecutionOps(resolvedRenderer))
                 add(upscaleOp(upscaleMultiplier))
                 add(aspectOp(aspectRatio))
-                add(settingOp("Audio/Output", "Volume", "int", AudioDefaults.coerceVolume(audioVolume).toString()))
-                add(settingOp("Audio/Output", "Mute", "bool", audioMuted.toString()))
-                add(settingOp("Audio/Output", "AudioOutputLatencyMs", "int", AudioDefaults.coerceOutputLatencyMs(audioOutputLatencyMs).toString()))
-                add(settingOp("Audio/Output", "MinimalOutputLatency", "bool", audioMinimalOutputLatency.toString()))
-                add(settingOp("Folders", "Bios", "string", resolvedBiosPath.orEmpty()))
+                add(settingOp("Audio/Output", "Volume", AudioDefaults.coerceVolume(audioVolume).toString()))
+                add(settingOp("Audio/Output", "Mute", audioMuted.toString()))
+                add(settingOp("Audio/Output", "AudioOutputLatencyMs", AudioDefaults.coerceOutputLatencyMs(audioOutputLatencyMs).toString()))
+                add(settingOp("Audio/Output", "MinimalOutputLatency", audioMinimalOutputLatency.toString()))
+                add(settingOp("Folders", "Bios", resolvedBiosPath.orEmpty()))
                 add(memoryCardSlotOp(1, memoryCardSlot1))
                 add(memoryCardSlotOp(2, memoryCardSlot2))
-                add(settingOp("Filenames", "BIOS", "string", preferredBiosFile.orEmpty()))
-                add(settingOp("EmuCore", "EnableFastBoot", "bool", enableFastBoot.toString()))
-                add(settingOp("EmuCore/GS", "FrameLimitEnable", "bool", frameLimitEnabled.toString()))
-                add(settingOp("EmuCore/GS", "TargetFps", "int", targetFps.coerceIn(0, 120).toString()))
+                add(settingOp("Filenames", "BIOS", preferredBiosFile.orEmpty()))
+                add(settingOp("EmuCore", "EnableFastBoot", enableFastBoot.toString()))
+                add(settingOp("EmuCore/GS", "FrameLimitEnable", frameLimitEnabled.toString()))
+                add(settingOp("EmuCore/GS", "TargetFps", targetFps.coerceIn(0, 120).toString()))
                 add(frameSkipOp(frameSkip))
-                add(settingOp("EmuCore/GS", "filter", "int", textureFiltering.toString()))
-                add(settingOp("EmuCore/GS", "ShaderChainEnabled", "bool", (shaderChainEnabled && shaderChainPreset.isNotBlank()).toString()))
-                add(settingOp("EmuCore/GS", "ShaderChainPreset", "string", shaderChainPreset.trim()))
-                add(settingOp("EmuCore/GS", "LoadTextureReplacements", "bool", textureReplacementsEnabled.toString()))
-                add(settingOp("EmuCore/GS", "PrecacheTextureReplacements", "bool", textureReplacementsPrecache.toString()))
-                add(settingOp("EmuCore", "EnableWideScreenPatches", "bool", widescreenPatches.toString()))
-                add(settingOp("EmuCoreR", "BiosSource", "string", biosPath.orEmpty()))
-                add(settingOp("EmuCoreR", "Renderer", "int", resolvedRenderer.toString()))
-                add(settingOp("EmuCoreR", "UpscaleMultiplier", "float", upscaleMultiplier.toString()))
-                add(settingOp("InputSources", "PadVibration", "bool", padVibrationEnabled.toString()))
-                add(settingOp("EmuCoreR/CPU", "enableIcacheEmulation", "bool", enableIcacheEmulation.toString()))
-                add(settingOp("EmuCoreR/Audio", "enableCddaAudio", "bool", enableCddaAudio.toString()))
-                add(settingOp("EmuCoreR/Input", "multitapMode", "int", multitapMode.toString()))
+                add(settingOp("EmuCore/GS", "filter", textureFiltering.toString()))
+                add(settingOp("EmuCore/GS", "ShaderChainEnabled", (shaderChainEnabled && shaderChainPreset.isNotBlank()).toString()))
+                add(settingOp("EmuCore/GS", "ShaderChainPreset", shaderChainPreset.trim()))
+                add(settingOp("EmuCore/GS", "LoadTextureReplacements", textureReplacementsEnabled.toString()))
+                add(settingOp("EmuCore/GS", "PrecacheTextureReplacements", textureReplacementsPrecache.toString()))
+                add(settingOp("EmuCore", "EnableWideScreenPatches", widescreenPatches.toString()))
+                add(settingOp("EmuCoreR", "BiosSource", biosPath.orEmpty()))
+                add(settingOp("EmuCoreR", "Renderer", resolvedRenderer.toString()))
+                add(settingOp("InputSources", "PadVibration", padVibrationEnabled.toString()))
+                add(settingOp("EmuCoreR/CPU", "enableIcacheEmulation", enableIcacheEmulation.toString()))
+                add(settingOp("EmuCoreR/Audio", "enableCddaAudio", enableCddaAudio.toString()))
+                add(settingOp("EmuCoreR/Input", "multitapMode", multitapMode.toString()))
             }
         )
         // Crop is applied by the frontend presenter, not the core option set,
@@ -502,64 +485,6 @@ object EmulatorBridge {
         }
     }
 
-    suspend fun startJitProfiler() {
-        if (!isNativeLoaded || !isVmActive) return
-        runSerial {
-            try {
-                NativeApp.startJitProfiler()
-            } catch (_: Exception) { }
-        }
-    }
-
-    suspend fun stopJitProfiler() {
-        if (!isNativeLoaded || !isVmActive) return
-        runSerial {
-            try {
-                NativeApp.stopJitProfiler()
-            } catch (_: Exception) { }
-        }
-    }
-
-    suspend fun isJitProfilerActive(): Boolean {
-        if (!isNativeLoaded || !isVmActive) return false
-        return runSerial {
-            try {
-                NativeApp.isJitProfilerActive()
-            } catch (_: Exception) {
-                false
-            }
-        }
-    }
-
-    suspend fun startHangTrace() {
-        if (!isNativeLoaded || !isVmActive) return
-        runSerial {
-            try {
-                NativeApp.startHangTrace()
-            } catch (_: Exception) { }
-        }
-    }
-
-    suspend fun stopHangTrace() {
-        if (!isNativeLoaded || !isVmActive) return
-        runSerial {
-            try {
-                NativeApp.stopHangTrace()
-            } catch (_: Exception) { }
-        }
-    }
-
-    suspend fun isHangTraceActive(): Boolean {
-        if (!isNativeLoaded || !isVmActive) return false
-        return runSerial {
-            try {
-                NativeApp.isHangTraceActive()
-            } catch (_: Exception) {
-                false
-            }
-        }
-    }
-
     suspend fun shutdown() {
         if (!isNativeLoaded) return
         runSerial {
@@ -651,7 +576,6 @@ object EmulatorBridge {
             val segments = rawTitle.split('|')
             val nativeTitle = segments.getOrNull(0).orEmpty()
             val nativeSerial = segments.getOrNull(1)?.takeIf { it.isNotBlank() }
-            val nativeSerialWithCrc = segments.getOrNull(2)?.takeIf { it.isNotBlank() }
             if (isFdMetadataArtifact(preparedPath.path, nativeTitle, nativeSerial)) {
                 return inferredMetadata
             }
@@ -661,8 +585,7 @@ object EmulatorBridge {
                 ?: inferredMetadata.title
             GameMetadata(
                 title = title,
-                serial = nativeSerial ?: inferredMetadata.serial,
-                serialWithCrc = nativeSerialWithCrc ?: inferredMetadata.serialWithCrc
+                serial = nativeSerial ?: inferredMetadata.serial
             )
         } catch (_: Exception) {
             inferredMetadata
@@ -921,7 +844,7 @@ object EmulatorBridge {
     }
 
     suspend fun setTargetFps(targetFps: Int) {
-        setSetting("EmuCore/GS", "TargetFps", "int", targetFps.coerceIn(0, 120).toString())
+        setSetting("EmuCore/GS", "TargetFps", targetFps.coerceIn(0, 120).toString())
     }
 
     init {
@@ -992,7 +915,7 @@ object EmulatorBridge {
     }
 
     suspend fun setPadVibration(enabled: Boolean) {
-        setSetting("InputSources", "PadVibration", "bool", enabled.toString())
+        setSetting("InputSources", "PadVibration", enabled.toString())
     }
 
     fun onSurfaceCreated(generation: Long) {
@@ -1001,14 +924,6 @@ object EmulatorBridge {
         Log.i(TAG, "onSurfaceCreated: generation=$generation")
         NativeApp.setCrashContextString("emu_surface_state", "created")
         NativeApp.logCrashBreadcrumb("surfaceCreated")
-        launchSerial {
-            try {
-                NativeApp.onNativeSurfaceCreated()
-                Log.i(TAG, "onSurfaceCreated: native callback done")
-            } catch (e: Exception) {
-                Log.e(TAG, "onSurfaceCreated: native callback failed", e)
-            }
-        }
     }
 
     fun onSurfaceChanged(surface: Surface, width: Int, height: Int, generation: Long) {
@@ -1097,11 +1012,11 @@ object EmulatorBridge {
         if (attached && surfaceEventVersion == version) boundSurface = target
     }
 
-    suspend fun setSetting(section: String, key: String, type: String, value: String) {
+    suspend fun setSetting(section: String, key: String, value: String) {
         if (!isNativeLoaded) return
         val cacheKey = "$section:$key"
         withContext(serialDispatcher) {
-            if (settingsCache[cacheKey] != value) performRuntimeOps(listOf(settingOp(section, key, type, value)))
+            if (settingsCache[cacheKey] != value) performRuntimeOps(listOf(settingOp(section, key, value)))
         }
     }
 
@@ -1126,10 +1041,10 @@ object EmulatorBridge {
         runSerial { NativeApp.reloadPatches() }
     }
 
-    fun getSetting(section: String, key: String, type: String): String? {
+    fun getSetting(section: String, key: String): String? {
         if (!isNativeLoaded) return null
         return try {
-            NativeApp.getSetting(section, key, type)
+            NativeApp.getSetting(section, key)
         } catch (_: Exception) {
             null
         }

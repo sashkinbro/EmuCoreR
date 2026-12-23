@@ -43,11 +43,7 @@ object KeyboardMouseManager {
         val mouseConnected: Boolean = false
     )
 
-    data class BindingCapture(
-        val source: BindingSource,
-        val padIndex: Int,
-        val actionId: String
-    )
+    data class BindingCapture(val source: BindingSource)
 
     private data class HeldBinding(
         val actionId: String,
@@ -108,7 +104,6 @@ object KeyboardMouseManager {
     val globalSettings: StateFlow<KeyboardMouseSettings> = _globalSettings.asStateFlow()
 
     private val _gameOverride = MutableStateFlow<KeyboardMouseSettings?>(null)
-    val gameOverride: StateFlow<KeyboardMouseSettings?> = _gameOverride.asStateFlow()
 
     private val _settings = MutableStateFlow(KeyboardMouseSettings())
     /** Effective settings: the active per-game override, or the global preferences. */
@@ -129,7 +124,6 @@ object KeyboardMouseManager {
 
     @Volatile
     private var pointerCaptureRequested = false
-    private var pointerCaptureSuppressed = false
     private var pointerCaptureListener: ((Boolean) -> Unit)? = null
 
     private val actionsById = GamepadManager.mappableButtonActions().associateBy { it.id }
@@ -216,14 +210,6 @@ object KeyboardMouseManager {
         updatePointerCapture()
     }
 
-    /** Absolute-pointer features must never capture the system cursor. */
-    fun setPointerCaptureSuppressed(suppressed: Boolean) {
-        if (pointerCaptureSuppressed == suppressed) return
-        pointerCaptureSuppressed = suppressed
-        pointerCaptureRequested = false
-        updatePointerCapture()
-    }
-
     /** Applies a game-specific profile, or null to fall back to the global settings. */
     fun setPerGameOverride(settings: KeyboardMouseSettings?) {
         if (_gameOverride.value == settings) return
@@ -231,30 +217,14 @@ object KeyboardMouseManager {
         publishEffectiveSettings()
     }
 
-    fun startKeyboardBindingCapture(
-        padIndex: Int,
-        actionId: String,
-        onCaptured: (Int) -> Unit
-    ) {
+    fun startKeyboardBindingCapture(onCaptured: (Int) -> Unit) {
         captureCallback = onCaptured
-        _bindingCapture.value = BindingCapture(
-            source = BindingSource.KEYBOARD,
-            padIndex = padIndex.coerceIn(0, 1),
-            actionId = actionId
-        )
+        _bindingCapture.value = BindingCapture(source = BindingSource.KEYBOARD)
     }
 
-    fun startMouseBindingCapture(
-        padIndex: Int,
-        actionId: String,
-        onCaptured: (Int) -> Unit
-    ) {
+    fun startMouseBindingCapture(onCaptured: (Int) -> Unit) {
         captureCallback = onCaptured
-        _bindingCapture.value = BindingCapture(
-            source = BindingSource.MOUSE,
-            padIndex = padIndex.coerceIn(0, 1),
-            actionId = actionId
-        )
+        _bindingCapture.value = BindingCapture(source = BindingSource.MOUSE)
     }
 
     fun cancelBindingCapture() {
@@ -336,7 +306,7 @@ object KeyboardMouseManager {
         val action = actionsById[actionId] ?: return false
         if (actionId in SHORTCUT_ACTION_IDS) {
             heldKeyboard[keyCode] = HeldBinding(actionId, padIndex, shortcut = true)
-            GamepadManager.triggerShortcutAction(padIndex, actionId)
+            GamepadManager.triggerShortcutAction(actionId)
             return true
         }
         val padKey = action.padKey ?: return false
@@ -404,7 +374,7 @@ object KeyboardMouseManager {
         val action = actionsById[actionId] ?: return false
         if (actionId in SHORTCUT_ACTION_IDS) {
             heldMouse[button] = HeldBinding(actionId, padIndex, shortcut = true)
-            GamepadManager.triggerShortcutAction(padIndex, actionId)
+            GamepadManager.triggerShortcutAction(actionId)
             return true
         }
         val padKey = action.padKey ?: return false
@@ -780,7 +750,6 @@ object KeyboardMouseManager {
         val shouldCapture = emulationInputEnabled &&
             settings.mouseEnabled &&
             settings.mouseCaptureCursor &&
-            !pointerCaptureSuppressed &&
             _connection.value.mouseConnected
         if (shouldCapture == pointerCaptureRequested) return
         pointerCaptureRequested = shouldCapture

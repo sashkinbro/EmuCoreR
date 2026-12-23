@@ -43,10 +43,7 @@ object GamepadManager {
         val defaultKeyCodes: List<Int>
     )
 
-    data class GamepadShortcutAction(
-        val padIndex: Int,
-        val actionId: String
-    )
+    data class GamepadShortcutAction(val actionId: String)
 
     data class ConnectedGamepad(
         val padIndex: Int,
@@ -56,10 +53,8 @@ object GamepadManager {
 
     data class AvailableGamepad(
         val key: String,
-        val deviceId: Int,
         val name: String,
-        val isExternal: Boolean,
-        val padIndex: Int? = null
+        val isExternal: Boolean
     )
 
     private data class BindingCaptureState(
@@ -835,11 +830,11 @@ object GamepadManager {
     }
 
     /** Allows keyboard/mouse mappings to reuse the existing quick save/load flow. */
-    fun triggerShortcutAction(padIndex: Int, actionId: String) {
+    fun triggerShortcutAction(actionId: String) {
         if (!emulationInputEnabled) return
         if (actionId != ACTION_QUICK_SAVE && actionId != ACTION_QUICK_LOAD) return
         _gamepadShortcutActions.tryEmit(
-            GamepadShortcutAction(normalizePadIndex(padIndex), actionId)
+            GamepadShortcutAction(actionId)
         )
     }
 
@@ -998,7 +993,7 @@ object GamepadManager {
             }
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 playGamepadButtonHaptic()
-                _gamepadShortcutActions.tryEmit(GamepadShortcutAction(padIndex, actionId))
+                _gamepadShortcutActions.tryEmit(GamepadShortcutAction(actionId))
             }
             return true
         }
@@ -1081,7 +1076,7 @@ object GamepadManager {
         if (action == ACTION_FAST_FORWARD) {
             setFastForwardHolder("ff:${physicalKey.first}:${physicalKey.second}", true)
         } else {
-            _gamepadShortcutActions.tryEmit(GamepadShortcutAction(padIndex, action))
+            _gamepadShortcutActions.tryEmit(GamepadShortcutAction(action))
         }
         return true
     }
@@ -1102,7 +1097,7 @@ object GamepadManager {
 
     private fun publishFastForward(changedTo: Boolean?) {
         val action = if (changedTo ?: return) ACTION_FAST_FORWARD else ACTION_FAST_FORWARD_RELEASE
-        _gamepadShortcutActions.tryEmit(GamepadShortcutAction(0, action))
+        _gamepadShortcutActions.tryEmit(GamepadShortcutAction(action))
     }
 
     private fun updateBoundAxisCodes() {
@@ -1734,10 +1729,8 @@ object GamepadManager {
             _availableGamepadsState.value = connectedDevices.map { device ->
                 AvailableGamepad(
                     key = deviceKeysByDeviceId.getValue(device.id),
-                    deviceId = device.id,
                     name = device.name.ifBlank { "Controller" },
-                    isExternal = isExternalDevice(device),
-                    padIndex = deviceToPadIndex[device.id]
+                    isExternal = isExternalDevice(device)
                 )
             }
             snapshot

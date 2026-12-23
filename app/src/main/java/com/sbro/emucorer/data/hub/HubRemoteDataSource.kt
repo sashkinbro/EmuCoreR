@@ -29,16 +29,11 @@ data class HubRemoteSnapshot(
     val baseUrl: String,
     val items: List<HubIndexItem>,
     val assets: List<HubAsset>,
-    val themes: HubThemeCatalog?,
     val store: StoreCatalog? = null
 )
 
 class HubRemoteDataSource(context: Context) {
     private val appContext = context.applicationContext
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = false
-    }
 
     /**
      * Fetches and verifies the small signed channel file. Channel and signature always come from the same
@@ -71,7 +66,7 @@ class HubRemoteDataSource(context: Context) {
     }
 
     /**
-     * Loads the catalog the verified [channel] points to. Index pages and the asset, theme and Store
+     * Loads the catalog the verified [channel] points to. Index pages and the asset and Store
      * catalogs are independent pinned files, so they download in parallel instead of one after another.
      */
     suspend fun load(requestedLocale: String, channel: HubChannel = loadChannel()): HubRemoteSnapshot = coroutineScope {
@@ -116,23 +111,7 @@ class HubRemoteDataSource(context: Context) {
             }
         }
 
-        // Optional section: a broken theme catalog must not take the rest of the Hub down.
-        val themesJob = async(Dispatchers.IO) { manifest.themes?.let { reference ->
-            runCatching {
-                val themesUrl = resolvePinnedUrl(baseUrl, reference.path)
-                val bytes = fetchVerified(themesUrl, reference, MAX_THEME_CATALOG_BYTES)
-                json.decodeFromString<HubThemeCatalog>(bytes.toString(Charsets.UTF_8)).also { catalog ->
-                    require(catalog.formatVersion == SUPPORTED_THEME_CATALOG_FORMAT)
-                    require(catalog.releaseId == manifest.releaseId)
-                    catalog.themes.forEach { entry ->
-                        resolvePinnedUrl(baseUrl, entry.preview.path)
-                        resolvePinnedUrl(baseUrl, entry.packageFile.path)
-                    }
-                }
-            }.getOrNull()
-        } }
-
-        // Optional section as well: the Store catalog never breaks the Hub.
+        // Optional section: a broken Store catalog must not take the rest of the Hub down.
         val storeJob = async(Dispatchers.IO) { manifest.store?.let { reference ->
             runCatching {
                 val storeUrl = resolvePinnedUrl(baseUrl, reference.path)
@@ -151,7 +130,6 @@ class HubRemoteDataSource(context: Context) {
 
         val items = pageJobs.awaitAll().flatten().distinctBy(HubIndexItem::id)
         val assets = assetsJob.await()
-        val themes = themesJob.await()
         val store = storeJob.await()
         HubRemoteSnapshot(
             channel = channel,
@@ -161,7 +139,6 @@ class HubRemoteDataSource(context: Context) {
             baseUrl = baseUrl,
             items = items,
             assets = assets.assets,
-            themes = themes,
             store = store
         )
     }
@@ -175,12 +152,6 @@ class HubRemoteDataSource(context: Context) {
         url = url,
         reference = HubFileReference(url = url, sha256 = sha256, bytes = bytes, contentType = "application/octet-stream"),
         hardLimit = MAX_IMAGE_BYTES
-    )
-
-    fun fetchThemePackage(url: String, file: HubThemeFile): ByteArray = fetchVerified(
-        url = url,
-        reference = HubFileReference(url = url, sha256 = file.sha256, bytes = file.bytes, contentType = "application/zip"),
-        hardLimit = MAX_THEME_PACKAGE_BYTES
     )
 
     /**
@@ -373,6 +344,12 @@ class HubRemoteDataSource(context: Context) {
     }
 
     companion object {
+        /** Lenient, so a catalog may hold sections this version does not know. */
+        internal val json = Json {
+            ignoreUnknownKeys = true
+            explicitNulls = false
+        }
+
         const val CHANNEL_URL = "https://raw.githubusercontent.com/sashkinbro/EmuCoreX-News-Media-Hub/refs/heads/main/channels/stable-v1.json"
         const val CHANNEL_SIGNATURE_URL = "https://raw.githubusercontent.com/sashkinbro/EmuCoreX-News-Media-Hub/refs/heads/main/channels/stable-v1.sig"
         // The signed shared catalog versions its wire contract with the EmuCoreX client code.
@@ -390,9 +367,6 @@ class HubRemoteDataSource(context: Context) {
         private const val MAX_ASSET_CATALOG_BYTES = 2L * 1024L * 1024L
         private const val MAX_DOCUMENT_BYTES = 512L * 1024L
         private const val MAX_IMAGE_BYTES = 8L * 1024L * 1024L
-        private const val MAX_THEME_CATALOG_BYTES = 2L * 1024L * 1024L
-        private const val MAX_THEME_PACKAGE_BYTES = 4L * 1024L * 1024L
-        private const val SUPPORTED_THEME_CATALOG_FORMAT = 1
         private const val MAX_STORE_CATALOG_BYTES = 16L * 1024L * 1024L // ~1000 items in 18 locales is already >4 MB
         private const val SUPPORTED_STORE_CATALOG_FORMAT = 1
     }

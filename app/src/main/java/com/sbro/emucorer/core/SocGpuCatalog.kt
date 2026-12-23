@@ -7,23 +7,15 @@ object SocGpuCatalog {
 
     private fun entry(socName: String, model: GpuModelInfo) = Entry(socName, model)
 
-    private fun adreno(model: Int, suffix: String = ""): GpuModelInfo {
-        val family = when {
-            model >= 800 -> AdrenoFamily.A8XX
-            model >= 700 -> AdrenoFamily.A7XX
-            model >= 600 -> AdrenoFamily.A6XX
-            else -> null
-        }
-        return GpuModelInfo(GpuVendor.ADRENO, "Adreno $model$suffix", family)
-    }
+    private fun adreno(model: Int, suffix: String = "") = GpuModelInfo("Adreno $model$suffix")
 
-    private fun adrenoNamed(name: String) = GpuModelInfo(GpuVendor.ADRENO, "Adreno $name")
+    private fun adrenoNamed(name: String) = GpuModelInfo("Adreno $name")
 
-    private fun mali(name: String) = GpuModelInfo(GpuVendor.MALI, name)
+    private fun mali(name: String) = GpuModelInfo(name)
 
-    private fun powerVr(name: String) = GpuModelInfo(GpuVendor.POWERVR, name)
+    private fun powerVr(name: String) = GpuModelInfo(name)
 
-    private fun xclipse(model: Int) = GpuModelInfo(GpuVendor.XCLIPSE, "Xclipse $model")
+    private fun xclipse(model: Int) = GpuModelInfo("Xclipse $model")
 
     private val socGpuEntries: List<Entry> = listOf(
         entry("Snapdragon 8 Elite Extreme Gen 6", adreno(850)),
@@ -272,8 +264,8 @@ object SocGpuCatalog {
         entry("Google Tensor", mali("Mali-G78 MP20")),
         entry("Tensor", mali("Mali-G78 MP20")),
 
-        entry("Kirin 9020", GpuModelInfo(GpuVendor.UNKNOWN, "Maleoon 920")),
-        entry("Kirin 9000S", GpuModelInfo(GpuVendor.UNKNOWN, "Maleoon 910")),
+        entry("Kirin 9020", GpuModelInfo("Maleoon 920")),
+        entry("Kirin 9000S", GpuModelInfo("Maleoon 910")),
         entry("Kirin 990", mali("Mali-G76 MP16")),
         entry("Kirin 980", mali("Mali-G76 MP10")),
         entry("Kirin 970", mali("Mali-G72 MP12")),
@@ -317,7 +309,7 @@ object SocGpuCatalog {
         entry("Spreadtrum SC8830", mali("Mali-400 MP2")),
         entry("Spreadtrum SC7731", mali("Mali-400 MP1")),
 
-        entry("Kirin K3V2", GpuModelInfo(GpuVendor.UNKNOWN, "Vivante GC4000")),
+        entry("Kirin K3V2", GpuModelInfo("Vivante GC4000")),
 
         entry("Rockchip RK3588", mali("Mali-G610 MC4")),
         entry("Rockchip RK3576", mali("Mali-G52 MC3")),
@@ -364,10 +356,10 @@ object SocGpuCatalog {
         entry("Allwinner H618", mali("Mali-G31 MP2")),
         entry("Allwinner H700", mali("Mali-G31 MP2")),
 
-        entry("NVIDIA Tegra X1", GpuModelInfo(GpuVendor.UNKNOWN, "NVIDIA Maxwell")),
-        entry("NVIDIA Tegra K1", GpuModelInfo(GpuVendor.UNKNOWN, "NVIDIA Kepler")),
-        entry("NVIDIA Tegra 4", GpuModelInfo(GpuVendor.UNKNOWN, "NVIDIA ULP GeForce")),
-        entry("NVIDIA Tegra 3", GpuModelInfo(GpuVendor.UNKNOWN, "NVIDIA ULP GeForce"))
+        entry("NVIDIA Tegra X1", GpuModelInfo("NVIDIA Maxwell")),
+        entry("NVIDIA Tegra K1", GpuModelInfo("NVIDIA Kepler")),
+        entry("NVIDIA Tegra 4", GpuModelInfo("NVIDIA ULP GeForce")),
+        entry("NVIDIA Tegra 3", GpuModelInfo("NVIDIA ULP GeForce"))
     )
 
     private val bySocName: Map<String, GpuModelInfo> = buildMap {

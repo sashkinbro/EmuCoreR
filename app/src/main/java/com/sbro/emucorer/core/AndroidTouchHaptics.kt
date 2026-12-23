@@ -25,25 +25,6 @@ object AndroidTouchHaptics {
             .build()
     }
 
-    @Suppress("DEPRECATION")
-    fun play(
-        context: Context,
-        view: View? = null,
-        strengthPercent: Int,
-        durationMs: Long
-    ) {
-        val amplitude = ((strengthPercent.coerceIn(10, 100) / 100f) * 255f)
-            .roundToInt()
-            .coerceIn(1, 255)
-        val duration = durationMs.coerceIn(80L, 260L)
-        val effect = createTouchEffect(amplitude, duration)
-        val vibrator = findVibrator(context)
-        val played = vibrator != null && runCatching { vibrate(vibrator, effect) }.isSuccess
-        if (!played) {
-            performViewHaptic(view, ButtonPhase.PRESS)
-        }
-    }
-
     /** Short, distinct virtual-button feedback. Press is crisp; release is lighter and shorter. */
     fun playButton(
         context: Context,
@@ -164,27 +145,6 @@ object AndroidTouchHaptics {
         // The user explicitly enabled in-app haptics. USAGE_TOUCH can be silently muted by
         // the device-wide touch-feedback switch, so retain the working game channel here.
         vibrator.vibrate(effect, hapticAudioAttributes)
-    }
-
-    private fun createTouchEffect(amplitude: Int, durationMs: Long): VibrationEffect {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && durationMs <= 120L) {
-            return VibrationEffect.createPredefined(
-                if (amplitude >= 180) {
-                    VibrationEffect.EFFECT_HEAVY_CLICK
-                } else {
-                    VibrationEffect.EFFECT_CLICK
-                }
-            )
-        }
-
-        val firstPulse = (durationMs * 0.62f).roundToInt().coerceIn(50, 170).toLong()
-        val secondPulse = (durationMs * 0.30f).roundToInt().coerceIn(28, 90).toLong()
-        val secondAmplitude = (amplitude * 0.72f).roundToInt().coerceIn(1, 255)
-        return VibrationEffect.createWaveform(
-            longArrayOf(0L, firstPulse, 22L, secondPulse),
-            intArrayOf(0, amplitude, 0, secondAmplitude),
-            -1
-        )
     }
 
     private fun findVibrator(context: Context): Vibrator? =

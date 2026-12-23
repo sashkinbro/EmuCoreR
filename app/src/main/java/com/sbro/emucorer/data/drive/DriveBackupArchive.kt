@@ -273,7 +273,7 @@ class DriveBackupArchive(private val context: Context) {
                     inputRemap.importJson(JSONObject(it.readText()))
                 }
                 if ("settings" in categories) File(stage, CORE_OPTIONS_JSON).takeIf { it.isFile }?.let {
-                    com.sbro.emucorer.core.EcrOptions.importJson(context, JSONObject(it.readText()))
+                    preferences.importCoreOptions(JSONObject(it.readText()))
                 }
             }
             if ("cheat-files" in categories) cheats.importJson(JSONObject(File(stage, "cheats.json").readText()))
@@ -303,7 +303,7 @@ class DriveBackupArchive(private val context: Context) {
             cheats.importJson(JSONObject(File(transaction, "cheats.json").readText()))
             File(transaction, INPUT_REMAP_JSON).takeIf { it.isFile }?.let { inputRemap.importJson(JSONObject(it.readText())) }
             File(transaction, CORE_OPTIONS_JSON).takeIf { it.isFile }?.let {
-                com.sbro.emucorer.core.EcrOptions.importJson(context, JSONObject(it.readText()))
+                preferences.importCoreOptions(JSONObject(it.readText()))
             }
         }
         journal.delete()

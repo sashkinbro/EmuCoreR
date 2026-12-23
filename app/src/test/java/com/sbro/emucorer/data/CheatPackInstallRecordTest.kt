@@ -71,6 +71,69 @@ class CheatPackInstallRecordTest {
         }
     }
 
+    /** Packs from the catalogue and files of earlier versions carry the CRC of the disc in their name. */
+    @Test
+    fun `cheat files with a crc in the name are still read, given to the core and deleted`() {
+        val names = listOf(
+            Triple("SLUS-00594_652050D2", "SLUS-00594", "652050D2"),
+            Triple("0A1B2C3D", "", "0A1B2C3D")
+        )
+        names.forEach { (name, serial, crc) ->
+            val file = importedFile(name)
+            file.parentFile?.mkdirs()
+            file.writeText("// Infinite Health\n80010000 0064")
+        }
+        try {
+            names.forEach { (name, serial, crc) ->
+                val repository = CheatRepository(context)
+                val config = requireNotNull(repository.getGameConfig(listOf("no-such-game", name), serial, crc))
+                assertEquals(name, config.gameKey)
+                assertEquals(crc, config.crc)
+                val block = config.blocks.single()
+                assertEquals("Infinite Health", block.title)
+
+                repository.setBlockEnabled(name, block.id, true)
+                repository.syncActiveCheats(name, serial, crc)
+                val active = requireNotNull(repository.activeCoreCheatFile(name, serial, crc))
+                assertEquals("$name.cht", active.name)
+
+                repository.deleteImportedCheats(name, serial, crc)
+                assertFalse(importedFile(name).exists())
+                assertFalse(active.exists())
+            }
+        } finally {
+            cleanup(*names.map { it.first }.toTypedArray())
+        }
+    }
+
+    /** The cheat manager used to add the CRC of the pack to the serial, and the game never found the file. */
+    @Test
+    fun `cheats kept under the serial and a crc belong to the game with that serial`() {
+        val serial = "SLUS-00594"
+        val old = "${serial}_652050D2"
+        val other = "SLUS-00595_BB3D833A"
+        try {
+            val repository = CheatRepository(context)
+            assertEquals("Nothing is kept yet", serial, repository.storedGameKey(serial))
+            install(repository, old, contentsA, packA)
+            install(repository, other, contentsB, packB)
+
+            assertEquals(old, repository.storedGameKey(serial))
+            assertEquals(old, repository.storedGameKey("slus_00594"))
+            val config = requireNotNull(repository.getGameConfig(listOf(serial), serial))
+            assertEquals(old, config.gameKey)
+            repository.setBlockEnabled(config.gameKey, config.blocks.first().id, true)
+            repository.syncActiveCheats(config.gameKey, serial)
+            assertTrue(requireNotNull(repository.activeCoreCheatFile(config.gameKey, serial)).exists())
+
+            // A file under the serial itself comes first.
+            install(repository, serial, contentsB, packB)
+            assertEquals(serial, repository.storedGameKey(serial))
+        } finally {
+            cleanup(serial, old, other)
+        }
+    }
+
     @Test
     fun `records are scoped to one game`() {
         val first = "SLUS-21059_652050D2"

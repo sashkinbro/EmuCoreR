@@ -91,10 +91,6 @@ class GameRepository {
         }
     }
 
-    fun scanDirectory(path: String, context: Context): List<GameItem> {
-        return scanDirectory(path, context, emptyMap())
-    }
-
     fun scanDirectory(
         path: String,
         context: Context,
@@ -111,10 +107,6 @@ class GameRepository {
             shouldAbort,
             preferEnglishTitles
         ).sortedBy { it.title.lowercase() }
-    }
-
-    fun scanDirectoryFromUri(uri: Uri, context: Context): List<GameItem> {
-        return scanDirectoryFromUri(uri, context, emptyMap())
     }
 
     fun scanDirectoryFromUri(

@@ -18,10 +18,7 @@ data class AppUpdateRelease(
     val body: String,
     val publishedAt: String,
     val htmlUrl: String,
-    val apkAssetName: String?,
-    val apkDownloadUrl: String?,
     val apkSizeBytes: Long?,
-    val parallelApkAssetName: String? = null,
     val parallelApkDownloadUrl: String? = null,
     val parallelApkSizeBytes: Long? = null
 ) {
@@ -84,10 +81,8 @@ class AppUpdateRepository(private val context: Context) {
 
     private fun parseRelease(root: JSONObject): AppUpdateRelease {
         val assets = root.optJSONArray("assets")
-        var apkAssetName: String? = null
         var apkDownloadUrl: String? = null
         var apkSizeBytes: Long? = null
-        var parallelApkAssetName: String? = null
         var parallelApkDownloadUrl: String? = null
         var parallelApkSizeBytes: Long? = null
         if (assets != null) {
@@ -99,12 +94,10 @@ class AppUpdateRepository(private val context: Context) {
                 val sizeBytes = asset.optLong("size").takeIf { it > 0L }
                 if (name.contains("parallel", ignoreCase = true)) {
                     if (parallelApkDownloadUrl == null) {
-                        parallelApkAssetName = name
                         parallelApkDownloadUrl = downloadUrl
                         parallelApkSizeBytes = sizeBytes
                     }
                 } else if (apkDownloadUrl == null) {
-                    apkAssetName = name
                     apkDownloadUrl = downloadUrl
                     apkSizeBytes = sizeBytes
                 }
@@ -116,10 +109,7 @@ class AppUpdateRepository(private val context: Context) {
             body = root.optString("body"),
             publishedAt = root.optString("published_at"),
             htmlUrl = root.optString("html_url"),
-            apkAssetName = apkAssetName,
-            apkDownloadUrl = apkDownloadUrl,
             apkSizeBytes = apkSizeBytes,
-            parallelApkAssetName = parallelApkAssetName,
             parallelApkDownloadUrl = parallelApkDownloadUrl,
             parallelApkSizeBytes = parallelApkSizeBytes
         )

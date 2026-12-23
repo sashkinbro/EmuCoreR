@@ -116,7 +116,7 @@ class CloudEmulatorSettingsRepository(context: Context) {
         // Profiles saved before these existed have no such key and leave the local data unchanged.
         portable.optString(PORTABLE_INPUT_REMAP).takeIf { it.isNotBlank() }?.let { inputRemap.importJson(JSONObject(it)) }
         portable.optString(PORTABLE_CORE_OPTIONS).takeIf { it.isNotBlank() }?.let {
-            com.sbro.emucorer.core.EcrOptions.importJson(appContext, JSONObject(it))
+            preferences.importCoreOptions(JSONObject(it))
         }
     }
 

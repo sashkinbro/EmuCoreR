@@ -2,7 +2,6 @@ package com.sbro.emucorer.ui.settings
 
 import android.content.Context
 import android.net.Uri
-import androidx.compose.foundation.background
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -143,12 +142,12 @@ internal class GameSettingsManagerState(private val context: Context) {
 
     private suspend fun forgetDeletedPresets(deleted: RemovedShaderPresetPaths) {
         val running = withContext(Dispatchers.IO) {
-            EmulatorBridge.getSetting("EmuCore/GS", "ShaderChainPreset", "string")
+            EmulatorBridge.getSetting("EmuCore/GS", "ShaderChainPreset")
         }
         if (deleted.contains(running)) {
             val _ = runCatching {
-                EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "bool", "false")
-                EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "string", "")
+                EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "false")
+                EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "")
             }
         }
         shaderPresets = runCatching { withContext(Dispatchers.IO) { shaders.listPresets() } }

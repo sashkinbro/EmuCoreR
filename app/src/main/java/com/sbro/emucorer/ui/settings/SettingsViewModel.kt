@@ -703,15 +703,15 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setShaderChainEnabled(enabled: Boolean) = viewModelScope.launch {
         val preset = _uiState.value.shaderChainPreset
         preferences.setShaderChain(enabled, preset)
-        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "string", preset)
-        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "bool", enabled.toString())
+        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", preset)
+        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", enabled.toString())
     }
 
     fun setShaderChainPreset(path: String) = viewModelScope.launch {
         val enabled = path.isNotBlank() && _uiState.value.shaderChainEnabled
         preferences.setShaderChain(enabled, path)
-        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "string", path)
-        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "bool", enabled.toString())
+        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", path)
+        EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", enabled.toString())
     }
 
     suspend fun removeShaderPresets(paths: Set<String>): Boolean {
@@ -738,12 +738,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 if (removalCommitted) withContext(kotlinx.coroutines.NonCancellable) {
                     // A committed tombstone must clear the live selection even if persistence failed.
                     val runtimePreset = withContext(Dispatchers.IO) {
-                        EmulatorBridge.getSetting("EmuCore/GS", "ShaderChainPreset", "string")
+                        EmulatorBridge.getSetting("EmuCore/GS", "ShaderChainPreset")
                     }
                     if (removed.contains(runtimePreset)) {
                         val _ = runCatching {
-                            EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "bool", "false")
-                            EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "string", "")
+                            EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainEnabled", "false")
+                            EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "")
                         }
                     }
                     val remaining = runCatching {
@@ -1044,14 +1044,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val normalized = AudioDefaults.coerceVolume(value)
             preferences.setAudioVolume(normalized)
-            EmulatorBridge.setSetting("Audio/Output", "Volume", "int", normalized.toString())
+            EmulatorBridge.setSetting("Audio/Output", "Volume", normalized.toString())
         }
     }
 
     fun setAudioMuted(muted: Boolean) {
         viewModelScope.launch {
             preferences.setAudioMuted(muted)
-            EmulatorBridge.setSetting("Audio/Output", "Mute", "bool", muted.toString())
+            EmulatorBridge.setSetting("Audio/Output", "Mute", muted.toString())
         }
     }
 
@@ -1059,14 +1059,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val normalized = AudioDefaults.coerceOutputLatencyMs(value)
             preferences.setAudioOutputLatencyMs(normalized)
-            EmulatorBridge.setSetting("Audio/Output", "AudioOutputLatencyMs", "int", normalized.toString())
+            EmulatorBridge.setSetting("Audio/Output", "AudioOutputLatencyMs", normalized.toString())
         }
     }
 
     fun setAudioMinimalOutputLatency(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setAudioMinimalOutputLatency(enabled)
-            EmulatorBridge.setSetting("Audio/Output", "MinimalOutputLatency", "bool", enabled.toString())
+            EmulatorBridge.setSetting("Audio/Output", "MinimalOutputLatency", enabled.toString())
         }
     }
 
@@ -1143,7 +1143,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setShowHomeSearch(enabled: Boolean) { viewModelScope.launch { preferences.setShowHomeSearch(enabled) } }
     fun setPreferEnglishGameTitles(enabled: Boolean) {
         viewModelScope.launch {
-            EmulatorBridge.setSetting("UI", "PreferEnglishGameTitles", "bool", enabled.toString())
             preferences.setPreferEnglishGameTitles(enabled)
         }
     }
@@ -1151,7 +1150,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setEnableFastBoot(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setEnableFastBoot(enabled)
-            EmulatorBridge.setSetting("EmuCore", "EnableFastBoot", "bool", enabled.toString())
+            EmulatorBridge.setSetting("EmuCore", "EnableFastBoot", enabled.toString())
         }
     }
 
@@ -1179,7 +1178,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setEnableWidescreenPatches(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setEnableWidescreenPatches(enabled)
-            EmulatorBridge.setSetting("EmuCore", "EnableWideScreenPatches", "bool", enabled.toString())
+            EmulatorBridge.setSetting("EmuCore", "EnableWideScreenPatches", enabled.toString())
             NativeApp.reloadPatches()
         }
     }

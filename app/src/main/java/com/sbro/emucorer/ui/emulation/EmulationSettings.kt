@@ -77,7 +77,7 @@ internal class EmulationSettings(
     fun setWidescreenPatches(enabled: Boolean) = change(
         saveGlobal = { setEnableWidescreenPatches(enabled) },
         core = {
-            EmulatorBridge.setSetting("EmuCore", "EnableWideScreenPatches", "bool", enabled.toString())
+            EmulatorBridge.setSetting("EmuCore", "EnableWideScreenPatches", enabled.toString())
             syncCheats()
         }
     ) { it.copy(widescreenPatches = enabled) }
@@ -129,13 +129,13 @@ internal class EmulationSettings(
 
     fun setAudioVolume(value: Int) {
         val volume = value.coerceIn(AudioDefaults.VOLUME_MIN, AudioDefaults.VOLUME_MAX)
-        change({ setAudioVolume(volume) }, { EmulatorBridge.setSetting("Audio/Output", "Volume", "int", volume.toString()) }) {
+        change({ setAudioVolume(volume) }, { EmulatorBridge.setSetting("Audio/Output", "Volume", volume.toString()) }) {
             it.copy(audioVolume = volume)
         }
     }
 
     fun setAudioMuted(muted: Boolean) =
-        change({ setAudioMuted(muted) }, { EmulatorBridge.setSetting("Audio/Output", "Mute", "bool", muted.toString()) }) {
+        change({ setAudioMuted(muted) }, { EmulatorBridge.setSetting("Audio/Output", "Mute", muted.toString()) }) {
             it.copy(audioMuted = muted)
         }
 
@@ -157,10 +157,7 @@ internal class EmulationSettings(
 
     private fun changeCheatsEnabled(enabled: Boolean, sync: suspend () -> Unit) = change(
         saveGlobal = { setEnableCheats(enabled) },
-        core = {
-            EmulatorBridge.setSetting("EmuCore", "EnableCheats", "bool", enabled.toString())
-            sync()
-        }
+        core = sync
     ) { it.copy(enableCheats = enabled) }
 
     // endregion

@@ -158,12 +158,12 @@ fun OnboardingScreen(
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val horizontalSystemBarPadding = navigationBarsHorizontalPaddingValues()
     val tvSafeHorizontal = if (tvUiEnabled) {
-        TvUiMetrics.safeHorizontalDp(configuration.screenWidthDp).dp
+        TvUiMetrics.safeHorizontalDp().dp
     } else {
         0.dp
     }
     val tvSafeVertical = if (tvUiEnabled) {
-        TvUiMetrics.safeVerticalDp(configuration.screenHeightDp).dp
+        TvUiMetrics.safeVerticalDp().dp
     } else {
         0.dp
     }

@@ -28,10 +28,6 @@ class GameLibraryCacheRepository(context: Context) {
     private val cacheFile = File(appContext.filesDir, "library/game_library_cache.json")
     private val lock = Any()
 
-    fun load(rootPath: String): List<GameItem> {
-        return loadSnapshot(rootPath).games
-    }
-
     fun loadSnapshot(rootPath: String, preferEnglishTitles: Boolean? = null): GameLibraryCacheSnapshot {
         synchronized(lock) {
             if (!cacheFile.exists()) return GameLibraryCacheSnapshot(emptyList(), 0L)

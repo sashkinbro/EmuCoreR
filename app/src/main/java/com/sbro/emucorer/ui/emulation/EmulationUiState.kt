@@ -134,12 +134,10 @@ internal data class PlayedGame(
     val serial: String = "",
     val regionLabel: String = "",
     val coverPath: String? = null,
-    val crc: String = "",
     val source: String = ""
 ) {
     /** The key of its settings; null means changes belong to the app. */
     val key: String? get() = path?.takeIf(String::isNotBlank)
     val serialOrNull: String? get() = serial.takeIf(String::isNotBlank)
-    val crcOrNull: String? get() = crc.takeIf(String::isNotBlank)
-    val subtitle: String get() = listOf(serial, regionLabel, crc).filter(String::isNotBlank).joinToString("  /  ")
+    val subtitle: String get() = listOf(serial, regionLabel).filter(String::isNotBlank).joinToString("  /  ")
 }

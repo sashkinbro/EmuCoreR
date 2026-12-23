@@ -18,8 +18,10 @@ internal fun JSONObject.toProfiles(): List<PerGameSettings> {
     }.filter { it.gameKey.isNotBlank() }
 }
 
+/** The core option behind the app's own widescreen switch; stored values of it move to the switch. */
+internal const val WIDESCREEN_CORE_OPTION_KEY = "ecr_GPU_WidescreenHack"
+
 internal fun JSONObject.toPerGameSettings(): PerGameSettings {
-    val providedKeys = keys().asSequence().toSet()
     val rawCoreOptions = optJSONObject("coreOptions")?.let { obj ->
         buildMap {
             obj.keys().forEach { optionKey ->
@@ -32,6 +34,9 @@ internal fun JSONObject.toPerGameSettings(): PerGameSettings {
             }
         }
     } ?: emptyMap()
+    val widescreenCoreOption = rawCoreOptions[WIDESCREEN_CORE_OPTION_KEY]?.equals("true", ignoreCase = true)
+    val providedKeys = keys().asSequence().toSet() +
+        listOfNotNull(widescreenCoreOption?.let { "enableWidescreenPatches" })
     return PerGameSettings(
         gameKey = optString("gameKey"),
         gameTitle = optString("gameTitle"),
@@ -138,7 +143,7 @@ internal fun JSONObject.toPerGameSettings(): PerGameSettings {
             null
         },
         shaderChainPreset = optString("shaderChainPreset").trim(),
-        enableWidescreenPatches = optBoolean("enableWidescreenPatches", false),
+        enableWidescreenPatches = widescreenCoreOption ?: optBoolean("enableWidescreenPatches", false),
         audioVolume = AudioDefaults.coerceVolume(
             optInt("audioVolume", AudioDefaults.VOLUME_DEFAULT)
         ),
@@ -185,7 +190,9 @@ internal fun JSONObject.toPerGameSettings(): PerGameSettings {
         customTouchControls = CustomTouchControlLibrary.decodeOrNull(
             optString("customTouchControls")
         ),
-        coreOptions = rawCoreOptions.filterKeys { it !in LEGACY_MEMORY_CARD_CORE_OPTION_KEYS },
+        coreOptions = rawCoreOptions.filterKeys {
+            it !in LEGACY_MEMORY_CARD_CORE_OPTION_KEYS && it != WIDESCREEN_CORE_OPTION_KEY
+        },
         interfaceSettings = optJSONObject("interfaceSettings")?.let { json ->
             runCatching { PerGameInterfaceSettings.decode(json.toString()) }.getOrNull()
         }?.takeIf { it.providedKeys.isNotEmpty() },

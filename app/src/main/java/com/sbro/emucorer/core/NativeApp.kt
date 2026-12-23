@@ -17,9 +17,6 @@ object NativeApp {
 
     private const val TAG = "NativeApp"
     @JvmStatic
-    val hasNativeTools: Boolean
-
-    @JvmStatic
     val loadedCoreLibraryName: String
 
     @JvmStatic
@@ -34,7 +31,6 @@ object NativeApp {
         hasNativeCore = runCatching { CoreRuntime.bridge.apiVersion() }
             .onFailure { Log.e(TAG, "Unable to load $loadedCoreLibraryName", it) }
             .isSuccess
-        hasNativeTools = false
     }
 
     @Volatile private var currentGamePath: String = ""
@@ -55,8 +51,6 @@ object NativeApp {
         Array(PAD_INPUT_SOURCE_COUNT) { intArrayOf(DPAD_ALL_RELEASED, DPAD_ALL_RELEASED) }
     private val sourcePadAnalogHalfAxes =
         Array(PAD_INPUT_SOURCE_COUNT) { Array(2) { IntArray(8) } }
-    private var profilerActive = false
-    private var hangTraceActive = false
 
     @JvmStatic fun reloadDataRoot(path: String) {
         dataRootOverride = path.takeIf(String::isNotBlank)
@@ -105,7 +99,7 @@ object NativeApp {
         val fields = rawMetadata?.split('\n', limit = 3).orEmpty()
         val serial = fields.getOrNull(1).orEmpty().trim()
         if (serial.isBlank()) return fallback
-        return "${fallback.orEmpty()}|$serial|$serial"
+        return "${fallback.orEmpty()}|$serial"
     }
     @JvmStatic fun isBiosPath(path: String): Boolean = File(path).let { it.isFile && it.length() == BIOS_SIZE_BYTES }
     /** Takes ownership of [fd] and always closes it before returning. */
@@ -245,16 +239,14 @@ object NativeApp {
         return applied
     }
     @JvmStatic fun setAspectRatio(type: Int) { CoreRuntime.setDisplayAspectRatio(type) }
-    @JvmStatic fun renderUpscalemultiplier(value: Float) { setSetting("EmuCoreR/Display", "Upscale", "float", value.toString()) }
+    @JvmStatic fun renderUpscalemultiplier(value: Float) { setSetting("EmuCoreR/Display", "Upscale", value.toString()) }
     // The software renderer is a CPU rasterizer: the only real internal
     // resolution increase is the 2x "enhanced resolution" buffer.
     @JvmStatic fun getMaxUpscaleMultiplier(renderer: Int): Int =
         if (RendererDefaults.toCoreRenderer(renderer) == RendererDefaults.CORE_SOFTWARE) 1 else UPSCALE_MAX.toInt()
-    @JvmStatic fun beginSettingsBatch() = Unit
-    @JvmStatic fun endSettingsBatch() = Unit
-    @JvmStatic fun setSetting(section: String, key: String, type: String, value: String): Boolean =
+    @JvmStatic fun setSetting(section: String, key: String, value: String): Boolean =
         CoreRuntime.updateSetting(section, key, value)
-    @JvmStatic fun getSetting(section: String, key: String, type: String): String? = CoreRuntime.settings["$section:$key"]
+    @JvmStatic fun getSetting(section: String, key: String): String? = CoreRuntime.settings["$section:$key"]
     @JvmStatic fun setCoreOption(key: String, value: String) {
         invalidateAnalogDpadOptionCache(key, value)
         CoreRuntime.setCoreOption(key, value)
@@ -309,15 +301,12 @@ object NativeApp {
         runCatching { CoreRuntime.bridge.achievementsLoadGame(path) }
     @JvmStatic fun achievementsUnloadGame() =
         runCatching { CoreRuntime.bridge.achievementsUnloadGame() }
-    @JvmStatic fun achievementsPump() =
-        runCatching { CoreRuntime.bridge.achievementsPump() }
     @JvmStatic fun achievementsStateJson(): String =
         runCatching { CoreRuntime.bridge.achievementsStateJson() }.getOrNull().orEmpty()
     @JvmStatic fun achievementsAchievementsJson(): String =
         runCatching { CoreRuntime.bridge.achievementsAchievementsJson() }.getOrNull().orEmpty()
     @JvmStatic fun achievementsPollEventsJson(): String =
         runCatching { CoreRuntime.bridge.achievementsPollEventsJson() }.getOrNull().orEmpty()
-    @JvmStatic fun onNativeSurfaceCreated() = Unit
     @JvmStatic fun onNativeSurfaceChanged(surface: Surface, width: Int, height: Int): Boolean =
         CoreRuntime.attachSurface(surface, width, height)
     @JvmStatic fun onNativeSurfaceDestroyed() = CoreRuntime.detachSurface()
@@ -377,15 +366,11 @@ object NativeApp {
                     .put("name", file.name)
                     .put("path", file.absolutePath)
                     .put("modifiedTime", file.lastModified())
-                    .put("type", 1)
-                    .put("fileType", if (file.length() == PS1_MEMORY_CARD_SIZE_BYTES) 1 else 0)
-                    .put("sizeBytes", file.length())
-                    .put("formatted", file.length() == PS1_MEMORY_CARD_SIZE_BYTES))
+                    .put("sizeBytes", file.length()))
             }
         }.toString()
     }
-    @JvmStatic fun createMemoryCard(name: String, type: Int, fileType: Int): Boolean {
-        if (type != 1) return false
+    @JvmStatic fun createMemoryCard(name: String): Boolean {
         val context = getContext() ?: return false
         val file = File(EmulatorStorage.memoryCardsDir(context, dataRootOverride), name)
         if (file.exists()) return false
@@ -394,12 +379,6 @@ object NativeApp {
             CoreRuntime.bridge.createMemoryCard(file.absolutePath) == 0
         }.getOrDefault(false)
     }
-    @JvmStatic fun startJitProfiler() { profilerActive = true }
-    @JvmStatic fun stopJitProfiler() { profilerActive = false }
-    @JvmStatic fun isJitProfilerActive(): Boolean = profilerActive
-    @JvmStatic fun startHangTrace() { hangTraceActive = true }
-    @JvmStatic fun stopHangTrace() { hangTraceActive = false }
-    @JvmStatic fun isHangTraceActive(): Boolean = hangTraceActive
 
     @JvmStatic
     fun parseMemoryCardList(raw: String?): List<NativeMemoryCardInfo> {
@@ -414,10 +393,7 @@ object NativeApp {
                             name = item.optString("name"),
                             path = item.optString("path"),
                             modifiedTime = item.optLong("modifiedTime"),
-                            type = item.optInt("type"),
-                            fileType = item.optInt("fileType"),
-                            sizeBytes = item.optLong("sizeBytes"),
-                            formatted = item.optBoolean("formatted")
+                            sizeBytes = item.optLong("sizeBytes")
                         )
                     )
                 }
@@ -671,8 +647,5 @@ data class NativeMemoryCardInfo(
     val name: String,
     val path: String,
     val modifiedTime: Long,
-    val type: Int,
-    val fileType: Int,
-    val sizeBytes: Long,
-    val formatted: Boolean
+    val sizeBytes: Long
 )

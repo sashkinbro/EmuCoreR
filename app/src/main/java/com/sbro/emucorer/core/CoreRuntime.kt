@@ -27,6 +27,7 @@ import kotlin.concurrent.withLock
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
 
 /**
  * Process-wide owner of the native libecr session.
@@ -168,6 +169,7 @@ internal object CoreRuntime {
         // bridge now; stale values persisted by earlier versions (including the
         // in-memory "Libretro" default) must never reach the core.
         LEGACY_MEMORY_CARD_CORE_OPTION_KEYS.forEach { key -> EcrOptions.remove(key) }
+        runBlocking { AppPreferences(context.applicationContext).adoptWidescreenCoreOption() }
         runCatching {
             bridge.nativeInit(systemDirectory, saveDirectory, coreAssetsDirectory)
             bridge.apiVersion()
@@ -451,7 +453,6 @@ internal object CoreRuntime {
         // frontend negotiates the matching hardware context per selection.
         bridge.nativeSetOption("ecr_GPU_Renderer", rendererOptionName(coreRenderer))
         val upscale = settings["EmuCoreR/Display:Upscale"]?.toFloatOrNull()
-            ?: settings["EmuCoreR:UpscaleMultiplier"]?.toFloatOrNull()
         upscale?.let {
             val scale = Math.round(it).coerceIn(1, 16)
             bridge.nativeSetOption("ecr_GPU_ResolutionScale", scale.toString())
@@ -483,7 +484,7 @@ internal object CoreRuntime {
         bridge.nativeSetOption("ecr_CDROM_ReadThread", "true")
         bridge.nativeSetOption("ecr_Main_ApplyGameSettings", "true")
         // Explicit user choices from the settings screen, game manager and
-        // in-game menu (curated and full catalogue share one persisted store)
+        // in-game menu (they share one persisted store)
         // win over every derived default.
         EcrOptions.persistedEntries().forEach { (key, value) ->
             bridge.nativeSetOption(key, value)
@@ -554,10 +555,8 @@ internal object CoreRuntime {
         pushAspectRatio(normalized)
     }
 
-    private fun displayAspectRatioPreference(): Int? {
-        return settings["EmuCoreR/Display:AspectRatio"]?.toIntOrNull()
-            ?: settings["EmuCore/GS:AspectRatio"]?.toIntOrNull()
-    }
+    private fun displayAspectRatioPreference(): Int? =
+        settings["EmuCoreR/Display:AspectRatio"]?.toIntOrNull()
 
     private fun pushAspectRatio(type: Int) {
         val normalized = if (type in ASPECT_RATIO_STRETCH..ASPECT_RATIO_CUSTOM) type else ASPECT_RATIO_AUTO

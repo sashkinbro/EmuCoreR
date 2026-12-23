@@ -51,19 +51,10 @@ import kotlinx.coroutines.launch
 enum class HelpPreviewKind(internal val layout: PreviewLayout = PreviewLayout.Split) {
     Upscale,
     TextureFiltering,
-    Anisotropic,
-    Trilinear,
     Fxaa,
-    Sharpening,
     AspectRatio(PreviewLayout.SideBySide),
     Widescreen(PreviewLayout.SideBySide),
     Deinterlacing,
-    Dithering,
-    Brightness,
-    Contrast,
-    Gamma,
-    Saturation,
-    VSync,
     FrameSkip,
     FrameLimiter
 }

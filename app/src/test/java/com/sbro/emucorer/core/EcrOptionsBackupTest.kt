@@ -41,9 +41,8 @@ class EcrOptionsBackupTest {
         EcrOptions.importJson(context, JSONObject().put("ecr_CPU_FastmemMode", "Enabled"))
         assertEquals("MMap", EcrOptions.value("ecr_CPU_FastmemMode"))
 
-        val choices = EcrOptions.all.single { it.key == "ecr_CPU_FastmemMode" }.choices.map { it.value }
+        val choices = EcrCoreOptions.option("ecr_CPU_FastmemMode")?.choices?.map { it.value }
         assertEquals(listOf("Disabled", "LUT", "MMap"), choices)
-        assertEquals(choices, EcrCoreOptions.option("ecr_CPU_FastmemMode")?.choices?.map { it.value })
     }
 
     @Test fun importSurvivesARestartFromSharedPreferences() {
@@ -52,5 +51,21 @@ class EcrOptionsBackupTest {
         EcrOptions.initialize(context)
         assertEquals("false", EcrOptions.value("ecr_GPU_TrueColor"))
         assertFalse(EcrOptions.exportJson(context).has("ecr_GPU_TextureFilter"))
+    }
+
+    /** The app offers none of these, but the core reads them and backups of earlier versions hold them. */
+    @Test fun optionsOnlyEarlierVersionsOfferedAreStillImported() {
+        val keys = listOf("GPU_ScaledDithering", "GPU_TrueColor", "GPU_DisableInterlacing")
+        listOf("ecr_", "swanstation_").forEach { prefix ->
+            EcrOptions.initialize(context)
+            val backup = JSONObject()
+            keys.forEach { backup.put(prefix + it, "true") }
+            EcrOptions.importJson(context, backup)
+
+            keys.forEach {
+                assertNull("$it is not in the catalogue", EcrCoreOptions.option("ecr_$it"))
+                assertEquals(prefix + it, "true", EcrOptions.value("ecr_$it"))
+            }
+        }
     }
 }

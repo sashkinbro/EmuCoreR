@@ -159,9 +159,9 @@ internal class EmulationShaders(
                     val selection = loadSelection()
                     _state.update { it.copy(selection = selection, message = null) }
                     // The preset first: with the switch first the core would load the one from before.
-                    EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", "string", selection.effectivePreset)
+                    EmulatorBridge.setSetting("EmuCore/GS", "ShaderChainPreset", selection.effectivePreset)
                     EmulatorBridge.setSetting(
-                        "EmuCore/GS", "ShaderChainEnabled", "bool", selection.effectiveEnabled.toString()
+                        "EmuCore/GS", "ShaderChainEnabled", selection.effectiveEnabled.toString()
                     )
                 }.onFailure { Log.w("EmulationShaders", "Could not apply the shader", it) }
             }

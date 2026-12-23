@@ -65,10 +65,27 @@ class CheatRepository(private val context: Context) {
         )
     }
 
-    fun getGameConfig(gameKeys: List<String>, serial: String, crc: String?): CheatGameConfig? {
+    fun getGameConfig(gameKeys: List<String>, serial: String, crc: String? = null): CheatGameConfig? {
         return gameKeys.firstNotNullOfOrNull { gameKey ->
-            getGameConfig(gameKey, serial, crc)
+            getGameConfig(storedGameKey(gameKey), serial, crc)
         }
+    }
+
+    /**
+     * The key under which the cheats of a game are kept. That is [gameKey], its serial, but the cheat
+     * manager used to add the CRC of the pack to it, and such files are still used.
+     */
+    fun storedGameKey(gameKey: String): String {
+        val own = resolveImportedFile(gameKey)
+        if (own.exists()) return own.nameWithoutExtension
+        val serial = gameKey.trim().uppercase().replace('_', '-')
+        return importedDir.listFiles().orEmpty()
+            .filter {
+                it.extension.equals("pnach", ignoreCase = true) &&
+                    inferSerialAndCrc(it.nameWithoutExtension)?.first == serial
+            }
+            .maxByOrNull(File::lastModified)
+            ?.nameWithoutExtension ?: gameKey
     }
 
     fun importCheatFile(
@@ -231,7 +248,7 @@ class CheatRepository(private val context: Context) {
     fun syncActiveCheats(
         gameKey: String,
         serial: String?,
-        crc: String?,
+        crc: String? = null,
         includeCheats: Boolean = true,
         patchBlocks: List<CheatBlock> = emptyList()
     ) = synchronized(CHEAT_IO_LOCK) {
@@ -284,7 +301,7 @@ class CheatRepository(private val context: Context) {
     }
 
     /** Core-format (PCSX `.cht`) file matching the active `.pnach` target, if written. */
-    fun activeCoreCheatFile(gameKey: String, serial: String?, crc: String?): File? {
+    fun activeCoreCheatFile(gameKey: String, serial: String?, crc: String? = null): File? {
         val normalizedCrc = effectiveCrc(crc, serial, normalizeGameKey(gameKey))
         val normalizedSerial = serial?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
         val canonical = coreCheatFile(canonicalActiveCheatFile(normalizedSerial, normalizedCrc))

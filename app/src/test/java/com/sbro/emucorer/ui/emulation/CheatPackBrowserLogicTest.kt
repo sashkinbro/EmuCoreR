@@ -13,34 +13,20 @@ class CheatPackBrowserLogicTest {
     // --- PNACH install key -------------------------------------------------
 
     @Test
-    fun `crc qualified key is preferred`() {
-        assertEquals("SLUS-21269_28703748", resolveCheatPackGameKey(" SLUS-21269 ", "28703748"))
-    }
-
-    @Test
-    fun `crc is normalized to uppercase`() {
-        assertEquals("SLES-12345_ABCDEF01", resolveCheatPackGameKey("SLES-12345", "abcdef01"))
-    }
-
-    @Test
-    fun `crc only is used when the serial is unknown`() {
-        assertEquals("28703748", resolveCheatPackGameKey("", "28703748"))
-    }
-
-    @Test
-    fun `serial only is used when the crc is unknown`() {
-        assertEquals("SLUS-21269", resolveCheatPackGameKey("SLUS-21269", " "))
+    fun `the serial is the key even when a file name is given`() {
+        assertEquals("SLUS-21269", resolveCheatPackGameKey(" SLUS-21269 "))
+        assertEquals("SLUS-21269", resolveCheatPackGameKey("SLUS-21269", "my_cheats"))
     }
 
     @Test
     fun `fallback file name is used without any identity`() {
-        assertEquals("my_cheats", resolveCheatPackGameKey("", "", " my_cheats "))
+        assertEquals("my_cheats", resolveCheatPackGameKey("", " my_cheats "))
     }
 
     @Test
     fun `blank identity and fallback resolve to null`() {
-        assertNull(resolveCheatPackGameKey(" ", " ", "  "))
-        assertNull(resolveCheatPackGameKey("", ""))
+        assertNull(resolveCheatPackGameKey(" ", "  "))
+        assertNull(resolveCheatPackGameKey(""))
     }
 
     // --- Mirror dedupe ----------------------------------------------------
@@ -75,11 +61,10 @@ class CheatPackBrowserLogicTest {
     // --- Catalog selection for the running game ---------------------------
 
     @Test
-    fun `selection prefers the running crc and collapses mirrors`() {
+    fun `selection goes by the serial and collapses mirrors`() {
         val selection = selectInGameCheatPacks(
             entries = catalogFixture(),
             serial = "SLUS-21269",
-            crc = "28703748",
             gameTitle = "Bully"
         )
 
@@ -88,27 +73,13 @@ class CheatPackBrowserLogicTest {
     }
 
     @Test
-    fun `selection falls back to the serial when the crc is unknown`() {
-        val selection = selectInGameCheatPacks(
-            entries = catalogFixture(),
-            serial = "SLUS-21269",
-            crc = "",
-            gameTitle = "Bully"
-        )
-
-        assertEquals(listOf("mirror-a", "small"), selection.compatible.map(RemoteCheatPack::id))
-        assertEquals(listOf("pal-revision"), selection.otherVersions.map(RemoteCheatPack::id))
-    }
-
-    @Test
-    fun `selection keeps crc matches without serial metadata`() {
+    fun `selection keeps packs of the same title without serial metadata`() {
         val free = pack(id = "free", serials = emptyList(), blockCount = 3)
         val wrongSerial = pack(id = "wrong-serial", serials = listOf("SLES-53561"), blockCount = 3)
 
         val selection = selectInGameCheatPacks(
             entries = listOf(free, wrongSerial),
             serial = "SLUS-21269",
-            crc = "28703748",
             gameTitle = "Bully"
         )
 
@@ -120,7 +91,6 @@ class CheatPackBrowserLogicTest {
         val selection = selectInGameCheatPacks(
             entries = emptyList(),
             serial = "SLUS-21269",
-            crc = "28703748",
             gameTitle = "Bully"
         )
 
@@ -134,7 +104,7 @@ class CheatPackBrowserLogicTest {
     fun `beginning a load resets results and keeps badges for the same game`() {
         val previous = CheatPackBrowserState(
             phase = CheatPackBrowserPhase.Content,
-            identityKey = "SLUS-21269|28703748|Bully",
+            identityKey = "SLUS-21269|Bully",
             compatiblePacks = listOf(pack(id = "a")),
             installedPackIds = setOf("a"),
             failedPackId = "a",
@@ -142,9 +112,8 @@ class CheatPackBrowserLogicTest {
         )
 
         val loading = previous.beginCatalogLoad(
-            identityKey = "SLUS-21269|28703748|Bully",
-            serial = "SLUS-21269",
-            crc = "28703748"
+            identityKey = "SLUS-21269|Bully",
+            serial = "SLUS-21269"
         )
 
         assertEquals(CheatPackBrowserPhase.Loading, loading.phase)
@@ -158,7 +127,7 @@ class CheatPackBrowserLogicTest {
     @Test
     fun `beginning a load for another game drops install badges`() {
         val loading = CheatPackBrowserState(identityKey = "old", installedPackIds = setOf("a"))
-            .beginCatalogLoad(identityKey = "new", serial = "SLUS-1", crc = "AABBCCDD")
+            .beginCatalogLoad(identityKey = "new", serial = "SLUS-1")
 
         assertTrue(loading.installedPackIds.isEmpty())
     }

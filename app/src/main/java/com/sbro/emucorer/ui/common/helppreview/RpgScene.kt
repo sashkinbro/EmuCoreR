@@ -49,7 +49,7 @@ internal fun MiniScene.drawRpg(c: Canvas, w: Float, h: Float, t: Float, o: Scene
     ridge(c, w, h, horizon, o.pan * 0.15f, 0.13f, 0.06f, 6.0f, 0xFF7F98B4.toInt())
     drawCastle(c, w, h, horizon, t)
     ridge(c, w, h, horizon, o.pan * 0.3f + w * 0.4f, 0.045f, 0.025f, 9.0f, 0xFF5E8452.toInt())
-    drawMeadow(c, w, h, horizon, t, o)
+    drawMeadow(c, w, h, horizon, t)
     drawMotes(c, w, h, t)
     screenSpace(c) {
         drawHero(c, w, h, t)
@@ -123,7 +123,7 @@ private fun MiniScene.drawCastle(c: Canvas, w: Float, h: Float, horizon: Float, 
     c.drawRoundRect(rect, w * 0.014f, w * 0.014f, fill)
 }
 
-private fun MiniScene.drawMeadow(c: Canvas, w: Float, h: Float, horizon: Float, t: Float, o: SceneOptions) {
+private fun MiniScene.drawMeadow(c: Canvas, w: Float, h: Float, horizon: Float, t: Float) {
     val s = t * 1.1f
     val base = floor(s).toInt()
     val fs = s - base
@@ -139,21 +139,20 @@ private fun MiniScene.drawMeadow(c: Canvas, w: Float, h: Float, horizon: Float, 
         val d2 = r + 2f - fs
         if (d2 <= 0.5f) continue
         val mid = (d1 + d2) / 2f
-        val blur = blurFor(o.floor, mid)
         val fog = smooth(5f, 18f, mid) * 0.8f
         val zi = r + base
         val yn = floorY(d1)
         val yf = floorY(d2)
-        fun paint(color: Int, average: Int, extra: Float = 0f) {
-            fill.color = mix(mix(color, average, max(blur, extra)), RPG_HAZE, fog)
+        fun paint(color: Int) {
+            fill.color = mix(color, RPG_HAZE, fog)
         }
         // Meadows in gentle mown bands.
         val reach = (halfWidthTiles * d2 + 2f).coerceIn(6f, 60f)
-        paint(if ((zi shr 1) and 1 == 0) MEADOW_A else MEADOW_B, mix(MEADOW_A, MEADOW_B, 0.5f), smooth(4f, 10f, mid))
+        paint(mix(if ((zi shr 1) and 1 == 0) MEADOW_A else MEADOW_B, mix(MEADOW_A, MEADOW_B, 0.5f), smooth(4f, 10f, mid)))
         quad(c, cx, k, -reach, -PATH_EDGE - DIRT, d1, d2, yn, yf)
         quad(c, cx, k, PATH_EDGE + DIRT, reach, d1, d2, yn, yf)
         // Dirt verges.
-        paint(DIRT_COLOR, DIRT_COLOR)
+        paint(DIRT_COLOR)
         quad(c, cx, k, -PATH_EDGE - DIRT, -PATH_EDGE, d1, d2, yn, yf)
         quad(c, cx, k, PATH_EDGE, PATH_EDGE + DIRT, d1, d2, yn, yf)
         // Cobbles, offset every other row like laid stone.
@@ -164,7 +163,7 @@ private fun MiniScene.drawMeadow(c: Canvas, w: Float, h: Float, horizon: Float, 
         while (x < PATH_EDGE) {
             val x0 = max(x, -PATH_EDGE)
             val x1 = minOf(x + stone, PATH_EDGE)
-            paint(if ((i + zi) % 3 == 0) COBBLE_B else COBBLE_A, mix(COBBLE_A, COBBLE_B, 0.4f))
+            paint(if ((i + zi) % 3 == 0) COBBLE_B else COBBLE_A)
             quad(c, cx, k, x0 + 0.03f, x1 - 0.03f, d1 - 0.02f, d2 - 0.06f, floorY(d1 - 0.02f), floorY(d2 - 0.06f))
             x += stone
             i++

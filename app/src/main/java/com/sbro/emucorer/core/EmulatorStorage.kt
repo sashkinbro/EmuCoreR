@@ -14,7 +14,6 @@ object EmulatorStorage {
     private val verifiedCustomRoots = ConcurrentHashMap.newKeySet<String>()
 
     data class StandardDataRoot(
-        val directory: File,
         val preferencePath: String?
     )
 
@@ -51,7 +50,6 @@ object EmulatorStorage {
         if (!prepareRoot(directory)) return null
 
         return StandardDataRoot(
-            directory = directory,
             preferencePath = if (location == EmulatorDataLocation.INTERNAL) null else directory.absolutePath
         )
     }

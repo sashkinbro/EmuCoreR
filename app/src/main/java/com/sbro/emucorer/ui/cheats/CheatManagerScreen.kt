@@ -128,13 +128,7 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
 
     suspend fun loadConfig(selectedIdentity: SelectedGameIdentity?): CheatGameConfig? = withContext(Dispatchers.IO) {
         val serial = selectedIdentity?.serial.orEmpty()
-        val crc = selectedIdentity?.crc
-        val keys = buildList {
-            if (serial.isNotBlank() && !crc.isNullOrBlank()) add("${serial}_$crc")
-            if (!crc.isNullOrBlank()) add(crc)
-            if (serial.isNotBlank()) add(serial)
-        }
-        cheatRepository.getGameConfig(keys, serial, crc)
+        cheatRepository.getGameConfig(listOf(serial).filter(String::isNotBlank), serial)
     }
 
     suspend fun loadInstalledPacks(gameConfig: CheatGameConfig?): List<InstalledCheatPack> =
@@ -155,13 +149,13 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
         cheatRepository.getGameConfig(gameKey, serial.orEmpty(), crc)
     }
 
-    fun syncSelectedGame(installedGameKey: String? = null, installedSerial: String? = null, installedCrc: String? = null) {
+    fun syncSelectedGame(installedGameKey: String? = null, installedSerial: String? = null) {
         scope.launch {
             val loaded = if (installedGameKey != null) {
-                loadConfigByGameKey(installedGameKey, installedSerial, installedCrc)
+                loadConfigByGameKey(installedGameKey, installedSerial, crc = null)
             } else {
                 val targetIdentity = identity ?: games.firstOrNull { it.path == selectedPath }?.let { game ->
-                    SelectedGameIdentity(serial = game.serial, crc = null)
+                    SelectedGameIdentity(serial = game.serial)
                 }
                 loadConfig(targetIdentity)
             }
@@ -264,11 +258,8 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
                                 if (cursor.moveToFirst()) cursor.getString(0) else null
                             }
                     }.getOrNull()?.substringBeforeLast('.')
-                    val gameKey = identity?.let { resolved ->
-                        if (!resolved.serial.isNullOrBlank() && !resolved.crc.isNullOrBlank()) {
-                            "${resolved.serial}_${resolved.crc}"
-                        } else resolved.crc ?: resolved.serial
-                    } ?: fallbackName ?: "cheat_${System.currentTimeMillis()}"
+                    val gameKey = identity?.serial?.let(cheatRepository::storedGameKey)
+                        ?: fallbackName ?: "cheat_${System.currentTimeMillis()}"
                     cheatRepository.importCheatFile(gameKey, text, enableAllByDefault = false)
                 }.getOrDefault(0)
             }
@@ -294,9 +285,9 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
                     ?.let { remote -> runCatching { catalogRepository.downloadCheatText(remote) }.getOrNull() }
                 cheatRepository.removeInstalledCheatPack(current.gameKey, pack.id, fallbackContents)
             }
-            val updatedConfig = loadConfig(
-                identity ?: SelectedGameIdentity(current.serial, current.crc)
-            )
+            val resolved = identity
+            val updatedConfig = if (resolved != null) loadConfig(resolved)
+            else loadConfigByGameKey(current.gameKey, current.serial, current.crc)
             config = updatedConfig
             installedPacks = loadInstalledPacks(updatedConfig)
             if (!removed) {
@@ -424,7 +415,6 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
                         contentColor = MaterialTheme.colorScheme.onSurface
                     ) {
                         val serial = identity?.serial ?: selectedGame.serial
-                        val crc = identity?.crc
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -436,14 +426,7 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
                                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             }
                             Text(
-                                text = when {
-                                    !resolvingIdentity && crc != null -> stringResource(
-                                        R.string.cheat_manager_detected_identity,
-                                        serial.orEmpty(),
-                                        crc
-                                    )
-                                    else -> serial ?: stringResource(R.string.content_serial_unknown)
-                                },
+                                text = serial ?: stringResource(R.string.content_serial_unknown),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -458,9 +441,9 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
                     resolvingIdentity = resolvingIdentity,
                     gamesLoading = gamesLoading,
                     installedPacks = installedPacks,
-                    onInstalled = { gameKey, serial, crc, gamePath ->
+                    onInstalled = { gameKey, serial, gamePath ->
                         if (selectedPath == gamePath) {
-                            syncSelectedGame(gameKey, serial, crc)
+                            syncSelectedGame(gameKey, serial)
                         }
                     },
                     onCatalogLoaded = { loaded -> catalog = loaded },

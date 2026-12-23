@@ -5,10 +5,7 @@ import com.sbro.emucorer.core.EmulatorBridge
 import kotlinx.coroutines.flow.first
 import java.util.Locale
 
-data class SelectedGameIdentity(
-    val serial: String?,
-    val crc: String?
-)
+data class SelectedGameIdentity(val serial: String?)
 
 class ContentLibraryRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -28,15 +25,7 @@ class ContentLibraryRepository(context: Context) {
     fun resolveIdentity(game: GameItem): SelectedGameIdentity {
         val metadata = runCatching { EmulatorBridge.getGameMetadata(game.path) }.getOrNull()
         val serial = metadata?.serial?.normalizeGameSerial() ?: game.serial?.normalizeGameSerial()
-        val crc = metadata?.serialWithCrc
-            ?.let(CRC_PATTERN::find)
-            ?.value
-            ?.uppercase(Locale.US)
-        return SelectedGameIdentity(serial = serial, crc = crc)
-    }
-
-    private companion object {
-        val CRC_PATTERN = Regex("(?i)(?<![0-9A-F])[0-9A-F]{8}(?![0-9A-F])")
+        return SelectedGameIdentity(serial = serial)
     }
 }
 

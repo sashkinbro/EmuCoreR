@@ -20,43 +20,10 @@ object EcrCoreOptions {
         val choices: List<Choice>,
         val defaultValue: String,
     ) {
-        /** The option's short key without the `ecr_` prefix. */
-        val shortKey: String get() = key.removePrefix("ecr_")
-
         /** True for plain on/off options whose only values are `true` and `false`. */
         val isBooleanToggle: Boolean
             get() = choices.map { it.value.lowercase() }.toSet() == setOf("true", "false")
     }
-
-    data class Category(val key: String, val label: String, val description: String)
-
-    private val categoryList: List<Category> = listOf(
-        Category(
-            key = "console",
-            label = "Console Settings",
-            description = "Settings which control behavior of the various elements of the console.",
-        ),
-        Category(
-            key = "enhancement",
-            label = "Enhancement Settings",
-            description = "Settings which control graphical rendering and enhancements.",
-        ),
-        Category(
-            key = "display",
-            label = "Display Settings",
-            description = "Settings which control how the image is displayed on the screen.",
-        ),
-        Category(
-            key = "port",
-            label = "Port Settings",
-            description = "Settings which control controller and memory card behavior.",
-        ),
-        Category(
-            key = "advanced",
-            label = "Advanced Settings",
-            description = "Settings which control internal emulator behavior. Use with care.",
-        ),
-    )
 
     private val optionList: List<Option> = listOf(
         // --------------------------------------------------------------- console
@@ -159,7 +126,7 @@ object EcrCoreOptions {
         Option(
             key = "ecr_CDROM_LoadImageToRAM",
             label = "Preload CD-ROM Image To RAM",
-            description = "Loads the disc image to RAM before starting emulation. May reduce hitching if you are running off a network share, at a cost of a greater startup time. As libretro provides no way to draw overlays, the emulator will appear to lock up while the image is preloaded.",
+            description = "Loads the disc image to RAM before starting emulation. May reduce hitching if you are running off a network share, at a cost of a greater startup time. The emulator will appear to lock up while the image is preloaded.",
             category = "console",
             choices = listOf(
                 Choice("true", "Enabled"),
@@ -4189,7 +4156,7 @@ object EcrCoreOptions {
         Option(
             key = "ecr_Main_RunaheadFrameCount",
             label = "Internal Run-Ahead",
-            description = "Simulates the system ahead of time and rolls back/replays to reduce input lag. Has very high system requirements. Most libretro frontends (including RetroArch) provide their own run-ahead implementation in their settings; the frontend version is generally more efficient and supports both single- and second-instance modes, so prefer it when available and leave this option at 0. Only enable this internal version if the frontend does not offer its own run-ahead, or to test against it.",
+            description = "Simulates the system ahead of time and rolls back/replays to reduce input lag. Has very high system requirements. Leave it at 0 if games slow down.",
             category = "advanced",
             choices = listOf(
                 Choice("0", "0 Frames (Disabled)"),
@@ -4232,7 +4199,7 @@ object EcrCoreOptions {
         Option(
             key = "ecr_Audio_FastHook",
             label = "Use Per-Frame Audio Batching (Restart)",
-            description = "Drains all SPU samples to the frontend once per emulated frame, instead of pushing each chunk as the SPU produces it. This is faster and produces more even audio batching, and is the right choice for almost every game. A small number of titles (notably Formula 1 / Formula 1 '97) hang at boot if audio is not delivered to the frontend mid-frame; the core auto-disables this option for those known titles, but if a game freezes at startup with audio enabled, try disabling this manually.",
+            description = "Drains all SPU samples to the audio output once per emulated frame, instead of pushing each chunk as the SPU produces it. This is faster and produces more even audio batching, and is the right choice for almost every game. A small number of titles (notably Formula 1 / Formula 1 '97) hang at boot if audio is not delivered mid-frame; the core auto-disables this option for those known titles, but if a game freezes at startup with audio enabled, try disabling this manually.",
             category = "advanced",
             choices = listOf(
                 Choice("true", "Enabled"),
@@ -4246,13 +4213,14 @@ object EcrCoreOptions {
 
     /**
      * Keys that already have a dedicated control in the app UI (renderer,
-     * resolution, aspect, crop, fast boot, rumble, texture replacements, BIOS
+     * resolution, widescreen, aspect, crop, fast boot, rumble, texture replacements, BIOS
      * selection, memory cards). They must not be rendered again by the generic
      * option rows.
      */
     private val managedKeys = setOf(
         "ecr_GPU_Renderer",
         "ecr_GPU_ResolutionScale",
+        "ecr_GPU_WidescreenHack",
         "ecr_Display_AspectRatio",
         // The app's own aspect ratio setting writes these when it picks Custom.
         "ecr_Display_CustomAspectRatioNumerator",
@@ -4285,6 +4253,17 @@ object EcrCoreOptions {
         "ecr_Audio_FastHook",
     )
 
+    /** Only the GunCon and the NeGcon read these, and the app plugs in neither of them. */
+    private val lightgunAndNegconKeys = buildSet {
+        add("ecr_Controller_ShowCrosshair")
+        for (port in 1..2) {
+            add("ecr_Controller${port}_XScale")
+            add("ecr_Controller${port}_YScale")
+            add("ecr_Controller${port}_SteeringDeadzone")
+            add("ecr_Controller${port}_TwistResponse")
+        }
+    }
+
     private val unsupportedKeys = setOf(
         "ecr_Display_ShowOSDMessages",
     )
@@ -4297,10 +4276,6 @@ object EcrCoreOptions {
      * and the game manager.
      */
     fun isManagedKey(key: String): Boolean = key in managedKeys
-
-    fun categories(): List<Category> = categoryList
-
-    fun all(): List<Option> = optionList
 
     fun forCategory(categoryKey: String): List<Option> = optionList.filter { it.category == categoryKey }
 
@@ -4329,7 +4304,9 @@ object EcrCoreOptions {
 
     /** Controls tab: controller ports and memory cards. */
     fun controlsOptions(): List<Option> =
-        forCategory("port").filterNot { it.key in managedKeys || it.isUnsupportedControllerPort() }
+        forCategory("port").filterNot {
+            it.key in managedKeys || it.key in lightgunAndNegconKeys || it.isUnsupportedControllerPort()
+        }
 
     /**
      * The frontend feeds two libretro ports, so controller 3-8 options have no
@@ -4343,8 +4320,7 @@ object EcrCoreOptions {
     fun audioOptions(): List<Option> = optionList.filter { it.key in audioKeys }
 
     /**
-     * Controls section of the in-game menu. Expert lightgun/NeGcon/axis
-     * tuning is intentionally not part of this list; it stays available in the
+     * Controls section of the in-game menu. Expert axis tuning is intentionally not part of this list; it stays available in the
      * app settings and the game manager.
      */
     fun gameMenuControlsOptions(): List<Option> = listOfNotNull(

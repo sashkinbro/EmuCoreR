@@ -12,8 +12,6 @@ class PerGameMemoryCardPolicyTest {
         name = name,
         path = "/data/memcards/$name",
         modifiedTime = 0L,
-        type = MEMORY_CARD_TYPE_FILE,
-        fileType = MEMORY_CARD_FILE_TYPE_PS1,
         sizeBytes = PS1_MEMORY_CARD_SIZE_BYTES,
         formatted = true,
         isDefaultCard = name.equals("MemoryCard1.mcd", true) || name.equals("MemoryCard2.mcd", true)

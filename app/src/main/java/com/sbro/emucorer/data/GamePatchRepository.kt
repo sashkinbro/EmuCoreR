@@ -43,9 +43,9 @@ class GamePatchRepository(context: Context) {
         EmulatorStorage.patchesDir(appContext, preferences.getEmulatorDataPathSync())
 
     /** Counts user patch files in the patches folder that belong to the running game. */
-    fun countUserPatches(serial: String?, crc: String?): Int = findPatchFiles(serial, crc).size
+    fun countUserPatches(serial: String?): Int = findPatchFiles(serial).size
 
-    fun findPatchFiles(serial: String?, crc: String?): List<GamePatchEntry> {
+    fun findPatchFiles(serial: String?, crc: String? = null): List<GamePatchEntry> {
         val serialKey = serial?.let(::compactKey)?.takeIf { it.length >= 8 }
         val crcKey = crc?.let(::compactKey)?.takeIf { it.length == 8 }
         if (serialKey == null && crcKey == null) return emptyList()
@@ -95,13 +95,9 @@ class GamePatchRepository(context: Context) {
         val author: String? = null
     )
 
-    fun resolveDirectives(
-        serial: String?,
-        crc: String?,
-        widescreen: Boolean
-    ): GamePatchDirectives {
+    fun resolveDirectives(serial: String?, widescreen: Boolean): GamePatchDirectives {
         if (!widescreen) return GamePatchDirectives()
-        val entries = findPatchFiles(serial, crc).filter { entry ->
+        val entries = findPatchFiles(serial).filter { entry ->
             when (entry.kind) {
                 GamePatchKind.WIDESCREEN -> true
                 // Unclassified files are display patches only when they declare
@@ -119,7 +115,7 @@ class GamePatchRepository(context: Context) {
 
     fun buildPatchBlocks(
         serial: String?,
-        crc: String?,
+        crc: String? = null,
         widescreen: Boolean
     ): List<CheatBlock> {
         if (!widescreen) return emptyList()

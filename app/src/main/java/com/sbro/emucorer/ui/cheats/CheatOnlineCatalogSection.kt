@@ -64,7 +64,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal data class IndexedRemoteCheatCatalog(
-    val byCrc: Map<String, List<RemoteCheatPack>>,
     val bySerial: Map<String, List<RemoteCheatPack>>,
     val byTitle: Map<String, List<RemoteCheatPack>>
 )
@@ -75,11 +74,9 @@ internal data class RemoteCheatSelection(
 )
 
 internal fun indexRemoteCheatCatalog(entries: List<RemoteCheatPack>): IndexedRemoteCheatCatalog {
-    val byCrc = mutableMapOf<String, MutableList<RemoteCheatPack>>()
     val bySerial = mutableMapOf<String, MutableList<RemoteCheatPack>>()
     val byTitle = mutableMapOf<String, MutableList<RemoteCheatPack>>()
     entries.forEach { entry ->
-        byCrc.getOrPut(entry.crc.uppercase(Locale.US), ::mutableListOf).add(entry)
         entry.serials.forEach { serial ->
             bySerial.getOrPut(serial.uppercase(Locale.US), ::mutableListOf).add(entry)
         }
@@ -87,7 +84,6 @@ internal fun indexRemoteCheatCatalog(entries: List<RemoteCheatPack>): IndexedRem
         if (titleKey.isNotEmpty()) byTitle.getOrPut(titleKey, ::mutableListOf).add(entry)
     }
     return IndexedRemoteCheatCatalog(
-        byCrc = byCrc,
         bySerial = bySerial,
         byTitle = byTitle
     )
@@ -96,20 +92,12 @@ internal fun indexRemoteCheatCatalog(entries: List<RemoteCheatPack>): IndexedRem
 internal fun selectRemoteCheatPacks(
     index: IndexedRemoteCheatCatalog,
     serial: String?,
-    crc: String?,
     gameTitle: String
 ): RemoteCheatSelection {
     val normalizedSerial = serial?.takeIf(String::isNotBlank)?.uppercase(Locale.US)
-    val normalizedCrc = crc?.takeIf(String::isNotBlank)?.uppercase(Locale.US)
     val titleKey = gameTitle.cheatCatalogGameTitleKey()
     val compatibleById = linkedMapOf<String, RemoteCheatPack>()
     when {
-        normalizedCrc != null -> index.byCrc[normalizedCrc].orEmpty()
-            .filter { entry ->
-                entry.serials.isEmpty() || normalizedSerial == null ||
-                    entry.serials.any { it.equals(normalizedSerial, ignoreCase = true) }
-            }
-            .forEach { compatibleById[it.id] = it }
         normalizedSerial != null -> {
             index.bySerial[normalizedSerial].orEmpty().forEach { compatibleById[it.id] = it }
             index.byTitle[titleKey].orEmpty()
@@ -119,10 +107,7 @@ internal fun selectRemoteCheatPacks(
         titleKey.isNotEmpty() -> index.byTitle[titleKey].orEmpty()
             .forEach { compatibleById[it.id] = it }
     }
-    val compatible = compatibleById.values.sortedWith(
-        compareByDescending<RemoteCheatPack> { it.crc.equals(normalizedCrc, ignoreCase = true) }
-            .thenBy(RemoteCheatPack::title)
-    )
+    val compatible = compatibleById.values.sortedBy(RemoteCheatPack::title)
     val compatibleIds = compatibleById.keys
     val otherVersions = if (titleKey.isEmpty()) {
         emptyList()
@@ -141,7 +126,7 @@ internal fun CheatOnlineCatalogSection(
     resolvingIdentity: Boolean,
     gamesLoading: Boolean,
     installedPacks: List<InstalledCheatPack>,
-    onInstalled: (gameKey: String, serial: String?, crc: String?, gamePath: String?) -> Unit,
+    onInstalled: (gameKey: String, serial: String?, gamePath: String?) -> Unit,
     onCatalogLoaded: (List<RemoteCheatPack>) -> Unit,
     onBusyChanged: (Boolean) -> Unit
 ) {
@@ -216,7 +201,6 @@ internal fun CheatOnlineCatalogSection(
     }
 
     val serial = identity?.serial
-    val crc = identity?.crc
     // The catalog index only depends on the downloaded packs, so it is built
     // off the main thread instead of on every game switch. Retaining it keeps
     // the section rendered while the LazyColumn item is scrolled out of view;
@@ -237,7 +221,7 @@ internal fun CheatOnlineCatalogSection(
         catalogIndex = built
         indexedPacks = packs
     }
-    val selection = remember(catalogIndex, serial, crc, selectedGame?.title) {
+    val selection = remember(catalogIndex, serial, selectedGame?.title) {
         val index = catalogIndex
         if (index == null) {
             RemoteCheatSelection(emptyList(), emptyList())
@@ -245,7 +229,6 @@ internal fun CheatOnlineCatalogSection(
             selectRemoteCheatPacks(
                 index = index,
                 serial = serial,
-                crc = crc,
                 gameTitle = selectedGame?.title.orEmpty()
             )
         }
@@ -329,17 +312,15 @@ internal fun CheatOnlineCatalogSection(
                                     onInstall = {
                                         if (installingPackId == null) {
                                             val targetSerial = identity?.serial
-                                            val targetCrc = pack.crc
-                                            val targetGameKey = if (!targetSerial.isNullOrBlank()) {
-                                                "${targetSerial}_$targetCrc"
-                                            } else {
-                                                targetCrc
-                                            }
                                             val capturedPath = selectedGame?.path
                                             installingPackId = pack.id
                                             onBusyChanged(true)
                                             scope.launch {
                                                 try {
+                                                    val targetGameKey = withContext(Dispatchers.IO) {
+                                                        targetSerial?.takeIf(String::isNotBlank)
+                                                            ?.let(cheatRepository::storedGameKey) ?: pack.crc
+                                                    }
                                                     val success = withContext(Dispatchers.IO) {
                                                         runCatching {
                                                             val text = catalogRepository.downloadCheatText(pack)
@@ -364,7 +345,7 @@ internal fun CheatOnlineCatalogSection(
                                                         }.getOrDefault(false)
                                                     }
                                                     if (success) {
-                                                        onInstalled(targetGameKey, targetSerial, targetCrc, capturedPath)
+                                                        onInstalled(targetGameKey, targetSerial, capturedPath)
                                                     }
                                                     Toast.makeText(
                                                         context,

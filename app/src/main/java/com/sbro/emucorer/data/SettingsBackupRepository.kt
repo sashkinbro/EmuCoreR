@@ -88,7 +88,7 @@ class SettingsBackupRepository(
                     "per-game-settings.json" -> perGameSettingsRepository.importJson(JSONObject(zip.readBytes().decodeToString()))
                     "cheats.json" -> cheatRepository.importJson(JSONObject(zip.readBytes().decodeToString()))
                     INPUT_REMAP_ENTRY -> InputRemapRepository(context).importJson(JSONObject(zip.readBytes().decodeToString()))
-                    CORE_OPTIONS_ENTRY -> com.sbro.emucorer.core.EcrOptions.importJson(context, JSONObject(zip.readBytes().decodeToString()))
+                    CORE_OPTIONS_ENTRY -> preferences.importCoreOptions(JSONObject(zip.readBytes().decodeToString()))
                     CustomFontRepository.BACKUP_ENTRY -> {
                         val _ = customFontRepository.restoreFromBackup(zip).getOrThrow()
                         restoredCustomFont = true

@@ -18,8 +18,6 @@ data class MemoryCardInfo(
     val name: String,
     val path: String,
     val modifiedTime: Long,
-    val type: Int,
-    val fileType: Int,
     val sizeBytes: Long,
     val formatted: Boolean,
     val isDefaultCard: Boolean
@@ -70,7 +68,6 @@ class MemoryCardRepository(
 ) {
 
     suspend fun ensureDefaultCardsAssigned(): MemoryCardAssignments {
-        syncNativeMemoryCardDirectory()
         val current = currentAssignments()
         if (preferences.memoryCardsInitialized.first()) return current
 
@@ -102,7 +99,6 @@ class MemoryCardRepository(
     }
 
     fun listCards(): List<MemoryCardInfo> {
-        syncNativeMemoryCardDirectory()
         return NativeApp.parseMemoryCardList(NativeApp.listMemoryCards())
             .asSequence()
             .filter { it.name.isSupportedMemoryCardName() && it.sizeBytes == PS1_MEMORY_CARD_SIZE_BYTES }
@@ -111,8 +107,6 @@ class MemoryCardRepository(
                     name = it.name,
                     path = it.path,
                     modifiedTime = it.modifiedTime.normalizeEpochMillis(),
-                    type = MEMORY_CARD_TYPE_FILE,
-                    fileType = MEMORY_CARD_FILE_TYPE_PS1,
                     sizeBytes = it.sizeBytes,
                     formatted = true,
                     isDefaultCard = isDefaultMemoryCardName(it.name)
@@ -123,10 +117,9 @@ class MemoryCardRepository(
     }
 
     fun createPs1Card(name: String): MemoryCardWriteResult {
-        syncNativeMemoryCardDirectory()
         val requested = normalizeName(name)
         val target = buildUniqueCardName(name)
-        val created = NativeApp.createMemoryCard(target, MEMORY_CARD_TYPE_FILE, MEMORY_CARD_FILE_TYPE_PS1)
+        val created = NativeApp.createMemoryCard(target)
         return MemoryCardWriteResult(
             success = created,
             cardName = target,
@@ -143,7 +136,6 @@ class MemoryCardRepository(
      */
     fun ensureGameCard(baseName: String): String? {
         if (!NativeApp.hasNativeCore) return null
-        syncNativeMemoryCardDirectory()
         val truncated = baseName.trim().take(GAME_CARD_NAME_MAX_LENGTH)
         val normalized = normalizeName(truncated)
         val existing = File(memoryCardsDir(), normalized)
@@ -396,14 +388,6 @@ class MemoryCardRepository(
 
     private fun normalizeName(value: String): String = normalizeMemoryCardName(value)
 
-    private fun syncNativeMemoryCardDirectory() {
-        val _ = runCatching {
-            NativeApp.beginSettingsBatch()
-            NativeApp.setSetting("Folders", "MemoryCards", "string", memoryCardsDir().absolutePath)
-            NativeApp.endSettingsBatch()
-        }
-    }
-
     private fun memoryCardsDir(): File =
         EmulatorStorage.memoryCardsDir(context, preferences.getEmulatorDataPathSync()).apply { mkdirs() }
 
@@ -411,8 +395,6 @@ class MemoryCardRepository(
     suspend fun notificationsEnabled(): Boolean = preferences.memoryCardNotifications.first()
 }
 
-internal const val MEMORY_CARD_TYPE_FILE = 1
-internal const val MEMORY_CARD_FILE_TYPE_PS1 = 1
 internal const val PS1_MEMORY_CARD_SIZE_BYTES = 128L * 1024L
 private const val PS1_MEMORY_CARD_EXTENSION = ".mcd"
 private const val DEFAULT_CARD_SLOT_1 = "MemoryCard1.mcd"

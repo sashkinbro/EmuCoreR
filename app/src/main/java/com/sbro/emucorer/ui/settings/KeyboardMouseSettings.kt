@@ -531,7 +531,7 @@ private fun KeyboardMouseMappingDialog(
                     },
                     onBindClick = {
                         if (mappingSource == KeyboardMouseMappingSource.MOUSE) {
-                            KeyboardMouseManager.startMouseBindingCapture(selectedPad, action.id) { button ->
+                            KeyboardMouseManager.startMouseBindingCapture { button ->
                                 val updated = KeyboardMouseBindings.assign(customBindings, action.id, button)
                                 onSettingsChange(
                                     settings.copy(
@@ -541,7 +541,7 @@ private fun KeyboardMouseMappingDialog(
                                 )
                             }
                         } else {
-                            KeyboardMouseManager.startKeyboardBindingCapture(selectedPad, action.id) { keyCode ->
+                            KeyboardMouseManager.startKeyboardBindingCapture { keyCode ->
                                 val updated = KeyboardMouseBindings.assign(customBindings, action.id, keyCode)
                                 onSettingsChange(
                                     settings.copy(

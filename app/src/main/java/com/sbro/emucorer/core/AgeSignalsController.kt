@@ -15,9 +15,6 @@ import com.google.android.play.agesignals.model.ApplicableAgeFeature
 import com.sbro.emucorer.data.AppPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
@@ -35,7 +32,7 @@ import kotlin.coroutines.resumeWithException
  *  1. getApplicableAgeFeatures(); if it contains MANDATORY_SHARING, call requestAgeSignalsAccess
  *     with a RESUMED Activity (Play shows its own consent prompt).
  *  2. checkAgeSignals() and map the result into [AgeSignalsSnapshot] (SDK types never leave this file).
- *  3. Persist the snapshot (non-cloud DataStore) and publish it on [ageSignals].
+ *  3. Persist the snapshot (non-cloud DataStore).
  * Transient errors (network / bind / client transient) are retried at most 3 times with backoff.
  * Every failure is silent (logged only). Age signals must never gate app start, purchases or Pro
  * features; they only drive conservative defaults for optional data collection.
@@ -47,15 +44,10 @@ object AgeSignalsController {
     private const val TAG = "AgeSignals"
 
     private val started = AtomicBoolean(false)
-    private val state = MutableStateFlow(AgeSignalsSnapshot.EMPTY)
 
-    /** Latest known result; seeded from disk by [publishStored] and refreshed by [run]. */
-    val ageSignals: StateFlow<AgeSignalsSnapshot> = state.asStateFlow()
-
-    /** Loads the last persisted snapshot so consumers have a value before the Play call returns. */
+    /** Applies the last persisted snapshot before the Play call returns. */
     suspend fun publishStored(preferences: AppPreferences) {
         val stored = runCatching { preferences.getAgeSignals() }.getOrNull() ?: return
-        state.value = stored
         AppAnalytics.applyAgeSignals(stored)
     }
 
@@ -65,7 +57,6 @@ object AgeSignalsController {
         try {
             val manager = AgeSignalsManagerFactory.create(activity.applicationContext)
             val snapshot = fetchWithRetry(manager, activity)
-            state.value = snapshot
             preferences.setAgeSignals(snapshot)
             AppAnalytics.applyAgeSignals(snapshot)
             if (snapshot.consentDeclined) {

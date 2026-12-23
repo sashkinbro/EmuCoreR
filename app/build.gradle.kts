@@ -35,8 +35,6 @@ val emucorerNdkVersion = "29.0.14206865"
 val featureKeyDigest = localProperty("emucorex.features.key")
     ?.let { sha256Hex("emucorex-features-v1:$it") }
     .orEmpty()
-val multiplayerSignalingUrl = "https://emucorex-multiplayer.kyivstar19971502.workers.dev"
-val multiplayerClientCode = "ecx-mp-v1-7H4K9M2Q"
 val discordApplicationId = "1536775623287115786"
 val discordSdkDirectory = (
     providers.gradleProperty("emucorex.discord.sdkDir").orNull
@@ -80,8 +78,6 @@ android {
         buildConfigField("String", "FEEDBACK_ENDPOINT", buildConfigString(feedbackEndpoint))
         buildConfigField("String", "FEEDBACK_API_KEY", buildConfigString(feedbackApiKey))
         buildConfigField("String", "FEATURE_KEY_DIGEST", buildConfigString(featureKeyDigest))
-        buildConfigField("String", "MULTIPLAYER_SIGNALING_URL", buildConfigString(multiplayerSignalingUrl))
-        buildConfigField("String", "MULTIPLAYER_CLIENT_CODE", buildConfigString(multiplayerClientCode))
         buildConfigField("long", "DISCORD_APPLICATION_ID", "${discordApplicationId}L")
         buildConfigField("boolean", "DISCORD_SDK_AVAILABLE", (discordSdkDirectory != null).toString())
         manifestPlaceholders["discordSdkAvailable"] = (discordSdkDirectory != null).toString()
@@ -355,7 +351,6 @@ dependencies {
     implementation(libs.androidx.fragment)
     implementation(libs.google.play.billing)
     implementation(libs.google.play.review)
-    implementation(libs.google.play.review.ktx)
     implementation(libs.google.play.age.signals)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.room.runtime)

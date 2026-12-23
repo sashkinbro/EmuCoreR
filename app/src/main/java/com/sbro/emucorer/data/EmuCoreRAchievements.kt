@@ -287,13 +287,11 @@ class EmuAchievementRepository(context: Context) {
 
     private fun notifyAchievement(text: String, notificationId: Int) {
         val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(NotificationChannel(
-                CHANNEL_ID,
-                appContext.getString(R.string.achievement_notification_channel),
-                NotificationManager.IMPORTANCE_DEFAULT
-            ))
-        }
+        manager.createNotificationChannel(NotificationChannel(
+            CHANNEL_ID,
+            appContext.getString(R.string.achievement_notification_channel),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return

@@ -52,18 +52,6 @@ class Ps1CatalogRepository(private val context: Context) {
 
     fun hasCatalog(): Boolean = ensureDatabaseReady()
 
-    fun search(query: String, limit: Int = 60, offset: Int = 0): List<Ps1CatalogSummary> {
-        if (!ensureDatabaseReady()) return emptyList()
-        return search(
-            query = query,
-            genre = null,
-            year = null,
-            minRating = null,
-            limit = limit,
-            offset = offset
-        )
-    }
-
     fun search(
         query: String,
         genre: String?,

@@ -31,7 +31,7 @@ internal fun parsePs1MetadataFromName(rawName: String): GameMetadata {
         .replace(Regex("""\s+"""), " ")
         .trim()
         .ifBlank { cleanName }
-    return GameMetadata(title = title, serial = serial, serialWithCrc = serial)
+    return GameMetadata(title = title, serial = serial)
 }
 
 private fun extractPs1SerialFromName(value: String): String? {

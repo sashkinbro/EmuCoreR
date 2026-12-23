@@ -43,7 +43,6 @@ object DocumentPathResolver {
     }
 
     class PreparedCueLaunch internal constructor(
-        val cueText: String,
         val descriptors: IntArray,
         val sizes: LongArray
     )
@@ -324,7 +323,6 @@ object DocumentPathResolver {
                 ?.takeIf { resources -> resources.launchPath == launchPath }
                 ?.let { resources ->
                     PreparedCueLaunch(
-                        cueText = resources.cueText,
                         descriptors = resources.descriptors.map { it.fd }.toIntArray(),
                         sizes = resources.descriptors.map { it.statSize.coerceAtLeast(0L) }.toLongArray()
                     )

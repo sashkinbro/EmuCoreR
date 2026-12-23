@@ -3,8 +3,6 @@ package com.sbro.emucorer.data.theme
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
-import android.net.Uri
-import com.sbro.emucorer.BuildConfig
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -49,14 +47,6 @@ class ThemePackageRepository private constructor(context: Context) {
     fun find(id: String?): InstalledThemePackage? {
         if (id.isNullOrBlank()) return null
         return installedSync().firstOrNull { it.id == id }
-    }
-
-    suspend fun install(uri: Uri, context: Context): Result<InstalledThemePackage> = withContext(Dispatchers.IO) {
-        runCatching {
-            val input = context.contentResolver.openInputStream(uri)
-                ?: throw ThemePackageException("Unable to open theme package")
-            input.use { installBlocking(it) }
-        }
     }
 
     suspend fun install(bytes: ByteArray): Result<InstalledThemePackage> = withContext(Dispatchers.IO) {
@@ -194,7 +184,6 @@ class ThemePackageRepository private constructor(context: Context) {
     }
 
     companion object {
-        const val FILE_EXTENSION = "ecxtheme"
         private const val DIRECTORY_NAME = "theme-packages"
         private const val THEME_JSON = "theme.json"
         private val FONT_NAMES = listOf("font.ttf", "font.otf")

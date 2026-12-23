@@ -11,14 +11,12 @@ import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 private const val AUTO_SAVE_SLOT = 0
@@ -58,9 +56,7 @@ data class SaveStateImportPreview(
 data class SaveStateImportResult(
     val importedCount: Int,
     val failedCount: Int
-) {
-    val isSuccess: Boolean get() = importedCount > 0 && failedCount == 0
-}
+)
 
 internal data class ParsedExternalSaveStateName(
     val serial: String,

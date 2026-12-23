@@ -16,7 +16,6 @@ import com.sbro.emucorer.core.upscaleMultiplierKey
 import com.sbro.emucorer.data.DisplayCrop
 import com.sbro.emucorer.data.PerGameSettings
 import com.sbro.emucorer.data.RetroArchShaderPreset
-import kotlinx.coroutines.launch
 
 private const val SHADER_PRESET_USE_GLOBAL = "__emucorer_use_global_shader__"
 

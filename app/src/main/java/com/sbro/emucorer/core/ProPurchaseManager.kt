@@ -44,7 +44,6 @@ enum class ProPurchaseTier(val productId: String) {
 data class ProProductOffer(
     val tier: ProPurchaseTier,
     val title: String,
-    val description: String,
     val formattedPrice: String
 )
 
@@ -75,15 +74,12 @@ fun canPurchaseProTier(
 data class ProPurchaseState(
     val isProUnlocked: Boolean = false,
     val isPurchaseStatusVerified: Boolean = false,
-    val isBillingReady: Boolean = false,
     val isPurchaseInProgress: Boolean = false,
     val isProductLoading: Boolean = false,
     val isProductAvailable: Boolean = false,
-    val productTitle: String? = null,
     val productPrice: String? = null,
     val products: List<ProProductOffer> = emptyList(),
     val ownedProductIds: Set<String> = emptySet(),
-    val purchaseProductId: String? = null,
     @param:StringRes val messageResId: Int? = null
 )
 
@@ -124,7 +120,6 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
 
     fun connect() {
         if (billingClient.isReady) {
-            _state.value = _state.value.copy(isBillingReady = true)
             queryProductDetails(showMessage = false)
             restorePurchases(showMessage = false)
             return
@@ -134,7 +129,6 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
             override fun onBillingSetupFinished(billingResult: BillingResult) {
                 val ready = billingResult.responseCode == BillingClient.BillingResponseCode.OK
                 _state.value = _state.value.copy(
-                    isBillingReady = ready,
                     messageResId = if (ready) null else R.string.pro_message_unavailable
                 )
                 if (ready) {
@@ -143,9 +137,7 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
                 }
             }
 
-            override fun onBillingServiceDisconnected() {
-                _state.value = _state.value.copy(isBillingReady = false)
-            }
+            override fun onBillingServiceDisconnected() = Unit
         })
     }
 
@@ -190,7 +182,6 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
 
         _state.value = _state.value.copy(
             isPurchaseInProgress = true,
-            purchaseProductId = tier.productId,
             messageResId = null
         )
         synchronized(pendingLock) {
@@ -202,7 +193,6 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
             logPendingResult("failed")
             _state.value = _state.value.copy(
                 isPurchaseInProgress = false,
-                purchaseProductId = null,
                 messageResId = R.string.pro_message_purchase_open_failed
             )
         }
@@ -279,14 +269,12 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
                 logPendingResult("canceled")
                 _state.value = _state.value.copy(
                     isPurchaseInProgress = false,
-                    purchaseProductId = null
                 )
             }
             else -> {
                 logPendingResult("failed")
                 _state.value = _state.value.copy(
                     isPurchaseInProgress = false,
-                    purchaseProductId = null,
                     messageResId = R.string.pro_message_purchase_failed
                 )
             }
@@ -313,7 +301,6 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
         _state.value = _state.value.copy(
             isProductLoading = true,
             isProductAvailable = false,
-            productTitle = null,
             productPrice = null,
             products = emptyList(),
             messageResId = null
@@ -362,7 +349,6 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
                 ProProductOffer(
                     tier = tier,
                     title = details.title,
-                    description = details.description,
                     formattedPrice = price
                 )
             }
@@ -382,7 +368,6 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
                 _state.value = _state.value.copy(
                     isProductLoading = false,
                     isProductAvailable = false,
-                    productTitle = null,
                     productPrice = null,
                     products = offers,
                     messageResId = if (showMessage) R.string.pro_message_unavailable else null
@@ -394,7 +379,6 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
             _state.value = _state.value.copy(
                 isProductLoading = false,
                 isProductAvailable = true,
-                productTitle = baseOffer.title,
                 productPrice = baseOffer.formattedPrice,
                 products = offers,
                 messageResId = null
@@ -422,7 +406,6 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
                     } else {
                         _state.value = _state.value.copy(
                             isPurchaseInProgress = false,
-                            purchaseProductId = null,
                             messageResId = R.string.pro_message_pending_confirmation
                         )
                     }
@@ -441,7 +424,6 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
             _state.value = _state.value.copy(
                 isProUnlocked = true,
                 isPurchaseInProgress = false,
-                purchaseProductId = null,
                 messageResId = if (showMessage) R.string.pro_message_active else null
             )
         }
@@ -453,7 +435,6 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
             _state.value = _state.value.copy(
                 isProUnlocked = false,
                 isPurchaseInProgress = false,
-                purchaseProductId = null,
                 ownedProductIds = emptySet()
             )
         }

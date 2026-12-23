@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.Locale
 
 /** The cheats installed for the running game. */
 internal data class GameCheats(val gameKey: String? = null, val blocks: List<CheatBlock> = emptyList())
@@ -58,10 +57,9 @@ internal class EmulationCheats(
     /** At launch: [metadata] is read already, and [enabled] comes from the launch settings. */
     suspend fun load(metadata: GameMetadata, enabled: Boolean) = mutex.withLock {
         val serial = metadata.serial.orEmpty()
-        val crc = metadata.serialWithCrc.extractCrc()
-        val config = repository.getGameConfig(gameKeys = lookupKeys(metadata), serial = serial, crc = crc)
+        val config = repository.getGameConfig(gameKeys = lookupKeys(metadata), serial = serial)
         _installed.value = GameCheats(config?.gameKey, config?.blocks.orEmpty())
-        if (config != null && enabled) repository.syncActiveCheats(config.gameKey, serial, crc)
+        if (config != null && enabled) repository.syncActiveCheats(config.gameKey, serial)
     }
 
     /** Reads the installed cheats again: the cheat manager may have changed them. */
@@ -73,17 +71,10 @@ internal class EmulationCheats(
                 val game = game()
                 val metadata = game.key?.let(EmulatorBridge::getGameMetadata)
                 val serial = game.serialOrNull ?: metadata?.serial?.takeIf(String::isNotBlank).orEmpty()
-                val crc = game.crcOrNull ?: metadata?.serialWithCrc.extractCrc().orEmpty()
                 val keys = linkedSetOf<String>()
                 metadata?.let { keys.addAll(lookupKeys(it)) }
-                if (serial.isNotBlank() && crc.isNotBlank()) keys.add("${serial}_$crc")
-                if (crc.isNotBlank()) keys.add(crc)
                 if (serial.isNotBlank()) keys.add(serial)
-                val config = repository.getGameConfig(
-                    gameKeys = keys.toList(),
-                    serial = serial,
-                    crc = crc.takeIf(String::isNotBlank)
-                ) ?: return@withLock
+                val config = repository.getGameConfig(gameKeys = keys.toList(), serial = serial) ?: return@withLock
                 val before = _installed.value
                 _installed.value = GameCheats(config.gameKey, config.blocks)
                 if (settings().enableCheats && (always || _installed.value != before)) syncLocked()
@@ -115,14 +106,13 @@ internal class EmulationCheats(
     suspend fun sync() = mutex.withLock { syncLocked() }
 
     fun userPatchCount(): Int =
-        runCatching { patches.countUserPatches(serial = game().serialOrNull, crc = game().crcOrNull) }.getOrDefault(0)
+        runCatching { patches.countUserPatches(game().serialOrNull) }.getOrDefault(0)
 
     private fun syncLocked() {
         val state = settings()
         val serial = game().serialOrNull
-        val crc = game().crcOrNull
-        val gameKey = _installed.value.gameKey ?: serial ?: crc ?: "game"
-        val directives = patches.resolveDirectives(serial = serial, crc = crc, widescreen = state.widescreenPatches)
+        val gameKey = _installed.value.gameKey ?: serial ?: "game"
+        val directives = patches.resolveDirectives(serial = serial, widescreen = state.widescreenPatches)
         if (directives.disableWidescreenHack) NativeApp.applyCoreOption("ecr_GPU_WidescreenHack", "false")
         if (directives.aspectRatioOverride?.equals("16:9", ignoreCase = true) == true) {
             NativeApp.applyCoreOption("ecr_Display_AspectRatio", "16:9")
@@ -130,18 +120,14 @@ internal class EmulationCheats(
         repository.syncActiveCheats(
             gameKey = gameKey,
             serial = serial,
-            crc = crc,
             includeCheats = state.enableCheats && allowed(),
-            patchBlocks = patches.buildPatchBlocks(serial = serial, crc = crc, widescreen = state.widescreenPatches)
+            patchBlocks = patches.buildPatchBlocks(serial = serial, widescreen = state.widescreenPatches)
         )
-        val file = repository.activeCoreCheatFile(gameKey, serial, crc)
+        val file = repository.activeCoreCheatFile(gameKey, serial)
         if (file != null) NativeApp.loadCheats(file.absolutePath) else NativeApp.clearCheats()
     }
 
     private fun lookupKeys(metadata: GameMetadata): List<String> = listOfNotNull(
-        metadata.serialWithCrc?.trim(),
-        metadata.serialWithCrc.extractSerialAndCrcKey(),
-        metadata.serialWithCrc.extractCrc(),
         metadata.serial?.trim(),
         metadata.title.trim()
     ).filter(String::isNotBlank).distinct()
@@ -150,28 +136,27 @@ internal class EmulationCheats(
     fun loadPacks(forceRefresh: Boolean = false) {
         val game = game()
         val serial = game.serial.trim()
-        val crc = game.crc.trim().uppercase(Locale.US)
         val title = game.title.trim().takeIf { game.key != null && it.isNotEmpty() }
-        val identityKey = "$serial|$crc|${title.orEmpty()}"
+        val identityKey = "$serial|${title.orEmpty()}"
         if (catalogJob?.isActive == true || installJob?.isActive == true) return
         val snapshot = _packs.value
         val known = snapshot.identityKey == identityKey &&
             (snapshot.phase == CheatPackBrowserPhase.Content || snapshot.phase == CheatPackBrowserPhase.Empty)
         if (!forceRefresh && known) return
-        if (serial.isEmpty() && crc.isEmpty() && title == null) {
+        if (serial.isEmpty() && title == null) {
             _packs.value = CheatPackBrowserState(phase = CheatPackBrowserPhase.Empty, identityKey = identityKey)
             return
         }
-        _packs.value = snapshot.beginCatalogLoad(identityKey, serial, crc)
-        val gameKey = resolveCheatPackGameKey(serial, crc)
+        _packs.value = snapshot.beginCatalogLoad(identityKey, serial)
+        val gameKey = resolveCheatPackGameKey(serial)
         catalogJob = scope.launch(Dispatchers.IO) {
             // What is installed is recorded on disk, so the marks survive a restart.
             val installedIds = gameKey
-                ?.let { key -> runCatching { repository.getInstalledCheatPackIds(key) }.getOrNull() }
+                ?.let { key -> runCatching { repository.getInstalledCheatPackIds(repository.storedGameKey(key)) }.getOrNull() }
                 .orEmpty()
             val entries = runCatching { catalog.loadCheatCatalog(forceRefresh) }.getOrNull()?.entries.orEmpty()
             val selection = if (entries.isEmpty()) null else runCatching {
-                selectInGameCheatPacks(entries = entries, serial = serial, crc = crc, gameTitle = title.orEmpty())
+                selectInGameCheatPacks(entries = entries, serial = serial, gameTitle = title.orEmpty())
             }.getOrNull()
             _packs.update { current ->
                 if (current.identityKey != identityKey) current
@@ -183,7 +168,7 @@ internal class EmulationCheats(
     /** Adds a pack to the cheats of the game: enabled ones stay enabled, new ones start disabled. */
     fun installPack(pack: RemoteCheatPack) {
         if (installJob?.isActive == true) return
-        val gameKey = resolveCheatPackGameKey(game().serial.trim(), game().crc.trim().uppercase(Locale.US))
+        val gameKey = resolveCheatPackGameKey(game().serial)
         if (gameKey == null) {
             _packs.update { it.failPackInstall(pack.id) }
             return
@@ -194,7 +179,7 @@ internal class EmulationCheats(
                 val contents = catalog.downloadCheatText(pack)
                 mutex.withLock {
                     repository.importCheatFile(
-                        gameKey = gameKey,
+                        gameKey = repository.storedGameKey(gameKey),
                         contents = contents,
                         enableAllByDefault = false,
                         mergeWithExisting = true,
@@ -214,13 +199,13 @@ internal class EmulationCheats(
     /** A file chosen by the player replaces the cheats of the game; all of it starts disabled. */
     fun importFile(contents: String, fallbackName: String?) {
         if (installJob?.isActive == true) return
-        val gameKey = resolveCheatPackGameKey(serial = game().serial, crc = game().crc, fallbackName = fallbackName)
+        val gameKey = resolveCheatPackGameKey(serial = game().serial, fallbackName = fallbackName)
             ?: "cheat_${System.currentTimeMillis()}"
         _packs.update { it.startImport() }
         installJob = scope.launch(Dispatchers.IO) {
             val blocks = if (contents.isBlank()) 0 else runCatching {
                 mutex.withLock {
-                    repository.importCheatFile(gameKey = gameKey, contents = contents, enableAllByDefault = false)
+                    repository.importCheatFile(repository.storedGameKey(gameKey), contents, enableAllByDefault = false)
                 }
             }.getOrDefault(0)
             if (blocks > 0) finishInstall(null) else _packs.update { it.failImport() }
@@ -233,22 +218,4 @@ internal class EmulationCheats(
         // The same cheats again may have been off until now.
         refresh(always = true)
     }
-}
-
-private val CRC_TEXT = Regex("[0-9A-Fa-f]{8}")
-private val LAST_CRC = Regex("([0-9A-Fa-f]{8})(?!.*[0-9A-Fa-f]{8})")
-private val CRC_SUFFIX = Regex("_[0-9A-Fa-f]{8}$")
-
-internal fun String?.extractCrc(): String? {
-    val raw = this?.trim()?.takeIf(String::isNotEmpty) ?: return null
-    val inBrackets = raw.substringAfter('(', "").substringBefore(')').trim()
-    if (inBrackets.matches(CRC_TEXT)) return inBrackets.uppercase()
-    return LAST_CRC.find(raw)?.groupValues?.get(1)?.uppercase()
-}
-
-private fun String?.extractSerialAndCrcKey(): String? {
-    val raw = this?.trim()?.takeIf(String::isNotEmpty) ?: return null
-    val crc = raw.extractCrc() ?: return null
-    val serial = raw.substringBefore('(').replace(CRC_SUFFIX, "").trim()
-    return if (serial.isBlank()) null else "${serial}_$crc"
 }

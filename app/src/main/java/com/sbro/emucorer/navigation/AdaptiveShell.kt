@@ -220,8 +220,8 @@ fun AdaptiveShell(
     val isTabletClass = configuration.smallestScreenWidthDp >= 600
     val isWide = tvUiEnabled || (isTabletClass && configuration.screenWidthDp >= 900)
     val showPermanentRail = isWide && drawerEnabled
-    val tvSafeHorizontal = TvUiMetrics.safeHorizontalDp(configuration.screenWidthDp).dp
-    val tvSafeVertical = TvUiMetrics.safeVerticalDp(configuration.screenHeightDp).dp
+    val tvSafeHorizontal = TvUiMetrics.safeHorizontalDp().dp
+    val tvSafeVertical = TvUiMetrics.safeVerticalDp().dp
     val tvNavigationWidth = TvUiMetrics.navigationWidthDp(configuration.screenWidthDp).dp
 
     if (isWide) {

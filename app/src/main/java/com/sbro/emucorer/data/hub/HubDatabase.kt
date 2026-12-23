@@ -151,9 +151,6 @@ interface HubDao {
     @Query("DELETE FROM hub_assets WHERE catalogRevision != :catalogRevision")
     suspend fun deleteStaleAssets(catalogRevision: Long)
 
-    @Query("SELECT * FROM hub_assets WHERE assetId = :assetId LIMIT 1")
-    suspend fun asset(assetId: String): HubAssetEntity?
-
     @Query("SELECT * FROM hub_assets WHERE ownerContentId = :contentId")
     suspend fun assetsForContent(contentId: String): List<HubAssetEntity>
 

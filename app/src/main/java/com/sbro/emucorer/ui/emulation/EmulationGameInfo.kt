@@ -29,7 +29,6 @@ internal fun describeGame(context: Context, path: String, metadata: GameMetadata
             serial = serial.takeIf(String::isNotBlank),
             title = title
         ),
-        crc = metadata.serialWithCrc.extractCrc().orEmpty(),
         source = if (path.startsWith("content://")) "content_uri" else if (isFile) "file" else "unknown"
     )
 }

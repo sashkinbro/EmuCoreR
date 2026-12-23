@@ -359,18 +359,9 @@ private fun CheatPackCountBadge(count: Int) {
 
 @Composable
 private fun CheatPackIdentity(state: CheatPackBrowserState) {
-    val text = when {
-        state.serial.isNotEmpty() && state.crc.isNotEmpty() -> stringResource(
-            R.string.cheat_manager_detected_identity,
-            state.serial,
-            state.crc
-        )
-        state.serial.isNotEmpty() -> state.serial
-        state.crc.isNotEmpty() -> "CRC ${state.crc}"
-        else -> null
-    } ?: return
+    if (state.serial.isEmpty()) return
     Text(
-        text = text,
+        text = state.serial,
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 2,

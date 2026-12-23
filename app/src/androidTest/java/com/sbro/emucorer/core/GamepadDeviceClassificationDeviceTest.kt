@@ -41,7 +41,7 @@ class GamepadDeviceClassificationDeviceTest {
 
     @Test fun controllerButtonsCannotBeCapturedAsKeyboardBindings() = onMain {
         var captured: Int? = null
-        KeyboardMouseManager.startKeyboardBindingCapture(0, "cross") { captured = it }
+        KeyboardMouseManager.startKeyboardBindingCapture { captured = it }
         try {
             assertFalse(KeyboardMouseManager.handleKeyBindingCapture(
                 key(device("EmuCoreX Test Consumer Control"), KeyEvent.KEYCODE_BUTTON_A, InputDevice.SOURCE_GAMEPAD)))
@@ -53,7 +53,7 @@ class GamepadDeviceClassificationDeviceTest {
 
     @Test fun actualKeyboardBindingsStillCaptureKeys() = onMain {
         var captured: Int? = null
-        KeyboardMouseManager.startKeyboardBindingCapture(0, "cross") { captured = it }
+        KeyboardMouseManager.startKeyboardBindingCapture { captured = it }
         try {
             assertTrue(KeyboardMouseManager.handleKeyBindingCapture(
                 key(device("EmuCoreX Test Keyboard"), KeyEvent.KEYCODE_A, InputDevice.SOURCE_KEYBOARD)))

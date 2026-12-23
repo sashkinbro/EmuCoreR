@@ -116,4 +116,60 @@ class EcrCoreOptionsTest {
         assertTrue(withPgxp.all(::works))
         assertFalse(withDepth.any(::works))
     }
+
+    /** Rows without an entry in the maps would show the English text of the catalogue in every language. */
+    @Test
+    fun `every option a screen shows has its label, description and choices in the translations`() {
+        val shown = listOf(
+            EcrCoreOptions.controlsOptions(),
+            EcrCoreOptions.graphicsOptions(),
+            EcrCoreOptions.emulationOptions(),
+            EcrCoreOptions.audioOptions(),
+            EcrCoreOptions.gameMenuControlsOptions(),
+            EcrCoreOptions.gameMenuGraphicsOptions(),
+            // Shown on their own beside the lists.
+            listOfNotNull(EcrCoreOptions.option("ecr_Display_CropMode"))
+        ).onEach { assertTrue(it.isNotEmpty()) }.flatten().distinctBy { it.key }
+
+        val missing = shown.flatMap { option ->
+            buildList {
+                if (option.key !in EcrCoreOptionStrings.optionLabelRes) add("${option.key}: label")
+                if (option.key !in EcrCoreOptionStrings.optionDescriptionRes) add("${option.key}: description")
+                if (!option.isBooleanToggle) {
+                    // Bare numbers and names of filters read the same in every language.
+                    option.choices.map { it.label }
+                        .filter { it.any(Char::isLetter) && it != "JINC2" && it != "xBR" }
+                        .filter { it !in EcrCoreOptionStrings.choiceLabelRes }
+                        .forEach { add("${option.key}: choice $it") }
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), missing)
+    }
+
+    @Test
+    fun `controller options without a device that reads them are in the catalogue but not offered`() {
+        val keys = listOf("ecr_Controller_ShowCrosshair") + listOf(1, 2).flatMap { port ->
+            listOf("XScale", "YScale", "SteeringDeadzone", "TwistResponse").map { "ecr_Controller${port}_$it" }
+        }
+        val offered = EcrCoreOptions.controlsOptions().map { it.key }
+        keys.forEach { key ->
+            assertNotNull("$key must stay in the catalogue", EcrCoreOptions.option(key))
+            assertFalse("$key must not be offered", key in offered)
+        }
+        // The neighbours that do work stay.
+        listOf(1, 2).forEach { port ->
+            listOf("ForceAnalog", "AnalogDPadInDigitalMode", "AxisScale", "VibrationBias").forEach {
+                assertTrue("$it must be offered", "ecr_Controller${port}_$it" in offered)
+            }
+        }
+    }
+
+    @Test
+    fun `widescreen has one switch, the one of the app`() {
+        assertNotNull(EcrCoreOptions.option("ecr_GPU_WidescreenHack"))
+        assertTrue(EcrCoreOptions.isManagedKey("ecr_GPU_WidescreenHack"))
+        val offered = EcrCoreOptions.graphicsOptions() + EcrCoreOptions.gameMenuGraphicsOptions()
+        assertTrue(offered.none { it.key == "ecr_GPU_WidescreenHack" })
+    }
 }

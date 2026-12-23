@@ -19,25 +19,16 @@ object RendererDefaults {
      * chains and the target of the current graphics work. OpenGL and Software
      * remain available as manual choices.
      */
-    fun defaultForHardware(
-        @Suppress("UNUSED_PARAMETER")
-        isMediaTekHardware: Boolean = GpuHardwareProfiles.isMediaTekHardware()
-    ): Int = VULKAN
+    fun defaultForHardware(): Int = VULKAN
 
-    fun normalizeAndroidRenderer(
-        value: Int,
-        isMediaTekHardware: Boolean = GpuHardwareProfiles.isMediaTekHardware()
-    ): Int {
+    fun normalizeAndroidRenderer(value: Int): Int {
         return when (value) {
             OPENGL, SOFTWARE, VULKAN -> value
-            else -> defaultForHardware(isMediaTekHardware)
+            else -> defaultForHardware()
         }
     }
 
-    fun toCoreRenderer(
-        value: Int,
-        isMediaTekHardware: Boolean = GpuHardwareProfiles.isMediaTekHardware()
-    ): Int = when (normalizeAndroidRenderer(value, isMediaTekHardware)) {
+    fun toCoreRenderer(value: Int): Int = when (normalizeAndroidRenderer(value)) {
         SOFTWARE -> CORE_SOFTWARE
         VULKAN -> CORE_VULKAN
         else -> CORE_OPENGL
