@@ -104,6 +104,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -1397,6 +1398,24 @@ onNavigateAchievements = navigateAchievements,
                 "Handling launch request destination=$startupDestination path=${launchRequest.gamePath} bios=${launchRequest.bootBios} autotest=${launchRequest.autotestMode}"
             )
             if (startupDestination != StartupDestination.HOME) return@LaunchedEffect
+            val running = navController.currentBackStackEntry
+                ?.takeIf { it.destination.hasRoute<EmulationRoute>() }
+                ?.toRoute<EmulationRoute>()
+            if (running != null) {
+                if (!launchRequest.bootBios && !running.bootBios && running.gamePath == launchRequest.gamePath) {
+                    // The player came back to the game that is running.
+                    GameLaunchShortcut.clearLaunchRequest(activity?.intent)
+                    return@LaunchedEffect
+                }
+                // Another game starts when the screen of this one is gone. Otherwise the surface of the old screen
+                // is taken away after the new one got its own, and the new game stays black.
+                navController.popBackStack(HomeRoute, inclusive = false)
+                withTimeoutOrNull(3000) {
+                    navController.visibleEntries.first { entries ->
+                        entries.none { it.destination.hasRoute<EmulationRoute>() }
+                    }
+                }
+            }
             navController.navigate(
                 EmulationRoute(
                     gamePath = launchRequest.gamePath,
