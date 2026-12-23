@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import com.sbro.emucorer.BuildConfig
 import com.sbro.emucorer.MainActivity
 import com.sbro.emucorer.R
 import com.sbro.emucorer.data.GameItem
@@ -83,10 +84,11 @@ object GameLaunchShortcut {
         }
         val bootBios = intent.getBooleanExtra(EXTRA_BOOT_BIOS, false) ||
             (data?.scheme == SCHEME && data.host == HOST && data.getQueryParameter("bootBios") == "true")
-        val bootSmokeProbe = intent.getBooleanExtra(EXTRA_BOOT_SMOKE_PROBE, false) ||
-            (data?.scheme == SCHEME && data.host == HOST && data.getQueryParameter("bootSmoke") == "true")
-        val autotestMode = intent.getBooleanExtra(EXTRA_AUTOTEST_MODE, false) ||
-            (data?.scheme == SCHEME && data.host == HOST && data.getQueryParameter("autotest") == "true")
+        // For tests: debug builds only.
+        val bootSmokeProbe = BuildConfig.DEBUG && (intent.getBooleanExtra(EXTRA_BOOT_SMOKE_PROBE, false) ||
+            (data?.scheme == SCHEME && data.host == HOST && data.getQueryParameter("bootSmoke") == "true"))
+        val autotestMode = BuildConfig.DEBUG && (intent.getBooleanExtra(EXTRA_AUTOTEST_MODE, false) ||
+            (data?.scheme == SCHEME && data.host == HOST && data.getQueryParameter("autotest") == "true"))
         if (gamePath.isNullOrBlank() && !bootBios) return null
         return LaunchRequest(
             gamePath = gamePath,

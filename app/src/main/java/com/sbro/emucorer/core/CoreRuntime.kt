@@ -367,8 +367,10 @@ internal object CoreRuntime {
                     android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY)
                 runLoop(output)
             }
-            Log.i(TAG, String.format(Locale.US, "Startup setup %.1f ms",
-                (System.nanoTime() - startupStartedAtNanos) / 1_000_000.0))
+            if (BuildConfig.DEBUG) {
+                Log.i(TAG, String.format(Locale.US, "Startup setup %.1f ms",
+                    (System.nanoTime() - startupStartedAtNanos) / 1_000_000.0))
+            }
             CrashLogger.stage(
                 "frame worker running",
                 "${RendererDefaults.coreRendererName(coreRenderer)} " +
