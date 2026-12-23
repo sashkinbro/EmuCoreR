@@ -141,6 +141,14 @@ public:
   /// rectangle. Right/bottom may extend past VRAM to describe wrapped regions.
   uint64_t GetVRAMRegionRevision(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom) const;
 
+  /// Makes the picture again from VRAM as it is now, between two frames.
+  void RemakeDisplay()
+  {
+    RestoreGraphicsAPIState();
+    UpdateDisplay();
+    ResetGraphicsAPIState();
+  }
+
 protected:
   /// Bumps the VRAM generation counter. Called by every backend path which
   /// writes VRAM.

@@ -8256,6 +8256,13 @@ RETRO_API void retro_reset(void);
 RETRO_API void retro_run(void);
 
 /**
+ * EmuCoreR extension: shows the last frame again without running the game, for a paused game whose window or picture
+ * settings changed. Changed core options are applied first, as at the start of \c retro_run().
+ * Called on the thread of \c retro_run().
+ */
+RETRO_API void ecr_show_frame(void);
+
+/**
  * Returns the amount of data the implementation requires to serialize internal state (save states).
  *
  * @note Between calls to \c retro_load_game() and \c retro_unload_game(), the

@@ -87,6 +87,12 @@ class NativeCoreBridge {
 
     /** Runs one guest frame; audio is pulled by the output stream callback. */
     external fun runFrame(handle: Long)
+
+    /**
+     * Shows the last frame again if its window or how it looks changed since; the game stands still. True when it was
+     * shown.
+     */
+    external fun redrawFrame(handle: Long): Boolean
     /**
      * Frame period the frame loop paces to, for the Android performance hint
      * (ADPF) session over the frame and GPU threads; 0 closes the session

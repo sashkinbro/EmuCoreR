@@ -361,6 +361,11 @@ RETRO_API void retro_run(void)
   g_host_interface_storage.retro_run_frame();
 }
 
+RETRO_API void ecr_show_frame(void)
+{
+  g_host_interface_storage.ShowFrame();
+}
+
 RETRO_API size_t retro_serialize_size(void)
 {
   return g_host_interface_storage.retro_serialize_size();
@@ -1196,6 +1201,23 @@ void HostInterface::retro_run_frame()
 
   if (g_settings.audio_fast_hook)
     m_audio_stream->UploadToFrontend();
+}
+
+void HostInterface::ShowFrame()
+{
+  if (System::IsShutdown())
+    return;
+
+  if (HasCoreVariablesChanged() || controller_dirty)
+  {
+    controller_dirty = false;
+    UpdateSettings();
+    g_gpu->RemakeDisplay();
+    if (m_display->GetDisplayAspectRatio() != m_last_aspect_ratio)
+      UpdateGeometry();
+  }
+
+  m_display->Render();
 }
 
 unsigned HostInterface::retro_get_region()

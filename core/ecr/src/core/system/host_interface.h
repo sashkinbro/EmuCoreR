@@ -159,6 +159,7 @@ public:
   bool ChangeDisc(const char* path);
   void retro_set_controller_port_device(uint32_t port, uint32_t device);
   void retro_run_frame();
+  void ShowFrame();
   unsigned retro_get_region();
   size_t retro_serialize_size();
   bool retro_serialize(void* data, size_t size);

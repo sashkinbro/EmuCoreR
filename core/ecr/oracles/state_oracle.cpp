@@ -52,6 +52,8 @@ std::string g_bios_file;
 uint64_t g_frame_hash = 0;
 const char* g_runahead = "0";
 bool g_synthetic = false;
+bool g_options_changed = false;
+const char* g_crop = nullptr;  // the core's own default
 int16_t g_buttons = 0;
 
 bool EnvironmentCallback(unsigned command, void* data) {
@@ -76,6 +78,7 @@ bool EnvironmentCallback(unsigned command, void* data) {
       else if (key == "ecr_GPU_PGXPKeepWithSoftware") val = "true";  // PGXP is off in the software renderer otherwise
       else if (key == "ecr_GPU_PGXPCPU") val = g_target->pgxp ? "true" : "false";
       else if (key == "ecr_Main_RunaheadFrameCount") val = g_runahead;
+      else if (key == "ecr_Display_CropMode") val = g_crop;
       else if (key == "ecr_Console_Region") val = "NTSC-U";
       else if (key == "ecr_Console_Enable8MBRAM") val = "false";
       else if (key == "ecr_BIOS_PathNTSCU") val = g_bios_file.c_str();
@@ -93,7 +96,8 @@ bool EnvironmentCallback(unsigned command, void* data) {
       return val != nullptr;
     }
     case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
-      *static_cast<bool*>(data) = false;
+      *static_cast<bool*>(data) = g_options_changed;
+      g_options_changed = false;
       return true;
     case RETRO_ENVIRONMENT_GET_CAN_DUPE:
       *static_cast<bool*>(data) = true;
@@ -301,6 +305,44 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
     if (refused >= 0) fail("state_every_frame", "the state of frame " + std::to_string(refused) + " is refused");
     else std::printf("PASS %-22s mode=%-18s 60 frames\n", "state_every_frame", g_target->name);
 
+    // Showing the last frame of a paused game again gives the same picture and leaves the machine as it is, also when
+    // the core reads its options again for it.
+    if (const auto show = reinterpret_cast<void (*)()>(dlsym(api.handle, "ecr_show_frame"))) {
+      std::string wrong;
+      int shown = 0;
+      for (int i = 0; i < 60 && wrong.empty(); i++) {
+        g_frame_hash = 0;
+        api.retro_run();
+        const uint64_t picture = g_frame_hash;
+        const std::vector<uint8_t> before = core.Save();
+        g_frame_hash = 0;
+        g_options_changed = (i & 1) != 0;
+        show();
+        if (g_options_changed) wrong = "the options were not read";
+        else if (g_frame_hash != picture) wrong = "another picture after frame " + std::to_string(i);
+        else wrong = DescribeDiff(before, core.Save(), sections);
+        shown += picture != 0;
+      }
+      g_options_changed = false;
+      if (wrong.empty() && shown == 0) wrong = "no picture at all";
+      // A changed option is seen in the picture at once, and the old picture is back with the old option.
+      const auto show_with = [&](const char* crop) {
+        g_crop = crop;
+        g_options_changed = true;
+        g_frame_hash = 0;
+        show();
+        return g_frame_hash;
+      };
+      if (wrong.empty()) {
+        const uint64_t bare = show_with("None"), cropped = show_with("Borders"), again = show_with("None");
+        if (bare == 0 || cropped == 0 || bare == cropped) wrong = "a changed option is not in the picture";
+        else if (bare != again) wrong = "another picture after an option was changed back";
+        show_with(nullptr);
+      }
+      if (!wrong.empty()) fail("state_show_frame", wrong);
+      else std::printf("PASS %-22s mode=%-18s %d of 60 frames had a picture\n", "state_show_frame", g_target->name, shown);
+    }
+
     // The machine starts the same whatever ran before it, after a reset and with a game loaded in the same process.
     // A reset is compared with another one, as the disc is already in the drive by then.
     for (const char* how : {"reset", "reload"}) {
@@ -436,7 +478,8 @@ int RunChild(EcrApi& api, const std::string& game, uint32_t boot_frames, uint32_
 
 // Fills memory with values that depend on all before them. Eight functions, each in a page of its own, take part; every
 // few frames one is rewritten just after it was called, so that going back in time needs the code it had then. (A block
-// rewritten 20 times in 100 frames is left to the interpreter and would hide a stale one.)
+// rewritten 20 times in 100 frames is left to the interpreter and would hide a stale one.) The display is on, and the
+// values are also drawn, so that every frame has a picture of its own.
 void BuildSyntheticBios(BiosBuilder& b) {
   constexpr uint32_t kFunctions = 0x80030000u;
   const uint32_t add_v0 = BiosBuilder::I(0x09u, V0, V0, 0);
@@ -448,6 +491,11 @@ void BuildSyntheticBios(BiosBuilder& b) {
   b.Seek(0x400u);
   b.Li32(T0, 0x00400000u);
   b.Mtc0(T0, 12u);
+  for (const uint32_t word : {0x00000000u, 0x03000000u, 0x05000000u, 0x06C60260u, 0x07040010u, 0x08000001u}) {
+    b.Li32(T5, 0x1F801814u);  // GP1: reset, display on, its start and ranges, 320x240
+    b.Li32(T6, word);
+    b.Sw(T6, 0, T5);
+  }
   b.Li32(S0, 0x80010000u);
   b.Li32(T1, 0x13579BDFu);
   b.Li32(S1, 0);
@@ -459,7 +507,7 @@ void BuildSyntheticBios(BiosBuilder& b) {
     b.Sw(T6, 4, T5);
     b.Sw(ZERO, 8, T5);
   }
-  BiosBuilder::Label loop, no_patch;
+  BiosBuilder::Label loop, no_patch, no_draw;
   b.Bind(loop);
   b.Andi(T5, S1, 7);
   b.Emit(BiosBuilder::R(0, T5, T5, 15, 0x00u));  // sll t5, t5, 15
@@ -483,6 +531,21 @@ void BuildSyntheticBios(BiosBuilder& b) {
   b.Addu(T6, T6, T7);
   b.Sw(T6, 0, T5);
   b.Bind(no_patch);
+  b.Andi(T6, S1, 0x3FF);
+  b.Bne(T6, ZERO, no_draw);
+  b.Nop();
+  b.Li32(T5, 0x1F801810u);
+  b.Li32(T7, 0x00FFFFFFu);
+  b.Emit(BiosBuilder::R(T1, T7, T6, 0, 0x24u));  // and t6, t1, t7
+  b.Li32(T7, 0x02000000u);
+  b.Addu(T6, T6, T7);
+  b.Sw(T6, 0, T5);  // GP0: fill with the value as its colour, at a place that comes from it too
+  b.Li32(T7, 0x007F00F0u);
+  b.Emit(BiosBuilder::R(T1, T7, T6, 0, 0x24u));
+  b.Sw(T6, 0, T5);
+  b.Li32(T6, 0x00200040u);
+  b.Sw(T6, 0, T5);
+  b.Bind(no_draw);
   b.Andi(T2, T1, 0x3FFCu);
   b.Addu(T3, S0, T2);
   b.Lw(T4, 0, T3);

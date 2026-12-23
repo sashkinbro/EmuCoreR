@@ -465,11 +465,7 @@ internal object CoreRuntime {
         settings["InputSources:PadVibration"]?.toBooleanStrictOrNull()?.let { rumble ->
             bridge.nativeSetOption("ecr_Controller_EnableRumble", rumble.toString())
         }
-        // Shader-based upscaling. The libecr core does not expose desktop
-        // post-processing chains, but its texture filters (JINC2/xBR) are the
-        // equivalent GPU shaders. A selected shader preset selects the closest
-        // filter; otherwise the app's texture filtering mode is translated.
-        bridge.nativeSetOption("ecr_GPU_TextureFilter", ecrTextureFilter())
+        bridge.nativeSetOption("ecr_GPU_TextureFilter", textureFilterName(settings["EmuCore/GS:filter"]?.toIntOrNull() ?: 0))
         // Warm the batch pipeline matrix on background workers while the
         // game boots; user overrides from the core option store win below.
         bridge.nativeSetOption("ecr_GPU_ShaderPrecompile", "Lazy")
@@ -578,23 +574,6 @@ internal object CoreRuntime {
         if (normalized == ASPECT_RATIO_CUSTOM) {
             bridge.nativeSetOption("ecr_Display_CustomAspectRatioNumerator", "10")
             bridge.nativeSetOption("ecr_Display_CustomAspectRatioDenominator", "7")
-        }
-    }
-
-    private fun ecrTextureFilter(): String {
-        val filter = settings["EmuCore/GS:filter"]?.toIntOrNull() ?: 0
-        val enabled = settings["EmuCore/GS:ShaderChainEnabled"]?.toBooleanStrictOrNull() == true
-        val preset = settings["EmuCore/GS:ShaderChainPreset"].orEmpty().lowercase()
-        return when {
-            enabled && preset.contains("xbr") -> "xBR"
-            enabled && preset.contains("jinc") -> "JINC2"
-            enabled && (preset.contains("nearest") || preset.contains("pixel")) -> "Nearest"
-            enabled && (preset.contains("smooth") || preset.contains("bilinear") || preset.contains("linear")) ->
-                "Bilinear"
-            filter <= 0 -> "Nearest"
-            filter == 1 -> "Bilinear"
-            filter == 2 -> "BilinearBinAlpha"
-            else -> "xBR"
         }
     }
 
@@ -960,10 +939,6 @@ internal object CoreRuntime {
             "EmuCore/GS:filter" -> value.toIntOrNull()?.let {
                 "ecr_GPU_TextureFilter" to textureFilterName(it)
             }
-            // The selected RetroArch shader preset is applied through the core's
-            // GPU texture filter (its real hardware "shader" stage), at runtime.
-            "EmuCore/GS:ShaderChainEnabled", "EmuCore/GS:ShaderChainPreset" ->
-                "ecr_GPU_TextureFilter" to ecrTextureFilter()
             "EmuCore:EnableFastBoot" -> bool?.let { "ecr_BIOS_PatchFastBoot" to it.toString() }
             "EmuCore:EnableWideScreenPatches" ->
                 bool?.let { "ecr_GPU_WidescreenHack" to it.toString() }
@@ -1083,6 +1058,9 @@ internal object CoreRuntime {
                     updatePerformanceHint(0L)
                     updateWindowFrameRate(0.0)
                     pacer.reset()
+                    sessionLock.withLock {
+                        if (running && paused && session != 0L && bridge.redrawFrame(session)) renderedFirstFrame = true
+                    }
                     Thread.sleep(8)
                     continue
                 }

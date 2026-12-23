@@ -197,6 +197,10 @@ struct FrontendState {
     uint32_t window_generation = 0;
     // Rate the game is shown at, 0 while it is paused or runs without a limit.
     std::atomic<float> window_frame_rate{0.0f};
+    // Something changed how the last frame looks, and a paused game makes no new one.
+    std::atomic<bool> redraw_wanted{false};
+    bool redrawing = false;  // only the frame thread uses these two
+    bool redrawn = false;
 
     // Core options (overrides only). GET_VARIABLE falls back to the core default
     // when a key is absent, which is what we want for untouched settings.
@@ -1435,7 +1439,7 @@ void PresentSoftwareFrame(const void* data, unsigned width, unsigned height, siz
 void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t pitch) {
     // Optional frontend frame skip: after presenting one frame, drop the next
     // N refresh callbacks so the host does less presentation work per second.
-    const int frame_skip = g_frontend.frame_skip.load(std::memory_order_relaxed);
+    const int frame_skip = g_frontend.redrawing ? 0 : g_frontend.frame_skip.load(std::memory_order_relaxed);
     if (frame_skip > 0)
     {
         static thread_local int skip_counter = 0;
@@ -1449,7 +1453,7 @@ void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t
 
     // Showing a frame waits for the screen when others are still queued for it, which would limit the speed to the
     // refresh rate. Without a frame limit only as many are shown as any screen takes.
-    if (g_frontend.window_frame_rate.load(std::memory_order_relaxed) == 0.0f) {
+    if (!g_frontend.redrawing && g_frontend.window_frame_rate.load(std::memory_order_relaxed) == 0.0f) {
         static std::chrono::steady_clock::time_point last_shown;  // only this thread presents
         const auto now = std::chrono::steady_clock::now();
         if (now - last_shown < std::chrono::milliseconds(17)) return;
@@ -1458,6 +1462,7 @@ void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t
 
     // The same frame as before. It is on the screen already, and a swap would show an older one.
     if (data == nullptr) return;
+    g_frontend.redrawn = g_frontend.redrawing;
     if (g_frontend.av_info_refresh_pending.exchange(false)) {
         retro_system_av_info info{};
         retro_get_system_av_info(&info);
@@ -1486,8 +1491,10 @@ void RetroVideoRefresh(const void* data, unsigned width, unsigned height, size_t
                 window_attached = g_frontend.window != nullptr;
             }
             if (!window_attached) return;
-            vulkan::Present(width, height, g_frontend.aspect_ratio, AspectRatioStretchRequested(),
-                            g_frontend.frames_per_second);
+            if (!vulkan::Present(width, height, g_frontend.aspect_ratio, AspectRatioStretchRequested(),
+                                 g_frontend.frames_per_second)) {
+                g_frontend.redrawn = false;
+            }
             return;
         }
         // Hardware path: the core rendered into the frontend framebuffer; blit
@@ -1895,6 +1902,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_nativeSetShaderEffect(JNIEnv*, jobj
     const int clamped = effect < 0 ? 0 : (effect > 5 ? 5 : static_cast<int>(effect));
     g_shader_effect.store(clamped, std::memory_order_relaxed);
     vulkan::SetShaderEffect(clamped);
+    g_frontend.redraw_wanted = true;
     LOGI("Shader effect = %d", clamped);
 }
 
@@ -1910,6 +1918,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_nativeSetShaderPreset(JNIEnv* env, 
         }
     }
     emucorer::shader_chain::SetPreset(std::move(value), enabled == JNI_TRUE);
+    g_frontend.redraw_wanted = true;
     LOGI("Shader preset enabled=%d path=%s", enabled == JNI_TRUE ? 1 : 0,
          emucorer::shader_chain::PresetPath().c_str());
 }
@@ -1931,6 +1940,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_nativeSetOption(JNIEnv* env, jobjec
             // Option changes can move the display crop or aspect, so the cached
             // AV info has to be taken again from the core on the next frame.
             g_frontend.av_info_refresh_pending.store(true);
+            g_frontend.redraw_wanted = true;
         }
     }
     if (value_chars != nullptr) env->ReleaseStringUTFChars(value, value_chars);
@@ -2109,9 +2119,28 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_runFrame(JNIEnv*, jobject, jlong ha
         emucorer::shader_chain::ResetHistory();
     }
     const int64_t beginNs = AdpfMonotonicNs();
+    g_frontend.redraw_wanted.store(false, std::memory_order_relaxed);
     retro_run();
     EmuCoreRAchievementsOnFrame();
     AdpfOnFrameCompleted(beginNs);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_sbro_emucorer_core_NativeCoreBridge_redrawFrame(JNIEnv*, jobject, jlong handle) {
+    if (handle == 0 || !g_frontend.redraw_wanted.load(std::memory_order_relaxed)) return JNI_FALSE;
+    {
+        std::lock_guard<std::mutex> lock(g_frontend.mutex);
+        if (g_frontend.window == nullptr) return JNI_FALSE;
+    }
+    // Asked for before the frame is drawn: a change during it needs another one.
+    g_frontend.redraw_wanted = false;
+    if (!EnsureHardwareContext() && g_frontend.requested_renderer != core_renderer::kSoftware) return JNI_FALSE;
+    g_frontend.redrawn = false;
+    g_frontend.redrawing = true;
+    // No later frame makes up for one that is lost, as when the window was turned and its images are made anew.
+    for (int attempt = 0; attempt < 3 && !g_frontend.redrawn; attempt++) ecr_show_frame();
+    g_frontend.redrawing = false;
+    return g_frontend.redrawn ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
@@ -2148,6 +2177,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_setSurface(JNIEnv* env, jobject, jl
             emucorer::SetWindowFrameRate(g_frontend.window, g_frontend.window_frame_rate);
         }
         g_frontend.window_generation++;
+        g_frontend.redraw_wanted = true;
         g_frontend.requested_renderer = renderer;
         g_frontend.options[option_key::kRenderer] = RendererOptionForInteger(renderer);
         probe_window = g_frontend.window;
@@ -2574,6 +2604,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_setDisplayCrop(JNIEnv*, jobject, ji
     g_frontend.crop_right.store(r, std::memory_order_relaxed);
     g_frontend.crop_bottom.store(b, std::memory_order_relaxed);
     vulkan::SetDisplayCrop(l, t, r, b);
+    g_frontend.redraw_wanted = true;
 }
 
 }  // extern "C"

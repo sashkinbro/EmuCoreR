@@ -13,6 +13,19 @@
 //   --set <key>=<value>   gives the core an option
 //   --only <text>         only configurations with this in their name
 //   --state               also times saving and loading a state
+//
+// To measure in the middle of a game, with the same buttons for every build:
+//   --from <file>         starts at this state instead of the --warmup frames. The input runs twice, and only the
+//                         second time counts, when code and pipelines are there.
+//   --script <text>       what to press, e.g. "x:30 r+x:120 -:10": buttons and for how many frames, from the start again
+//                         when it ends. u d l r, x o s t, l1 l2 r1 r2, st, sel. The first digital pad.
+//   --to <file>           writes the state at the end
+//   --sheet <file> <N>    a picture with every Nth frame, for the software renderer
+//   --hash-every <N>      the state's hash after every Nth frame, to find where two cores part
+// Two more rows show what a player would feel: SLOW has the slowest 1 % of the frames, the slowest one and where it is,
+// and how many took longer than the console's. The one named "first" is from the first time, with everything still to
+// be compiled.
+// Each run ends with a hash of the state: it has to be the same for builds that differ only in speed.
 #include "mips_emitter.h"
 
 #include <EGL/egl.h>
@@ -64,10 +77,67 @@ struct BenchOptions {
   uint32_t present_width = 0, present_height = 0;
   bool state = false;
   std::string only;
+  std::string from, to, sheet;
+  uint32_t sheet_every = 0;
+  uint32_t hash_every = 0;
+  std::vector<std::pair<uint16_t, uint32_t>> script;
   std::vector<std::pair<std::string, std::string>> overrides;
 };
 
 BenchOptions g_options;
+uint16_t g_buttons = 0;
+
+bool ParseScript(const char* text) {
+  static const std::pair<const char*, unsigned> kNames[] = {
+    {"x", RETRO_DEVICE_ID_JOYPAD_B}, {"s", RETRO_DEVICE_ID_JOYPAD_Y}, {"sel", RETRO_DEVICE_ID_JOYPAD_SELECT},
+    {"st", RETRO_DEVICE_ID_JOYPAD_START}, {"u", RETRO_DEVICE_ID_JOYPAD_UP}, {"d", RETRO_DEVICE_ID_JOYPAD_DOWN},
+    {"l", RETRO_DEVICE_ID_JOYPAD_LEFT}, {"r", RETRO_DEVICE_ID_JOYPAD_RIGHT}, {"o", RETRO_DEVICE_ID_JOYPAD_A},
+    {"t", RETRO_DEVICE_ID_JOYPAD_X}, {"l1", RETRO_DEVICE_ID_JOYPAD_L}, {"r1", RETRO_DEVICE_ID_JOYPAD_R},
+    {"l2", RETRO_DEVICE_ID_JOYPAD_L2}, {"r2", RETRO_DEVICE_ID_JOYPAD_R2}};
+  std::string word;
+  for (const char* c = text;; c++) {
+    if (*c != ' ' && *c != '\n' && *c != '\0') { word += *c; continue; }
+    if (!word.empty()) {
+      const size_t colon = word.find(':');
+      const uint32_t frames = (colon == std::string::npos) ? 0u : static_cast<uint32_t>(std::strtoul(word.c_str() + colon + 1, nullptr, 10));
+      uint16_t buttons = 0;
+      for (size_t start = 0; frames != 0u && start < colon;) {
+        const size_t end = std::min(word.find('+', start), colon);
+        const std::string name = word.substr(start, end - start);
+        const auto it = std::find_if(std::begin(kNames), std::end(kNames), [&](const auto& n) { return name == n.first; });
+        if (it != std::end(kNames)) buttons |= static_cast<uint16_t>(1u << it->second);
+        else if (name != "-") { std::fprintf(stderr, "No button %s\n", name.c_str()); return false; }
+        start = end + 1;
+      }
+      if (frames == 0u) { std::fprintf(stderr, "Not a step: %s\n", word.c_str()); return false; }
+      g_options.script.emplace_back(buttons, frames);
+      word.clear();
+    }
+    if (*c == '\0') return true;
+  }
+}
+
+void PressForFrame(uint32_t frame) {
+  uint32_t total = 0;
+  for (const auto& [buttons, frames] : g_options.script) total += frames;
+  g_buttons = 0;
+  if (total == 0u) return;
+  frame %= total;
+  for (const auto& [buttons, frames] : g_options.script) {
+    if (frame < frames) { g_buttons = buttons; return; }
+    frame -= frames;
+  }
+}
+
+std::vector<uint8_t> ReadWholeFile(const std::string& path) {
+  std::vector<uint8_t> data;
+  if (FILE* f = std::fopen(path.c_str(), "rb")) {
+    uint8_t buffer[65536];
+    for (size_t n; (n = std::fread(buffer, 1, sizeof(buffer), f)) > 0;) data.insert(data.end(), buffer, buffer + n);
+    std::fclose(f);
+  }
+  return data;
+}
 constexpr uint32_t MAX_IN_FLIGHT = 4;
 
 struct BenchEnv {
@@ -573,6 +643,8 @@ bool EnvironmentCallback(unsigned command, void* data) {
       else if (key == "ecr_Main_ApplyGameSettings") val = "false";
       else if (key == "ecr_CDROM_ReadThread") val = "false";
       else if (key == "ecr_Audio_FastHook") val = "true";
+      // A hash of compressed data says nothing when a single unimportant byte differs. HashState() masks those.
+      else if (key == "ecr_Main_SaveStateCompression" && !g_options.state) val = "Uncompressed";
       var->value = val;
       return val != nullptr;
     }
@@ -709,6 +781,42 @@ void VideoCallback(const void* data, unsigned width, unsigned height, size_t pit
   }
 }
 
+constexpr double CONSOLE_FRAME_MS = 1000.0 / 59.94;
+
+struct SlowFrames {
+  double p99_ms = 0.0, max_ms = 0.0;
+  uint32_t max_frame = 0, over = 0, twice_median = 0;
+  bool valid = false;
+
+  explicit SlowFrames(const std::vector<double>& frame_ms = {}) {
+    if (frame_ms.empty()) return;
+    valid = true;
+    std::vector<double> sorted = frame_ms;
+    std::sort(sorted.begin(), sorted.end());
+    const size_t slowest = std::max<size_t>(sorted.size() / 100u, 1u);
+    for (size_t i = sorted.size() - slowest; i < sorted.size(); i++) p99_ms += sorted[i] / static_cast<double>(slowest);
+    const double median = sorted[sorted.size() / 2u];
+    for (size_t i = 0; i < frame_ms.size(); i++) {
+      if (frame_ms[i] > max_ms) { max_ms = frame_ms[i]; max_frame = static_cast<uint32_t>(i); }
+      over += frame_ms[i] > CONSOLE_FRAME_MS;
+      twice_median += frame_ms[i] > 2.0 * median;
+    }
+  }
+};
+
+// The same for two cores that ran the same: without the fields of the CPU that hold what its last instruction left
+// behind, which the recompiler doesn't keep up and nobody reads between two frames.
+uint64_t HashState(std::vector<uint8_t> state) {
+  static constexpr uint8_t kCpu[] = {3, 0, 0, 0, 'C', 'P', 'U'};
+  static constexpr size_t kFirst = 207, kEnd = 235;  // next_instruction to next_load_delay_value in CPU::DoState()
+  const auto cpu = std::search(state.begin(), state.end(), std::begin(kCpu), std::end(kCpu));
+  if (static_cast<size_t>(state.end() - cpu) < kEnd) return 0;  // compressed
+  std::fill(cpu + kFirst, cpu + kEnd, uint8_t{0});
+  uint64_t hash = 0;
+  for (const uint8_t byte : state) hash = (hash ^ byte) * 0x100000001B3ULL;
+  return hash;
+}
+
 struct BenchStats {
   bool ok = false;
   bool skipped = false;
@@ -717,6 +825,8 @@ struct BenchStats {
   double p95_ms = 0.0;
   double fps = 0.0;
   double save_ms = 0.0, load_ms = 0.0;
+  uint64_t state_hash = 0;
+  SlowFrames slow, slow_first;
   RgbCapture last_frame;
 };
 
@@ -733,7 +843,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   env.bios_file = bios_name;
   env.cfg = cfg;
   env.res_scale_str = std::to_string(cfg.resolution_scale);
-  env.dump_requested = want_dump;
+  env.dump_requested = want_dump || g_options.sheet_every != 0u;
   g_env = &env;
 
   const bool is_gl = (cfg.renderer == "OpenGL");
@@ -745,7 +855,9 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   api.retro_set_audio_sample([](int16_t, int16_t) {});
   api.retro_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
   api.retro_set_input_poll([]() {});
-  api.retro_set_input_state([](unsigned, unsigned, unsigned, unsigned) { return int16_t(0); });
+  api.retro_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
+    return static_cast<int16_t>((port == 0 && device == RETRO_DEVICE_JOYPAD && id < 16) ? ((g_buttons >> id) & 1) : 0);
+  });
 
   api.retro_init();
   retro_game_info gi{};
@@ -771,30 +883,95 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
     env.hw_cb.context_reset();
   }
 
-  for (uint32_t f = 0; f < warmup_frames; f++) {
+  const auto state_size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "retro_serialize_size"));
+  const auto save_state = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "retro_serialize"));
+  const auto load_state = reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "retro_unserialize"));
+  const auto run_frame = [&](uint32_t f, bool capture) {
+    PressForFrame(f);
+    env.capture_last = capture;
     if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
     api.retro_run();
+  };
+  if (!g_options.from.empty()) {
+    std::vector<uint8_t> state = ReadWholeFile(g_options.from);
+    const bool found = !state.empty();
+    state.resize(std::max(state.size(), state_size()));  // written without the empty end
+    run_frame(0, false);
+    bool loaded = found && load_state(state.data(), state.size());
+    if (g_options.sheet_every == 0u) {
+      std::vector<double> first_ms;
+      for (uint32_t f = 0; loaded && f < measure_frames; f++) {
+        const auto f0 = std::chrono::steady_clock::now();
+        run_frame(f, false);
+        first_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - f0).count());
+      }
+      st.slow_first = SlowFrames(first_ms);
+      if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
+      loaded = loaded && load_state(state.data(), state.size());
+    }
+    if (!loaded) std::fprintf(stderr, "The state %s does not load\n", g_options.from.c_str());
+  } else {
+    for (uint32_t f = 0; f < warmup_frames; f++) run_frame(f, false);
   }
+
+  // Pictures of 256x192, six in a row.
+  constexpr uint32_t SHEET_COLUMNS = 6, SHEET_WIDTH = 256, SHEET_HEIGHT = 192;
+  const uint32_t sheet_count = (g_options.sheet_every != 0u) ? measure_frames / g_options.sheet_every : 0u;
+  const uint32_t sheet_rows = (sheet_count + SHEET_COLUMNS - 1u) / SHEET_COLUMNS;
+  std::vector<uint8_t> sheet(static_cast<size_t>(sheet_rows) * SHEET_HEIGHT * SHEET_COLUMNS * SHEET_WIDTH * 3u);
 
   std::vector<double> frame_ms;
   frame_ms.reserve(measure_frames);
   const auto t0 = std::chrono::steady_clock::now();
   for (uint32_t f = 0; f < measure_frames; f++) {
-    env.capture_last = (f + 1u == measure_frames);
+    const bool for_sheet = sheet_count != 0u && (f + 1u) % g_options.sheet_every == 0u;
+    PressForFrame(f);
+    env.capture_last = (f + 1u == measure_frames) || for_sheet;
     if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
     const auto f0 = std::chrono::steady_clock::now();
     api.retro_run();
     const auto f1 = std::chrono::steady_clock::now();
     frame_ms.push_back(std::chrono::duration<double, std::milli>(f1 - f0).count());
+    if (g_options.hash_every != 0u && (f + 1u) % g_options.hash_every == 0u) {
+      std::vector<uint8_t> state(state_size());
+      if (save_state(state.data(), state.size())) {
+        while (!state.empty() && state.back() == 0u) state.pop_back();
+        std::printf("AT %u %016llX\n", f + 1u, static_cast<unsigned long long>(HashState(state)));
+      }
+    }
+    if (for_sheet && !env.capture.rgb.empty()) {
+      const uint32_t index = (f + 1u) / g_options.sheet_every - 1u;
+      uint8_t* out = sheet.data() + (static_cast<size_t>(index / SHEET_COLUMNS) * SHEET_HEIGHT * SHEET_COLUMNS + index % SHEET_COLUMNS) * SHEET_WIDTH * 3u;
+      for (uint32_t y = 0; y < SHEET_HEIGHT; y++) {
+        for (uint32_t x = 0; x < SHEET_WIDTH; x++) {
+          const size_t src = (static_cast<size_t>(y * env.capture.height / SHEET_HEIGHT) * env.capture.width + x * env.capture.width / SHEET_WIDTH) * 3u;
+          std::memcpy(out + (static_cast<size_t>(y) * SHEET_COLUMNS * SHEET_WIDTH + x) * 3u, env.capture.rgb.data() + src, 3u);
+        }
+      }
+    }
   }
   if (is_gl) glFinish();
   else if (is_vk && env.vk_ctx.queue != VK_NULL_HANDLE) vkQueueWaitIdle(env.vk_ctx.queue);
   const auto t1 = std::chrono::steady_clock::now();
 
+  if (sheet_rows != 0u) WriteRgbPng(g_options.sheet, SHEET_COLUMNS * SHEET_WIDTH, sheet_rows * SHEET_HEIGHT, sheet.data());
+  if (!g_options.from.empty() || !g_options.to.empty()) {
+    std::vector<uint8_t> state(state_size());
+    if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
+    if (save_state(state.data(), state.size())) {
+      while (!state.empty() && state.back() == 0u) state.pop_back();
+      st.state_hash = HashState(state);
+      if (FILE* f = g_options.to.empty() ? nullptr : std::fopen(g_options.to.c_str(), "wb")) {
+        std::fwrite(state.data(), 1, state.size(), f);
+        std::fclose(f);
+      }
+    }
+  }
+
   if (g_options.state) {
-    const auto size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "retro_serialize_size"));
-    const auto save = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "retro_serialize"));
-    const auto load = reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "retro_unserialize"));
+    const auto size = state_size;
+    const auto save = save_state;
+    const auto load = load_state;
     std::vector<uint8_t> state(size ? size() : 0u);
     constexpr int TIMES = 10;
     for (int i = 0; i < TIMES && save && load; i++) {
@@ -830,6 +1007,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   st.total_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
   st.avg_ms = st.total_ms / static_cast<double>(measure_frames);
   st.fps = (static_cast<double>(measure_frames) * 1000.0) / st.total_ms;
+  st.slow = SlowFrames(frame_ms);
   std::sort(frame_ms.begin(), frame_ms.end());
   st.p95_ms = frame_ms[std::min(frame_ms.size() - 1u, static_cast<size_t>(frame_ms.size() * 0.95))];
   st.last_frame = std::move(env.capture);
@@ -849,6 +1027,12 @@ void PrintRow(const char* workload, const BenchConfig& cfg, uint32_t frames,
   const double speedup = (base_fps > 0.0) ? (st.fps / base_fps) : 1.0;
   std::printf("BENCH %-21s %-28s %4u fr | %6.2f ms (p95 %6.2f) | %7.1f FPS (%6.0f%%) | %5.2fx\n",
               workload, cfg.label, frames, st.avg_ms, st.p95_ms, st.fps, pct, speedup);
+  for (const auto& [name, slow] : {std::pair("", &st.slow), std::pair(" first", &st.slow_first)}) {
+    if (!slow->valid) continue;
+    std::printf("SLOW %-21s %-28s slowest 1%% %6.2f ms | longest %6.2f ms at %4u | %u over 16.7 ms | %u over twice the median%s\n",
+                workload, cfg.label, slow->p99_ms, slow->max_ms, slow->max_frame, slow->over, slow->twice_median, name);
+  }
+  if (st.state_hash != 0u) std::printf("HASH %-21s %-28s %016llX\n", workload, cfg.label, static_cast<unsigned long long>(st.state_hash));
   if (g_options.state) std::printf("STATE %-21s %-28s save %6.2f ms | load %6.2f ms\n", workload, cfg.label, st.save_ms, st.load_ms);
 }
 
@@ -945,7 +1129,8 @@ int main(int argc, char** argv) {
 
   if (argc < 2) {
     std::fprintf(stderr, "Usage: %s <libecr_android.so> [--bios <path>] [--game <name=cue>]... [--game-frames <N>] [--warmup <N>] [--dump-dir <dir>] [--skip-interp] [--games-only]\n"
-                         "  [--in-flight <N>] [--present <W>x<H>] [--set <key>=<value>]... [--only <text>] [--state]\n", argv[0]);
+                         "  [--in-flight <N>] [--present <W>x<H>] [--set <key>=<value>]... [--only <text>] [--state]\n"
+                         "  [--from <state>] [--to <state>] [--script <buttons:frames ...>] [--sheet <png> <N>] [--hash-every <N>]\n", argv[0]);
     return 2;
   }
 
@@ -973,6 +1158,14 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--warmup") == 0 && i + 1 < argc) warmup_frames = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
     else if (std::strcmp(argv[i], "--games-only") == 0) games_only = true;
     else if (std::strcmp(argv[i], "--state") == 0) g_options.state = true;
+    else if (std::strcmp(argv[i], "--from") == 0 && i + 1 < argc) g_options.from = argv[++i];
+    else if (std::strcmp(argv[i], "--to") == 0 && i + 1 < argc) g_options.to = argv[++i];
+    else if (std::strcmp(argv[i], "--script") == 0 && i + 1 < argc) { if (!ParseScript(argv[++i])) return 2; }
+    else if (std::strcmp(argv[i], "--sheet") == 0 && i + 2 < argc) {
+      g_options.sheet = argv[++i];
+      g_options.sheet_every = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+    }
+    else if (std::strcmp(argv[i], "--hash-every") == 0 && i + 1 < argc) g_options.hash_every = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
     else if (std::strcmp(argv[i], "--only") == 0 && i + 1 < argc) g_options.only = argv[++i];
     else if (std::strcmp(argv[i], "--in-flight") == 0 && i + 1 < argc)
       g_options.in_flight = std::min<uint32_t>(static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10)), MAX_IN_FLIGHT);
@@ -1060,6 +1253,7 @@ int main(int argc, char** argv) {
     }
 
     const std::vector<BenchConfig> game_cfgs = {
+      {"Cached_SW_1x",       "CachedInterpreter", "Disabled", "Software", false, 1, false, false, false},
       {"JIT_MMap_SW_1x",     "Recompiler", "MMap", "Software", false, 1, false, false, false},
       {"JIT_MMap_SW_Thr_1x", "Recompiler", "MMap", "Software", true,  1, false, false, false},
       {"JIT_MMap_GL_1x",     "Recompiler", "MMap", "OpenGL",   false, 1, false, false, false},
