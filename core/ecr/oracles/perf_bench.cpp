@@ -17,6 +17,10 @@
 // To measure in the middle of a game, with the same buttons for every build:
 //   --from <file>         starts at this state instead of the --warmup frames. The input runs twice, and only the
 //                         second time counts, when code and pipelines are there.
+//   --before <N>          frames of the BIOS before that, so that pipelines compiled in the background are there, as
+//                         they are by the time a player gets into a game
+//   --system <dir>        keeps the core's files there, with the compiled pipelines, as between two starts of the app;
+//                         without it every run is like the first after the installation
 //   --script <text>       what to press, e.g. "x:30 r+x:120 -:10": buttons and for how many frames, from the start again
 //                         when it ends. u d l r, x o s t, l1 l2 r1 r2, st, sel. The first digital pad.
 //   --to <file>           writes the state at the end
@@ -24,7 +28,7 @@
 //   --hash-every <N>      the state's hash after every Nth frame, to find where two cores part
 // Two more rows show what a player would feel: SLOW has the slowest 1 % of the frames, the slowest one and where it is,
 // and how many took longer than the console's. The one named "first" is from the first time, with everything still to
-// be compiled.
+// be compiled. SLOWEST has its ten slowest frames.
 // Each run ends with a hash of the state: it has to be the same for builds that differ only in speed.
 #include "mips_emitter.h"
 
@@ -82,7 +86,8 @@ struct BenchOptions {
   uint32_t present_width = 0, present_height = 0;
   bool state = false;
   std::string only;
-  std::string from, to, sheet;
+  uint32_t before = 0;
+  std::string from, to, sheet, system;
   uint32_t sheet_every = 0;
   uint32_t hash_every = 0;
   uint32_t stuck_after = 30;
@@ -875,6 +880,7 @@ constexpr double CONSOLE_FRAME_MS = 1000.0 / 59.94;
 
 struct SlowFrames {
   double p99_ms = 0.0, max_ms = 0.0;
+  std::vector<std::pair<uint32_t, double>> slowest_frames;
   uint32_t max_frame = 0, over = 0, twice_median = 0;
   bool valid = false;
 
@@ -886,9 +892,11 @@ struct SlowFrames {
     const size_t slowest = std::max<size_t>(sorted.size() / 100u, 1u);
     for (size_t i = sorted.size() - slowest; i < sorted.size(); i++) p99_ms += sorted[i] / static_cast<double>(slowest);
     const double median = sorted[sorted.size() / 2u];
+    const double tenth = sorted[sorted.size() - std::min<size_t>(sorted.size(), 10u)];
     for (size_t i = 0; i < frame_ms.size(); i++) {
       if (frame_ms[i] > max_ms) { max_ms = frame_ms[i]; max_frame = static_cast<uint32_t>(i); }
       over += frame_ms[i] > CONSOLE_FRAME_MS;
+      if (frame_ms[i] >= tenth) slowest_frames.emplace_back(static_cast<uint32_t>(i), frame_ms[i]);
       twice_median += frame_ms[i] > 2.0 * median;
     }
   }
@@ -987,7 +995,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
     std::vector<uint8_t> state = ReadWholeFile(g_options.from);
     const bool found = !state.empty();
     state.resize(std::max(state.size(), state_size()));  // written without the empty end
-    run_frame(0, false);
+    for (uint32_t f = 0; f < std::max(g_options.before, 1u); f++) run_frame(0, false);
     bool loaded = found && load_state(state.data(), state.size());
     if (g_options.sheet_every == 0u) {
       std::vector<double> first_ms;
@@ -1124,6 +1132,11 @@ void PrintRow(const char* workload, const BenchConfig& cfg, uint32_t frames,
     std::printf("SLOW %-21s %-28s slowest 1%% %6.2f ms | longest %6.2f ms at %4u | %u over 16.7 ms | %u over twice the median%s\n",
                 workload, cfg.label, slow->p99_ms, slow->max_ms, slow->max_frame, slow->over, slow->twice_median, name);
   }
+  if (st.slow_first.valid) {
+    std::printf("SLOWEST %s first:", workload);
+    for (const auto& [frame, ms] : st.slow_first.slowest_frames) std::printf(" %u:%.1f", frame, ms);
+    std::printf("\n");
+  }
   if (st.state_hash != 0u) std::printf("HASH %-21s %-28s %016llX\n", workload, cfg.label, static_cast<unsigned long long>(st.state_hash));
   if (g_options.state) std::printf("STATE %-21s %-28s save %6.2f ms | load %6.2f ms\n", workload, cfg.label, st.save_ms, st.load_ms);
 }
@@ -1250,6 +1263,8 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--warmup") == 0 && i + 1 < argc) warmup_frames = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
     else if (std::strcmp(argv[i], "--games-only") == 0) games_only = true;
     else if (std::strcmp(argv[i], "--state") == 0) g_options.state = true;
+    else if (std::strcmp(argv[i], "--before") == 0 && i + 1 < argc) g_options.before = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+    else if (std::strcmp(argv[i], "--system") == 0 && i + 1 < argc) g_options.system = argv[++i];
     else if (std::strcmp(argv[i], "--from") == 0 && i + 1 < argc) g_options.from = argv[++i];
     else if (std::strcmp(argv[i], "--to") == 0 && i + 1 < argc) g_options.to = argv[++i];
     else if (std::strcmp(argv[i], "--script") == 0 && i + 1 < argc) { if (!ParseScript(argv[++i])) return 2; }
@@ -1279,7 +1294,7 @@ int main(int argc, char** argv) {
   if (g_options.stuck_after != 0) WatchProgress();
 
   char tmp_template[] = "/data/local/tmp/ecr-perf-bench-XXXXXX";
-  char* tmp_dir = mkdtemp(tmp_template);
+  char* tmp_dir = g_options.system.empty() ? mkdtemp(tmp_template) : g_options.system.data();
   if (!tmp_dir) { std::perror("mkdtemp"); return 2; }
   const std::string sys_dir(tmp_dir);
   const std::string synth_bios = sys_dir + "/bench_bios.bin";
@@ -1377,6 +1392,6 @@ int main(int argc, char** argv) {
   }
 
   std::error_code ignored;
-  std::filesystem::remove_all(sys_dir, ignored); // the core makes folders of its own in it
+  if (g_options.system.empty()) std::filesystem::remove_all(sys_dir, ignored); // the core makes folders of its own in it
   return 0;
 }
