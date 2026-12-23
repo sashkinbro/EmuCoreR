@@ -2340,8 +2340,10 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_createMemoryCard(JNIEnv* env, jobje
             if (file != nullptr) {
                 const std::vector<uint8_t> formatted = BuildFormattedMemoryCard();
                 const size_t written = fwrite(formatted.data(), 1, formatted.size(), file);
-                fclose(file);
-                result = written == formatted.size() ? 0 : -3;
+                // What is still in the buffer is written now, and the storage may be full.
+                const bool closed = fclose(file) == 0;
+                result = written == formatted.size() && closed ? 0 : -3;
+                if (result != 0) remove(chars);  // half a card would pass for a card the next time
             }
         }
         env->ReleaseStringUTFChars(path, chars);

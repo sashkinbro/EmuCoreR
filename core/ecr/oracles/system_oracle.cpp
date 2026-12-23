@@ -24,6 +24,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -459,6 +460,40 @@ void CardStorageComesBack() {
   Run(kSaveFrames);
   Check(FileSector(70) == 0xA1, "the file has %d", FileSector(70));
   Check(g_card_saves == 1, "not told that it is saved now");
+  Stop();
+}
+
+// A file that can't grow past 64 KB is what a full storage looks like: a part of the card goes in, the rest doesn't.
+void CardStorageFull() {
+  MustStart();
+  Run(5);
+  WriteSector(70, 0xB2);
+  WriteSector(900, 0xB3);
+  Run(kSaveFrames);
+  Check(FileSector(70) == 0xB2 && FileSector(900) == 0xB3, "the card isn't saved, so nothing is tested");
+  const auto files = [] {
+    size_t count = 0;
+    for (const auto& file : std::filesystem::directory_iterator(g_dir)) count += file.is_regular_file();
+    return count;
+  };
+  const size_t files_before = files();
+  g_card_saves = 0;
+  signal(SIGXFSZ, SIG_IGN);
+  rlimit limit;
+  Check(getrlimit(RLIMIT_FSIZE, &limit) == 0, "no limit to read");
+  const rlimit small = {64 * 1024, limit.rlim_max};
+  Check(setrlimit(RLIMIT_FSIZE, &small) == 0, "no limit to set");
+  WriteSector(70, 0xA1);
+  Run(kSaveFrames);
+  const int first = FileSector(70), last = FileSector(900);
+  const size_t files_after = files();
+  Check(setrlimit(RLIMIT_FSIZE, &limit) == 0, "the limit stays");
+  Check(first == 0xB2 && last == 0xB3, "the old card is gone, it has %d and %d", first, last);
+  Check(files_after == files_before, "%zu files, %zu before", files_after, files_before);
+  Check(g_card_events[EMUCORER_MEMORY_CARD_NOT_SAVED] == 1 && g_card_saves == 0, "told %u times that it isn't saved, %u that it is",
+        g_card_events[EMUCORER_MEMORY_CARD_NOT_SAVED], g_card_saves);
+  Run(kSaveFrames);
+  Check(FileSector(70) == 0xA1 && FileSector(900) == 0xB3, "the file has %d and %d", FileSector(70), FileSector(900));
   Stop();
 }
 
@@ -2113,6 +2148,7 @@ constexpr Test kTests[] = {
   {"card_survives_other_settings", CardSurvivesOtherSettings},
   {"card_unreadable_is_kept", CardUnreadableIsKept},
   {"card_storage_comes_back", CardStorageComesBack},
+  {"card_storage_full", CardStorageFull},
   {"card_with_runahead", CardWithRunahead},
   {"pad_mode_in_state", PadModeInState},
   {"multitap_second_port", MultitapSecondPort},

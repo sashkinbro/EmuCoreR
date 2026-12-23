@@ -202,8 +202,8 @@ public:
       return true;
 
     // Flush and close first, then rename through the VFS (which
-    // also routes correctly for frontend-backed paths).
-    const bool flushed = (filestream_flush(m_pFile) == 0);
+    // also routes correctly for frontend-backed paths). After a write that failed the old file stays.
+    const bool flushed = !m_errorState && (filestream_flush(m_pFile) == 0);
     CloseFile();
     if (!flushed)
     {
