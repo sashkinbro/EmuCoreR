@@ -537,19 +537,19 @@ TickCount GPU::CRTCTicksToSystemTicks(TickCount gpu_ticks, TickCount fractional_
 {
   // convert to master clock, rounding up as we want to overshoot not undershoot
   if (!m_console_is_pal)
-    return static_cast<TickCount>((uint64_t(gpu_ticks) * uint64_t(451584) + fractional_ticks + uint64_t(715908)) / uint64_t(715909));
+    return static_cast<TickCount>((uint64_t(gpu_ticks) * uint64_t(CRTC_CLOCK_DIVIDER) + fractional_ticks + uint64_t(CRTC_CLOCK_NTSC - 1)) / uint64_t(CRTC_CLOCK_NTSC));
   else
-    return static_cast<TickCount>((uint64_t(gpu_ticks) * uint64_t(451584) + fractional_ticks + uint64_t(709378)) / uint64_t(709379));
+    return static_cast<TickCount>((uint64_t(gpu_ticks) * uint64_t(CRTC_CLOCK_DIVIDER) + fractional_ticks + uint64_t(CRTC_CLOCK_PAL - 1)) / uint64_t(CRTC_CLOCK_PAL));
 }
 
 TickCount GPU::SystemTicksToCRTCTicks(TickCount sysclk_ticks, TickCount* fractional_ticks) const
 {
   uint64_t mul = uint64_t(sysclk_ticks);
-  mul *= !m_console_is_pal ? uint64_t(715909) : uint64_t(709379);
+  mul *= !m_console_is_pal ? uint64_t(CRTC_CLOCK_NTSC) : uint64_t(CRTC_CLOCK_PAL);
   mul += uint64_t(*fractional_ticks);
 
-  const TickCount ticks = static_cast<TickCount>(mul / uint64_t(451584));
-  *fractional_ticks = static_cast<TickCount>(mul % uint64_t(451584));
+  const TickCount ticks = static_cast<TickCount>(mul / uint64_t(CRTC_CLOCK_DIVIDER));
+  *fractional_ticks = static_cast<TickCount>(mul % uint64_t(CRTC_CLOCK_DIVIDER));
   return ticks;
 }
 
@@ -858,13 +858,6 @@ void GPU::UpdateCRTCDisplayParameters()
   cs.display_vram_height = std::min<uint16_t>(cs.display_vram_height, cs.display_height - cs.display_origin_top);
 }
 
-TickCount GPU::GetPendingCRTCTicks() const
-{
-  const TickCount pending_sysclk_ticks = m_crtc_tick_event->GetTicksSinceLastExecution();
-  TickCount fractional_ticks = m_crtc_state.fractional_ticks;
-  return SystemTicksToCRTCTicks(pending_sysclk_ticks, &fractional_ticks);
-}
-
 TickCount GPU::GetPendingCommandTicks() const
 {
   if (!m_command_tick_event->IsActive())
@@ -912,8 +905,14 @@ void GPU::UpdateCRTCTickEvent()
 
 bool GPU::IsCRTCScanlinePending() const
 {
-  const TickCount ticks = (GetPendingCRTCTicks() + m_crtc_state.current_tick_in_scanline);
-  return (ticks >= (m_crtc_state.in_hblank ? m_crtc_state.horizontal_total : m_crtc_state.horizontal_sync_start));
+  // Same as converting the pending ticks and comparing them, without the division: games read the status in tight loops.
+  const TickCount ticks_left =
+    (m_crtc_state.in_hblank ? m_crtc_state.horizontal_total : m_crtc_state.horizontal_sync_start) -
+    m_crtc_state.current_tick_in_scanline;
+  const int64_t pending = static_cast<int64_t>(m_crtc_tick_event->GetTicksSinceLastExecution()) *
+                            (m_console_is_pal ? CRTC_CLOCK_PAL : CRTC_CLOCK_NTSC) +
+                          m_crtc_state.fractional_ticks;
+  return (pending >= static_cast<int64_t>(ticks_left) * CRTC_CLOCK_DIVIDER);
 }
 
 bool GPU::IsCommandCompletionPending() const

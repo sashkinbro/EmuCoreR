@@ -1171,7 +1171,26 @@ static ALWAYS_INLINE TickCount DoMemoryAccess(VirtualMemoryAddress address, uint
 
   if (address < RAM_MIRROR_END)
     return DoRAMAccess<type, size>(address, value);
-  else if (address >= BIOS_BASE && address < (BIOS_BASE + BIOS_SIZE))
+
+  // Games wait on these in tight loops, so they don't go through the whole list below.
+  switch (address >> 4)
+  {
+    case PAD_BASE >> 4:
+      return DoPadAccess<type, size>(address & PAD_MASK, value);
+    case INTERRUPT_CONTROLLER_BASE >> 4:
+      return DoAccessInterruptController<type, size>(address & INTERRUPT_CONTROLLER_MASK, value);
+    case (TIMERS_BASE >> 4) + 0:
+    case (TIMERS_BASE >> 4) + 1:
+    case (TIMERS_BASE >> 4) + 2:
+    case (TIMERS_BASE >> 4) + 3:
+      return DoAccessTimers<type, size>(address & TIMERS_MASK, value);
+    case GPU_BASE >> 4:
+      return DoGPUAccess<type, size>(address & GPU_MASK, value);
+    default:
+      break;
+  }
+
+  if (address >= BIOS_BASE && address < (BIOS_BASE + BIOS_SIZE))
     return DoBIOSAccess<type, size>(static_cast<uint32_t>(address - BIOS_BASE), value);
   else if (address < EXP1_BASE)
     return DoInvalidAccess(type, size, address, value);
@@ -1181,24 +1200,16 @@ static ALWAYS_INLINE TickCount DoMemoryAccess(VirtualMemoryAddress address, uint
     return DoInvalidAccess(type, size, address, value);
   else if (address < (MEMCTRL_BASE + MEMCTRL_SIZE))
     return DoMemoryControlAccess<type, size>(address & MEMCTRL_MASK, value);
-  else if (address < (PAD_BASE + PAD_SIZE))
-    return DoPadAccess<type, size>(address & PAD_MASK, value);
   else if (address < (SIO_BASE + SIO_SIZE))
     return DoSIOAccess<type, size>(address & SIO_MASK, value);
   else if (address < (MEMCTRL2_BASE + MEMCTRL2_SIZE))
     return DoMemoryControl2Access<type, size>(address & MEMCTRL2_MASK, value);
-  else if (address < (INTERRUPT_CONTROLLER_BASE + INTERRUPT_CONTROLLER_SIZE))
-    return DoAccessInterruptController<type, size>(address & INTERRUPT_CONTROLLER_MASK, value);
   else if (address < (DMA_BASE + DMA_SIZE))
     return DoDMAAccess<type, size>(address & DMA_MASK, value);
-  else if (address < (TIMERS_BASE + TIMERS_SIZE))
-    return DoAccessTimers<type, size>(address & TIMERS_MASK, value);
   else if (address < CDROM_BASE)
     return DoInvalidAccess(type, size, address, value);
   else if (address < (CDROM_BASE + GPU_SIZE))
     return DoCDROMAccess<type, size>(address & CDROM_MASK, value);
-  else if (address < (GPU_BASE + GPU_SIZE))
-    return DoGPUAccess<type, size>(address & GPU_MASK, value);
   else if (address < (MDEC_BASE + MDEC_SIZE))
     return DoMDECAccess<type, size>(address & MDEC_MASK, value);
   else if (address < SPU_BASE)

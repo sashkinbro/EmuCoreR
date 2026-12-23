@@ -238,6 +238,16 @@ void Timers::AddSysClkTicks(TickCount sysclk_ticks)
   UpdateSysClkEvent();
 }
 
+void Timers::SynchronizeCounter(uint32_t index, const CounterState& cs)
+{
+  // Timers 0 and 1 can depend on the GPU, and then the system clock doesn't move them. Games poll timer 1 in this mode
+  // thousands of times per frame while they wait in VSync().
+  if (index >= 2 || !cs.external_counting_enabled)
+    m_sysclk_event->InvokeEarly();
+  else if (index == 0 || g_gpu->IsCRTCScanlinePending())
+    g_gpu->SynchronizeCRTC();
+}
+
 uint32_t Timers::ReadRegister(uint32_t offset)
 {
   const uint32_t timer_index = (offset >> 4) & uint32_t(0x03);
@@ -251,28 +261,14 @@ uint32_t Timers::ReadRegister(uint32_t offset)
   {
     case 0x00:
     {
-      if (timer_index < 2 && cs.external_counting_enabled)
-      {
-        // timers 0/1 depend on the GPU
-        if (timer_index == 0 || g_gpu->IsCRTCScanlinePending())
-          g_gpu->SynchronizeCRTC();
-      }
-
-      m_sysclk_event->InvokeEarly();
+      SynchronizeCounter(timer_index, cs);
 
       return cs.counter;
     }
 
     case 0x04:
     {
-      if (timer_index < 2 && cs.external_counting_enabled)
-      {
-        // timers 0/1 depend on the GPU
-        if (timer_index == 0 || g_gpu->IsCRTCScanlinePending())
-          g_gpu->SynchronizeCRTC();
-      }
-
-      m_sysclk_event->InvokeEarly();
+      SynchronizeCounter(timer_index, cs);
 
       const uint32_t bits = cs.mode.bits;
       cs.mode.reached_overflow = false;

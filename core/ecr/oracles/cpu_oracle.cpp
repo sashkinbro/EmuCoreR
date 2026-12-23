@@ -1251,6 +1251,146 @@ std::vector<SyntheticTest> BuildSuite() {
     EmitDoneMagic(b, kMagicBase + 3u);
   }});
 
+  // The same loads and stores go to the scratchpad, to both sides of it and to RAM. One copy of the code is compiled with
+  // the scratchpad in the pointer, the other one with RAM. Then the same once more with the cache isolated, when nothing
+  // is written; that has to run uncached, as the stores spoil the code in the cache. Timer 2 shows the cycles of the rest.
+  for (const bool isolated : {false, true}) tests.push_back({isolated ? "scratchpad_isolated" : "scratchpad_pointers", 6,
+                                                            kMagicBase + 20u + isolated, false, !isolated, [isolated](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    // Every mode counts the same cycles for code in RAM.
+    constexpr uint32_t kCodeRam = 0x80050000u, kCodeWords = 0x400u;
+    b.Li32(T0, 0xBFC02000u);
+    b.Li32(T1, kCodeRam);
+    b.Li32(T2, kCodeWords);
+    BiosBuilder::Label copy;
+    b.Bind(copy);
+    b.Lw(T3, 0, T0);
+    b.Addiu(T0, T0, 4);
+    b.Sw(T3, 0, T1);
+    b.Addiu(T2, T2, -1);
+    b.Bne(T2, ZERO, copy);
+    b.Addiu(T1, T1, 4);
+    b.Li32(T0, isolated ? 0xBFC02000u : kCodeRam);
+    b.Jr(T0);
+    b.Nop();
+    b.Seek(0x2000u);
+    b.Li32(T0, 0x1F800000u);
+    b.Li32(T1, 0x80030000u);
+    b.Li32(T2, 256u);
+    b.Li32(T3, 0x8F1B2C3Du);
+    BiosBuilder::Label fill;
+    b.Bind(fill);
+    b.Sw(T3, 0, T0);
+    b.Nor(T4, T3, ZERO);
+    b.Sw(T4, 0, T1);
+    b.Sll(T5, T3, 1);
+    b.Srl(T6, T3, 31);
+    b.Or(T3, T5, T6);
+    b.Addiu(T3, T3, 0x35);
+    b.Addiu(T2, T2, -1);
+    b.Addiu(T0, T0, 4);
+    b.Bne(T2, ZERO, fill);
+    b.Addiu(T1, T1, 4);
+
+    static const uint32_t kPointers[2][8] = {
+      {0x1F800000u, 0x80030000u, 0x9F800100u, 0x1F8003E0u, 0x1F800400u, 0xA0030040u, 0x1F7FFFE0u, 0x1F800200u},
+      {0x80030100u, 0x1F800080u, 0x1F8003E0u, 0x9F8003E0u, 0x1F800400u, 0x00230100u, 0xBF800000u, 0x1F800300u}};
+    b.Li32(S5, 0x1F801120u);
+    b.Sw(ZERO, 4, S5);  // system clock
+    b.Li32(S3, 0x80010004u);
+    for (const auto& pointers : kPointers) {
+      BiosBuilder::Label again, body, picked[8];
+      b.Li32(S0, 0u);
+      b.Bind(again);
+      b.Andi(T2, S0, 7u);
+      for (int i = 0; i < 8; i++) {
+        b.Addiu(T0, T2, -i);
+        b.Li32(S1, pointers[i]);
+        b.Beq(T0, ZERO, picked[i]);
+        b.Nop();
+      }
+      for (auto& label : picked) b.Bind(label);
+      b.Li32(S2, 0x13579BDFu);
+      b.Mfc0(T3, 12u);  // isolated the second time through the pointers
+      b.Andi(T2, S0, 8u);
+      b.Sll(T2, T2, 13);
+      b.Or(T3, T3, T2);
+      b.Mtc0(T3, 12u);
+      b.Nop();
+      b.Beq(ZERO, ZERO, body);
+      b.Nop();
+      b.Nop();
+      b.Bind(body);
+      const auto mix = [&b](uint32_t r) {
+        b.Sll(T7, S2, 5);
+        b.Addu(S2, S2, T7);
+        b.Xor(S2, S2, r);
+      };
+      b.Lhu(S4, 0, S5);
+      b.Lw(V0, 0, S1);
+      b.Lb(V1, 5, S1);
+      b.Lbu(T1, 6, S1);
+      b.Lh(T2, 10, S1);
+      b.Lhu(T3, 14, S1);
+      b.Lwl(T4, 17, S1);
+      b.Lwr(T4, 14, S1);
+      b.Lhu(T5, 0, S5);
+      b.Nop();
+      for (uint32_t r : {V0, V1, T1, T2, T3, T4}) mix(r);
+      b.Subu(T5, T5, S4);
+      b.Andi(T5, T5, 0xFFFFu);
+      if (!isolated) mix(T5);
+      b.Lhu(S4, 0, S5);
+      b.Sw(S2, 16, S1);
+      b.Sh(S2, 22, S1);
+      b.Sb(S2, 25, S1);
+      b.Sb(V1, 31, S1);
+      b.Swl(S2, 29, S1);
+      b.Swr(S2, 26, S1);
+      b.Sw(ZERO, 0, S1);
+      b.Lw(V0, 16, S1);
+      b.Lh(V1, 22, S1);
+      b.Lb(T1, 25, S1);
+      b.Lw(T2, 28, S1);
+      b.Lhu(T5, 0, S5);
+      b.Nop();
+      for (uint32_t r : {V0, V1, T1, T2}) mix(r);
+      b.Subu(T5, T5, S4);
+      b.Andi(T5, T5, 0xFFFFu);
+      if (!isolated) mix(T5);
+      b.Mfc0(T3, 12u);
+      b.Li32(T2, 0xFFFEFFFFu);
+      b.And(T3, T3, T2);
+      b.Mtc0(T3, 12u);
+      b.Nop();
+      b.Nop();
+      b.Sw(S2, 0, S3);
+      b.Addiu(S3, S3, 4);
+      b.Addiu(S0, S0, 1);
+      b.Li32(T0, isolated ? 16u : 8u);
+      b.Bne(S0, T0, again);
+      b.Nop();
+    }
+
+    // What is left in both places.
+    for (uint32_t start : {0x1F800000u, 0x80030000u}) {
+      b.Li32(T0, start);
+      b.Li32(T1, 256u);
+      BiosBuilder::Label sum;
+      b.Bind(sum);
+      b.Lw(V0, 0, T0);
+      b.Sll(T7, S2, 5);
+      b.Addu(S2, S2, T7);
+      b.Xor(S2, S2, V0);
+      b.Addiu(T1, T1, -1);
+      b.Bne(T1, ZERO, sum);
+      b.Addiu(T0, T0, 4);
+      b.Sw(S2, 0, S3);
+      b.Addiu(S3, S3, 4);
+    }
+    EmitDoneMagic(b, kMagicBase + 20u + isolated);
+  }});
+
   // 4. load_delay_hazards
   tests.push_back({"load_delay_hazards", 4, kMagicBase + 4u, false, false, [](BiosBuilder& b) {
     EmitCommonPrologue(b);

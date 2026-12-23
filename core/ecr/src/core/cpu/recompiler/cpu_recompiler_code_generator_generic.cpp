@@ -22,6 +22,13 @@ void CodeGenerator::EmitStoreInterpreterLoadDelay(Reg reg, const Value& value)
   m_load_delay_dirty = true;
 }
 
+bool CodeGenerator::CanEmitScratchpadAccess(const Value& address, const SpeculativeValue& address_spec) const
+{
+  // With memory exceptions the alignment has to be checked as well.
+  return address_spec && (*address_spec & DCACHE_LOCATION_MASK) == DCACHE_LOCATION && !address.IsConstant() &&
+         !g_settings.cpu_recompiler_memory_exceptions;
+}
+
 Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const Value& address,
                                          const SpeculativeValue& address_spec, RegSize size,
                                          bool sign_extend /* = false */)
@@ -83,6 +90,10 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
   {
     EmitLoadGuestMemoryFastmem(cbi, address, size, result, sign_extend);
   }
+  else if (CanEmitScratchpadAccess(address, address_spec))
+  {
+    EmitLoadGuestMemoryScratchpad(cbi, address, size, result, sign_extend);
+  }
   else
   {
     AddPendingCycles(true);
@@ -129,6 +140,10 @@ void CodeGenerator::EmitStoreGuestMemory(const CodeBlockInstruction& cbi, const 
   if (g_settings.IsUsingFastmem() && use_fastmem && g_settings.cpu_fastmem_rewrite)
   {
     EmitStoreGuestMemoryFastmem(cbi, address, size, value);
+  }
+  else if (CanEmitScratchpadAccess(address, address_spec))
+  {
+    EmitStoreGuestMemoryScratchpad(cbi, address, size, value);
   }
   else
   {

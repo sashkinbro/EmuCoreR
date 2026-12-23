@@ -1174,6 +1174,69 @@ void TimerPastItsTarget() {
   Stop();
 }
 
+// The lines counted by timer 1 and shown in GPUSTAT, seen by a program that does nothing but wait for them. Every line has
+// 3413 video ticks, which is 2152.9 system ticks, 269.1 ticks of timer 2 at an eighth, and 426.6 dots 320 pixels wide.
+void LinesAndClocks() {
+  MustStart();
+  Run(5);
+  struct Case { const char* name; int32_t source; uint32_t shift, ruler; uint32_t ruler_mode; double line; uint32_t slack; };
+  constexpr Case kCases[] = {
+    {"timer 1 by the system clock", 0x110, 0, 0x120, 0x0000u, 2152.9, 150},
+    {"timer 1 by an eighth of it", 0x110, 0, 0x120, 0x0200u, 269.1, 20},
+    {"timer 1 by the dots", 0x110, 0, 0x100, 0x0100u, 426.6, 30},
+    {"GPUSTAT by the system clock", 0x814, 31, 0x120, 0x0000u, 2152.9, 150},
+    {"GPUSTAT by an eighth of it", 0x814, 31, 0x120, 0x0200u, 269.1, 20},
+  };
+  // The program starts at the end of a frame. A frame has an odd number of lines, so GPUSTAT shows two of them as one
+  // where the next frame begins; that is left out.
+  constexpr uint32_t kSkipped = 16, kLines = 64;
+  for (const Case& c : kCases) {
+    RunCode([&c](BiosBuilder& b) {
+      b.Li32(T0, 0xBF801000u);
+      b.Li32(T1, 0x08000001u);  // 320 pixels, one field
+      b.Sw(T1, 0x814, T0);
+      b.Li32(T1, 0x0100u);
+      b.Sw(T1, 0x104, T0);
+      b.Sw(T1, 0x114, T0);
+      b.Li32(T1, c.ruler_mode);
+      b.Sw(T1, c.ruler + 4, T0);
+      // The video clock is brought up to date by each read of timer 0 in the first half, and only when a line ends in the
+      // second one.
+      for (int half = 0; half < 2; half++) {
+        BiosBuilder::Label wait;
+        if (half == 0) {
+          b.Lw(V0, c.source, T0);
+          b.Nop();
+          b.Srl(V0, V0, c.shift);
+        }
+        b.Li32(T2, kLines / 2);
+        b.Bind(wait);
+        if (half == 0) b.Lw(T3, 0x100, T0);
+        b.Lw(V1, c.source, T0);
+        b.Lw(T4, c.ruler, T0);
+        b.Srl(V1, V1, c.shift);
+        b.Beq(V1, V0, wait);
+        b.Nop();
+        b.Addu(V0, V1, ZERO);
+        b.Sw(T4, 0, A0);
+        b.Addiu(T2, T2, -1);
+        b.Bne(T2, ZERO, wait);
+        b.Addiu(A0, A0, 4);
+      }
+    });
+    uint32_t total = 0, wrong = 0;
+    for (uint32_t i = kSkipped; i < kLines; i++) {
+      const uint32_t line = (Result(i) - Result(i - 1)) & 0xFFFFu;
+      total += line;
+      wrong += (line + c.slack < c.line || line > c.line + c.slack);
+    }
+    const double average = total / static_cast<double>(kLines - kSkipped);
+    Check(wrong == 0, "%s: %u lines are too short or too long", c.name, wrong);
+    Check(average > c.line - c.slack / 40.0 && average < c.line + c.slack / 40.0, "%s: a line takes %.1f", c.name, average);
+  }
+  Stop();
+}
+
 void DmaRegisters() {
   MustStart();
   Run(5);
@@ -1349,6 +1412,7 @@ constexpr Test kTests[] = {
   {"spu_byte_writes", SpuByteWrites},
   {"spu_sweeps", SpuSweeps},
   {"timer_past_its_target", TimerPastItsTarget},
+  {"lines_and_clocks", LinesAndClocks},
   {"dma_registers", DmaRegisters},
 };
 

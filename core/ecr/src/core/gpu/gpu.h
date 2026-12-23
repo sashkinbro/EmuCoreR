@@ -104,7 +104,6 @@ public:
   }
 
   /// Returns the number of pending GPU ticks.
-  TickCount GetPendingCRTCTicks() const;
   TickCount GetPendingCommandTicks() const;
 
   /// Returns true if enough ticks have passed for the raster to be on the next line.
@@ -151,6 +150,9 @@ protected:
   /// One bit for each 64x256 page that the rectangle touches (16 a row). It may wrap around.
   static uint32_t GetVRAMPageMask(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom);
   void BumpVRAMPageRevisions(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom);
+
+  // The video clock is the system clock times one of these over the divider.
+  static constexpr TickCount CRTC_CLOCK_NTSC = 715909, CRTC_CLOCK_PAL = 709379, CRTC_CLOCK_DIVIDER = 451584;
 
   TickCount CRTCTicksToSystemTicks(TickCount crtc_ticks, TickCount fractional_ticks) const;
   TickCount SystemTicksToCRTCTicks(TickCount sysclk_ticks, TickCount* fractional_ticks) const;

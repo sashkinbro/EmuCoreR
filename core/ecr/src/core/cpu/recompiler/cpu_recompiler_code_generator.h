@@ -94,6 +94,15 @@ public:
   Value EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const Value& address, const SpeculativeValue& address_spec,
                             RegSize size, bool sign_extend = false);
   void EmitLoadGuestRAMFastmem(const Value& address, RegSize size, Value& result, bool sign_extend = false);
+  bool CanEmitScratchpadAccess(const Value& address, const SpeculativeValue& address_spec) const;
+  void EmitScratchpadAccess(HostReg address_reg, HostReg value_reg, RegSize size, bool store, bool sign_extend,
+                            LabelType* not_scratchpad);
+  void EmitScratchpadAccessInFarCode(HostReg address_reg, HostReg value_reg, RegSize size, bool store,
+                                     bool sign_extend);
+  void EmitLoadGuestMemoryScratchpad(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
+                                     Value& result, bool sign_extend);
+  void EmitStoreGuestMemoryScratchpad(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
+                                      const Value& value);
   void EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result,
                                   bool sign_extend = false);
   void EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result,
