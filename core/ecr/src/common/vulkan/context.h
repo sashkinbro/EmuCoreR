@@ -154,6 +154,7 @@ private:
     VkFence fence = VK_NULL_HANDLE;
     uint64_t fence_counter = 0;
     bool has_uploads = false; // the upload command buffer is being recorded
+    bool submitted = false;   // the GPU will signal the fence
 
     std::vector<std::function<void()>> cleanup_resources;
   };

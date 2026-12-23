@@ -436,9 +436,12 @@ void Context::WaitForGPUIdle()
 void Context::WaitForCommandBufferCompletion(uint32_t index)
 {
   // Wait for this command buffer to be completed.
-  VkResult res = vkWaitForFences(m_device, 1, &m_frame_resources[index].fence, VK_TRUE, UINT64_MAX);
-  if (res != VK_SUCCESS)
-    LOG_VULKAN_ERROR(res, "vkWaitForFences failed: ");
+  if (m_frame_resources[index].submitted)
+  {
+    const VkResult res = vkWaitForFences(m_device, 1, &m_frame_resources[index].fence, VK_TRUE, UINT64_MAX);
+    if (res != VK_SUCCESS)
+      LOG_VULKAN_ERROR(res, "vkWaitForFences failed: ");
+  }
 
   // Clean up any resources for command buffers between the last known completed buffer and this
   // now-completed command buffer. If we use >2 buffers, this may be more than one buffer.
@@ -484,6 +487,7 @@ void Context::SubmitCommandBuffer()
   const VkSubmitInfo submit_info = {VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr, 0,      nullptr, nullptr, 2u - first,
                                     &command_buffers[first],       0,       nullptr};
   res = vkQueueSubmit(m_graphics_queue, 1, &submit_info, resources.fence);
+  resources.submitted = (res == VK_SUCCESS); // nothing would ever signal the fence otherwise
   if (res != VK_SUCCESS)
     LOG_VULKAN_ERROR(res, "vkQueueSubmit failed: ");
 }
@@ -521,6 +525,7 @@ void Context::ActivateCommandBuffer(uint32_t index)
   m_current_frame = index;
   m_current_command_buffer = resources.command_buffer;
   resources.has_uploads = false;
+  resources.submitted = false;
   resources.fence_counter = m_next_fence_counter++;
 }
 
