@@ -212,6 +212,10 @@ bool InstructionHasLoadDelay(const Instruction& instruction);
 bool IsExitBlockInstruction(const Instruction& instruction);
 bool CanInstructionTrap(const Instruction& instruction, bool in_user_mode);
 
+/// Gives the general registers the instruction reads and writes, one bit for each, with a load as a write. Returns false
+/// if that isn't known.
+bool GetInstructionRegisters(const Instruction& instruction, uint32_t* reads, uint32_t* writes);
+
 struct Registers
 {
   union

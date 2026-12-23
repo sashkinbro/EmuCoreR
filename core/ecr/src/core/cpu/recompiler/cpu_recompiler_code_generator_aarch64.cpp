@@ -30,6 +30,9 @@ constexpr uint64_t FUNCTION_STACK_SIZE =
 // loads RCPUPTR and RMEMBASEPTR and jumps in. A block leaves by jumping to another block or back to this address.
 static void* s_dispatcher_return_address;
 
+// Where a block goes, with itself in RARG1, if there is a load delay in progress.
+static void* s_load_delay_entry;
+
 static int64_t GetPCDisplacement(const void* current, const void* target)
 {
   return static_cast<int64_t>((reinterpret_cast<ptrdiff_t>(target) - reinterpret_cast<ptrdiff_t>(current)) >> 2);
@@ -168,11 +171,53 @@ void CodeGenerator::EmitEndBlock(bool free_registers /* = true */, bool emit_ret
     EmitBranch(s_dispatcher_return_address);
 }
 
+void CodeGenerator::EmitLoadDelayCheck()
+{
+  m_emit->ldrb(GetHostReg32(RSCRATCH), a64::MemOperand(GetCPUPtrReg(), offsetof(State, load_delay_reg)));
+  m_emit->cmp(GetHostReg32(RSCRATCH), static_cast<uint32_t>(Reg::count));
+  m_emit->b(&m_load_delay_entry, a64::ne);
+}
+
+void CodeGenerator::EmitLoadDelayEntry()
+{
+  m_emit->Bind(&m_load_delay_entry);
+  m_emit->Mov(GetHostReg64(RARG1), reinterpret_cast<uintptr_t>(m_block));
+  EmitBranch(s_load_delay_entry);
+}
+
+void CodeGenerator::EmitReturnToDispatcher(uint32_t pc)
+{
+  m_emit->Mov(GetHostReg32(RSCRATCH), pc);
+  m_emit->str(GetHostReg32(RSCRATCH), a64::MemOperand(GetCPUPtrReg(), offsetof(State, regs.pc)));
+  EmitBranch(s_dispatcher_return_address);
+}
+
+void CodeGenerator::EmitBlockExit(uint32_t pc, bool leaves_load_delay)
+{
+  CodeBlock::Exit exit;
+  exit.pc = pc;
+  exit.leaves_load_delay = leaves_load_delay;
+  exit.host_pc = GetCurrentCodePointer();
+  exit.host_resolve_pc = GetCurrentFarCodePointer();
+  EmitBranch(exit.host_resolve_pc);
+
+  SwitchToFarCode();
+  m_emit->Mov(GetHostReg64(RARG1), reinterpret_cast<uintptr_t>(m_block));
+  m_emit->Mov(GetHostReg32(RARG2), static_cast<uint32_t>(m_block->exits.size()));
+  EmitCall(reinterpret_cast<const void*>(&Thunks::ResolveBranch));
+  exit.host_return_pc = GetCurrentCodePointer();
+  EmitReturnToDispatcher(pc);
+  SwitchToNearCode();
+
+  m_block->exits.push_back(exit);
+}
+
 void CodeGenerator::EmitIndirectBlockEnd()
 {
   // Same as the dispatcher's main loop. A copy in every block that ends in an indirect jump lets the branch predictor
   // learn each of them separately, instead of all of them sharing the one jump in the dispatcher.
   a64::Label run_events;
+  EmitAddPendingCyclesAndLoadDowncount(9, 10);
   EmitBlockLookup(&run_events);
   m_emit->Bind(&run_events);
   EmitEndBlock(true, true);
@@ -180,10 +225,8 @@ void CodeGenerator::EmitIndirectBlockEnd()
 
 void CodeGenerator::EmitBlockLookup(LabelType* run_events)
 {
-  // w8 <- downcount, w9 <- pending_ticks
-  static_assert(offsetof(State, pending_ticks) == offsetof(State, downcount) + sizeof(TickCount));
-  m_emit->ldp(a64::w8, a64::w9, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, downcount)));
-  m_emit->cmp(a64::w9, a64::w8);
+  // w9 is pending_ticks and w10 the downcount
+  m_emit->cmp(a64::w9, a64::w10);
   m_emit->b(run_events, a64::ge);
 
   // x9 <- s_fast_map[pc >> 16], then go to x9[pc >> 2]
@@ -237,12 +280,6 @@ void CodeGenerator::EmitIdleLoopSkip(HostReg pending_ticks, HostReg downcount, L
   const a64::Register remaining = GetHostReg32(downcount);
   const a64::Register scratch = GetHostReg32(RSCRATCH);
   a64::Label not_idle;
-
-  if (m_idle_loop.first_reads_register)
-  {
-    m_emit->Cmp(GetHostReg32(m_idle_loop.entry_load_delay_reg.GetHostRegister()), static_cast<uint32_t>(Reg::count));
-    m_emit->B(&not_idle, a64::ne);
-  }
 
   // The registers are all in the state by now, and the loop doesn't write these.
   for (const auto& [base, offset] : m_idle_loop.addresses)
@@ -1915,25 +1952,12 @@ bool CodeGenerator::BackpatchLoadStore(const LoadStoreBackpatchInfo& lbi)
   return true;
 }
 
-void CodeGenerator::BackpatchReturn(void* pc, uint32_t pc_size)
+void CodeGenerator::BackpatchBranch(void* pc, const void* target)
 {
-  BackpatchBranch(pc, pc_size, s_dispatcher_return_address);
-}
-
-void CodeGenerator::BackpatchBranch(void* pc, uint32_t pc_size, void* target)
-{
-  // check jump distance
   const int64_t jump_distance = static_cast<int64_t>(reinterpret_cast<intptr_t>(target) - reinterpret_cast<intptr_t>(pc));
-
-  vixl::aarch64::MacroAssembler emit(static_cast<vixl::byte*>(pc), pc_size, a64::PositionDependentCode);
+  vixl::aarch64::MacroAssembler emit(static_cast<vixl::byte*>(pc), a64::kInstructionSize, a64::PositionDependentCode);
   emit.b(jump_distance >> 2);
-
-  // shouldn't have any nops
-  const int32_t nops = (static_cast<int32_t>(pc_size) - static_cast<int32_t>(emit.GetCursorOffset())) / 4;
-  for (int32_t i = 0; i < nops; i++)
-    emit.nop();
-
-  JitCodeBuffer::FlushInstructionCache(pc, pc_size);
+  JitCodeBuffer::FlushInstructionCache(pc, a64::kInstructionSize);
 }
 
 // How to reach a global: from RCPUPTR if it is part of the CPU state, otherwise through RSCRATCH.
@@ -2374,6 +2398,14 @@ void CodeGenerator::EmitBranchIfBitClear(HostReg reg, RegSize size, uint8_t bit,
   }
 }
 
+void CodeGenerator::EmitBranchOnSign(HostReg reg, bool negative, LabelType* label)
+{
+  if (negative)
+    m_emit->tbnz(GetHostReg32(reg), 31, label);
+  else
+    m_emit->tbz(GetHostReg32(reg), 31, label);
+}
+
 void CodeGenerator::EmitBindLabel(LabelType* label)
 {
   m_emit->Bind(label);
@@ -2458,11 +2490,12 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher(CodeBlock::HostCo
   a64::Label downcount_hit;
   m_emit->Bind(&main_loop);
   s_dispatcher_return_address = GetCurrentCodePointer();
+  EmitAddPendingCyclesAndLoadDowncount(9, 10);
   EmitBlockLookup(&downcount_hit);
 
-  // The lookup table points here where there is no compiled block. The function returns the block to run, or null if it
+  // The lookup table points here where there is no compiled block, and blocks go here with a load delay. The function returns the block to run, or null if it
   // has interpreted the code instead.
-  const auto emit_missing_block = [this, &main_loop](const void* (*function)()) {
+  const auto emit_missing_block = [this, &main_loop](auto* function) {
     void* const entry = GetCurrentCodePointer();
     EmitCall(reinterpret_cast<const void*>(function));
     EmitUpdateFastmemBase();
@@ -2472,6 +2505,7 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher(CodeBlock::HostCo
   };
   *out_compile_entry = emit_missing_block(&CodeCache::CompileOrInterpretBlock);
   *out_invalid_entry = emit_missing_block(&CodeCache::InterpretInvalidBlock);
+  s_load_delay_entry = reinterpret_cast<void*>(emit_missing_block(&CodeCache::FinishLoadDelay));
 
   // end while
   m_emit->Bind(&downcount_hit);

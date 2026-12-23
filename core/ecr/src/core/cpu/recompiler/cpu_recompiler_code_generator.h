@@ -22,8 +22,7 @@ public:
   ~CodeGenerator();
 
   static bool BackpatchLoadStore(const LoadStoreBackpatchInfo& lbi);
-  static void BackpatchBranch(void* pc, uint32_t pc_size, void* target);
-  static void BackpatchReturn(void* pc, uint32_t pc_size);
+  static void BackpatchBranch(void* pc, const void* target);
 
   bool CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* out_host_code, uint32_t* out_host_code_size);
 
@@ -38,6 +37,10 @@ public:
   void EmitEndBlock(bool free_registers = true, bool emit_return = true);
   // Ends a block whose next PC is only known at run time by looking the next block up in place.
   void EmitIndirectBlockEnd();
+  void EmitLoadDelayCheck();
+  void EmitLoadDelayEntry();
+  void EmitReturnToDispatcher(uint32_t pc);
+  void EmitBlockExit(uint32_t pc, bool leaves_load_delay);
   void EmitBlockLookup(LabelType* run_events);
 
   // AddPendingCycles(true) that leaves the new pending_ticks and downcount in registers.
@@ -124,6 +127,7 @@ public:
   void EmitConditionalBranch(Condition condition, bool invert, HostReg lhs, const Value& rhs, LabelType* label);
   void EmitConditionalBranch(Condition condition, bool invert, LabelType* label);
   void EmitBranchIfBitClear(HostReg reg, RegSize size, uint8_t bit, LabelType* label);
+  void EmitBranchOnSign(HostReg reg, bool negative, LabelType* label);
   void EmitBindLabel(LabelType* label);
 
   uint32_t PrepareStackForCall();
@@ -254,6 +258,8 @@ private:
   bool Compile_SignedDivide(const CodeBlockInstruction& cbi);
   bool Compile_SetLess(const CodeBlockInstruction& cbi);
   bool Compile_Branch(const CodeBlockInstruction& cbi);
+  bool CompileDirectBranch(const CodeBlockInstruction& cbi, Condition condition, const Value& lhs, const Value& rhs,
+                           Reg lr_reg, uint32_t target);
   bool Compile_lui(const CodeBlockInstruction& cbi);
   bool Compile_cop0(const CodeBlockInstruction& cbi);
   bool Compile_cop2(const CodeBlockInstruction& cbi);
@@ -271,6 +277,8 @@ private:
   TickCount m_delayed_cycles_add = 0;
   TickCount m_gte_done_cycle = 0;
 
+  LabelType m_load_delay_entry;
+
   uint32_t m_pc = 0;
   bool m_pc_valid = false;
   bool m_block_linked = false;
@@ -280,8 +288,6 @@ private:
   {
     TickCount ticks = 0; // of one pass, 0 if the block is not such a loop
     std::vector<std::pair<Reg, uint32_t>> addresses; // base and offset of loads that have to be in RAM
-    bool first_reads_register = false; // the first pass can then see the value from before a load delay
-    Value entry_load_delay_reg;
   };
   void AnalyzeIdleLoop();
   IdleLoop m_idle_loop;

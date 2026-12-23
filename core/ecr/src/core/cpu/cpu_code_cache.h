@@ -69,7 +69,17 @@ struct CodeBlock
     CodeBlock* block;
     void* host_pc;
     void* host_resolve_pc;
-    uint32_t host_pc_size;
+    bool leaves_load_delay;
+  };
+
+  /// A jump to another block. It goes to the resolver first, which links it or turns it into a return to the dispatcher.
+  struct Exit
+  {
+    uint32_t pc;
+    void* host_pc;
+    void* host_resolve_pc;
+    void* host_return_pc; // stores the PC before it returns
+    bool leaves_load_delay;
   };
 
   CodeBlock(const CodeBlockKey key_) : key(key_) {}
@@ -77,8 +87,10 @@ struct CodeBlock
   CodeBlockKey key;
   uint32_t host_code_size = 0;
   HostCodePointer host_code = nullptr;
+  uint32_t host_code_link_offset = 0; // where to enter if there is no load delay in progress
 
   std::vector<CodeBlockInstruction> instructions;
+  std::vector<Exit> exits;
   std::vector<LinkInfo> link_predecessors;
   std::vector<LinkInfo> link_successors;
   std::unique_ptr<CountdownLoop> countdown_loop;
@@ -97,6 +109,10 @@ struct CodeBlock
   uint32_t invalidate_frame_number = 0;
 
   uint32_t GetPC() const { return key.GetPC(); }
+  void* GetLinkEntry(bool load_delay) const
+  {
+    return reinterpret_cast<uint8_t*>(host_code) + (load_delay ? 0 : host_code_link_offset);
+  }
   bool IsInRAM() const { return Bus::IsRAMAddress(key.GetPCPhysicalAddress()); }
   uint32_t GetFirstRAMWord() const { return (key.GetPCPhysicalAddress() & Bus::g_ram_mask) / sizeof(uint32_t); }
 };
@@ -119,6 +135,10 @@ using DispatcherFunction = void (*)();
 /// interpreting the block.
 const void* CompileOrInterpretBlock();
 const void* InterpretInvalidBlock();
+
+/// Called at the start of a block that is entered with a load delay in progress. Returns where to go on, or null after
+/// interpreting the block.
+const void* FinishLoadDelay(const CodeBlock* block);
 
 FastMapTable* GetFastMapPointer();
 void ExecuteRecompiler();

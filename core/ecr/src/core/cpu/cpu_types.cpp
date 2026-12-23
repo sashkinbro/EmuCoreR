@@ -271,4 +271,153 @@ bool CanInstructionTrap(const Instruction& instruction, bool in_user_mode)
   }
 }
 
+bool GetInstructionRegisters(const Instruction& instruction, uint32_t* reads, uint32_t* writes)
+{
+  const auto bit = [](Reg reg) { return (UINT32_C(1) << static_cast<uint32_t>(reg)) & ~UINT32_C(1); };
+  const uint32_t rs = bit(instruction.r.rs), rt = bit(instruction.r.rt), rd = bit(instruction.r.rd);
+  *reads = 0;
+  *writes = 0;
+
+  switch (instruction.op)
+  {
+    case InstructionOp::funct:
+    {
+      switch (instruction.r.funct)
+      {
+        case InstructionFunct::sll:
+        case InstructionFunct::srl:
+        case InstructionFunct::sra:
+          *reads = rt;
+          *writes = rd;
+          return true;
+
+        case InstructionFunct::sllv:
+        case InstructionFunct::srlv:
+        case InstructionFunct::srav:
+        case InstructionFunct::add:
+        case InstructionFunct::addu:
+        case InstructionFunct::sub:
+        case InstructionFunct::subu:
+        case InstructionFunct::and_:
+        case InstructionFunct::or_:
+        case InstructionFunct::xor_:
+        case InstructionFunct::nor:
+        case InstructionFunct::slt:
+        case InstructionFunct::sltu:
+          *reads = rs | rt;
+          *writes = rd;
+          return true;
+
+        case InstructionFunct::mult:
+        case InstructionFunct::multu:
+        case InstructionFunct::div:
+        case InstructionFunct::divu:
+          *reads = rs | rt;
+          return true;
+
+        case InstructionFunct::mfhi:
+        case InstructionFunct::mflo:
+          *writes = rd;
+          return true;
+
+        case InstructionFunct::mthi:
+        case InstructionFunct::mtlo:
+        case InstructionFunct::jr:
+          *reads = rs;
+          return true;
+
+        case InstructionFunct::jalr:
+          *reads = rs;
+          *writes = rd;
+          return true;
+
+        default:
+          return false;
+      }
+    }
+
+    case InstructionOp::lui:
+      *writes = rt;
+      return true;
+
+    case InstructionOp::addi:
+    case InstructionOp::addiu:
+    case InstructionOp::slti:
+    case InstructionOp::sltiu:
+    case InstructionOp::andi:
+    case InstructionOp::ori:
+    case InstructionOp::xori:
+    case InstructionOp::lb:
+    case InstructionOp::lh:
+    case InstructionOp::lw:
+    case InstructionOp::lbu:
+    case InstructionOp::lhu:
+      *reads = rs;
+      *writes = rt;
+      return true;
+
+    case InstructionOp::lwl:
+    case InstructionOp::lwr:
+      *reads = rs | rt;
+      *writes = rt;
+      return true;
+
+    case InstructionOp::sb:
+    case InstructionOp::sh:
+    case InstructionOp::sw:
+    case InstructionOp::swl:
+    case InstructionOp::swr:
+    case InstructionOp::beq:
+    case InstructionOp::bne:
+      *reads = rs | rt;
+      return true;
+
+    case InstructionOp::lwc2:
+    case InstructionOp::swc2:
+    case InstructionOp::blez:
+    case InstructionOp::bgtz:
+      *reads = rs;
+      return true;
+
+    case InstructionOp::b:
+      *reads = rs;
+      if ((static_cast<uint32_t>(instruction.i.rt.GetValue()) & 0x1Eu) == 0x10u)
+        *writes = bit(Reg::ra);
+      return true;
+
+    case InstructionOp::j:
+      return true;
+
+    case InstructionOp::jal:
+      *writes = bit(Reg::ra);
+      return true;
+
+    case InstructionOp::cop0:
+    case InstructionOp::cop2:
+    {
+      if (!instruction.cop.IsCommonInstruction())
+        return true;
+
+      switch (instruction.cop.CommonOp())
+      {
+        case CopCommonInstruction::mfcn:
+        case CopCommonInstruction::cfcn:
+          *writes = rt;
+          return true;
+
+        case CopCommonInstruction::mtcn:
+        case CopCommonInstruction::ctcn:
+          *reads = rt;
+          return true;
+
+        default:
+          return false;
+      }
+    }
+
+    default:
+      return false;
+  }
+}
+
 } // namespace CPU

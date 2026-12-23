@@ -3,6 +3,7 @@
 #include "common/util/log.h"
 #include "core/cpu/cpu_core.h"
 #include "core/cpu/cpu_core_private.h"
+#include "core/cpu/pgxp.h"
 #include "core/system/bus.h"
 #include "core/system/debug_stats.h"
 #include "core/system/settings.h"
@@ -176,7 +177,7 @@ static void AddBlockToPageMap(CodeBlock* block);
 static void RemoveBlockFromPageMap(CodeBlock* block, uint32_t page_to_skip = UINT32_MAX);
 
 /// Link block from to to. Returns the successor index.
-static void LinkBlock(CodeBlock* from, CodeBlock* to, void* host_pc, void* host_resolve_pc, uint32_t host_pc_size);
+static void LinkBlock(CodeBlock* from, CodeBlock* to, const CodeBlock::Exit* exit);
 
 /// Unlink all blocks which point to this block, and any that this block links to.
 static void UnlinkBlock(CodeBlock* block);
@@ -321,7 +322,7 @@ static void ExecuteImpl()
         if (next_block)
         {
           // Link the previous block to this new block if we find a new block.
-          LinkBlock(block, next_block, nullptr, nullptr, 0);
+          LinkBlock(block, next_block, nullptr);
           block = next_block;
           goto reexecute_block;
         }
@@ -499,6 +500,7 @@ recompile:
 
   block->instructions.clear();
   block->loadstore_backpatch_info.clear();
+  block->exits.clear();
 
   if (!CompileBlock(block, allow_flush))
   {
@@ -658,6 +660,40 @@ const void* InterpretInvalidBlock()
   Log_ErrorPrintf("Trying to execute invalid code at 0x%08X", g_state.regs.pc);
   InterpretBlockAtPC();
   return nullptr;
+}
+
+const void* FinishLoadDelay(const CodeBlock* block)
+{
+  const Instruction first = block->instructions.front().instruction;
+  const uint32_t pending = UINT32_C(1) << static_cast<uint32_t>(g_state.load_delay_reg);
+  uint32_t reads, writes;
+  const bool can_trap = CanInstructionTrap(first, block->key.user_mode) &&
+                        (g_settings.cpu_recompiler_memory_exceptions || !IsMemoryLoadInstruction(first));
+  if (!GetInstructionRegisters(first, &reads, &writes) || (reads & pending) != 0 ||
+      ((writes & pending) != 0 && can_trap))
+  {
+    // The first instruction gets the value from before the load, and the others the new one.
+    g_state.regs.pc = block->GetPC();
+    if (g_settings.cpu_recompiler_icache)
+      CheckAndUpdateICacheTags(block->icache_line_count, block->uncached_fetch_ticks);
+    InterpretBlockAtPC();
+    return nullptr;
+  }
+
+  if ((writes & pending) != 0)
+  {
+    // The loaded value is never seen.
+    if (g_settings.gpu_pgxp_enable)
+      PGXP::CPU_CancelLoadDelay(static_cast<uint32_t>(g_state.load_delay_reg));
+  }
+  else
+  {
+    if (g_settings.gpu_pgxp_enable)
+      PGXP::CPU_CommitLoadDelay();
+    g_state.regs.r[static_cast<uint32_t>(g_state.load_delay_reg)] = g_state.load_delay_value;
+  }
+  g_state.load_delay_reg = Reg::count;
+  return block->GetLinkEntry(false);
 }
 
 static void InvalidateBlock(CodeBlock* block, bool allow_frame_invalidation)
@@ -866,23 +902,24 @@ void RemoveBlockFromPageMap(CodeBlock* block, uint32_t page_to_skip)
   });
 }
 
-void LinkBlock(CodeBlock* from, CodeBlock* to, void* host_pc, void* host_resolve_pc, uint32_t host_pc_size)
+void LinkBlock(CodeBlock* from, CodeBlock* to, const CodeBlock::Exit* exit)
 {
-  CodeBlock::LinkInfo li;
+  CodeBlock::LinkInfo li = {};
   li.block = to;
-  li.host_pc = host_pc;
-  li.host_resolve_pc = host_resolve_pc;
-  li.host_pc_size = host_pc_size;
+  if (exit)
+  {
+    li.host_pc = exit->host_pc;
+    li.host_resolve_pc = exit->host_resolve_pc;
+    li.leaves_load_delay = exit->leaves_load_delay;
+  }
   from->link_successors.push_back(li);
 
   li.block = from;
   to->link_predecessors.push_back(li);
 
   // apply in code
-  if (host_pc)
-  {
-    Recompiler::CodeGenerator::BackpatchBranch(host_pc, host_pc_size, reinterpret_cast<void*>(to->host_code));
-  }
+  if (exit)
+    Recompiler::CodeGenerator::BackpatchBranch(li.host_pc, to->GetLinkEntry(li.leaves_load_delay));
 }
 
 void UnlinkBlock(CodeBlock* block)
@@ -897,7 +934,7 @@ void UnlinkBlock(CodeBlock* block)
 
     // Restore blocks linked to this block back to the resolver
     if (li.host_pc)
-      Recompiler::CodeGenerator::BackpatchBranch(li.host_pc, li.host_pc_size, li.host_resolve_pc);
+      Recompiler::CodeGenerator::BackpatchBranch(li.host_pc, li.host_resolve_pc);
 
     li.block->link_successors.erase(iter);
   }
@@ -911,7 +948,7 @@ void UnlinkBlock(CodeBlock* block)
     // Restore blocks we're linking to back to the resolver, since the successor won't be linked to us to backpatch if
     // it changes.
     if (li.host_pc)
-      Recompiler::CodeGenerator::BackpatchBranch(li.host_pc, li.host_pc_size, li.host_resolve_pc);
+      Recompiler::CodeGenerator::BackpatchBranch(li.host_pc, li.host_resolve_pc);
 
     // Don't have to do anything special for successors - just let the successor know it's no longer linked.
     li.block->link_predecessors.erase(iter);
@@ -1108,21 +1145,24 @@ void CPU::Recompiler::Thunks::SkipCountdown(const CountdownLoop* loop)
   DEBUG_COUNT_ADD(IdleTicksSkipped, passes * static_cast<uint32_t>(loop->ticks));
 }
 
-void CPU::Recompiler::Thunks::ResolveBranch(CodeBlock* block, void* host_pc, void* host_resolve_pc, uint32_t host_pc_size)
+void CPU::Recompiler::Thunks::ResolveBranch(CodeBlock* block, uint32_t exit_index)
 {
   using namespace CPU::CodeCache;
 
-  CodeBlockKey key = GetNextBlockKey();
+  const CodeBlock::Exit& exit = block->exits[exit_index];
+  CodeBlockKey key = {};
+  key.SetPC(exit.pc);
+  key.user_mode = InUserMode();
   CodeBlock* successor_block = LookupBlock(key, false);
   if (!successor_block || (successor_block->invalidated && !RevalidateBlock(successor_block, false)) ||
       !block->can_link || !successor_block->can_link)
   {
     // just turn it into a return to the dispatcher instead.
-    CodeGenerator::BackpatchReturn(host_pc, host_pc_size);
+    CodeGenerator::BackpatchBranch(exit.host_pc, exit.host_return_pc);
   }
   else
   {
     // link blocks!
-    LinkBlock(block, successor_block, host_pc, host_resolve_pc, host_pc_size);
+    LinkBlock(block, successor_block, &exit);
   }
 }

@@ -31,11 +31,6 @@ bool CodeGenerator::CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* o
   EmitBeginBlock(true);
   BlockPrologue();
   AnalyzeIdleLoop();
-  if (m_idle_loop.ticks > 0 && m_idle_loop.first_reads_register)
-  {
-    m_idle_loop.entry_load_delay_reg = m_register_cache.AllocateScratch(RegSize_8);
-    EmitLoadCPUStructField(m_idle_loop.entry_load_delay_reg.GetHostRegister(), RegSize_8, offsetof(State, load_delay_reg));
-  }
 
   m_current_instruction = m_block_start;
   while (m_current_instruction != m_block_end)
@@ -63,14 +58,19 @@ bool CodeGenerator::CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* o
       WriteNewPC(CalculatePC(), true);
     }
 
-    BlockEpilogue();
     if (g_settings.cpu_recompiler_block_linking && last.is_branch_delay_slot)
+    {
+      FlushRegistersAtBlockEnd();
       EmitIndirectBlockEnd();
+    }
     else
+    {
+      BlockEpilogue();
       EmitEndBlock(true, true);
+    }
   }
 
-  m_idle_loop.entry_load_delay_reg.ReleaseAndClear();
+  EmitLoadDelayEntry();
   FinalizeBlock(out_host_code, out_host_code_size);
 
   m_current_instruction = nullptr;
@@ -1177,10 +1177,9 @@ void CodeGenerator::AnalyzeIdleLoop()
       constant.reset();
   }
 
-  loop.first_reads_register = (operands[0].reads & ~bit(Reg::zero)) != 0;
   if (countdown)
   {
-    if (loop.first_reads_register || !loop.addresses.empty())
+    if ((operands[0].reads & ~bit(Reg::zero)) != 0 || !loop.addresses.empty())
       return;
     countdown->ticks = loop.ticks + static_cast<TickCount>(CountdownLoop::INSTRUCTION_COUNT) + 2 * Bus::RAM_READ_TICKS;
     m_block->countdown_loop = std::move(countdown);
@@ -1194,17 +1193,18 @@ void CodeGenerator::BlockPrologue()
 {
   InitSpeculativeRegs();
 
-  EmitStoreCPUStructField(offsetof(State, exception_raised), Value::FromConstantU8(0));
+  // The code below starts without a load delay in progress. Blocks that leave none enter behind the check.
+  EmitLoadDelayCheck();
+  m_block->host_code_link_offset = static_cast<uint32_t>(static_cast<uint8_t*>(GetCurrentNearCodePointer()) -
+                                                         static_cast<uint8_t*>(m_code_buffer->GetFreeCodePointer()));
 
   if (m_block->uncached_fetch_ticks > 0 || m_block->icache_line_count > 0)
     EmitICacheCheckAndUpdate();
 
-  // we don't know the state of the last block, so assume load delays might be in progress
-  // TODO: Pull load delay into register cache
   m_current_instruction_in_branch_delay_slot_dirty = g_settings.cpu_recompiler_memory_exceptions;
   m_branch_was_taken_dirty = g_settings.cpu_recompiler_memory_exceptions;
   m_current_instruction_was_branch_taken_dirty = false;
-  m_load_delay_dirty = true;
+  m_load_delay_dirty = false;
   m_gte_busy_cycles_dirty = true;
   m_cop2_enabled_checked = false;
 }
@@ -1603,6 +1603,8 @@ bool CodeGenerator::Compile_Fallback(const CodeBlockInstruction& cbi)
   // emit the function call
   if (CanInstructionTrap(cbi.instruction, m_block->key.user_mode))
   {
+    EmitStoreCPUStructField(offsetof(State, exception_raised), Value::FromConstantU8(0));
+
     // TODO: Use carry flag or something here too
     Value return_value = m_register_cache.AllocateScratch(RegSize_8);
     EmitFunctionCall(&return_value,
@@ -2718,13 +2720,115 @@ bool CodeGenerator::Compile_SetLess(const CodeBlockInstruction& cbi)
   return true;
 }
 
+bool CodeGenerator::CompileDirectBranch(const CodeBlockInstruction& cbi, Condition condition, const Value& lhs,
+                                        const Value& rhs, Reg lr_reg, uint32_t target)
+{
+  const uint32_t next_pc = static_cast<uint32_t>(CalculatePC(4).constant_value);
+
+  // The condition can be tested after the delay slot if the registers are still the same by then.
+  uint32_t reads, writes, slot_reads, slot_writes;
+  const uint32_t pending =
+    m_register_cache.HasLoadDelay() ? (UINT32_C(1) << static_cast<uint32_t>(m_register_cache.GetLoadDelayRegister())) : 0;
+  const bool late_test = !m_load_delay_dirty && GetInstructionRegisters(cbi.instruction, &reads, &writes) &&
+                         GetInstructionRegisters((&cbi + 1)->instruction, &slot_reads, &slot_writes) &&
+                         (reads & (writes | slot_writes | pending)) == 0;
+
+  Value take_branch;
+  if (condition != Condition::Always && !late_test)
+  {
+    take_branch = m_register_cache.AllocateScratch(RegSize_32);
+    if (rhs.IsValid())
+      EmitCmp(lhs.GetHostRegister(), rhs);
+    else
+      EmitTest(lhs.GetHostRegister(), lhs);
+    EmitSetConditionResult(take_branch.GetHostRegister(), take_branch.size, condition);
+  }
+
+  if (lr_reg != Reg::count)
+  {
+    EmitPGXPRegisterInvalidation(lr_reg);
+    m_register_cache.WriteGuestRegister(lr_reg, Value::FromConstantU32(next_pc));
+    SpeculativeWriteReg(lr_reg, next_pc);
+  }
+
+  InstructionEpilogue(cbi);
+  m_current_instruction++;
+  if (!CompileInstruction(*m_current_instruction))
+    return false;
+
+  // The values stay in the host registers for the test.
+  m_block_linked = true;
+  const bool leaves_load_delay = m_load_delay_dirty || m_register_cache.HasLoadDelay();
+  m_register_cache.FlushAllGuestRegisters(false, true);
+  m_register_cache.WriteLoadDelayToCPU(true);
+
+  Value test_lhs, test_rhs;
+  if (condition != Condition::Always && late_test)
+  {
+    test_lhs = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs, true, true);
+    if (rhs.IsValid())
+    {
+      test_rhs = (cbi.instruction.op == InstructionOp::beq || cbi.instruction.op == InstructionOp::bne) ?
+                   m_register_cache.ReadGuestRegister(cbi.instruction.i.rt) :
+                   Value::FromConstantU32(0);
+    }
+  }
+  const auto branch_if_taken = [&](LabelType* label) {
+    if (!late_test)
+      EmitConditionalBranch(Condition::NotZero, false, take_branch.GetHostRegister(), take_branch.size, label);
+    else if (!rhs.IsValid())
+      EmitBranchOnSign(test_lhs.GetHostRegister(), condition == Condition::Negative, label);
+    else if (test_rhs.HasConstantValue(0) && (condition == Condition::Equal || condition == Condition::NotEqual))
+      EmitConditionalBranch((condition == Condition::Equal) ? Condition::Zero : Condition::NotZero, false,
+                            test_lhs.GetHostRegister(), RegSize_32, label);
+    else
+      EmitConditionalBranch(condition, false, test_lhs.GetHostRegister(), test_rhs, label);
+  };
+
+  Value pending_ticks = m_register_cache.AllocateScratch(RegSize_32);
+  Value downcount = m_register_cache.AllocateScratch(RegSize_32);
+  EmitAddPendingCyclesAndLoadDowncount(pending_ticks.GetHostRegister(), downcount.GetHostRegister());
+
+  LabelType return_to_dispatcher;
+  EmitConditionalBranch(Condition::GreaterEqual, false, pending_ticks.GetHostRegister(), downcount,
+                        &return_to_dispatcher);
+
+  LabelType branch_taken, idle;
+  if (condition != Condition::Always)
+  {
+    branch_if_taken(&branch_taken);
+    EmitBlockExit(next_pc, leaves_load_delay);
+    EmitBindLabel(&branch_taken);
+  }
+
+  // we're committed at this point :D
+  if (m_idle_loop.ticks > 0)
+    EmitIdleLoopSkip(pending_ticks.GetHostRegister(), downcount.GetHostRegister(), &idle);
+  if (m_block->countdown_loop)
+    EmitCountdownSkip(pending_ticks.GetHostRegister(), downcount.GetHostRegister());
+  EmitBlockExit(target, leaves_load_delay);
+
+  EmitBindLabel(&return_to_dispatcher);
+  if (condition != Condition::Always)
+  {
+    branch_if_taken(&idle);
+    EmitReturnToDispatcher(next_pc);
+  }
+  EmitBindLabel(&idle);
+  EmitReturnToDispatcher(target);
+  return true;
+}
+
 bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
 {
   InstructionPrologue(cbi, 1);
 
   auto DoBranch = [this, &cbi](Condition condition, const Value& lhs, const Value& rhs, Reg lr_reg,
                                Value&& branch_target) {
-    const bool can_link_block = cbi.is_direct_branch_instruction && g_settings.cpu_recompiler_block_linking;
+    if (cbi.is_direct_branch_instruction && g_settings.cpu_recompiler_block_linking)
+    {
+      return CompileDirectBranch(cbi, condition, lhs, rhs, lr_reg, static_cast<uint32_t>(branch_target.constant_value));
+    }
 
     // ensure the lr register is flushed, since we want it's correct value after the branch
     // we don't want to invalidate it yet because of "jalr r0, r0", branch_target could be the lr_reg.
@@ -2739,56 +2843,16 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
       EmitCopyValue(next_pc.GetHostRegister(), CalculatePC(4));
     }
 
-    Value take_branch;
-    LabelType branch_taken, branch_not_taken;
+    LabelType branch_not_taken;
     if (condition != Condition::Always)
     {
-      if (!can_link_block)
-      {
-        // condition is inverted because we want the case for skipping it
-        if (lhs.IsValid() && rhs.IsValid())
-          EmitConditionalBranch(condition, true, lhs.host_reg, rhs, &branch_not_taken);
-        else if (lhs.IsValid())
-          EmitConditionalBranch(condition, true, lhs.host_reg, lhs.size, &branch_not_taken);
-        else
-          EmitConditionalBranch(condition, true, &branch_not_taken);
-      }
+      // condition is inverted because we want the case for skipping it
+      if (lhs.IsValid() && rhs.IsValid())
+        EmitConditionalBranch(condition, true, lhs.host_reg, rhs, &branch_not_taken);
+      else if (lhs.IsValid())
+        EmitConditionalBranch(condition, true, lhs.host_reg, lhs.size, &branch_not_taken);
       else
-      {
-        take_branch = m_register_cache.AllocateScratch(RegSize_32);
-        switch (condition)
-        {
-          case Condition::NotEqual:
-          case Condition::Equal:
-          case Condition::Overflow:
-          case Condition::Greater:
-          case Condition::GreaterEqual:
-          case Condition::LessEqual:
-          case Condition::Less:
-          case Condition::Above:
-          case Condition::AboveEqual:
-          case Condition::Below:
-          case Condition::BelowEqual:
-          {
-            EmitCmp(lhs.GetHostRegister(), rhs);
-            EmitSetConditionResult(take_branch.GetHostRegister(), take_branch.size, condition);
-          }
-          break;
-
-          case Condition::Negative:
-          case Condition::PositiveOrZero:
-          case Condition::NotZero:
-          case Condition::Zero:
-          {
-            EmitTest(lhs.GetHostRegister(), lhs);
-            EmitSetConditionResult(take_branch.GetHostRegister(), take_branch.size, condition);
-          }
-          break;
-
-          default:
-            break;
-        }
-      }
+        EmitConditionalBranch(condition, true, &branch_not_taken);
     }
 
     // save the old PC if we want to
@@ -2843,118 +2907,22 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
       m_register_cache.PopState();
     }
 
-    if (can_link_block)
+    if (condition != Condition::Always)
     {
-      // if it's an in-block branch, compile the delay slot now
-      // TODO: Make this more optimal by moving the condition down if it's a nop
-      InstructionEpilogue(cbi);
-      m_current_instruction++;
-      if (!CompileInstruction(*m_current_instruction))
-        return false;
+      // branch taken path - modify the next pc
+      EmitCopyValue(next_pc.GetHostRegister(), branch_target);
 
-      // flush all regs since we're at the end of the block now
-      m_block_linked = true;
-      FlushRegistersAtBlockEnd();
-      Value pending_ticks = m_register_cache.AllocateScratch(RegSize_32);
-      Value downcount = m_register_cache.AllocateScratch(RegSize_32);
-      EmitAddPendingCyclesAndLoadDowncount(pending_ticks.GetHostRegister(), downcount.GetHostRegister());
-
-      // pending < downcount
-      LabelType return_to_dispatcher;
-
-      if (condition != Condition::Always)
-      {
-        EmitBranchIfBitClear(take_branch.GetHostRegister(), take_branch.size, 0, &branch_not_taken);
-        m_register_cache.PushState();
-        {
-          WriteNewPC(branch_target, false);
-          EmitConditionalBranch(Condition::GreaterEqual, false, pending_ticks.GetHostRegister(), downcount,
-                                &return_to_dispatcher);
-          if (m_idle_loop.ticks > 0)
-            EmitIdleLoopSkip(pending_ticks.GetHostRegister(), downcount.GetHostRegister(), &return_to_dispatcher);
-          if (m_block->countdown_loop)
-            EmitCountdownSkip(pending_ticks.GetHostRegister(), downcount.GetHostRegister());
-
-          // we're committed at this point :D
-          EmitEndBlock(true, false);
-
-          const void* jump_pointer = GetCurrentCodePointer();
-          const void* resolve_pointer = GetCurrentFarCodePointer();
-          EmitBranch(resolve_pointer);
-          const uint32_t jump_size = static_cast<uint32_t>(static_cast<const char*>(GetCurrentCodePointer()) -
-                                                 static_cast<const char*>(jump_pointer));
-          SwitchToFarCode();
-
-          EmitBeginBlock(true);
-          EmitFunctionCall(nullptr, &CPU::Recompiler::Thunks::ResolveBranch, Value::FromConstantPtr(m_block),
-                           Value::FromConstantPtr(jump_pointer), Value::FromConstantPtr(resolve_pointer),
-                           Value::FromConstantU32(jump_size));
-          EmitEndBlock(true, true);
-        }
-        m_register_cache.PopState();
-
-        SwitchToNearCode();
-        EmitBindLabel(&branch_not_taken);
-      }
-
-      m_register_cache.PushState();
-
-      if (condition != Condition::Always)
-      {
-        WriteNewPC(next_pc, true);
-      }
-      else
-      {
-        WriteNewPC(branch_target, true);
-      }
-
-      EmitConditionalBranch(Condition::GreaterEqual, false, pending_ticks.GetHostRegister(), downcount,
-                            &return_to_dispatcher);
-      if (m_idle_loop.ticks > 0 && condition == Condition::Always)
-        EmitIdleLoopSkip(pending_ticks.GetHostRegister(), downcount.GetHostRegister(), &return_to_dispatcher);
-
-      EmitEndBlock(true, false);
-
-      const void* jump_pointer = GetCurrentCodePointer();
-      const void* resolve_pointer = GetCurrentFarCodePointer();
-      EmitBranch(GetCurrentFarCodePointer());
-      const uint32_t jump_size =
-        static_cast<uint32_t>(static_cast<const char*>(GetCurrentCodePointer()) - static_cast<const char*>(jump_pointer));
-      SwitchToFarCode();
-
-      EmitBeginBlock(true);
-      EmitFunctionCall(nullptr, &CPU::Recompiler::Thunks::ResolveBranch, Value::FromConstantPtr(m_block),
-                       Value::FromConstantPtr(jump_pointer), Value::FromConstantPtr(resolve_pointer),
-                       Value::FromConstantU32(jump_size));
-      EmitEndBlock(true, true);
-
-      m_register_cache.PopState();
-
-      SwitchToNearCode();
-      EmitBindLabel(&return_to_dispatcher);
-      EmitEndBlock(true, true);
+      // converge point
+      EmitBindLabel(&branch_not_taken);
+      WriteNewPC(next_pc, true);
     }
     else
     {
-      if (condition != Condition::Always)
-      {
-        // branch taken path - modify the next pc
-        EmitBindLabel(&branch_taken);
-        EmitCopyValue(next_pc.GetHostRegister(), branch_target);
-
-        // converge point
-        EmitBindLabel(&branch_not_taken);
-        WriteNewPC(next_pc, true);
-      }
-      else
-      {
-        // next_pc is not used for unconditional branches
-        WriteNewPC(branch_target, true);
-      }
-
-      InstructionEpilogue(cbi);
+      // next_pc is not used for unconditional branches
+      WriteNewPC(branch_target, true);
     }
 
+    InstructionEpilogue(cbi);
     return true;
   };
 

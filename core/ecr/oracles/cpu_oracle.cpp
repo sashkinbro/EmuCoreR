@@ -1639,6 +1639,175 @@ std::vector<SyntheticTest> BuildSuite() {
     EmitDoneMagic(b, kMagicBase + 19u);
   }});
 
+  // 5c. Every way to enter a block with a load from the delay slot before it still in progress: through a branch taken and
+  // not taken, and through jr. The code is in RAM twice, 4 KiB apart, so that both copies lose the instruction cache to
+  // each other, and runs often enough for its blocks to be linked. Timer 2 shows the cycles.
+  tests.push_back({"block_entries", 8, kMagicBase + 22u, false, true, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    constexpr uint32_t kCodeRom = 0xBFC03000u, kCodeRam = 0x80050000u, kCopyBytes = 0x1000u;
+    b.Li32(T0, kCodeRom);
+    b.Li32(T1, kCodeRam);
+    b.Li32(T4, kCodeRam + kCopyBytes);
+    b.Li32(T2, kCopyBytes / 4u);
+    BiosBuilder::Label copy;
+    b.Bind(copy);
+    b.Lw(T3, 0, T0);
+    b.Addiu(T0, T0, 4);
+    b.Sw(T3, 0, T1);
+    b.Sw(T3, 0, T4);
+    b.Addiu(T1, T1, 4);
+    b.Addiu(T2, T2, -1);
+    b.Bne(T2, ZERO, copy);
+    b.Addiu(T4, T4, 4);
+
+    // A vertex with a precise value: V0 through an identity matrix.
+    b.Li32(T0, 0x1000u);
+    b.Ctc2(T0, 0u);
+    b.Ctc2(ZERO, 1u);
+    b.Ctc2(T0, 2u);
+    b.Ctc2(ZERO, 3u);
+    b.Ctc2(T0, 4u);
+    b.Ctc2(ZERO, 5u);
+    b.Ctc2(ZERO, 6u);
+    b.Ctc2(T0, 7u);
+    b.Li32(T1, 160u << 16);
+    b.Ctc2(T1, 24u);
+    b.Ctc2(T1, 25u);
+    b.Li32(T1, 0x200u);
+    b.Ctc2(T1, 26u);
+    b.Li32(T1, (0x77u << 16) | 0x123u);
+    b.Mtc2(T1, 0u);
+    b.Li32(T1, 0x333u);
+    b.Mtc2(T1, 1u);
+    b.Nop();
+    b.Nop();
+    b.GteCmd(0x0180001u);
+    b.Nop();
+    b.Li32(S0, 0x80030000u);
+    b.Swc2(14u, 0, S0);
+    b.Li32(T1, 0x11223344u);
+    b.Sw(T1, 4, S0);
+    b.Lw(S1, 0, S0);             // the same bits, without the precise value
+    b.Li32(T1, 0x5A5A5A5Au);
+    b.Xor(S1, S1, T1);
+    b.Sw(S1, 8, S0);
+    b.Lhu(T2, 8, S0);
+    b.Lhu(T3, 10, S0);
+    b.Li32(T1, 0x5A5Au);
+    b.Xor(T2, T2, T1);
+    b.Xor(T3, T3, T1);
+    b.Sll(T3, T3, 16);
+    b.Or(S1, T3, T2);
+
+    b.Li32(S2, 0u);              // checksum
+    b.Li32(S3, 12u);
+    b.Li32(S4, 0x1F801120u);
+    b.Sw(ZERO, 4, S4);
+    b.Li32(S5, 0x80010004u);
+    BiosBuilder::Label passes;
+    b.Bind(passes);
+    b.Li32(T0, kCodeRam);
+    b.Andi(T1, S3, 1u);
+    b.Sll(T1, T1, 12);
+    b.Addu(T0, T0, T1);
+    b.Lhu(T9, 0, S4);
+    b.Nop();
+    b.Jalr(S7, T0);
+    b.Nop();
+    b.Lhu(T8, 0, S4);
+    b.Nop();
+    b.Subu(T8, T8, T9);
+    b.Andi(T8, T8, 0xFFFFu);
+    b.Sw(S2, 0, S5);
+    b.Sw(T8, 4, S5);
+    b.Addiu(S5, S5, 8);
+    b.Addiu(S3, S3, -1);
+    b.Bne(S3, ZERO, passes);
+    b.Nop();
+    EmitDoneMagic(b, kMagicBase + 22u);
+
+    b.Seek(kCodeRom - 0xBFC00000u);
+    const uint32_t start = b.CurrentWord();
+    const auto mix = [&b](uint32_t r) {
+      b.Sll(T7, S2, 5);
+      b.Addu(S2, S2, T7);
+      b.Xor(S2, S2, r);
+    };
+    int out = 0x100;
+    for (int way = 0; way < 3; way++) {
+      for (int first = 0; first < 9; first++) {
+        BiosBuilder::Label target;
+        b.Li32(V0, 0x01020304u + static_cast<uint32_t>(first));
+        b.Li32(V1, 0x55667788u);
+        b.Lhu(T5, 0, S4);
+        if (way == 2) {
+          b.Bgezal(ZERO, 1);
+          b.Nop();
+          b.Addiu(T6, RA, 4 * 4);
+          b.Nop();
+          b.Jr(T6);
+        } else {
+          b.Beq(ZERO, way == 0 ? static_cast<uint32_t>(ZERO) : static_cast<uint32_t>(S0), target);
+        }
+        b.Lw(V0, 0, S0);         // the delay slot
+        b.Bind(target);
+        switch (first) {
+          case 0: b.Nop(); break;
+          case 1: b.Addu(V1, V0, ZERO); break;            // the value from before
+          case 2: b.Lw(V0, 4, S0); break;                 // the first load is never seen
+          case 3: b.Addu(V0, S1, ZERO); break;            // nor here
+          case 4: b.Lwl(V0, 5, S0); break;
+          case 5: b.Sw(V0, 12, S0); break;
+          case 6: b.Mfc2(V0, 8u); break;
+          case 7: b.Bne(V0, S1, 1); break;                // decides by the value from before
+          case 8: b.Mult(V0, V1); break;
+        }
+        b.Sw(V0, out, S0);       // with its precise value, if it has one
+        out += 4;
+        b.Addu(T4, V0, V1);
+        b.Mflo(T3);
+        b.Lhu(T6, 0, S4);
+        b.Nop();
+        b.Subu(T6, T6, T5);
+        b.Andi(T6, T6, 0xFFFFu);
+        for (uint32_t r : {T4, V0, V1, T3, T6}) mix(r);
+      }
+    }
+    b.Lw(V0, 12, S0);
+    b.Nop();
+    mix(V0);
+
+    // The return address is written before the delay slot, and the condition is still the one from before it.
+    for (uint32_t value : {0x80000000u, 0x00000000u}) {
+      b.Li32(RA, value);
+      b.Li32(V0, 0u);
+      b.Bltzal(RA, 2);
+      b.Addiu(V0, V0, 1);
+      b.Addiu(V0, V0, 2);
+      b.Li32(T0, 0x1234u);
+      b.Bgezal(RA, 2);
+      b.Addiu(V0, V0, 4);
+      b.Addiu(V0, V0, 8);
+      mix(V0);
+    }
+    // The delay slot changes what the branch has compared.
+    for (int i = 0; i < 4; i++) {
+      b.Li32(V0, static_cast<uint32_t>(i & 1));
+      b.Li32(V1, static_cast<uint32_t>(i >> 1));
+      b.Bne(V0, V1, 2);
+      b.Addiu(V0, V0, 1);
+      b.Addiu(V1, V1, 0x10);
+      b.Bgtz(V1, 2);
+      b.Addiu(V1, V1, -1);
+      b.Addiu(V0, V0, 0x20);
+      mix(V0);
+      mix(V1);
+    }
+    b.Jr(S7);
+    b.Nop();
+    if ((b.CurrentWord() - start) * 4u > kCopyBytes) std::fprintf(stderr, "block_entries: the code is too long\n");
+  }});
+
   // 6. cop0_exceptions_traps (non-alignment traps so runs on Fastmem modes too!)
   tests.push_back({"cop0_exceptions_traps", 4, kMagicBase + 6u, false, false, [](BiosBuilder& b) {
     EmitCommonPrologue(b, false);  // CU2=0 initially to test CpU!
@@ -2715,11 +2884,11 @@ int main(int argc, char** argv) {
       const auto& mode = targets[idx];
       if (idx % shard_count != shard_index) continue;
       if (t.requires_mem_exceptions && !mode.memory_exceptions) continue;
-      if (t.compare_codecache_only && mode.icache) continue;
+      if (t.compare_codecache_only && mode.icache && !mode.use_icache_golden) continue;
       total_checks++;
 
       const CpuCapture* ref = &golden;
-      if (!t.compare_codecache_only && mode.use_icache_golden) {
+      if (mode.use_icache_golden) {
         if (!have_icache_golden) {
           have_icache_golden = RunInstance(api, sys_dir, bios_file, golden_icache_cfg, t.frames, "", &golden_icache);
         }
