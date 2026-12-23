@@ -4018,6 +4018,19 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
   m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 }
 
+// Both images are compressed by blocks on most mobile GPUs. A copy that ends in the middle of a block has to unpack and
+// pack it again, and with that ARM's driver (seen with r40p0) now and then loses the device. Whole blocks are copied as
+// they are, which is also faster. What is copied on top is up to date in the VRAM texture, so it does no harm.
+static Common::Rectangle<uint32_t> GetWholeBlocks(const Common::Rectangle<uint32_t>& rect)
+{
+  // blocks are 16x16, 32x8 or 64x4; the size of the VRAM divides by both at any scale
+  static constexpr uint32_t WIDTH = 64, HEIGHT = 16;
+  static_assert((VRAM_WIDTH % WIDTH) == 0 && (VRAM_HEIGHT % HEIGHT) == 0);
+  return Common::Rectangle<uint32_t>(rect.left / WIDTH * WIDTH, rect.top / HEIGHT * HEIGHT,
+                                     (rect.right + WIDTH - 1u) / WIDTH * WIDTH,
+                                     (rect.bottom + HEIGHT - 1u) / HEIGHT * HEIGHT);
+}
+
 void GPU_HW_Vulkan::CopyToVRAMReadTexture(const Common::Rectangle<uint32_t>& rect)
 {
   EndRenderPass();
@@ -4026,7 +4039,7 @@ void GPU_HW_Vulkan::CopyToVRAMReadTexture(const Common::Rectangle<uint32_t>& rec
   m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
   m_vram_read_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
-  const auto scaled_rect = rect * m_resolution_scale;
+  const Common::Rectangle<uint32_t> scaled_rect = GetWholeBlocks(rect * m_resolution_scale);
 
   if (m_vram_texture.GetSamples() > VK_SAMPLE_COUNT_1_BIT)
   {
