@@ -168,7 +168,12 @@ bool Context::CreateDevice(VkSurfaceKHR surface, const char** required_device_ex
     Log_ErrorPrintf("Vulkan: Failed to find an acceptable graphics queue.");
     return false;
   }
-  if (surface && m_present_queue_family_index == queue_family_count)
+  if (!surface)
+  {
+    // Whoever has the surface presents with the graphics queue. A family that does not exist must not be asked for.
+    m_present_queue_family_index = m_graphics_queue_family_index;
+  }
+  else if (m_present_queue_family_index == queue_family_count)
   {
     Log_ErrorPrintf("Vulkan: Failed to find an acceptable present queue.");
     return false;

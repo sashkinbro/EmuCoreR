@@ -194,7 +194,8 @@ void Texture::OverrideImageLayout(VkImageLayout new_layout)
 
 void Texture::TransitionToLayout(VkCommandBuffer command_buffer, VkImageLayout new_layout)
 {
-  if (m_layout == new_layout)
+  // Nothing can be put back into the undefined layout. Who wants that has just filled a new image, which stays as it is.
+  if (m_layout == new_layout || new_layout == VK_IMAGE_LAYOUT_UNDEFINED)
     return;
 
   TransitionSubresourcesToLayout(command_buffer, 0, m_levels, 0, m_layers, m_layout, new_layout);
