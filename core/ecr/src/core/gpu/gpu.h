@@ -115,6 +115,9 @@ public:
   /// Synchronizes the CRTC, updating the hblank timer.
   void SynchronizeCRTC();
 
+  /// After something has changed that the event of the video clock is planned for. Only right after SynchronizeCRTC().
+  void RescheduleCRTC() { UpdateCRTCTickEvent(); }
+
   /// Recompile shaders/recreate framebuffers when needed.
   virtual void UpdateSettings();
 
@@ -185,6 +188,9 @@ protected:
 
   // Update ticks for this execution slice
   void UpdateCRTCTickEvent();
+
+  /// Timer 0 can wait for the part of a line outside of the display range.
+  void UpdateDotTimerGate(TickCount ticks);
   void UpdateCommandTickEvent();
 
   // Updates dynamic bits in GPUSTAT (ready to send VRAM/ready to receive DMA)

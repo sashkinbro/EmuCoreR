@@ -60,7 +60,7 @@ private:
     WritingMacroblock,
     SetIqTable,
     SetScaleTable,
-    NoCommand
+    NoCommand // only in states of older versions
   };
 
   union StatusRegister

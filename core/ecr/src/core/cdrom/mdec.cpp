@@ -76,6 +76,10 @@ bool MDEC::DoState(StateWrapper& sw)
       return false;
     }
 
+    // Older versions waited for the parameters of a command that has none.
+    if (m_state == State::NoCommand)
+      m_state = State::Idle;
+
     m_block_copy_out_event->SetState(block_copy_out_pending);
   }
 
@@ -159,7 +163,7 @@ void MDEC::SoftReset()
   m_data_in_fifo.Clear();
   m_data_out_fifo.Clear();
   m_state = State::Idle;
-  m_remaining_halfwords = 0;
+  m_remaining_halfwords = 2; // the status shows one word less, so zero after a reset
   m_current_block = 0;
   m_current_coefficient = 64;
   m_current_q_scale = 0;
@@ -273,8 +277,9 @@ void MDEC::Execute()
             break;
 
           default:
-            num_words = cw.parameter_word_count.GetValue();
-            new_state = State::NoCommand;
+            // Does nothing and takes no parameters. Only the status shows the number, as it is.
+            num_words = cw.parameter_word_count.GetValue() + 1;
+            new_state = State::Idle;
             break;
         }
 
@@ -324,20 +329,6 @@ void MDEC::Execute()
           goto finished;
 
         HandleSetScaleCommand();
-        m_state = State::Idle;
-        UpdateStatus();
-        continue;
-      }
-
-      case State::NoCommand:
-      {
-        // can potentially have a large amount of halfwords, so eat them as we go
-        const uint32_t words_to_consume = std::min(m_remaining_halfwords, m_data_in_fifo.GetSize());
-        m_data_in_fifo.Remove(words_to_consume);
-        m_remaining_halfwords -= words_to_consume;
-        if (m_remaining_halfwords > 0)
-          goto finished;
-
         m_state = State::Idle;
         UpdateStatus();
         continue;

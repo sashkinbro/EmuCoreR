@@ -252,8 +252,9 @@ void Pad::WriteRegister(uint32_t offset, uint32_t value)
 
       if (m_JOY_CTRL.ACK)
       {
-        // reset stat bits
+        // reset stat bits; the bit itself isn't kept
         m_JOY_STAT.INTR = false;
+        m_JOY_CTRL.ACK = false;
       }
 
       if (!m_JOY_CTRL.SELECT)
@@ -425,6 +426,10 @@ void Pad::DoTransfer(TickCount ticks_late)
   {
     m_active_device = ActiveDevice::None;
     EndTransfer();
+
+    // The next byte goes out even when nobody has answered this one.
+    if (CanTransfer())
+      BeginTransfer();
   }
   else
   {

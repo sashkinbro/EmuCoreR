@@ -100,7 +100,8 @@ void Timers::SetGate(uint32_t timer, bool state)
   if (!cs.mode.sync_enable)
     return;
 
-  if (cs.counting_enabled && !cs.use_external_clock)
+  // Also if it has been waiting: it must not count that time later.
+  if (!cs.use_external_clock)
     m_sysclk_event->InvokeEarly();
 
   if (state)
@@ -294,12 +295,9 @@ void Timers::WriteRegister(uint32_t offset, uint32_t value)
 
   CounterState& cs = m_states[timer_index];
 
-  if (timer_index < 2 && cs.external_counting_enabled)
-  {
-    // timers 0/1 depend on the GPU
-    if (timer_index == 0 || g_gpu->IsCRTCScanlinePending())
-      g_gpu->SynchronizeCRTC();
-  }
+  // Timers 0 and 1 can depend on the GPU.
+  if (timer_index < 2)
+    g_gpu->SynchronizeCRTC();
 
   m_sysclk_event->InvokeEarly();
 
@@ -346,6 +344,10 @@ void Timers::WriteRegister(uint32_t offset, uint32_t value)
     default:
       break;
   }
+
+  // The next interrupt or blank to wait for can be a different one now.
+  if (timer_index < 2 && (cs.external_counting_enabled || cs.mode.sync_enable))
+    g_gpu->RescheduleCRTC();
 }
 
 void Timers::UpdateCountingEnabled(uint32_t index, CounterState& cs)

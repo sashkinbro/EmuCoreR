@@ -190,16 +190,18 @@ private:
     BitField<uint32_t, bool, 30, 1> OTC_irq_flag;
     BitField<uint32_t, bool, 31, 1> master_flag;
 
+    // The flag of a channel is only set when both the channel and the whole register allow interrupts.
     bool IsIRQEnabled(Channel channel) const
     {
-      return static_cast<bool>((bits >> (static_cast<uint8_t>(channel) + 16)) & uint32_t(1));
+      return master_enable && static_cast<bool>((bits >> (static_cast<uint8_t>(channel) + 16)) & uint32_t(1));
     }
 
     void SetIRQFlag(Channel channel) { bits |= (uint32_t(1) << (static_cast<uint8_t>(channel) + 24)); }
 
     void UpdateMasterFlag()
     {
-      master_flag = force_irq || (master_enable && ((((bits >> 16) & uint32_t(0b1111111)) & ((bits >> 24) & uint32_t(0b1111111))) != 0));
+      // A flag that is set counts until it is acknowledged, whether or not its channel is still allowed to interrupt.
+      master_flag = force_irq || (master_enable && ((bits >> 24) & uint32_t(0b1111111)) != 0);
     }
   } m_DICR = {};
 };

@@ -274,6 +274,7 @@ bool GPU::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool upda
       return false;
     }
 
+    m_crtc_state.fractional_ticks %= CRTC_CLOCK_DIVIDER;
     m_draw_mode.texture_page_changed = true;
     m_draw_mode.texture_window_changed = true;
     m_drawing_area_changed = true;
@@ -537,9 +538,9 @@ TickCount GPU::CRTCTicksToSystemTicks(TickCount gpu_ticks, TickCount fractional_
 {
   // convert to master clock, rounding up as we want to overshoot not undershoot
   if (!m_console_is_pal)
-    return static_cast<TickCount>((uint64_t(gpu_ticks) * uint64_t(CRTC_CLOCK_DIVIDER) + fractional_ticks + uint64_t(CRTC_CLOCK_NTSC - 1)) / uint64_t(CRTC_CLOCK_NTSC));
+    return static_cast<TickCount>((uint64_t(gpu_ticks) * uint64_t(CRTC_CLOCK_DIVIDER) - fractional_ticks + uint64_t(CRTC_CLOCK_NTSC - 1)) / uint64_t(CRTC_CLOCK_NTSC));
   else
-    return static_cast<TickCount>((uint64_t(gpu_ticks) * uint64_t(CRTC_CLOCK_DIVIDER) + fractional_ticks + uint64_t(CRTC_CLOCK_PAL - 1)) / uint64_t(CRTC_CLOCK_PAL));
+    return static_cast<TickCount>((uint64_t(gpu_ticks) * uint64_t(CRTC_CLOCK_DIVIDER) - fractional_ticks + uint64_t(CRTC_CLOCK_PAL - 1)) / uint64_t(CRTC_CLOCK_PAL));
 }
 
 TickCount GPU::SystemTicksToCRTCTicks(TickCount sysclk_ticks, TickCount* fractional_ticks) const
@@ -647,8 +648,6 @@ void GPU::UpdateCRTCConfig()
     cs.current_tick_in_scanline %= System::ScaleTicksToOverclock(NTSC_TICKS_PER_LINE);
   }
 
-  cs.in_hblank = (cs.current_tick_in_scanline >= cs.horizontal_sync_start);
-
   const uint8_t horizontal_resolution_index = m_GPUSTAT.horizontal_resolution_1 | (m_GPUSTAT.horizontal_resolution_2 << 2);
   cs.dot_clock_divider = dot_clock_dividers[horizontal_resolution_index];
   cs.horizontal_display_start =
@@ -682,6 +681,9 @@ void GPU::UpdateCRTCConfig()
   cs.horizontal_display_end =
     static_cast<uint16_t>(System::ScaleTicksToOverclock(static_cast<TickCount>(cs.horizontal_display_end)));
   cs.horizontal_total = static_cast<uint16_t>(System::ScaleTicksToOverclock(static_cast<TickCount>(cs.horizontal_total)));
+  cs.horizontal_sync_start =
+    static_cast<uint16_t>(System::ScaleTicksToOverclock(static_cast<TickCount>(cs.horizontal_sync_start)));
+  cs.in_hblank = (cs.current_tick_in_scanline >= cs.horizontal_sync_start);
 
   System::SetVerticalFrequency(ComputeVerticalFrequency());
 
@@ -866,38 +868,62 @@ TickCount GPU::GetPendingCommandTicks() const
   return SystemTicksToGPUTicks(m_command_tick_event->GetTicksSinceLastExecution());
 }
 
+static int64_t GetOverclockNumerator()
+{
+  return g_settings.cpu_overclock_active ? g_settings.cpu_overclock_numerator : 1;
+}
+
+static int64_t GetOverclockDenominator()
+{
+  return g_settings.cpu_overclock_active ? g_settings.cpu_overclock_denominator : 1;
+}
+
 void GPU::UpdateCRTCTickEvent()
 {
+  const CRTCState& cs = m_crtc_state;
+  const TickCount line_ticks = cs.horizontal_total;
+
   // figure out how many GPU ticks until the next vblank or event
-  TickCount lines_until_event;
-  if (g_timers.IsSyncEnabled(HBLANK_TIMER_INDEX))
+  TickCount lines_until_event = static_cast<TickCount>(cs.vertical_display_end) - static_cast<TickCount>(cs.current_scanline);
+  if (g_timers.IsSyncEnabled(HBLANK_TIMER_INDEX) && cs.current_scanline < cs.vertical_display_start)
   {
     // when the timer sync is enabled we need to sync at vblank start and end
-    lines_until_event =
-      (m_crtc_state.current_scanline >= m_crtc_state.vertical_display_end) ?
-        (m_crtc_state.vertical_total - m_crtc_state.current_scanline + m_crtc_state.vertical_display_start) :
-        (m_crtc_state.vertical_display_end - m_crtc_state.current_scanline);
+    lines_until_event = static_cast<TickCount>(cs.vertical_display_start) - static_cast<TickCount>(cs.current_scanline);
   }
-  else
+  else if (lines_until_event <= 0)
   {
-    lines_until_event =
-      (m_crtc_state.current_scanline >= m_crtc_state.vertical_display_end ?
-         (m_crtc_state.vertical_total - m_crtc_state.current_scanline + m_crtc_state.vertical_display_end) :
-         (m_crtc_state.vertical_display_end - m_crtc_state.current_scanline));
+    lines_until_event += static_cast<TickCount>(
+      cs.vertical_total -
+      (g_timers.IsSyncEnabled(HBLANK_TIMER_INDEX) ? (cs.vertical_display_end - cs.vertical_display_start) : 0));
   }
-  if (g_timers.IsExternalIRQEnabled(HBLANK_TIMER_INDEX))
-    lines_until_event = std::min(lines_until_event, g_timers.GetTicksUntilIRQ(HBLANK_TIMER_INDEX));
 
-  TickCount ticks_until_event =
-    lines_until_event * m_crtc_state.horizontal_total - m_crtc_state.current_tick_in_scanline;
+  TickCount ticks_until_event = lines_until_event * line_ticks - cs.current_tick_in_scanline;
+
+  // The counters can be past the end of what is waited for here, so these are wide.
+  if (g_timers.IsExternalIRQEnabled(HBLANK_TIMER_INDEX))
+  {
+    const int64_t lines_until_irq = g_timers.GetTicksUntilIRQ(HBLANK_TIMER_INDEX);
+    const int64_t ticks_until_irq = (lines_until_irq - (cs.in_hblank ? 0 : 1)) * line_ticks + cs.horizontal_sync_start -
+                                    cs.current_tick_in_scanline;
+    ticks_until_event = static_cast<TickCount>(std::min<int64_t>(ticks_until_event, ticks_until_irq));
+  }
   if (g_timers.IsExternalIRQEnabled(DOT_TIMER_INDEX))
   {
-    const TickCount dots_until_irq = g_timers.GetTicksUntilIRQ(DOT_TIMER_INDEX);
-    /* dots_until_irq is INT_MAX when the timer never fires; widen so it cannot overflow. */
-    const int64_t ticks_until_irq = (static_cast<int64_t>(dots_until_irq) * m_crtc_state.dot_clock_divider) -
-                                    m_crtc_state.fractional_dot_ticks;
-    if (ticks_until_irq < ticks_until_event)
-      ticks_until_event = static_cast<TickCount>(std::max<int64_t>(ticks_until_irq, 0));
+    const int64_t dots_until_irq = g_timers.GetTicksUntilIRQ(DOT_TIMER_INDEX);
+    const int64_t ticks_until_irq =
+      (dots_until_irq * cs.dot_clock_divider * GetOverclockNumerator() - cs.fractional_dot_ticks +
+       GetOverclockDenominator() - 1) /
+      GetOverclockDenominator();
+    ticks_until_event = static_cast<TickCount>(std::min<int64_t>(ticks_until_event, std::max<int64_t>(ticks_until_irq, 0)));
+  }
+  if (g_timers.IsSyncEnabled(DOT_TIMER_INDEX))
+  {
+    // The next side of the display range.
+    const TickCount tick = cs.current_tick_in_scanline;
+    const TickCount side = (tick < cs.horizontal_display_start) ? cs.horizontal_display_start :
+                           (tick < cs.horizontal_display_end)   ? cs.horizontal_display_end :
+                                                                  (line_ticks + cs.horizontal_display_start);
+    ticks_until_event = std::min(ticks_until_event, side - tick);
   }
 
   m_crtc_tick_event->Schedule(CRTCTicksToSystemTicks(ticks_until_event, m_crtc_state.fractional_ticks));
@@ -920,21 +946,40 @@ bool GPU::IsCommandCompletionPending() const
   return (m_pending_command_ticks > 0 && GetPendingCommandTicks() >= m_pending_command_ticks);
 }
 
+void GPU::UpdateDotTimerGate(TickCount ticks)
+{
+  const CRTCState& cs = m_crtc_state;
+  const bool blank =
+    (cs.current_tick_in_scanline < cs.horizontal_display_start || cs.current_tick_in_scanline >= cs.horizontal_display_end);
+
+  // An event that comes late can have passed the whole display range since the last one.
+  if (blank && g_timers.IsSyncEnabled(DOT_TIMER_INDEX) && cs.horizontal_display_start < cs.horizontal_display_end)
+  {
+    const TickCount since_display_end = cs.current_tick_in_scanline - cs.horizontal_display_end +
+                                        ((cs.current_tick_in_scanline < cs.horizontal_display_end) ? cs.horizontal_total : 0);
+    if (ticks > since_display_end)
+      g_timers.SetGate(DOT_TIMER_INDEX, false);
+  }
+
+  g_timers.SetGate(DOT_TIMER_INDEX, blank);
+}
+
 void GPU::CRTCTickEvent(TickCount ticks)
 {
   // convert cpu/master clock to GPU ticks, accounting for partial cycles because of the non-integer divider
-  {
-    const TickCount gpu_ticks = SystemTicksToCRTCTicks(ticks, &m_crtc_state.fractional_ticks);
-    m_crtc_state.current_tick_in_scanline += gpu_ticks;
+  const TickCount gpu_ticks = SystemTicksToCRTCTicks(ticks, &m_crtc_state.fractional_ticks);
+  m_crtc_state.current_tick_in_scanline += gpu_ticks;
 
-    if (g_timers.IsUsingExternalClock(DOT_TIMER_INDEX))
-    {
-      m_crtc_state.fractional_dot_ticks += gpu_ticks;
-      const TickCount dots = m_crtc_state.fractional_dot_ticks / m_crtc_state.dot_clock_divider;
-      m_crtc_state.fractional_dot_ticks = m_crtc_state.fractional_dot_ticks % m_crtc_state.dot_clock_divider;
-      if (dots > 0)
-        g_timers.AddTicks(DOT_TIMER_INDEX, dots);
-    }
+  if (g_timers.IsUsingExternalClock(DOT_TIMER_INDEX))
+  {
+    // The lines are longer when the CPU is overclocked, but have as many dots.
+    const int64_t dot_ticks = m_crtc_state.fractional_dot_ticks +
+                              static_cast<int64_t>(gpu_ticks) * GetOverclockDenominator();
+    const int64_t divider = static_cast<int64_t>(m_crtc_state.dot_clock_divider) * GetOverclockNumerator();
+    const TickCount dots = static_cast<TickCount>(dot_ticks / divider);
+    m_crtc_state.fractional_dot_ticks = static_cast<TickCount>(dot_ticks % divider);
+    if (dots > 0)
+      g_timers.AddTicks(DOT_TIMER_INDEX, dots);
   }
 
   if (m_crtc_state.current_tick_in_scanline < m_crtc_state.horizontal_total)
@@ -946,6 +991,7 @@ void GPU::CRTCTickEvent(TickCount ticks)
     if (!old_hblank && new_hblank && g_timers.IsUsingExternalClock(HBLANK_TIMER_INDEX))
       g_timers.AddTicks(HBLANK_TIMER_INDEX, 1);
 
+    UpdateDotTimerGate(gpu_ticks);
     UpdateCRTCTickEvent();
     return;
   }
@@ -1020,17 +1066,20 @@ void GPU::CRTCTickEvent(TickCount ticks)
     }
   }
 
-  // alternating even line bit in 240-line mode
+  UpdateDotTimerGate(gpu_ticks);
+
+  // alternating even line bit in 240-line mode, and always zero in the vertical blank
   if (m_GPUSTAT.InInterleaved480iMode())
   {
     m_crtc_state.active_line_lsb =
       static_cast<uint8_t>((m_crtc_state.regs.Y + static_cast<uint32_t>(m_crtc_state.interlaced_display_field)) & uint32_t(1));
-    m_GPUSTAT.display_line_lsb = static_cast<bool>((m_crtc_state.regs.Y + (static_cast<uint8_t>(!m_crtc_state.in_vblank) & m_crtc_state.interlaced_display_field)) & uint32_t(1));
+    m_GPUSTAT.display_line_lsb = !m_crtc_state.in_vblank && m_crtc_state.active_line_lsb != 0;
   }
   else
   {
     m_crtc_state.active_line_lsb = 0;
-    m_GPUSTAT.display_line_lsb = static_cast<bool>((m_crtc_state.regs.Y + m_crtc_state.current_scanline) & uint32_t(1));
+    m_GPUSTAT.display_line_lsb =
+      !m_crtc_state.in_vblank && ((m_crtc_state.regs.Y + m_crtc_state.current_scanline) & uint32_t(1)) != 0;
   }
 
   UpdateCRTCTickEvent();
