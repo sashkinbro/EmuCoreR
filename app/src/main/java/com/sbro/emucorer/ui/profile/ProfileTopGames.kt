@@ -433,7 +433,7 @@ private fun TopGameSkeletonRow() {
         ) {
             SkeletonBlock(
                 modifier = Modifier
-                    .size(96.dp)
+                    .size(width = 96.dp, height = 128.dp)
                     .clip(neonShape(6.dp))
             )
             Column(

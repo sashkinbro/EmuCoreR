@@ -23,11 +23,14 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.sbro.emucorer.R
+import com.sbro.emucorer.data.ps1.Ps1CatalogMatcher
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -73,7 +76,9 @@ data class PlayerGamePlayStat(
     val coverArtPath: String?,
     val totalPlayTimeMs: Long,
     val sessions: Int,
-    val lastPlayedAtMs: Long?
+    val lastPlayedAtMs: Long?,
+    /** Shown when [coverArtPath] cannot be loaded. */
+    val fallbackCoverArtPath: String? = null
 )
 
 data class PlayerLeaderboardEntry(
@@ -136,6 +141,7 @@ class PlayerProfileRepository(context: Context) {
     private val auth = FirebaseAuth.getInstance()
     private val firestore = FirebaseFirestore.getInstance()
     private val coverArtRepository = CoverArtRepository(appContext)
+    private val catalogMatcher = Ps1CatalogMatcher(appContext)
 
     fun observeAuthState(): Flow<PlayerAccount?> = callbackFlow {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -1033,6 +1039,19 @@ class PlayerProfileRepository(context: Context) {
 
     private fun activityDayKey(timestampMs: Long): String {
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestampMs))
+    }
+
+    /** The games with the catalog's (IGDB) covers, as the profile shows them; the one by the serial stays as the fallback. */
+    suspend fun withCatalogCovers(games: List<PlayerGamePlayStat>): List<PlayerGamePlayStat> {
+        if (games.isEmpty()) return games
+        return withContext(Dispatchers.IO) {
+            fun game(stat: PlayerGamePlayStat) = Ps1CatalogMatcher.Game(stat.title, stat.serial)
+            val known = catalogMatcher.match(games.map(::game))
+            games.map { stat ->
+                val cover = known[game(stat)]?.coverUrl ?: return@map stat
+                stat.copy(coverArtPath = cover, fallbackCoverArtPath = stat.coverArtPath)
+            }
+        }
     }
 
     private fun buildShareableCoverPath(coverArtPath: String?, serial: String?): String? {

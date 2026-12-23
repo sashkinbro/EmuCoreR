@@ -540,7 +540,10 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         viewedGamesCursor = null
         _uiState.update { it.copy(viewedProfile = null, isViewedProfileLoading = true, errorMessage = null) }
         viewedProfileJob = viewModelScope.launch {
-            runCatching { repository.loadPublicProfile(uid) }
+            runCatching {
+                val page = repository.loadPublicProfile(uid)
+                page.copy(profile = page.profile?.let { it.copy(games = repository.withCatalogCovers(it.games)) })
+            }
                 .onSuccess { page ->
                     viewedGamesCursor = page.cursor
                     _uiState.update {
@@ -568,7 +571,10 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         if (!_uiState.value.hasMoreViewedGames || _uiState.value.isViewedGamesLoadingMore) return
         _uiState.update { it.copy(isViewedGamesLoadingMore = true) }
         viewedProfileJob = viewModelScope.launch {
-            runCatching { repository.loadPublicGamesPage(profile.uid, viewedGamesCursor) }
+            runCatching {
+                val page = repository.loadPublicGamesPage(profile.uid, viewedGamesCursor)
+                page.copy(games = repository.withCatalogCovers(page.games))
+            }
                 .onSuccess { page ->
                     viewedGamesCursor = page.cursor
                     _uiState.update { state ->
@@ -630,7 +636,8 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
 
     private fun observeProfile(uid: String) {
         profileJob = viewModelScope.launch {
-            repository.observeProfile(uid).collect { profile ->
+            repository.observeProfile(uid).collect { stored ->
+                val profile = stored?.copy(games = repository.withCatalogCovers(stored.games))
                 val previousTotal = _uiState.value.profile?.totalPlayTimeMs
                 _uiState.update {
                     it.copy(

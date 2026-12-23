@@ -158,9 +158,8 @@ class CommunityTopGamesDeviceTest {
         }
         compose.onNodeWithText("#1").assertExists()
         compose.onNodeWithText(context.getString(R.string.profile_top_games_your_time_format, "2m")).assertExists()
-        // One cover by the serial, one of the catalog.
         compose.runOnIdle {
-            state = state.copy(snapshot = snapshot.copy(entries = listOf(snapshot.entries[0], finalFantasy.copy(coverUrl = null))))
+            state = state.copy(snapshot = snapshot.copy(entries = listOf(snapshot.entries[0], finalFantasy)))
         }
         // The covers come from the network and may be missing without it.
         runCatching {

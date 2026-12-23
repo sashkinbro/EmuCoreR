@@ -1995,6 +1995,7 @@ private fun FavoriteGamesShowcase(
                 ) {
                     GameCoverThumbnail(
                         coverPath = game.coverArtPath,
+                        fallbackCoverPath = game.fallbackCoverArtPath,
                         fallbackTitle = game.title,
                         width = 60.dp
                     )
@@ -2340,6 +2341,7 @@ private fun ProShowcaseGameChoice(
         ) {
             GameCoverThumbnail(
                 coverPath = game.coverArtPath,
+                fallbackCoverPath = game.fallbackCoverArtPath,
                 fallbackTitle = game.title,
                 width = 46.dp
             )
@@ -2831,6 +2833,7 @@ private fun GamePlayStatRow(
             ) {
                 GameCoverThumbnail(
                     coverPath = game.coverArtPath,
+                    fallbackCoverPath = game.fallbackCoverArtPath,
                     fallbackTitle = game.title,
                     width = 88.dp
                 )
@@ -2908,7 +2911,7 @@ private fun GamePlayStatSkeletonRow() {
             ) {
                 SkeletonBlock(
                     modifier = Modifier
-                        .size(88.dp)
+                        .size(width = 88.dp, height = 117.dp)
                         .clip(neonShape(6.dp))
                 )
                 Column(
@@ -3138,6 +3141,7 @@ private fun RecentGamesCard(
                             Box(modifier = Modifier.size(96.dp, 128.dp), contentAlignment = Alignment.BottomCenter) {
                                 GameCoverThumbnail(
                                     coverPath = game.coverArtPath,
+                                    fallbackCoverPath = game.fallbackCoverArtPath,
                                     fallbackTitle = game.title,
                                     width = 96.dp
                                 )

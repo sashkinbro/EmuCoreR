@@ -4,7 +4,7 @@ import android.content.Context
 import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
-import com.sbro.emucorer.data.ps1.Ps1CatalogRepository
+import com.sbro.emucorer.data.ps1.Ps1CatalogMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -57,7 +57,7 @@ class TopGamesRepository(context: Context) {
 
     private val appContext = context.applicationContext
     private val firestore = FirebaseFirestore.getInstance()
-    private val catalog = Ps1CatalogRepository(appContext)
+    private val catalog = Ps1CatalogMatcher(appContext)
     private val covers = CoverArtRepository(appContext)
     private val cache = HashMap<GameTopPeriod, TopGamesSnapshot>()
 
@@ -114,14 +114,17 @@ class TopGamesRepository(context: Context) {
 
     /** The name comes from the catalog where the game is known there: the counted one is whatever the first player's file was called. */
     private fun withCatalog(entries: List<TopGameStat>): List<TopGameStat> {
-        val known = catalog.matchTitles(entries.map { it.title })
+        fun game(entry: TopGameStat) = Ps1CatalogMatcher.Game(entry.title, entry.serial ?: entry.key)
+        val known = catalog.match(entries.map(::game))
         return entries.map { entry ->
-            val match = known[entry.title]
+            val match = known[game(entry)]
+            val serialCover = covers.buildPublicCoverUrl(entry.serial ?: entry.key)
             entry.copy(
                 title = match?.name ?: entry.title,
                 catalogId = match?.igdbId,
-                coverUrl = covers.buildPublicCoverUrl(entry.serial ?: entry.key),
-                fallbackCoverUrl = match?.coverUrl
+                // One look for the whole list; the jewel case only where the catalog has no cover.
+                coverUrl = match?.coverUrl ?: serialCover,
+                fallbackCoverUrl = serialCover
             )
         }
     }

@@ -229,7 +229,7 @@ fun GameCoverThumbnail(
     var aspectRatio by remember(coverPath, fallbackCoverPath) {
         val cached = listOfNotNull(coverPath, fallbackCoverPath)
             .firstNotNullOfOrNull { getCachedBitmap("$it@${THUMBNAIL_DECODE_SIZE}x$THUMBNAIL_DECODE_SIZE") }
-        mutableFloatStateOf(cached?.let { thumbnailAspectRatio(it.width, it.height) } ?: GameCoverAspectRatio)
+        mutableFloatStateOf(cached?.let { thumbnailAspectRatio(it.width, it.height) } ?: expectedAspectRatio(coverPath))
     }
     GameCoverArt(
         coverPath = coverPath,
@@ -249,6 +249,10 @@ fun GameCoverThumbnail(
 }
 
 private const val THUMBNAIL_DECODE_SIZE = 300
+
+/** Known before the picture is loaded, so the rows of a list do not jump. */
+private fun expectedAspectRatio(coverPath: String?): Float =
+    if (coverPath?.contains("//images.igdb.com/") == true) CatalogCoverAspectRatio else GameCoverAspectRatio
 
 internal fun thumbnailAspectRatio(width: Int, height: Int): Float =
     if (width > 0 && height > 0) thumbnailAspectRatio(width.toFloat() / height) else GameCoverAspectRatio

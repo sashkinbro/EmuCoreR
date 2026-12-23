@@ -166,20 +166,28 @@ class Ps1CatalogRepository(private val context: Context) {
         return null
     }
 
-    /** The catalog games with exactly these names, found in one pass over the catalog. */
+    /**
+     * The catalog games with these names, found in one pass over the catalog. "The Legend of Dragoon" and
+     * "Legend of Dragoon, The" or "MediEvil 2" and "MediEvil II" are one name; merely similar ones are not.
+     */
     fun matchTitles(titles: Collection<String>): Map<String, Ps1CatalogMatch> {
         val wanted = titles.toSet().groupBy(::normalizeIdentityTitle).filterKeys { it.isNotBlank() }
         if (wanted.isEmpty() || !ensureDatabaseReady()) return emptyMap()
         val db = getDatabase() ?: return emptyMap()
+        val wantedWords = wanted.values.flatten().groupBy(::catalogMatchTokens).filterKeys { it.isNotEmpty() }
         val found = HashMap<String, Ps1CatalogMatch>()
+        val foundByWords = HashMap<String, Ps1CatalogMatch>()
         db.rawQuery("SELECT igdb_id, name, normalized_name, cover_url FROM games ORDER BY igdb_id", null).use { cursor ->
             while (cursor.moveToNext()) {
-                val names = wanted[cursor.getString(2)] ?: continue
-                val match = Ps1CatalogMatch(cursor.getLong(0), cursor.getString(1), toHighResImageUrl(cursor.getStringOrNull(3)))
-                names.forEach { found.putIfAbsent(it, match) }
+                val names = wanted[cursor.getString(2)]
+                val sameWords = wantedWords[catalogMatchTokens(cursor.getString(2))]
+                if (names == null && sameWords == null) continue
+                val match = Ps1CatalogMatch(cursor.getLong(0), cursor.getString(1), toListImageUrl(cursor.getStringOrNull(3)))
+                names?.forEach { found.putIfAbsent(it, match) }
+                sameWords?.forEach { foundByWords.putIfAbsent(it, match) }
             }
         }
-        return found
+        return foundByWords + found
     }
 
     private fun findIdByDatabaseSerial(db: SQLiteDatabase, serials: List<String>): Long? {
@@ -570,6 +578,10 @@ class Ps1CatalogRepository(private val context: Context) {
     private fun String.normalizeSerialForMatch(): String {
         return trim().uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]"), "")
     }
+
+    /** Enough for a small cover in a list, half the size of the full one. */
+    private fun toListImageUrl(url: String?): String? =
+        url?.takeIf { it.isNotBlank() }?.replace(Regex("""/t_[^/]+/"""), "/t_cover_big_2x/")
 
     private fun toHighResImageUrl(url: String?): String? {
         if (url.isNullOrBlank()) return url
