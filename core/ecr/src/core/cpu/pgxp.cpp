@@ -607,6 +607,14 @@ void Shutdown()
   std::memset(CP0_reg, 0, sizeof(CP0_reg));
 }
 
+void OnStateWithoutPGXPLoaded()
+{
+  // the state may have another size of RAM
+  if (g_settings.gpu_pgxp_enable)
+    EnsureMemory();
+  Reset();
+}
+
 bool DoState(StateWrapper& sw)
 {
   bool has_state = g_settings.gpu_pgxp_enable;
@@ -615,7 +623,7 @@ bool DoState(StateWrapper& sw)
   if (!has_state)
   {
     if (sw.IsReading())
-      Reset();
+      OnStateWithoutPGXPLoaded();
 
     return !sw.HasError();
   }
@@ -643,7 +651,7 @@ bool DoMemoryState(StateWrapper& sw)
   if (!has_state)
   {
     if (sw.IsReading())
-      Reset();
+      OnStateWithoutPGXPLoaded();
     return !sw.HasError();
   }
 

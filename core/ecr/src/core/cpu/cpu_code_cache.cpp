@@ -23,6 +23,9 @@ static constexpr bool USE_BLOCK_LINKING = true;
 // Fall blocks back to interpreter if we recompile more than 20 times within 100 frames.
 static constexpr uint32_t RECOMPILE_FRAMES_TO_FALL_BACK_TO_INTERPRETER = 100;
 static constexpr uint32_t RECOMPILE_COUNT_TO_FALL_BACK_TO_INTERPRETER = 20;
+
+// Other code may be loaded to the same address, so what is left to the interpreter is tried again after this long.
+static constexpr uint32_t INTERPRETED_FRAMES_TO_TRY_AGAIN = 300;
 static constexpr uint32_t INVALIDATE_THRESHOLD_TO_DISABLE_LINKING = 10;
 static constexpr uint32_t INVALIDATE_THRESHOLD_TO_ENABLE_LINKING = 300;
 
@@ -185,6 +188,7 @@ static void UnlinkBlock(CodeBlock* block);
 static void ClearState();
 
 static BlockMap s_blocks;
+static std::unordered_map<uint32_t, uint32_t> s_interpreted_frame_numbers; // of the null blocks
 static std::array<std::vector<CodeBlock*>, Bus::RAM_8MB_CODE_PAGE_COUNT> m_ram_block_map;
 
 // A bit for every word of RAM that a valid block was compiled from. Pages are too coarse for this: games keep data next to
@@ -235,6 +239,7 @@ void ClearState()
     delete it.second;
 
   s_blocks.clear();
+  s_interpreted_frame_numbers.clear();
   s_host_code_map.clear();
   s_code_buffer.Reset();
   ResetFastMap();
@@ -252,6 +257,8 @@ template<PGXPMode pgxp_mode>
 static void ExecuteImpl()
 {
   CodeBlockKey next_block_key;
+
+  FinishBranchDelaySlot();
 
   g_using_interpreter = false;
   g_state.frame_done = false;
@@ -370,6 +377,8 @@ FastMapTable* GetFastMapPointer()
 
 void ExecuteRecompiler()
 {
+  FinishBranchDelaySlot();
+
   g_using_interpreter = false;
   g_state.frame_done = false;
 
@@ -411,6 +420,7 @@ static void FallbackExistingBlockToInterpreter(CodeBlock* block)
 
   // Replace with null so we don't try to compile it again.
   s_blocks.emplace(block->key.bits, nullptr);
+  s_interpreted_frame_numbers[block->key.bits] = System::GetFrameNumber();
   delete block;
 }
 
@@ -421,14 +431,20 @@ CodeBlock* LookupBlock(CodeBlockKey key, bool allow_flush)
   {
     // ensure it hasn't been invalidated
     CodeBlock* existing_block = iter->second;
-    if (!existing_block || !existing_block->invalidated)
-      return existing_block;
+    if (existing_block)
+    {
+      if (!existing_block->invalidated)
+        return existing_block;
 
-    // if compilation fails or we're forced back to the interpreter, bail out
-    if (RevalidateBlock(existing_block, allow_flush))
-      return existing_block;
-    else
+      // if compilation fails or we're forced back to the interpreter, bail out
+      return RevalidateBlock(existing_block, allow_flush) ? existing_block : nullptr;
+    }
+
+    if ((System::GetFrameNumber() - s_interpreted_frame_numbers[key.bits]) < INTERPRETED_FRAMES_TO_TRY_AGAIN)
       return nullptr;
+
+    s_blocks.erase(iter);
+    s_interpreted_frame_numbers.erase(key.bits);
   }
 
   CodeBlock* block = new CodeBlock(key);
@@ -450,7 +466,11 @@ CodeBlock* LookupBlock(CodeBlockKey key, bool allow_flush)
   }
 
   if (block || allow_flush)
+  {
     s_blocks.emplace(key.bits, block);
+    if (!block)
+      s_interpreted_frame_numbers[key.bits] = System::GetFrameNumber();
+  }
 
   return block;
 }
@@ -564,9 +584,10 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
 
     pc += sizeof(cbi.instruction.bits);
 
-    if (is_branch_delay_slot && cbi.is_branch_instruction)
+    if (is_branch_delay_slot && (cbi.is_branch_instruction || IsExitBlockInstruction(cbi.instruction)))
     {
-      // Its own delay slot is the instruction at the target of the first branch, outside of the block.
+      // The delay slot of a branch here is the instruction at the target of the first one, outside of the block. And after
+      // a syscall the block would still go on to the target of the branch instead of the exception handler.
       Log_WarningPrintf("Branch in the delay slot at %08X, interpreting the block", cbi.pc);
       return false;
     }
@@ -583,6 +604,10 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
 
     // is this a non-branchy exit? (e.g. syscall)
     if (IsExitBlockInstruction(cbi.instruction))
+      break;
+
+    // Interrupts are only looked for between blocks, and a game may let them in for just a few instructions.
+    if (!is_branch_delay_slot && CanInstructionUnmaskInterrupt(cbi.instruction))
       break;
 
     /* Code without branches has to end somewhere: a jump into zero-filled RAM runs megabytes of NOPs,

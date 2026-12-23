@@ -170,6 +170,18 @@ bool IsExitBlockInstruction(const Instruction& instruction)
   }
 }
 
+bool CanInstructionUnmaskInterrupt(const Instruction& instruction)
+{
+  if (instruction.op != InstructionOp::cop0 || !instruction.cop.IsCommonInstruction() ||
+      instruction.cop.CommonOp() != CopCommonInstruction::mtcn)
+  {
+    return false;
+  }
+
+  const Cop0Reg reg = static_cast<Cop0Reg>(instruction.r.rd.GetValue());
+  return (reg == Cop0Reg::SR || reg == Cop0Reg::CAUSE);
+}
+
 bool CanInstructionTrap(const Instruction& instruction, bool in_user_mode)
 {
   switch (instruction.op)

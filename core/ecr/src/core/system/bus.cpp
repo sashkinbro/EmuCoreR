@@ -551,6 +551,11 @@ template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoRAMAccess(uint32_t offset, uint32_t& value)
 {
   offset &= g_ram_mask;
+
+  // Without memory exceptions unaligned addresses get here, and the last ones would go past the end.
+  if constexpr (size != MemoryAccessSize::Byte)
+    offset = std::min<uint32_t>(offset, g_ram_mask + 1u - (1u << static_cast<uint32_t>(size)));
+
   if constexpr (type == MemoryAccessType::Read)
   {
     if constexpr (size == MemoryAccessSize::Byte)

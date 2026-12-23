@@ -94,6 +94,10 @@ ALWAYS_INLINE PhysicalMemoryAddress VirtualAddressToPhysical(VirtualMemoryAddres
 // defined in bus.cpp - memory access functions which return false if an exception was thrown.
 bool FetchInstruction();
 bool FetchInstructionForInterpreterFallback();
+
+/// The interpreter can stop between a branch and its delay slot, in a state from it as well. Blocks start at pc and know
+/// nothing of the branch, so it is brought to its end before they run.
+void FinishBranchDelaySlot();
 bool SafeReadInstruction(VirtualMemoryAddress addr, uint32_t* value);
 bool ReadMemoryByte(VirtualMemoryAddress addr, uint8_t* value);
 bool ReadMemoryHalfWord(VirtualMemoryAddress addr, uint16_t* value);

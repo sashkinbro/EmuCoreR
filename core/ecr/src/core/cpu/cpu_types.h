@@ -210,6 +210,9 @@ bool IsMemoryLoadInstruction(const Instruction& instruction);
 bool IsMemoryStoreInstruction(const Instruction& instruction);
 bool InstructionHasLoadDelay(const Instruction& instruction);
 bool IsExitBlockInstruction(const Instruction& instruction);
+
+/// Writes to SR or CAUSE, which can let a waiting interrupt in.
+bool CanInstructionUnmaskInterrupt(const Instruction& instruction);
 bool CanInstructionTrap(const Instruction& instruction, bool in_user_mode);
 
 /// Gives the general registers the instruction reads and writes, one bit for each, with a load as a write. Returns false

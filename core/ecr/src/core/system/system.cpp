@@ -856,18 +856,21 @@ bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_di
   if (sw.IsReading() && !keep_code_cache)
     CPU::CodeCache::Flush();
 
-  // Older persistent states predate precision snapshots. Current internal
-  // runahead snapshots carry compact precision data and restore it below.
-  if (sw.IsReading() && g_settings.gpu_pgxp_enable && sw.GetVersion() < 56)
-    PGXP::Reset();
-
   if (!sw.DoMarker("Bus") || !Bus::DoState(sw, keep_code_cache))
     return false;
 
   // Bus::DoState has restored the RAM size by now, so the PGXP mirror is sized
   // to match the state being loaded.
-  if (sw.GetVersion() >= 56 && !(is_memory_state ? PGXP::DoMemoryState(sw) : PGXP::DoState(sw)))
-    return false;
+  if (sw.GetVersion() >= 56)
+  {
+    if (!(is_memory_state ? PGXP::DoMemoryState(sw) : PGXP::DoState(sw)))
+      return false;
+  }
+  else if (sw.IsReading() && g_settings.gpu_pgxp_enable)
+  {
+    // Older states have no precision data.
+    PGXP::OnStateWithoutPGXPLoaded();
+  }
 
   if (!sw.DoMarker("DMA") || !g_dma.DoState(sw))
     return false;

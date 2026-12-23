@@ -36,6 +36,7 @@ bool DoState(StateWrapper& sw);
 
 /// Compact precision snapshots for same-process runahead states.
 bool DoMemoryState(StateWrapper& sw);
+void OnStateWithoutPGXPLoaded();
 
 // GPU FIFO words retain their precision independently of later RAM writes.
 inline constexpr uint32_t GPU_VERTEX_SNAPSHOT_COUNT = 4096;

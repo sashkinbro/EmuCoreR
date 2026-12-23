@@ -1476,10 +1476,55 @@ ALWAYS_INLINE_RELEASE static bool BreakpointCheck()
 }
 
 template<PGXPMode pgxp_mode, bool debug>
+ALWAYS_INLINE_RELEASE static void ExecuteNextInstruction()
+{
+  g_state.interrupt_delay = false;
+  g_state.pending_ticks++;
+
+  // now executing the instruction we previously fetched
+  g_state.current_instruction.bits = g_state.next_instruction.bits;
+  g_state.current_instruction_pc = g_state.regs.pc;
+  g_state.current_instruction_in_branch_delay_slot = g_state.next_instruction_is_branch_delay_slot;
+  g_state.current_instruction_was_branch_taken = g_state.branch_was_taken;
+  g_state.next_instruction_is_branch_delay_slot = false;
+  g_state.branch_was_taken = false;
+  g_state.exception_raised = false;
+
+  // fetch the next instruction - even if this fails, it'll still refetch on the flush so we can continue
+  if (!FetchInstruction())
+    return;
+
+  // execute the instruction we previously fetched
+  ExecuteInstruction<pgxp_mode, debug>();
+
+  // next load delay
+  UpdateLoadDelay();
+}
+
+void FinishBranchDelaySlot()
+{
+  while (g_state.next_instruction_is_branch_delay_slot)
+  {
+    g_using_interpreter = true;
+    if (!g_settings.gpu_pgxp_enable)
+      ExecuteNextInstruction<PGXPMode::Disabled, false>();
+    else if (g_settings.gpu_pgxp_cpu)
+      ExecuteNextInstruction<PGXPMode::CPU, false>();
+    else
+      ExecuteNextInstruction<PGXPMode::Memory, false>();
+  }
+}
+
+template<PGXPMode pgxp_mode, bool debug>
 static void ExecuteImpl()
 {
   g_using_interpreter = true;
   g_state.frame_done = false;
+
+  // Blocks leave pc at an instruction that has not been fetched.
+  if (g_state.regs.npc == g_state.regs.pc && !g_state.next_instruction_is_branch_delay_slot)
+    FetchInstruction();
+
   while (!g_state.frame_done)
   {
     TimingEvents::UpdateCPUDowncount();
@@ -1497,27 +1542,7 @@ static void ExecuteImpl()
           continue;
       }
 
-      g_state.interrupt_delay = false;
-      g_state.pending_ticks++;
-
-      // now executing the instruction we previously fetched
-      g_state.current_instruction.bits = g_state.next_instruction.bits;
-      g_state.current_instruction_pc = g_state.regs.pc;
-      g_state.current_instruction_in_branch_delay_slot = g_state.next_instruction_is_branch_delay_slot;
-      g_state.current_instruction_was_branch_taken = g_state.branch_was_taken;
-      g_state.next_instruction_is_branch_delay_slot = false;
-      g_state.branch_was_taken = false;
-      g_state.exception_raised = false;
-
-      // fetch the next instruction - even if this fails, it'll still refetch on the flush so we can continue
-      if (!FetchInstruction())
-        continue;
-
-      // execute the instruction we previously fetched
-      ExecuteInstruction<pgxp_mode, debug>();
-
-      // next load delay
-      UpdateLoadDelay();
+      ExecuteNextInstruction<pgxp_mode, debug>();
     }
 
     TimingEvents::RunEvents();
@@ -1638,7 +1663,8 @@ void InterpretUncachedBlock()
     UpdateLoadDelay();
 
     if (g_state.exception_raised || (!branch && in_branch_delay_slot) ||
-        IsExitBlockInstruction(g_state.current_instruction))
+        IsExitBlockInstruction(g_state.current_instruction) ||
+        (!g_state.current_instruction_in_branch_delay_slot && CanInstructionUnmaskInterrupt(g_state.current_instruction)))
     {
       break;
     }

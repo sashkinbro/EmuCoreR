@@ -39,6 +39,7 @@ using Bytes = std::vector<uint8_t>;
 EcrApi g_api;
 std::string g_dir;
 std::map<std::string, std::string> g_options;
+bool g_options_changed = false;  // the core looks at them again in the next frame
 std::map<unsigned, uint16_t> g_buttons;
 std::map<unsigned, unsigned> g_controllers;  // the port and its device; the core has digital ones by default
 uint32_t g_card_events[4] = {};  // by emucorer_memory_card_event_type
@@ -70,7 +71,7 @@ bool EnvironmentCallback(unsigned command, void* data) {
       return var->value != nullptr;
     }
     case ECR_ENVIRONMENT_GET_VARIABLE_UPDATE:
-      *static_cast<bool*>(data) = false;
+      *static_cast<bool*>(data) = std::exchange(g_options_changed, false);
       return true;
     case ECR_ENVIRONMENT_GET_CAN_DUPE:
       *static_cast<bool*>(data) = true;
@@ -296,7 +297,8 @@ Bytes Exchange(uint32_t port, const Bytes& bytes) {
 }
 
 // Runs the code, which gives its results in the words from kReceived.
-void RunCode(const std::function<void(BiosBuilder&)>& emit, uint32_t frames = 20) {
+void RunCode(const std::function<void(BiosBuilder&)>& emit, uint32_t frames = 20,
+             const std::function<void(uint32_t)>& before_frame = {}) {
   BiosBuilder b;
   b.Li32(A0, 0x80000000u + kReceived);
   emit(b);
@@ -310,7 +312,10 @@ void RunCode(const std::function<void(BiosBuilder&)>& emit, uint32_t frames = 20
   Check(b.CurrentWord() * 4 <= kCodeSize, "the code is too long");
   std::memcpy(Ram() + code, b.words.data(), b.CurrentWord() * 4);
   Write32(kMail, 0xA0000000u + code);  // not cached
-  for (uint32_t i = 0; i < frames && Read32(kMail) != 0; i++) Run(1);
+  for (uint32_t i = 0; i < frames && Read32(kMail) != 0; i++) {
+    if (before_frame) before_frame(i);
+    Run(1);
+  }
   Check(Read32(kMail) == 0, "the code doesn't end");
 }
 uint32_t Result(uint32_t index) { return Read32(kReceived + index * 4); }
@@ -1114,6 +1119,69 @@ void JumpToNothing() {
   });
   Check(((Read32(kException) >> 2) & 31) == 6, "the cause is %08X", Read32(kException));
   Check(Read32(kException + 4) == 0x9F900000u, "it happened at %08X", Read32(kException + 4));
+  Stop();
+}
+
+// The way instructions are run changes in every frame, also by a state from another one. Most frames end next to a branch.
+void ExecutionModes() {
+  MustStart();
+  Run(5);
+  uint32_t switches = 0;
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0);
+    b.Li32(T1, 0);
+    b.Li32(T2, 6000000);
+    b.Li32(T3, 0);
+    BiosBuilder::Label loop, past;
+    b.Bind(loop);
+    b.Beq(ZERO, ZERO, past);
+    b.Addiu(T0, T0, 1);
+    b.Addiu(T3, T3, 1);  // skipped
+    b.Bind(past);
+    b.Bne(T0, T2, loop);
+    b.Addiu(T1, T1, 1);
+    b.Sw(T0, 0, A0);
+    b.Sw(T1, 4, A0);
+    b.Sw(T3, 8, A0);
+  }, 1000, [&switches](uint32_t frame) {
+    static constexpr const char* modes[] = {"Interpreter", "Recompiler", "Interpreter", "CachedInterpreter"};
+    g_options["ecr_CPU_ExecutionMode"] = modes[frame % 4];
+    g_options_changed = true;
+    switches++;
+  });
+  Check(switches >= 40, "only %u frames", switches);
+  Check(Result(0) == 6000000 && Result(1) == 6000000, "the delay slots ran %u and %u times", Result(0), Result(1));
+  Check(Result(2) == 0, "a branch was not taken %u times", Result(2));
+  Stop();
+}
+
+// A state from a console with 8 MB and without precise vertices is loaded with 2 MB and with them.
+void StateWithMoreMemory() {
+  g_options["ecr_GPU_PGXPEnable"] = "false";
+  g_options["ecr_Console_Enable8MBRAM"] = "true";
+  MustStart();
+  Run(5);
+  const Bytes state = Save();
+  Stop();
+  g_options["ecr_GPU_PGXPEnable"] = "true";
+  g_options["ecr_GPU_PGXPCPU"] = "true";
+  g_options["ecr_GPU_PGXPKeepWithSoftware"] = "true";
+  g_options["ecr_Console_Enable8MBRAM"] = "false";
+  MustStart();
+  Run(5);
+  Check(Load(state), "the state is refused");
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0x80000000u);
+    b.Li32(T1, 0x80800000u);
+    b.Li32(T3, 0);
+    BiosBuilder::Label loop;
+    b.Bind(loop);
+    b.Lw(T2, 0x7F0, T0);
+    b.Addiu(T0, T0, 0x1000);
+    b.Bne(T0, T1, loop);
+    b.Sw(T2, 0x7F0 - 0x1000, T0);
+    b.Sw(T3, 0, A0);
+  }, 60);
   Stop();
 }
 
@@ -2162,6 +2230,8 @@ constexpr Test kTests[] = {
   {"psf_is_whole", PsfIsWhole},
   {"spu_transfer_stopped", SpuTransferStopped},
   {"jump_to_nothing", JumpToNothing},
+  {"execution_modes", ExecutionModes},
+  {"state_with_more_memory", StateWithMoreMemory},
   {"spu_byte_writes", SpuByteWrites},
   {"spu_sweeps", SpuSweeps},
   {"spu_envelopes", SpuEnvelopes},

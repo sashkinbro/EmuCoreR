@@ -2025,6 +2025,51 @@ std::vector<SyntheticTest> BuildSuite() {
     EmitDoneMagic(b, kMagicBase + 6u);
   }});
 
+  // 6b. a syscall or break in the delay slot of a branch, and interrupts let in for a few instructions of a block
+  tests.push_back({"slot_traps_irq_window", 4, kMagicBase + 24u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    b.Li32(A0, 0u);
+    BiosBuilder::Label a, c, d, e;
+    b.Beq(ZERO, ZERO, a);
+    b.Syscall(1u);
+    b.Addiu(A0, A0, 1);  // the handler goes on here: after the delay slot
+    b.Bind(a);
+    b.Addiu(A0, A0, 16);
+    b.Bne(ZERO, ZERO, c);
+    b.Break(2u);
+    b.Addiu(A0, A0, 2);
+    b.Bind(c);
+    b.Li32(A1, b.CurrentAddr() + 20u);
+    b.Jr(A1);
+    b.Syscall(3u);
+    b.Addiu(A0, A0, 4);
+    b.Addiu(A0, A0, 32);
+    b.Sw(A0, 4, S6);
+
+    // The interrupt waits until SR lets it in, and three instructions later SR would shut it out again.
+    b.Li32(A2, 0x40400101u);  // CU2 | BEV | IM0 | IEc
+    b.Li32(A3, 0x40400100u);
+    for (uint32_t i = 0; i < 3; i++) {
+      b.Li32(T2, 0x00000100u);
+      b.Mtc0(T2, 13u);
+      b.Nop();
+      b.Nop();
+      b.Mtc0(A2, 12u);
+      b.Addiu(A0, A0, 64);
+      b.Nop();
+      b.Nop();
+      b.Mtc0(A3, 12u);
+      b.Nop();
+      b.Nop();
+    }
+    b.Mfc0(V0, 13u);  // nothing waits any more
+    b.Nop();
+    b.Sw(V0, 8, S6);
+    b.Sw(S7, 12, S6);  // the end of the log
+    b.Sw(A0, 16, S6);
+    EmitDoneMagic(b, kMagicBase + 24u);
+  }});
+
   // 7. mem_align_exceptions (AdEL / AdES - requires MemoryExceptions=true)
   tests.push_back({"mem_align_exceptions", 4, kMagicBase + 7u, true, false, [](BiosBuilder& b) {
     EmitCommonPrologue(b);

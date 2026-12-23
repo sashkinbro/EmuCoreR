@@ -97,22 +97,11 @@ void JitCodeBuffer::Reset()
   if (!m_code_ptr)
     return;
 
-  // Only what was written since the last reset; touching all of the buffer would make every page of it resident.
+  // The old code stays until it is written over: nothing leads to it any more, and new code is flushed as it is committed.
   m_free_code_ptr = m_code_ptr + m_guard_size;
-  if (m_code_used > 0)
-  {
-    std::memset(m_free_code_ptr, 0, m_code_used);
-    FlushInstructionCache(m_free_code_ptr, m_code_used);
-    m_code_used = 0;
-  }
-
-  if (m_far_code_used > 0)
-  {
-    m_free_far_code_ptr = m_far_code_ptr;
-    std::memset(m_free_far_code_ptr, 0, m_far_code_used);
-    FlushInstructionCache(m_free_far_code_ptr, m_far_code_used);
-    m_far_code_used = 0;
-  }
+  m_code_used = 0;
+  m_free_far_code_ptr = m_far_code_ptr;
+  m_far_code_used = 0;
 }
 
 void JitCodeBuffer::FlushInstructionCache(void* address, uint32_t size)
