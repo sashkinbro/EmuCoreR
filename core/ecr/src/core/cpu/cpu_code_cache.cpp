@@ -1153,7 +1153,15 @@ void CPU::Recompiler::Thunks::ResolveBranch(CodeBlock* block, uint32_t exit_inde
   CodeBlockKey key = {};
   key.SetPC(exit.pc);
   key.user_mode = InUserMode();
+  const CodeBlockKey block_key = block->key;
+  const CodeBlock::HostCodePointer host_code = block->host_code;
   CodeBlock* successor_block = LookupBlock(key, false);
+
+  // A block that has changed and goes back to its own start was compiled again just now, or deleted. The code this comes
+  // from isn't used any more.
+  if (key.bits == block_key.bits && (!successor_block || successor_block->host_code != host_code))
+    return;
+
   if (!successor_block || (successor_block->invalidated && !RevalidateBlock(successor_block, false)) ||
       !block->can_link || !successor_block->can_link)
   {

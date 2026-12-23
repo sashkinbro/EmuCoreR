@@ -2139,6 +2139,55 @@ std::vector<SyntheticTest> BuildSuite() {
     EmitDoneMagic(b, kMagicBase + 15u);
   }});
 
+  // 8c. A loop that changes its own first instruction on every pass, often enough to be left to the interpreter in the
+  //     end. The address comes out of LO, which the recompiler doesn't look into, so it can't foresee the store. The change
+  //     is found by turns at the call and on the way back to the start, while that way is being linked. The last time, when
+  //     the block is deleted, is at the call for half of the loops, and at the way back for the others. Run it with freed
+  //     memory filled too (see the README).
+  tests.push_back({"smc_own_loop", 6, kMagicBase + 21u, false, true, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    b.Li32(S1, 0u);
+    b.Li32(V0, 0u);
+    for (uint32_t i = 0; i < 4u; i++) {
+      b.Li32(S0, 0x80020400u + i * 0x2000u);
+      const uint32_t code[] = {
+        BiosBuilder::I(0x09u, V0, V0, 1),        // addiu v0, v0, 1: the number changes
+        BiosBuilder::R(0u, 0u, T1, 0u, 0x12u),   // mflo t1
+        BiosBuilder::I(0x2Bu, T1, T0, 0),        // sw t0, 0(t1)
+        BiosBuilder::I(0x09u, T0, T0, 1),
+        BiosBuilder::R(S1, V0, S1, 0u, 0x21u),   // addu s1, s1, v0
+        BiosBuilder::I(0x09u, S2, S2, 0xFFFFu),
+        BiosBuilder::I(0x05u, S2, ZERO, 0xFFF9u),  // bne s2, zero, the start
+        0u,
+        BiosBuilder::R(RA, 0u, 0u, 0u, 0x08u),
+        0u,
+      };
+      for (uint32_t j = 0; j < std::size(code); j++) {
+        b.Li32(T0, code[j]);
+        b.Sw(T0, static_cast<int16_t>(j * 4u), S0);
+      }
+      b.Li32(T0, BiosBuilder::I(0x09u, V0, V0, 2));
+      b.Mtlo(S0);
+      if (i & 1u) {
+        b.Li32(S2, 1u);
+        b.Jalr(RA, S0);
+        b.Nop();
+      }
+      b.Li32(S3, 14u);  // 20 changes are the most that are compiled
+      BiosBuilder::Label calls;
+      b.Bind(calls);
+      b.Li32(S2, 2u);
+      b.Jalr(RA, S0);
+      b.Nop();
+      b.Addiu(S3, S3, -1);
+      b.Bne(S3, ZERO, calls);
+      b.Nop();
+      b.Sw(S1, static_cast<int16_t>(4u + i * 4u), S6);
+    }
+
+    EmitDoneMagic(b, kMagicBase + 21u);
+  }});
+
   // 9. cop2_gte_full (all 22 opcodes + LWC2/SWC2 + SXYP + IRGB/ORGB + LZCS/LZCR + FLAG + 64-reg dump)
   tests.push_back({"cop2_gte_full", 4, kMagicBase + 9u, false, false, [](BiosBuilder& b) {
     EmitCommonPrologue(b);
@@ -2291,6 +2340,74 @@ std::vector<SyntheticTest> BuildSuite() {
     }
 
     EmitDoneMagic(b, kMagicBase + 9u);
+  }});
+
+  // The commands that the recompiler does without the GTE's functions, with random and extreme values, so that many of
+  // them give flags. Each result goes into a checksum, which is stored every 64 rounds.
+  tests.push_back({"cop2_short_commands", 40, kMagicBase + 20u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    BiosBuilder::Label round, keep_going;
+    b.Li32(S0, 0x12345678u);  // the random value
+    b.Li32(S1, 0u);           // the checksum
+    b.Li32(S2, 0u);           // the round
+    b.Addiu(S3, S6, 4);
+    const auto random = [&b](uint32_t to) {  // xorshift32
+      b.Sll(T8, S0, 13); b.Xor(S0, S0, T8);
+      b.Srl(T8, S0, 17); b.Xor(S0, S0, T8);
+      b.Sll(T8, S0, 5); b.Xor(S0, S0, T8);
+      b.Addu(to, S0, ZERO);
+    };
+    const auto add = [&b](uint32_t value) {
+      b.Sll(T8, S1, 5); b.Addu(S1, S1, T8); b.Xor(S1, S1, value);
+    };
+    // Every other round has halfwords of 7FFF and 8000 instead.
+    const auto operand = [&](uint32_t to) {
+      BiosBuilder::Label done;
+      random(to);
+      b.Andi(T9, S2, 1u);
+      b.Beq(T9, ZERO, done);
+      b.Nop();
+      b.Li32(T9, 0x00010001u);
+      b.And(to, to, T9);
+      b.Li32(T9, 0x7FFF7FFFu);
+      b.Addu(to, to, T9);
+      b.Bind(done);
+    };
+    b.Bind(round);
+    for (const uint32_t reg : {12u, 13u, 14u, 16u, 17u, 18u, 19u, 9u, 10u, 11u}) { operand(T0); b.Mtc2(T0, reg); }
+    for (const uint32_t reg : {29u, 30u}) {
+      operand(T0);
+      b.Andi(T1, S2, 2u);  // the scales are usually small
+      b.Sll(T1, T1, 2);
+      b.Sll(T0, T0, 16);
+      b.Srav(T0, T0, T1);
+      b.Sra(T0, T0, 16);
+      b.Ctc2(T0, reg);
+    }
+    for (const uint32_t command : {0x1400006u, 0x158002Du, 0x168002Eu}) {
+      b.GteCmd(command);
+      b.Nop();
+      b.Cfc2(V0, 31u);
+      b.Mfc2(V1, 24u);
+      b.Mfc2(T2, 7u);
+      b.Nop();
+      add(V0); add(V1); add(T2);
+    }
+    b.Mfc2(V0, 28u);
+    b.Mfc2(V1, 29u);
+    b.Nop();
+    add(V0); add(V1);
+    b.Addiu(S2, S2, 1);
+    b.Andi(T0, S2, 0x3Fu);
+    b.Bne(T0, ZERO, keep_going);
+    b.Nop();
+    b.Sw(S1, 0, S3);
+    b.Addiu(S3, S3, 4);
+    b.Bind(keep_going);
+    b.Li32(T0, 64u * 16u);
+    b.Bne(S2, T0, round);
+    b.Nop();
+    EmitDoneMagic(b, kMagicBase + 20u);
   }});
 
   // 10. timers_irq_controller
@@ -2918,6 +3035,7 @@ int main(int argc, char** argv) {
   uint32_t game_frames = 180u;
   unsigned shard_index = 0, shard_count = 1;
   bool synthetic = true, fuzz_only = false;
+  const char* only = nullptr;
   for (int i = 2; i < argc; i++) {
     if (std::strcmp(argv[i], "--bios") == 0 && i + 1 < argc) {
       real_bios_path = argv[++i];
@@ -2935,6 +3053,8 @@ int main(int argc, char** argv) {
       g_fuzz_kinds = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 0));
     } else if (std::strcmp(argv[i], "--fuzz-only") == 0) {
       fuzz_only = true;
+    } else if (std::strcmp(argv[i], "--only") == 0 && i + 1 < argc) {
+      only = argv[++i];
     } else if (std::strcmp(argv[i], "--bios-only") == 0) {
       synthetic = false;
     } else if (std::strcmp(argv[i], "--shard") == 0 && i + 1 < argc) {
@@ -2979,6 +3099,14 @@ int main(int argc, char** argv) {
   if (fuzz_only) {
     suite.erase(std::remove_if(suite.begin(), suite.end(),
                                [](const SyntheticTest& t) { return std::strncmp(t.name, "fuzz_", 5) != 0; }), suite.end());
+  }
+  if (only) {
+    suite.erase(std::remove_if(suite.begin(), suite.end(),
+                               [only](const SyntheticTest& t) { return !std::strstr(t.name, only); }), suite.end());
+    if (suite.empty()) {
+      std::fprintf(stderr, "No test has %s in its name\n", only);
+      return 2;
+    }
   }
   int total_checks = 0;
   int total_failures = 0;
