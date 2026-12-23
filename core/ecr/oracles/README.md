@@ -27,7 +27,7 @@ Compares **CachedInterpreter** and **Recompiler** variants (`Safe` / `LUT` / `MM
 19. `spu_irq_N` — Voices with random blocks, loops and pitches while the RAM interrupt moves between the blocks and the capture buffers. The reference looks for the interrupt after every frame of the SPU (`ecr_SPU_IRQEveryFrame`), the others predict it, and the log has the time of each.
 20. Real BIOS (`--bios`) & Real Game (`--game`) lockstep — Full 2 MiB RAM + final framebuffer FNV-1a verification.
 
-Every recompiler mode also runs as `*_RW`, with `FastmemRewrite` on. `--shard <i>/<n>` splits the targets between parallel processes. A failure prints the first frame and the RAM words that differ.
+Every recompiler mode also runs as `*_RW`, with `FastmemRewrite` on. `--shard <i>/<n>` splits the targets between parallel processes, and `--only <text>` runs the tests with that text in their name. With `LIBC_DEBUG_MALLOC_OPTIONS=fill_on_free` in the environment, code that still reads a deleted block shows itself; `smc_own_loop` is made for this. A failure prints the first frame and the RAM words that differ.
 
 ## Save-State Oracle (`state_oracle.cpp`)
 
@@ -51,8 +51,10 @@ tests that are about a fix have been seen to fail with the core from before it.
 
 - **Memory cards.** Writes reach the file: also after a state is loaded, after the storage was full, and with run-ahead. A file that can't be read is kept.
 - **Controllers.** The mode a game has set and the analog lock come back with a state, and the ports of a multitap.
+- **Disc drive.** `drive_delivery`: which sectors reach the CPU with the sound decoder and its filter on and off, and the level that is reported while a track plays.
 - **Disc images.** The same disc as BIN, ISO, CUE, PBP, ECM, M3U and PPF gives the same sectors, and damaged images are refused without a crash.
-- **The rest.** Cheats with conditions, PSF files, a stopped transfer to SPU RAM, timers and DMA.
+- **Sound.** `spu_mixing_1` to `spu_mixing_3` play random voices with noise, pitch from other voices, sweeps, reverb and changes on the way, once frame by frame and once in batches. The sound and the state have to be the same. `spu_envelopes` reads the level of voices and volumes while it changes and compares it with a model written from the documentation of the console, `spu_noise` counts the levels of the noise at several rates.
+- **The rest.** Cheats with conditions, PSF files, a stopped transfer to SPU RAM, the timers with the lines and blanks of the picture, DMA, the status of the video decoder, and bytes on the controller ports that nobody answers.
 
 `run_system_oracle.ps1 -Serial <device>` runs all of it, `-Test <name>` one test, and `--list` prints the names.
 
@@ -101,6 +103,16 @@ To see that the videos of a game decode to the same pictures in two builds, run 
 
 Checks the thread that reads the disc ahead of the game (`core/cdrom/cdrom_async_reader.cpp`) on a made-up disc that is slow at random and at times fails: the sector that comes back is the one asked for last, a failed sector is read again, and a request for the position doesn't wait for everything that is read ahead. It needs neither the core nor a game.
 
+## GTE Oracle (`gte_oracle.cpp`)
+
+Runs all 22 commands of the GTE 200,000 times each, with random and extreme registers and every bit of the command, and compares all 64 registers with a slow model of its own. The CPU oracle can't do this: there the interpreter and the recompiler share the GTE, and would share its mistakes. It also prints the time of the common commands, which means something only on a real ARM device. It needs neither the core nor a game; the program includes `gte.cpp`, so an older version of that can be built in its place.
+
+What the recompiler does without calling the GTE (`NCLIP`, `AVSZ3`, `AVSZ4` and reading `IRGB`) is checked by `cop2_short_commands` in the CPU oracle.
+
+## XA Oracle (`xa_oracle.cpp`)
+
+Compares the resampling of XA audio with vectors (`core/cdrom/xa_math.h`) with the plain loop over the ring of samples, for every position and phase and with the largest values. `CDXA::DecodeADPCMSector` is compared with a model written from the documentation, with random sectors of every format. It needs neither the core nor a game.
+
 ## GPU Queue Oracle (`gpu_queue_oracle.cpp`)
 
 Checks the queue between the emulation and the thread of the software renderer (`core/gpu/gpu_backend.cpp`) with commands of all sizes and a reader that stalls until the queue is full: every command arrives once, in order and with its data. It needs neither the core nor a game.
@@ -113,6 +125,7 @@ Benchmarks synthetic CPU ALU/Mem, GTE 3D PGXP, real PS1 BIOS boot, and real PS1 
 - `--present <W>x<H>`: also draws each hardware frame into an image of the screen's size.
 - `--set <key>=<value>`: a core option, for example `--set ecr_GPU_ResolutionScale=4`.
 - `--only <text>`: only configurations with this in their name. `--games-only`, `--warmup <N>`, `--state` (time of saving and loading a state).
+- `--stuck-after <seconds>`: when no frame ends for that long, 30 by default, the stacks of all threads are printed and the program ends with 99; 0 switches this off. `llvm-symbolizer` turns the addresses in the core into lines. With Vulkan it also says whether the GPU still finishes something new.
 
 To compare two cores, run them in turns, throw the first runs away and compare medians: a phone raises its clocks at first, which makes differences of 30% between equal runs.
 

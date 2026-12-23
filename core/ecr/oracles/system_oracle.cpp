@@ -295,7 +295,7 @@ Bytes Exchange(uint32_t port, const Bytes& bytes) {
 }
 
 // Runs the code, which gives its results in the words from kReceived.
-void RunCode(const std::function<void(BiosBuilder&)>& emit) {
+void RunCode(const std::function<void(BiosBuilder&)>& emit, uint32_t frames = 20) {
   BiosBuilder b;
   b.Li32(A0, 0x80000000u + kReceived);
   emit(b);
@@ -309,7 +309,7 @@ void RunCode(const std::function<void(BiosBuilder&)>& emit) {
   Check(b.CurrentWord() * 4 <= kCodeSize, "the code is too long");
   std::memcpy(Ram() + code, b.words.data(), b.CurrentWord() * 4);
   Write32(kMail, 0xA0000000u + code);  // not cached
-  for (uint32_t i = 0; i < 20 && Read32(kMail) != 0; i++) Run(1);
+  for (uint32_t i = 0; i < frames && Read32(kMail) != 0; i++) Run(1);
   Check(Read32(kMail) == 0, "the code doesn't end");
 }
 uint32_t Result(uint32_t index) { return Read32(kReceived + index * 4); }
@@ -1117,6 +1117,394 @@ void SpuSweeps() {
   Stop();
 }
 
+// How a level of the SPU changes, as the documentation of the console describes it, one call for each frame of sound.
+struct Envelope {
+  int32_t level = 0;
+  uint32_t counter = 0;
+
+  void Tick(uint32_t rate, bool decreasing, bool exponential, bool inverted) {
+    const int32_t shift = static_cast<int32_t>(rate >> 2);
+    int32_t step = 7 - static_cast<int32_t>(rate & 3);
+    if (decreasing != inverted) step = ~step;
+    step *= 1 << std::max(0, 11 - shift);
+    uint32_t add = 0x8000u >> std::max(0, shift - 11);
+    if (exponential && !decreasing && level >= 0x6000) {
+      if (shift < 10) step >>= 2;
+      else if (shift >= 11) add >>= 2;
+      else { step >>= 1; add >>= 1; }
+    } else if (exponential && decreasing) {
+      step = (step * level) >> 15;
+    }
+    if (rate != 0x7F) add = std::max(add, 1u);
+    counter += add;
+    if (counter < 0x8000) return;
+    counter = 0;
+    level += step;
+    if (!decreasing) level = std::clamp(level, -0x8000, 0x7FFF);
+    else if (inverted) level = std::clamp(level, -0x8000, 0);
+    else level = std::max(level, 0);
+  }
+};
+
+// Reads a level about every `lines` lines of the picture and compares it with the model at that time, 2.8034 frames of
+// sound for each line.
+void CheckLevels(const char* name, int32_t reg, uint32_t lines, const std::function<void(BiosBuilder&)>& start,
+                 const std::function<int32_t(bool)>& model) {
+  constexpr uint32_t kCount = 48;
+  RunCode([&](BiosBuilder& b) {
+    b.Li32(T0, 0xBF801C00u);
+    b.Li32(T3, 0xBF801000u);
+    start(b);
+    b.Li32(T1, 0x0100u);
+    b.Sw(T1, 0x114, T3);
+    b.Li32(T4, lines);
+    BiosBuilder::Label next, wait;
+    b.Bind(next);
+    b.Bind(wait);
+    b.Lw(T2, 0x110, T3);
+    b.Lhu(T1, reg, T0);
+    b.Sltu(V0, T2, T4);
+    b.Bne(V0, ZERO, wait);
+    b.Nop();
+    b.Sll(T2, T2, 16);
+    b.Or(T1, T1, T2);
+    b.Sw(T1, 0, A0);
+    b.Addiu(T4, T4, static_cast<int32_t>(lines));
+    b.Li32(V1, lines * kCount + 1);
+    b.Sltu(V0, T4, V1);
+    b.Bne(V0, ZERO, next);
+    b.Addiu(A0, A0, 4);
+  }, 20 + lines * kCount / 263);
+
+  // A line more or less, and some frames until the SPU has seen the start.
+  std::vector<int32_t> levels;
+  model(true);
+  for (uint32_t i = 0; i < 16 + lines * (kCount + 2) * 3; i++) levels.push_back(model(false));
+  uint32_t wrong = 0, first = kCount;
+  for (uint32_t i = 0; i < kCount; i++) {
+    const int32_t frame = static_cast<int32_t>((Result(i) >> 16) * 2.8034);
+    const int32_t level = static_cast<int16_t>(Result(i));
+    bool found = false;
+    for (int32_t f = std::max(frame - 8, 0); f <= frame + 8 && !found; f++) found = levels[static_cast<size_t>(f)] == level;
+    if (!found && wrong++ == 0) first = i;
+  }
+  if (wrong != 0) {
+    const uint32_t frame = static_cast<uint32_t>((Result(first) >> 16) * 2.8034);
+    Check(false, "%s: %u of %u levels are wrong, the first one after %u frames, %d instead of %d", name, wrong, kCount, frame,
+          static_cast<int16_t>(Result(first)), levels[frame]);
+  }
+}
+
+void SpuEnvelopes() {
+  MustStart();
+  Run(3);
+  const auto spu = [](BiosBuilder& b, uint32_t reg, uint32_t value) {
+    b.Li32(T1, value);
+    b.Sh(T1, static_cast<int32_t>(reg), T0);
+  };
+  const auto pause = [](BiosBuilder& b, uint32_t loops) {
+    BiosBuilder::Label wait;
+    b.Li32(T2, loops);
+    b.Bind(wait);
+    b.Addiu(T2, T2, -1);
+    b.Bgtz(T2, wait);
+    b.Nop();
+  };
+
+  // The rates are the seven bits of shift and step.
+  struct Voice { const char* name; uint32_t attack; bool attack_exponential; uint32_t decay_shift, sustain_level, sustain; bool sustain_decrease, sustain_exponential; uint32_t lines; };
+  constexpr Voice kVoices[] = {
+    {"attack", 0x31, false, 0, 15, 0x7F, false, false, 150},
+    {"exponential attack, shift 9", 0x26, true, 0, 15, 0x7F, false, false, 20},
+    {"exponential attack, shift 10", 0x29, true, 0, 15, 0x7F, false, false, 40},
+    {"exponential attack, shift 11", 0x2C, true, 0, 15, 0x7F, false, false, 80},
+    {"exponential attack, shift 13", 0x36, true, 0, 15, 0x7F, false, false, 400},
+    {"decay", 0x00, false, 10, 3, 0x7F, false, false, 40},
+    {"exponential fall", 0x00, false, 0, 15, 0x36, true, true, 200},
+    {"fall", 0x00, false, 0, 15, 0x33, true, false, 150},
+    {"exponential rise, shift 12", 0x00, false, 0, 9, 0x31, false, true, 200},
+    {"rise, shift 24", 0x00, false, 0, 7, 0x60, false, false, 500},
+    {"rise, shift 26", 0x00, false, 0, 7, 0x68, false, false, 500},
+    {"rise, shift 27", 0x00, false, 0, 7, 0x6E, false, false, 500},
+    {"rise, shift 29", 0x00, false, 0, 7, 0x76, false, false, 500},
+    {"rise, shift 31", 0x00, false, 0, 7, 0x7E, false, false, 500},
+    {"exponential rise, shift 25", 0x00, false, 0, 13, 0x64, false, true, 500},
+    {"attack that never moves", 0x7F, false, 0, 15, 0x7F, false, false, 500},
+  };
+  for (const Voice& v : kVoices) {
+    Envelope envelope;
+    int phase = 0;
+    CheckLevels(v.name, 0x0C, v.lines, [&](BiosBuilder& b) {
+      spu(b, 0x1AA, 0xC000u);
+      spu(b, 0x04, 0);
+      spu(b, 0x06, 0x1000);
+      spu(b, 0x08, (v.attack_exponential ? 0x8000u : 0u) | (v.attack << 8) | (v.decay_shift << 4) | v.sustain_level);
+      spu(b, 0x0A, (v.sustain_exponential ? 0x8000u : 0u) | (v.sustain_decrease ? 0x4000u : 0u) | (v.sustain << 6));
+      spu(b, 0x188, 1);
+    }, [&](bool start) {
+      if (start) { envelope = {}; phase = 0; return 0; }
+      if (phase == 0) {
+        envelope.Tick(v.attack, false, v.attack_exponential, false);
+        if (envelope.level == 0x7FFF) phase = 1;
+      } else if (phase == 1) {
+        envelope.Tick(v.decay_shift << 2, true, true, false);
+        if (envelope.level <= static_cast<int32_t>((v.sustain_level + 1) * 0x800)) phase = 2;
+      } else {
+        envelope.Tick(v.sustain, v.sustain_decrease, v.sustain_exponential, false);
+      }
+      return envelope.level;
+    });
+  }
+
+  struct Release { const char* name; uint32_t shift; bool exponential; uint32_t lines; };
+  constexpr Release kReleases[] = {{"release", 13, false, 200}, {"exponential release", 12, true, 200},
+                                   {"slow release", 30, false, 400}, {"release that never moves", 31, false, 400}};
+  for (const Release& release : kReleases) {
+    Envelope envelope;
+    CheckLevels(release.name, 0x0C, release.lines, [&](BiosBuilder& b) {
+      spu(b, 0x08, 0x000Fu);
+      spu(b, 0x0A, (0x7Fu << 6) | (release.exponential ? 0x20u : 0u) | release.shift);
+      spu(b, 0x188, 1);
+      pause(b, 20000);
+      spu(b, 0x18C, 1);
+    }, [&](bool start) {
+      if (start) { envelope = {}; envelope.level = 0x3FFF; return 0; }  // where the decay has left it
+      // All bits of the rate are set when all bits of the shift are.
+      envelope.Tick(release.shift == 31 ? 0x7Fu : release.shift << 2, true, release.exponential, false);
+      return envelope.level;
+    });
+  }
+
+  struct Sweep { const char* name; uint32_t start; uint32_t rate; bool exponential, decreasing, negative; uint32_t lines; };
+  constexpr Sweep kSweeps[] = {
+    {"sweep up", 0x0800, 0x33, false, false, false, 150},
+    {"sweep up exponentially", 0x0800, 0x32, true, false, false, 300},
+    {"sweep down", 0x3FFF, 0x33, false, true, false, 150},
+    {"sweep down exponentially", 0x3FFF, 0x33, true, true, false, 150},
+    {"sweep up, negative phase", 0x7800, 0x33, false, false, true, 150},
+    {"sweep up from the other side, negative phase", 0x0800, 0x33, false, false, true, 150},
+    {"sweep down, negative phase", 0x4000, 0x33, false, true, true, 150},
+    {"sweep that never moves", 0x1234, 0x7F, false, false, true, 150},
+  };
+  for (const Sweep& sweep : kSweeps) {
+    Envelope envelope;
+    CheckLevels(sweep.name, 0x1B8, sweep.lines, [&](BiosBuilder& b) {
+      spu(b, 0x180, sweep.start);
+      pause(b, 2000);
+      spu(b, 0x180, 0x8000u | (sweep.exponential ? 0x4000u : 0u) | (sweep.decreasing ? 0x2000u : 0u) | (sweep.negative ? 0x1000u : 0u) | sweep.rate);
+    }, [&](bool start) {
+      if (start) { envelope = {}; envelope.level = static_cast<int16_t>(sweep.start * 2); return 0; }
+      envelope.Tick(sweep.rate, sweep.decreasing, sweep.exponential, sweep.negative);
+      return envelope.level;
+    });
+  }
+  Stop();
+}
+
+std::vector<int16_t> g_sound;
+
+// The noise has a new level after (20000h >> shift) / (4 + step) frames.
+void SpuNoise() {
+  MustStart();
+  g_api.retro_set_audio_sample_batch([](const int16_t* data, size_t n) {
+    g_sound.insert(g_sound.end(), data, data + n * 2);
+    return n;
+  });
+  Run(3);
+  const auto play = [](uint32_t attributes, uint32_t noise) {
+    RunCode([&](BiosBuilder& b) {
+      b.Li32(T0, 0xBF801C00u);
+      const auto spu = [&b](uint32_t reg, uint32_t value) { b.Li32(T1, value); b.Sh(T1, static_cast<int32_t>(reg), T0); };
+      // One block that ends the voice.
+      spu(0x1AA, 0x8000u);
+      spu(0x1AC, 0x0004u);
+      spu(0x1A6, 0x1000);
+      spu(0x1AA, 0x8010u);
+      for (uint32_t i = 0; i < 8; i++) spu(0x1A8, i == 0 ? 0x0100u : 0u);
+      BiosBuilder::Label wait;
+      b.Li32(T2, 4000);
+      b.Bind(wait);
+      b.Addiu(T2, T2, -1);
+      b.Bgtz(T2, wait);
+      b.Nop();
+      spu(0x1AA, 0xC000u | attributes);
+      spu(0x180, 0x3FFF);
+      spu(0x182, 0x3FFF);
+      spu(0x00, 0x3FFF);
+      spu(0x02, 0x3FFF);
+      spu(0x04, 0x1000);
+      spu(0x06, 0x1000);
+      spu(0x08, 0x000F);
+      spu(0x0A, 0x7F << 6);
+      spu(0x194, noise);
+      spu(0x188, 1);
+    });
+    Run(3);
+  };
+  play(0, 0);
+  g_sound.clear();
+  Run(5);
+  Check(std::all_of(g_sound.begin(), g_sound.end(), [](int16_t s) { return s == 0; }), "a voice goes on after a block that ends it");
+
+  // It starts from zero, and the first levels are too low to be heard.
+  play(12 << 10, 1);
+  Run(10);
+  for (uint32_t shift = 5; shift <= 9; shift += 2) {
+    for (uint32_t step = 0; step < 4; step++) {
+      play((shift << 10) | (step << 8), 1);
+      g_sound.clear();
+      Run(60);
+      uint32_t changes = 0;
+      const size_t count = g_sound.size() / 2;
+      for (size_t i = 1; i < count; i++) changes += g_sound[i * 2] != g_sound[i * 2 - 2];
+      const double expected = static_cast<double>(count) * (4 + step) / (0x20000 >> shift);
+      Check(count > 40000 && changes > expected * 0.98 - 2 && changes < expected * 1.02 + 2, "noise with shift %u and step %u: %u levels in %zu frames, should be %.0f",
+            shift, step, changes, count, expected);
+    }
+  }
+  Stop();
+}
+
+// A voice is mixed for many frames at once when nothing gets in between. That has to give the very sound and state of
+// the way that goes from frame to frame through all voices.
+struct SpuStep {
+  uint64_t sound, state;
+  bool silent;
+};
+
+std::vector<SpuStep> PlayRandomVoices(uint32_t seed, bool every_frame) {
+  const auto hash = [](const void* data, size_t size) {
+    uint64_t h = 0xCBF29CE484222325ull;
+    for (size_t i = 0; i < size; i++) h = (h ^ static_cast<const uint8_t*>(data)[i]) * 0x100000001B3ull;
+    return h;
+  };
+  uint32_t random_state = seed * 0x9E3779B9u + 1;
+  const auto random = [&random_state](uint32_t n) {
+    random_state ^= random_state << 13;
+    random_state ^= random_state >> 17;
+    random_state ^= random_state << 5;
+    return static_cast<uint32_t>((static_cast<uint64_t>(random_state) * n) >> 32);
+  };
+
+  g_options["ecr_SPU_MixEveryFrame"] = every_frame ? "true" : "false";
+  MustStart();
+  g_api.retro_set_audio_sample_batch([](const int16_t* data, size_t n) {
+    g_sound.insert(g_sound.end(), data, data + n * 2);
+    return n;
+  });
+  Run(3);
+
+  // Blocks that mostly go on, with some ends, loops and starts of loops.
+  static constexpr uint32_t kSource = 0x80000u, kSpuRamSize = 0x80000u;
+  for (uint32_t block = 0; block < kSpuRamSize; block += 16) {
+    uint8_t* const data = Ram() + kSource + block;
+    for (uint32_t i = 0; i < 16; i++) data[i] = static_cast<uint8_t>(random(256));
+    data[0] = static_cast<uint8_t>((random(6) << 4) | (random(10) == 0 ? random(16) : random(7)));
+    const uint32_t kind = random(40);
+    data[1] = kind == 0 ? 1 : kind < 5 ? 3 : kind < 9 ? 4 : kind == 9 ? static_cast<uint8_t>(random(8)) : 0;
+  }
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0xBF801C00u);
+    const auto spu = [&b](int32_t reg, uint32_t value) { b.Li32(T1, value); b.Sh(T1, reg, T0); };
+    const auto io = [&b](uint32_t address, uint32_t value) { b.Li32(T2, address); b.Li32(T1, value); b.Sw(T1, 0, T2); };
+    spu(0x1AA, 0x8000u);
+    spu(0x1AC, 0x0004u);
+    spu(0x1A6, 0);
+    spu(0x1AA, 0x8020u);
+    io(0xBF8010F0u, 0x000B0000u);
+    io(0xBF8010C0u, kSource);
+    io(0xBF8010C4u, ((kSpuRamSize / 64) << 16) | 16u);
+    io(0xBF8010C8u, 0x01000201u);
+  });
+  Run(30);
+
+  std::vector<SpuStep> steps;
+  for (uint32_t step = 0; step < 40; step++) {
+    g_sound.clear();
+    RunCode([&](BiosBuilder& b) {
+      b.Li32(T0, 0xBF801C00u);
+      const auto spu = [&b](uint32_t reg, uint32_t value) {
+        b.Li32(T1, value);
+        b.Sh(T1, static_cast<int32_t>(reg), T0);
+      };
+      const auto bits = [&](uint32_t reg, uint32_t of_100) {
+        for (uint32_t half = 0; half < 2; half++) {
+          uint32_t value = 0;
+          for (uint32_t i = 0; i < (half ? 8u : 16u); i++) value |= (random(100) < of_100 ? 1u : 0u) << i;
+          spu(reg + half * 2, value);
+        }
+      };
+      if (step == 0) {
+        // With one seed in three the reverb goes past its work area, which starts again from another place then.
+        const uint32_t reverb_size = seed % 3 == 0 ? 0x10000 : 0x2000;
+        for (uint32_t reg = 0x1C0; reg < 0x200; reg += 2)
+          spu(reg, random((reg >= 0x1D4 && reg < 0x1FC) ? reverb_size : 0x10000));
+        spu(0x180, 0x3FFF);
+        spu(0x182, 0x3FFF);
+        spu(0x1A2, 0xE000);  // the reverb has the last 64K
+        spu(0x184, 0x4000);
+        spu(0x186, 0x4000);
+      }
+      const uint32_t reverb = random(3) != 0 ? 0x80u : 0;
+      if (step % 4 == 0) spu(0x1AA, 0xC000u | (random(64) << 8) | reverb);
+      if (step % 8 == 3) bits(0x190, random(3) == 0 ? 20 : 0);  // pitch modulation
+      if (step % 8 == 5) bits(0x194, random(3) == 0 ? 15 : 0);  // noise
+      if (step % 8 == 6) bits(0x198, 50);                       // reverb
+      if (random(8) == 0) spu(0x180 + random(2) * 2, random(2) ? 0x3FFFu : random(0x10000));
+      for (uint32_t i = 0; i < 5; i++) {
+        const uint32_t voice = random(24) * 16;
+        for (uint32_t side = 0; side < 4; side += 2)
+          spu(voice + side, random(6) == 0 ? (0x8000u | random(0x8000)) : random(0x8000));
+        const uint32_t pitch = random(10);
+        spu(voice + 4, pitch == 0 ? 0 : pitch == 1 ? random(0x10000) : 0x200 + random(0x1800));
+        // Some are in the work area of the reverb, and some go round in the capture buffers.
+        const uint32_t place = random(12), start = place == 0 ? 0xE000 + random(0x2000) : place < 4 ? random(0x200) : 0x200 + random(0xDE00);
+        spu(voice + 6, start);
+        spu(voice + 8, random(3) == 0 ? random(0x10000) : 0x00FFu);
+        spu(voice + 10, random(3) == 0 ? random(0x10000) : 0x1FC0u | random(0x20));
+        if (start < 0x200 || random(6) == 0) spu(voice + 14, start < 0x200 ? random(0x200) : random(0x10000));
+      }
+      // Something in between, so that the frames come in runs of any length.
+      BiosBuilder::Label wait;
+      b.Li32(T3, random(6000));
+      b.Bind(wait);
+      b.Addiu(T3, T3, -1);
+      b.Bgtz(T3, wait);
+      b.Nop();
+      bits(0x18C, random(4) == 0 ? 15 : 0);
+      bits(0x188, step == 0 ? 90 : 15);
+      b.Lhu(T1, 0x1B8, T0);
+      b.Nop();
+    });
+    Run(2);
+    // The SPU and all after it: the code of the tests has another place in the RAM each time.
+    const Bytes state = Save();
+    static constexpr char kSection[] = "\3\0\0\0SPU";
+    const auto section = std::search(state.begin(), state.end(), kSection, kSection + 7);
+    Check(section != state.end(), "no SPU in the state");
+    bool silent = true;
+    for (const int16_t sample : g_sound) silent &= sample == 0;
+    steps.push_back({hash(g_sound.data(), g_sound.size() * sizeof(int16_t)), hash(state.data() + (section - state.begin()), static_cast<size_t>(state.end() - section)), silent});
+  }
+  Stop();
+  return steps;
+}
+
+void SpuMixing(uint32_t first_seed) {
+  uint32_t silent = 0, count = 0;
+  for (uint32_t seed = first_seed; seed < first_seed + 3; seed++) {
+    const std::vector<SpuStep> frames = PlayRandomVoices(seed, true), runs = PlayRandomVoices(seed, false);
+    for (size_t i = 0; i < frames.size(); i++) {
+      const bool sound = frames[i].sound == runs[i].sound, state = frames[i].state == runs[i].state;
+      Check(sound && state, "seed %u, step %zu:%s%s", seed, i, sound ? "" : " another sound", state ? "" : " another state");
+      silent += runs[i].silent;
+      count++;
+      if (!sound || !state) break;
+    }
+  }
+  Check(silent * 10 < count, "%u of %u steps are silent", silent, count);
+}
+
 void SpuByteWrites() {
   MustStart();
   Run(5);
@@ -1237,6 +1625,140 @@ void LinesAndClocks() {
   Stop();
 }
 
+// Interrupts of timers 0 and 1 by the video clock, asked for somewhere in a frame, and how these timers wait for the
+// blanks. A line is 2152.9 system ticks. With the CPU overclocked the video clock and the timers stay as they are.
+void TimersAndBlanks() {
+  for (const char* overclock : {"100", "200"}) {
+    g_options["ecr_CPU_Overclock"] = overclock;
+    MustStart();
+    Run(5);
+    const auto begin = [](BiosBuilder& b) {
+      b.Li32(T0, 0xBF801000u);
+      b.Li32(T1, 0x08000001u);  // 320 pixels, one field
+      b.Sw(T1, 0x814, T0);
+      b.Li32(T1, 0x06C60260u);  // the usual 2560 ticks of a line
+      b.Sw(T1, 0x814, T0);
+    };
+    const auto write = [](BiosBuilder& b, int32_t reg, uint32_t value) {
+      b.Li32(T1, value);
+      b.Sw(T1, reg, T0);
+    };
+    // Waits for one of the interrupts, but not for ever, and leaves the time from timer 2 in V0.
+    const auto wait = [](BiosBuilder& b, uint32_t interrupt) {
+      BiosBuilder::Label again, done;
+      b.Li32(T2, 200000u);
+      b.Bind(again);
+      b.Lw(T1, 0x70, T0);
+      b.Addiu(T2, T2, -1);
+      b.Andi(T1, T1, interrupt);
+      b.Bne(T1, ZERO, done);
+      b.Nop();
+      b.Bne(T2, ZERO, again);
+      b.Nop();
+      b.Bind(done);
+      b.Lw(V0, 0x120, T0);
+      b.Nop();
+    };
+
+    // After 10 lines and after 2000 dots: the target last, the mode last, and the counter last.
+    for (uint32_t timer = 0; timer < 2; timer++) {
+      for (uint32_t order = 0; order < 3; order++) {
+        RunCode([&](BiosBuilder& b) {
+          begin(b);
+          const int32_t reg = timer ? 0x110 : 0x100;
+          const uint32_t count = timer ? 10 : 2000;
+          for (uint32_t i = 0; i < 4; i++) {
+            if (i != 0) {  // to another place in the frame
+              write(b, 0x114, 0x0100u);
+              BiosBuilder::Label later;
+              b.Bind(later);
+              b.Lw(T1, 0x110, T0);
+              b.Nop();
+              b.Sltiu(T1, T1, 23 * static_cast<int32_t>(i));
+              b.Bne(T1, ZERO, later);
+              b.Nop();
+            }
+            write(b, reg + 4, 0u);
+            if (order == 1) write(b, reg + 8, count);
+            write(b, reg + 4, 0x0150u);  // repeated, as the target can be the counter for a moment
+            if (order == 0) write(b, reg + 8, count);
+            if (order == 2) {
+              write(b, reg + 8, 0x8000u + count);
+              write(b, reg, 0x8000u);
+            }
+            write(b, 0x124, 0x0200u);
+            write(b, 0x70, ~(0x10u << timer));
+            wait(b, 0x10u << timer);
+            b.Sw(V0, static_cast<int32_t>(i * 4), A0);
+          }
+        });
+        for (uint32_t i = 0; i < 4; i++) {
+          const uint32_t time = Result(i);
+          const uint32_t from = timer ? 9 * 269 - 20 : 1261 - 20, to = timer ? 10 * 269 + 30 : 1261 + 30;
+          Check(time >= from && time <= to, "clock %s, timer %u, order %u, place %u: the interrupt comes after %u, should be %u to %u",
+                overclock, timer, order, i, time, from, to);
+        }
+      }
+    }
+
+    // Timer 1 waits for the vertical blank and doesn't count what was before it.
+    RunCode([&](BiosBuilder& b) {
+      begin(b);
+      write(b, 0x70, ~1u);
+      wait(b, 1);
+      write(b, 0x114, 0x0007u);
+      write(b, 0x70, ~1u);
+      wait(b, 1);
+      b.Lw(T1, 0x110, T0);
+      b.Sw(T1, 0, A0);
+      // Bit 31 of GPUSTAT stays 0 in the blank.
+      write(b, 0x124, 0x0200u);
+      BiosBuilder::Label more;
+      b.Li32(T3, 0u);
+      b.Bind(more);
+      b.Lw(T1, 0x814, T0);
+      b.Lw(T2, 0x120, T0);
+      b.Or(T3, T3, T1);
+      b.Sltiu(T2, T2, 10 * 269);
+      b.Bne(T2, ZERO, more);
+      b.Nop();
+      b.Sw(T3, 4, A0);
+    });
+    Check(Result(0) < 400, "clock %s: timer 1 is at %u when the blank begins", overclock, Result(0));
+    Check((Result(1) & 0x80000000u) == 0, "clock %s: GPUSTAT shows an odd line in the blank", overclock);
+
+    // Timer 0 and the horizontal blank, which is a quarter of a line: the highest count, and the sum over 40 lines.
+    for (uint32_t mode = 0; mode < 4; mode++) {
+      RunCode([&](BiosBuilder& b) {
+        begin(b);
+        write(b, 0x70, ~1u);
+        wait(b, 1);
+        write(b, 0x104, 1u | (mode << 1));
+        write(b, 0x124, 0x0200u);
+        BiosBuilder::Label more, below;
+        b.Li32(T3, 0u);
+        b.Bind(more);
+        b.Lw(T1, 0x100, T0);
+        b.Lw(T2, 0x120, T0);
+        b.Sltu(T4, T3, T1);
+        b.Beq(T4, ZERO, below);
+        b.Nop();
+        b.Addu(T3, T1, ZERO);
+        b.Bind(below);
+        b.Sltiu(T4, T2, 20 * 269);
+        b.Bne(T4, ZERO, more);
+        b.Nop();
+        b.Sw(T3, 0, A0);
+      });
+      constexpr uint32_t kFrom[] = {30600, 2000, 440, 40800}, kTo[] = {34000, 2200, 600, 43300};
+      Check(Result(0) >= kFrom[mode] && Result(0) <= kTo[mode], "clock %s: timer 0 with sync mode %u gets to %u, should be %u to %u",
+            overclock, mode, Result(0), kFrom[mode], kTo[mode]);
+    }
+    Stop();
+  }
+  g_options["ecr_CPU_Overclock"] = "100";
+}
+
 void DmaRegisters() {
   MustStart();
   Run(5);
@@ -1307,12 +1829,36 @@ void DmaRegisters() {
     b.Sw(T2, 32, A0);
     b.Sw(ZERO, 0x74, T0);
     b.Sw(ZERO, 0, T3);
+
+    // Allowed for the channel, but not at all: nothing is left behind for later.
+    b.Li32(T1, 0x00400000u);
+    b.Sw(T1, 0x74, T0);
+    clear(36);
+    b.Li32(T1, 0x00C00000u);
+    b.Sw(T1, 0x74, T0);
+    b.Lw(T1, 0x74, T0);
+    b.Lw(T2, 0, T3);
+    b.Sw(T1, 44, A0);
+    b.Sw(T2, 48, A0);
+    clear(52);
+    // The flag counts until it is acknowledged, also when the channel isn't allowed to interrupt any more.
+    b.Li32(T1, 0x00800000u);
+    b.Sw(T1, 0x74, T0);
+    b.Lw(T1, 0x74, T0);
+    b.Li32(T2, 0x40000000u);
+    b.Sw(T1, 60, A0);
+    b.Sw(T2, 0x74, T0);
+    b.Sw(ZERO, 0, T3);
   });
   Check(Result(0) == 0x13000, "the address after a transfer at once is %X", Result(0));
   Check((Result(1) & 8) != 0 && Result(2) == 0xC0C00000u, "first list: %X, DICR %08X", Result(1), Result(2));
   Check((Result(3) & 8) == 0 && Result(4) == 0xC0C00000u, "second list: %X, DICR %08X", Result(3), Result(4));
   Check(Result(5) == 0x80008000u, "DICR with the forced bit and no flags is %08X", Result(5));
   Check((Result(6) & 8) == 0, "an interrupt though the bit was set before");
+  Check(Result(10) == 0x00400000u, "a list with the interrupts switched off: DICR %08X", Result(10));
+  Check(Result(11) == 0x00C00000u && (Result(12) & 8) == 0, "switched on after it: DICR %08X, %X", Result(11), Result(12));
+  Check((Result(13) & 8) != 0 && Result(14) == 0xC0C00000u, "a list after that: %X, DICR %08X", Result(13), Result(14));
+  Check(Result(15) == 0xC0800000u, "the channel switched off with its flag set: DICR %08X", Result(15));
   Check(Result(7) == 0x80008000u && (Result(8) & 8) != 0, "the forced interrupt: DICR %08X, %X", Result(7), Result(8));
   Stop();
 }
@@ -1384,6 +1930,175 @@ void MovieRoutines() {
   }
 }
 
+// The status after a reset, and after commands that do nothing.
+void MdecStatus() {
+  MustStart();
+  Run(3);
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0xBF801820u);
+    const auto write = [&b](int32_t reg, uint32_t value) { b.Li32(T1, value); b.Sw(T1, reg, T0); };
+    const auto status = [&b]() { b.Lw(T1, 4, T0); b.Nop(); b.Sw(T1, 0, A0); b.Addiu(A0, A0, 4); };
+    write(4, 0x80000000u);
+    status();
+    write(0, 0x1E001234u);
+    status();
+    write(0, 0xE8000000u);
+    status();
+    // It has taken no parameters, so this is a command again.
+    write(0, 0x00000005u);
+    write(0, 0x30000003u);
+    status();
+    write(4, 0x80000000u);
+    status();
+  });
+  static constexpr struct { uint32_t status; const char* when; } kExpected[] = {
+    {0x80040000u, "a reset"}, {0x87841234u, "a command that does nothing"}, {0x82040000u, "a command that isn't there"},
+    {0xA4040002u, "the start of a picture"}, {0x80040000u, "a reset in a picture"}};
+  for (uint32_t i = 0; i < std::size(kExpected); i++)
+    Check(Result(i) == kExpected[i].status, "after %s: %08X instead of %08X", kExpected[i].when, Result(i), kExpected[i].status);
+  Stop();
+}
+
+// Bytes that no device answers don't stop the ones after them.
+void PadPortsWithoutAnswer() {
+  MustStart();
+  Run(3);
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0xBF801040u);
+    const auto write = [&b](int32_t reg, uint32_t value) { b.Li32(T1, value); b.Sh(T1, reg, T0); };
+    write(0xA, 0x0040u);
+    write(0xE, 0x0088u);
+    write(0x8, 0x000Du);
+    write(0xA, 0x0013u);
+    b.Lhu(T1, 0xA, T0);
+    b.Nop();
+    b.Sw(T1, 0, A0);
+    b.Li32(T1, 0u);
+    b.Sb(T1, 0, T0);
+    b.Sb(T1, 0, T0);
+    b.Li32(T2, 4000);
+    BiosBuilder::Label wait;
+    b.Bind(wait);
+    b.Addiu(T2, T2, -1);
+    b.Bgtz(T2, wait);
+    b.Nop();
+    b.Lw(T1, 4, T0);
+    b.Nop();
+    b.Sw(T1, 4, A0);
+    write(0xA, 0u);
+  });
+  Check((Result(0) & 0x10u) == 0, "the control register keeps the acknowledge: %04X", Result(0));
+  Check((Result(1) & 7u) == 7u, "two bytes were sent and the status is %08X", Result(1));
+  Stop();
+}
+
+// Code for the disc drive, with its registers at T0.
+void DriveBank(BiosBuilder& b, uint32_t bank) { b.Li32(T1, bank); b.Sb(T1, 0, T0); }
+void DriveWait(BiosBuilder& b) {
+  DriveBank(b, 1);
+  BiosBuilder::Label wait;
+  b.Bind(wait);
+  b.Lbu(V0, 3, T0);
+  b.Nop();
+  b.Andi(V0, V0, 7);
+  b.Beq(V0, ZERO, wait);
+  b.Nop();
+}
+void DriveAcknowledge(BiosBuilder& b) { DriveBank(b, 1); b.Li32(T1, 0x1Fu); b.Sb(T1, 3, T0); }
+void DriveCommand(BiosBuilder& b, uint32_t command, const std::vector<uint32_t>& parameters) {
+  DriveBank(b, 0);
+  for (const uint32_t p : parameters) { b.Li32(T1, p); b.Sb(T1, 2, T0); }
+  b.Li32(T1, command);
+  b.Sb(T1, 1, T0);
+  DriveWait(b);
+  DriveAcknowledge(b);
+}
+void DriveBytes(BiosBuilder& b, int32_t reg, uint32_t count) {  // big endian words at A0
+  for (uint32_t i = 0; i < count; i++) {
+    b.Lbu(T1, reg, T0);
+    b.Sll(T2, T2, 8);
+    b.Or(T2, T2, T1);
+    if ((i & 3) == 3) { b.Sw(T2, 0, A0); b.Addiu(A0, A0, 4); }
+  }
+}
+
+// Which sectors the CPU gets with sound between the data, and the level of a track.
+void DriveDelivery() {
+  constexpr uint32_t kFirst = 24, kCount = 6, kSoundSectors = 200;
+  Bytes raw = MakeRaw(MakeDiscData("SLUS_123.45"));
+  for (uint32_t i = kFirst; i < kDiscSectors; i++) {
+    uint8_t* const sub = &raw[i * kRaw + 16];
+    const uint8_t header[4] = {1, static_cast<uint8_t>((i >> 1) & 1), static_cast<uint8_t>((i & 1) ? 0x64 : 0x08), 0};
+    std::memcpy(sub, header, 4);
+    std::memcpy(sub + 4, header, 4);
+  }
+  Bytes sound(kSoundSectors * kRaw);
+  for (size_t i = 0; i < sound.size(); i += 4) {
+    const int16_t frame[2] = {static_cast<int16_t>((i % 32) ? 0x100 : -0x4000), static_cast<int16_t>((i % 32) ? -0x100 : 0x2000)};
+    std::memcpy(&sound[i], frame, 4);
+  }
+  WriteFile(g_dir + "/drive.bin", raw);
+  WriteFile(g_dir + "/drive2.bin", sound);
+  WriteFile(g_dir + "/drive.cue", std::string("FILE \"drive.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"
+                                              "FILE \"drive2.bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n"));
+  MustStart(g_dir + "/drive.cue");
+  Run(3);
+
+  for (uint32_t mode = 0; mode < 4; mode++) {
+    RunCode([&](BiosBuilder& b) {
+      b.Li32(T0, 0xBF801800u);
+      DriveAcknowledge(b);
+      DriveCommand(b, 0x0E, {0x20u | ((mode & 1) ? 0x40u : 0u) | ((mode & 2) ? 0x08u : 0u)});
+      DriveCommand(b, 0x0D, {1, 1});
+      DriveCommand(b, 0x02, {0x00, 0x02, kFirst / 10 * 16 + kFirst % 10});
+      DriveCommand(b, 0x06, {});
+      for (uint32_t i = 0; i < kCount; i++) {
+        DriveWait(b);
+        DriveBank(b, 0);
+        b.Li32(T1, 0x80u);
+        b.Sb(T1, 3, T0);
+        b.Li32(T2, 0u);
+        DriveBytes(b, 2, 4);
+        b.Sb(ZERO, 3, T0);
+        DriveAcknowledge(b);
+      }
+      DriveCommand(b, 0x09, {});
+      DriveWait(b);
+      DriveAcknowledge(b);
+    }, 120);
+    for (uint32_t i = 0; i < kCount; i++) {
+      const uint32_t frame = kFirst + (mode == 0 ? i : i * 2), expected = 0x00020002u | ((frame / 10 * 16 + frame % 10) << 8);
+      Check(Result(i) == expected, "decoder %s, filter %s: sector %u is %08X instead of %08X", (mode & 1) ? "on" : "off",
+            (mode & 2) ? "on" : "off", i, Result(i), expected);
+    }
+  }
+
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0xBF801800u);
+    DriveAcknowledge(b);
+    DriveCommand(b, 0x0E, {0x04});
+    DriveCommand(b, 0x03, {0x02});
+    for (uint32_t i = 0; i < 8; i++) {
+      DriveWait(b);
+      b.Li32(T2, 0u);
+      DriveBytes(b, 1, 8);
+      DriveAcknowledge(b);
+    }
+    DriveCommand(b, 0x09, {});
+    DriveWait(b);
+    DriveAcknowledge(b);
+  }, 200);
+  bool seen[2] = {};
+  for (uint32_t i = 0; i < 8; i++) {
+    const uint32_t level = ((Result(i * 2 + 1) & 0xFFu) << 8) | ((Result(i * 2 + 1) >> 8) & 0xFFu), channel = level >> 15;
+    seen[channel] = true;
+    Check((Result(i * 2) & 0x00FF0000u) == 0x00020000u && (level & 0x7FFFu) == (channel ? 0x2000u : 0x4000u), "report %u of the track: %08X %08X", i,
+          Result(i * 2), Result(i * 2 + 1));
+  }
+  Check(seen[0] || seen[1], "no reports");
+  Stop();
+}
+
 struct Test {
   const char* name;
   void (*run)();
@@ -1411,9 +2126,18 @@ constexpr Test kTests[] = {
   {"jump_to_nothing", JumpToNothing},
   {"spu_byte_writes", SpuByteWrites},
   {"spu_sweeps", SpuSweeps},
+  {"spu_envelopes", SpuEnvelopes},
+  {"spu_noise", SpuNoise},
+  {"spu_mixing_1", [] { SpuMixing(1); }},
+  {"spu_mixing_2", [] { SpuMixing(4); }},
+  {"spu_mixing_3", [] { SpuMixing(7); }},
   {"timer_past_its_target", TimerPastItsTarget},
   {"lines_and_clocks", LinesAndClocks},
+  {"timers_and_blanks", TimersAndBlanks},
   {"dma_registers", DmaRegisters},
+  {"mdec_status", MdecStatus},
+  {"pad_ports_without_answer", PadPortsWithoutAnswer},
+  {"drive_delivery", DriveDelivery},
 };
 
 }  // namespace

@@ -35,7 +35,9 @@
 #include <libretro_vulkan.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -46,7 +48,10 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <sys/syscall.h>
+#include <thread>
 #include <unistd.h>
+#include <unwind.h>
 #include <vector>
 
 using namespace ecr_oracle;
@@ -80,11 +85,66 @@ struct BenchOptions {
   std::string from, to, sheet;
   uint32_t sheet_every = 0;
   uint32_t hash_every = 0;
+  uint32_t stuck_after = 30;
   std::vector<std::pair<uint16_t, uint32_t>> script;
   std::vector<std::pair<std::string, std::string>> overrides;
 };
 
 BenchOptions g_options;
+std::atomic<uint32_t> g_progress{0};
+
+// A phone without root shows no stacks of a program that hangs, so this one shows its own.
+void PrintOwnStack(int) {
+  char name[16] = {};
+  FILE* comm = std::fopen(("/proc/self/task/" + std::to_string(gettid()) + "/comm").c_str(), "r");
+  if (comm) { if (std::fscanf(comm, "%15[^\n]", name) != 1) name[0] = 0; std::fclose(comm); }
+  std::fprintf(stderr, "STUCK thread %d %s\n", gettid(), name);
+  int depth = 0;
+  _Unwind_Backtrace([](_Unwind_Context* context, void* arg) {
+    const uintptr_t pc = _Unwind_GetIP(context);
+    int& level = *static_cast<int*>(arg);
+    Dl_info info{};
+    if (pc && dladdr(reinterpret_cast<void*>(pc), &info) && info.dli_fname) {
+      const char* file = std::strrchr(info.dli_fname, '/');
+      std::fprintf(stderr, "  #%d %s+0x%zx %s\n", level, file ? file + 1 : info.dli_fname,
+                   static_cast<size_t>(pc - reinterpret_cast<uintptr_t>(info.dli_fbase)), info.dli_sname ? info.dli_sname : "");
+    } else {
+      std::fprintf(stderr, "  #%d %p\n", level, reinterpret_cast<void*>(pc));
+    }
+    return (++level < 40) ? _URC_NO_REASON : _URC_END_OF_STACK;
+  }, &depth);
+}
+
+void PrintGpuState();
+
+void WatchProgress() {
+  struct sigaction action{};
+  action.sa_handler = PrintOwnStack;
+  action.sa_flags = SA_RESTART;
+  sigaction(SIGUSR2, &action, nullptr);
+  const pid_t main_thread = gettid();
+  std::thread([main_thread]() {
+    uint32_t last = 0, seconds = 0;
+    for (;;) {
+      sleep(1);
+      const uint32_t now = g_progress.load(std::memory_order_relaxed);
+      seconds = (now == last) ? seconds + 1 : 0;
+      last = now;
+      if (seconds < g_options.stuck_after) continue;
+      std::fprintf(stderr, "STUCK after %u frames, nothing for %u s\n", now, seconds);
+      PrintGpuState();
+      std::error_code error;
+      const auto show = [](pid_t thread) { syscall(SYS_tgkill, getpid(), thread, SIGUSR2); usleep(200000); };
+      show(main_thread);
+      for (const auto& entry : std::filesystem::directory_iterator("/proc/self/task", error)) {
+        const pid_t thread = static_cast<pid_t>(std::strtol(entry.path().filename().c_str(), nullptr, 10));
+        if (thread != main_thread && thread != gettid()) show(thread);
+      }
+      _exit(99);
+    }
+  }).detach();
+}
+
 uint16_t g_buttons = 0;
 
 bool ParseScript(const char* text) {
@@ -337,6 +397,31 @@ void ImageBarrier(VkCommandBuffer cmd, VkImage image, VkAccessFlags src, VkAcces
                        nullptr, 1, &b);
 }
 
+// Says whether the GPU still works when nothing goes on: the fences of the frames, then whether it does something new.
+void PrintGpuState() {
+  if (!g_env || g_env->cfg.renderer != "Vulkan" || g_env->vk_ctx.device == VK_NULL_HANDLE) return;
+  const VkDevice device = g_env->vk_ctx.device;
+  const auto fences = [device](const char* when) {
+    for (uint32_t i = 0; i < std::max(g_options.in_flight, 1u); i++) {
+      if (g_env->vk_fence_used[i])
+        std::fprintf(stderr, "STUCK fence %u %s: %d (0 done, 1 not done, -4 device lost)\n", i, when, vkGetFenceStatus(device, g_env->vk_fences[i]));
+    }
+  };
+  fences("now");
+  VkFenceCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+  VkFence fence = VK_NULL_HANDLE;
+  if (!g_env->vk_queue_mutex.try_lock()) { std::fprintf(stderr, "STUCK while the queue is locked\n"); return; }
+  VkSubmitInfo si{};
+  si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+  const VkResult created = vkCreateFence(device, &info, nullptr, &fence);
+  const VkResult submitted = (created == VK_SUCCESS) ? vkQueueSubmit(g_env->vk_ctx.queue, 1, &si, fence) : created;
+  g_env->vk_queue_mutex.unlock();
+  const VkResult waited = (submitted == VK_SUCCESS) ? vkWaitForFences(device, 1, &fence, VK_TRUE, 3000000000ull) : submitted;
+  std::fprintf(stderr, "STUCK new submission: %d, its fence after 3 s: %d (2 not done)\n", submitted, waited);
+  fences("after it");
+}
+
 // What the app does with a frame: it goes to the screen, and the CPU goes on until in_flight frames wait.
 void FinishVulkanFrame(BenchEnv& env, unsigned width, unsigned height) {
   if (g_options.in_flight == 0 && env.vk_present_image == VK_NULL_HANDLE) return;
@@ -372,7 +457,12 @@ void FinishVulkanFrame(BenchEnv& env, unsigned width, unsigned height) {
     si.pCommandBuffers = &env.vk_present_cmds[slot];
   }
   std::lock_guard<std::mutex> lock(env.vk_queue_mutex);
-  vkQueueSubmit(env.vk_ctx.queue, 1, &si, env.vk_fences[slot]);
+  const VkResult result = vkQueueSubmit(env.vk_ctx.queue, 1, &si, env.vk_fences[slot]);
+  if (result != VK_SUCCESS) {
+    // Its fence would never be signalled.
+    std::fprintf(stderr, "vkQueueSubmit failed: %d\n", result);
+    _exit(98);
+  }
   env.vk_fence_used[slot] = true;
   env.slot = (slot + 1u) % std::max(g_options.in_flight, 1u);
 }
@@ -891,6 +981,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
     env.capture_last = capture;
     if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
     api.retro_run();
+    g_progress.fetch_add(1, std::memory_order_relaxed);
   };
   if (!g_options.from.empty()) {
     std::vector<uint8_t> state = ReadWholeFile(g_options.from);
@@ -932,6 +1023,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
     api.retro_run();
     const auto f1 = std::chrono::steady_clock::now();
     frame_ms.push_back(std::chrono::duration<double, std::milli>(f1 - f0).count());
+    g_progress.fetch_add(1, std::memory_order_relaxed);
     if (g_options.hash_every != 0u && (f + 1u) % g_options.hash_every == 0u) {
       std::vector<uint8_t> state(state_size());
       if (save_state(state.data(), state.size())) {
@@ -1130,7 +1222,7 @@ int main(int argc, char** argv) {
   if (argc < 2) {
     std::fprintf(stderr, "Usage: %s <libecr_android.so> [--bios <path>] [--game <name=cue>]... [--game-frames <N>] [--warmup <N>] [--dump-dir <dir>] [--skip-interp] [--games-only]\n"
                          "  [--in-flight <N>] [--present <W>x<H>] [--set <key>=<value>]... [--only <text>] [--state]\n"
-                         "  [--from <state>] [--to <state>] [--script <buttons:frames ...>] [--sheet <png> <N>] [--hash-every <N>]\n", argv[0]);
+                         "  [--from <state>] [--to <state>] [--script <buttons:frames ...>] [--sheet <png> <N>] [--hash-every <N>] [--stuck-after <seconds>]\n", argv[0]);
     return 2;
   }
 
@@ -1166,6 +1258,7 @@ int main(int argc, char** argv) {
       g_options.sheet_every = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
     }
     else if (std::strcmp(argv[i], "--hash-every") == 0 && i + 1 < argc) g_options.hash_every = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+    else if (std::strcmp(argv[i], "--stuck-after") == 0 && i + 1 < argc) g_options.stuck_after = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
     else if (std::strcmp(argv[i], "--only") == 0 && i + 1 < argc) g_options.only = argv[++i];
     else if (std::strcmp(argv[i], "--in-flight") == 0 && i + 1 < argc)
       g_options.in_flight = std::min<uint32_t>(static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10)), MAX_IN_FLIGHT);
@@ -1183,6 +1276,7 @@ int main(int argc, char** argv) {
 
   EcrApi api;
   if (!api.Load(argv[1])) return 2;
+  if (g_options.stuck_after != 0) WatchProgress();
 
   char tmp_template[] = "/data/local/tmp/ecr-perf-bench-XXXXXX";
   char* tmp_dir = mkdtemp(tmp_template);
