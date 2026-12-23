@@ -1236,6 +1236,10 @@ bool EnvironmentCallback(unsigned cmd, void* data) {
             return data != nullptr &&
                    vulkan::TakeDisplayTexture(*static_cast<const emucorer_display_texture*>(data));
 
+        case EMUCORER_ENVIRONMENT_DEVICE_LOST:
+            vulkan::MarkDeviceLost();
+            return true;
+
         case EMUCORER_ENVIRONMENT_MEMORY_CARD_EVENT: {
             auto* event = static_cast<const emucorer_memory_card_event*>(data);
             if (event == nullptr || event->path == nullptr || event->path[0] == '\0')
@@ -2134,7 +2138,9 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_redrawFrame(JNIEnv*, jobject, jlong
     }
     // Asked for before the frame is drawn: a change during it needs another one.
     g_frontend.redraw_wanted = false;
-    if (!EnsureHardwareContext() && g_frontend.requested_renderer != core_renderer::kSoftware) return JNI_FALSE;
+    // Without a Vulkan device that lasts, the game goes on with the software renderer.
+    if (!EnsureHardwareContext() && g_frontend.requested_renderer != core_renderer::kSoftware && !vulkan::IsGivenUp())
+        return JNI_FALSE;
     g_frontend.redrawn = false;
     g_frontend.redrawing = true;
     // No later frame makes up for one that is lost, as when the window was turned and its images are made anew.

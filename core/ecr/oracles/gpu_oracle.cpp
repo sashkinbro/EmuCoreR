@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstdarg>
@@ -118,6 +119,7 @@ struct GpuEnv {
   VkBuffer vk_staging_buf = VK_NULL_HANDLE;
   VkDeviceMemory vk_staging_mem = VK_NULL_HANDLE;
   VkDeviceSize vk_staging_size = 0;
+  bool vk_device_lost = false;
   bool vk_has_display_texture = false;  // taken from the core instead of a frame
   emucorer_display_texture vk_display_texture{};
 
@@ -232,6 +234,27 @@ void VkSetImage(void* handle, const struct ecr_vulkan_image* image, uint32_t, co
   }
 }
 
+// --lose-device <n>: every device is lost after n submissions, and the core gets another one, as from the app.
+int g_lose_device = 0;
+int g_submits_left = 0;
+uint32_t g_devices_lost = 0;
+
+VKAPI_ATTR VkResult VKAPI_CALL LosingQueueSubmit(VkQueue queue, uint32_t count, const VkSubmitInfo* submits, VkFence fence) {
+  if (g_submits_left > 0) {
+    g_submits_left--;
+    return vkQueueSubmit(queue, count, submits, fence);
+  }
+  return VK_ERROR_DEVICE_LOST;
+}
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL LosingDeviceProcAddr(VkDevice device, const char* name) {
+  if (std::strcmp(name, "vkQueueSubmit") == 0) return reinterpret_cast<PFN_vkVoidFunction>(&LosingQueueSubmit);
+  return vkGetDeviceProcAddr(device, name);
+}
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL LosingInstanceProcAddr(VkInstance instance, const char* name) {
+  if (std::strcmp(name, "vkGetDeviceProcAddr") == 0) return reinterpret_cast<PFN_vkVoidFunction>(&LosingDeviceProcAddr);
+  return vkGetInstanceProcAddr(instance, name);
+}
+
 uint32_t VkGetSyncIndex(void*) { return 0; }
 uint32_t VkGetSyncIndexMask(void*) { return 1; }
 void VkSetCommandBuffers(void*, uint32_t, const VkCommandBuffer*) {}
@@ -278,7 +301,7 @@ bool InitHeadlessVulkanForEnv(GpuEnv& env) {
     return false;
   }
   if (!env.vk_neg.create_device(&env.vk_ctx, env.vk_instance, VK_NULL_HANDLE, VK_NULL_HANDLE,
-                                vkGetInstanceProcAddr, nullptr, 0, nullptr, 0, nullptr)) {
+                                g_lose_device > 0 ? LosingInstanceProcAddr : vkGetInstanceProcAddr, nullptr, 0, nullptr, 0, nullptr)) {
     std::fprintf(stderr, "Vulkan: core create_device failed\n");
     return false;
   }
@@ -509,12 +532,13 @@ bool g_press_buttons = true;
 
 void LogCallback(enum ecr_log_level level, const char* fmt, ...) {
   if (level != ECR_LOG_ERROR) return;
-  if (++g_core_errors > 20) return;
+  char text[1024];
   va_list args;
   va_start(args, fmt);
-  std::printf("CORE ERROR: ");
-  std::vprintf(fmt, args);
+  std::vsnprintf(text, sizeof(text), fmt, args);
   va_end(args);
+  if (g_lose_device > 0 && std::strstr(text, "VK_ERROR_DEVICE_LOST") != nullptr) return;
+  if (++g_core_errors <= 20) std::printf("CORE ERROR: %s", text);
 }
 
 // Options of the core from --set.
@@ -647,6 +671,9 @@ bool EnvironmentCallback(unsigned command, void* data) {
         reinterpret_cast<const ecr_hw_render_interface*>(&g_gpu->vk_iface);
       return true;
     }
+    case EMUCORER_ENVIRONMENT_DEVICE_LOST:
+      g_gpu->vk_device_lost = true;
+      return true;
     case EMUCORER_ENVIRONMENT_SHOW_DISPLAY_TEXTURE: {
       if (!data || !g_take_display_texture) return false;
       g_gpu->vk_display_texture = *static_cast<const emucorer_display_texture*>(data);
@@ -2122,6 +2149,7 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
   env.capture_enabled = false;
   env.game = game;
   g_gpu = &env;
+  g_submits_left = g_lose_device;
 
   const bool is_gl = (opts.renderer == "OpenGL");
   const bool is_vk = (opts.renderer == "Vulkan");
@@ -2204,6 +2232,17 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
 
   const auto run_frame = [&](bool capture) {
     env.capture_enabled = capture;
+    if (env.vk_device_lost) {
+      env.hw_cb.context_destroy();
+      CleanupVulkanOracleResources(env);
+      DestroyVulkanInstance(env);
+      env.vk_device_lost = env.vk_has_image = env.vk_has_display_texture = false;
+      g_devices_lost++;
+      // The last frames are drawn on a device that stays, so that there is a picture to look at.
+      g_submits_left = game || env.frame + 4u < scene.frames ? g_lose_device : INT_MAX;
+      if (InitHeadlessVulkanForEnv(env)) env.hw_cb.context_reset();
+      else std::printf("CORE ERROR: no new device\n"), g_core_errors++;
+    }
     if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
     api.ecr_run();
     if (is_gl) {
@@ -2489,7 +2528,7 @@ int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IONBF, 0);
   setvbuf(stderr, nullptr, _IONBF, 0);
   if (argc < 2) {
-    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--no-vulkan] [--no-gl] [--display-texture] [--dump-dir <dir>] [--shard <i>/<n>] [--scene <name>]\n", argv[0]);
+    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--no-vulkan] [--no-gl] [--display-texture] [--lose-device <n>] [--dump-dir <dir>] [--shard <i>/<n>] [--scene <name>]\n", argv[0]);
     return 2;
   }
 
@@ -2515,6 +2554,7 @@ int main(int argc, char** argv) {
       const std::string option = argv[++i];
       g_option_overrides.emplace_back(option.substr(0, option.find('=')), option.substr(option.find('=') + 1));
     }
+    else if (std::strcmp(argv[i], "--lose-device") == 0 && i + 1 < argc) g_lose_device = std::atoi(argv[++i]);
     else if (std::strcmp(argv[i], "--shard") == 0 && i + 1 < argc) {
       if (std::sscanf(argv[++i], "%u/%u", &shard_index, &shard_count) != 2 || shard_count == 0 ||
           shard_index >= shard_count) {
@@ -2797,6 +2837,7 @@ int main(int argc, char** argv) {
       total_failures++;
     }
   }
+  if (g_lose_device > 0) std::printf("devices lost: %u\n", g_devices_lost);
   std::printf("GPU Oracle Summary: %d comparisons, %d failures\n", total_checks, total_failures);
   return total_failures == 0 ? 0 : 1;
 }

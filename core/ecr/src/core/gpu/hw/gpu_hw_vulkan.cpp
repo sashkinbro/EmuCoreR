@@ -458,6 +458,13 @@ bool LibecrVulkanHostDisplay::ChangeRenderWindow(const WindowInfo& new_wi)
 
 bool LibecrVulkanHostDisplay::Render()
 {
+  if (g_vulkan_context->IsDeviceLost())
+  {
+    g_ecr_environment_callback(EMUCORER_ENVIRONMENT_DEVICE_LOST, nullptr);
+    g_ecr_video_refresh_callback(nullptr, 0, 0, 0);
+    return true;
+  }
+
   // No display texture this frame -> send the ECR frame-dupe
   // signal (NULL frame), matching the SW path in
   // LibecrHostDisplay::Render(). See the equivalent comment in
@@ -3740,6 +3747,8 @@ void GPU_HW_Vulkan::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
 
   // And copy it into our shadow buffer (will execute command buffer and stall).
   ExecuteCommandBuffer(true, true);
+  if (g_vulkan_context->IsDeviceLost())
+    return; // the shadow has at least what the game wrote
   m_vram_readback_staging_texture.ReadTexels(0, 0, encoded_width, encoded_height,
                                              &m_vram_shadow[copy_rect.top * VRAM_WIDTH + copy_rect.left],
                                              VRAM_WIDTH * sizeof(uint16_t));
@@ -3813,6 +3822,9 @@ bool GPU_HW_Vulkan::BeginVRAMReadback(uint32_t x, uint32_t y, uint32_t width, ui
 
 void GPU_HW_Vulkan::CompleteVRAMReadbacks()
 {
+  if (g_vulkan_context->IsDeviceLost())
+    return;
+
   while (!m_pending_readbacks.empty())
   {
     PendingReadback& pending = m_pending_readbacks.front();

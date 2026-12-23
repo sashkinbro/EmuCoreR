@@ -105,6 +105,9 @@ public:
   // commands can be retreived by calling GetCurrentFenceCounter().
   uint64_t GetCompletedFenceCounter() const { return m_completed_fence_counter; }
 
+  // The driver has given up the device: no command is carried out any more, and what is read back is not from the GPU.
+  bool IsDeviceLost() const { return m_device_lost; }
+
   // Gets the fence that will be signaled when the currently executing command buffer is
   // queued and executed. Do not wait for this fence before the buffer is executed.
   uint64_t GetCurrentFenceCounter() const { return m_frame_resources[m_current_frame].fence_counter; }
@@ -175,6 +178,7 @@ private:
   uint64_t m_next_fence_counter = 1;
   uint64_t m_completed_fence_counter = 0;
   uint32_t m_current_frame;
+  bool m_device_lost = false;
 
   // Render pass cache
   using RenderPassCacheKey = std::tuple<VkFormat, VkFormat, VkSampleCountFlagBits, VkAttachmentLoadOp, bool>;

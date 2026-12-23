@@ -8,6 +8,9 @@
 #include "native_crash_handler.h"
 
 #include <android/log.h>
+#ifndef NDEBUG
+#include <sys/system_properties.h>
+#endif
 #include <vulkan/vulkan.h>
 
 #if defined(EMUCORER_HAVE_LIBRASHADER)
@@ -16,8 +19,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <vector>
 
@@ -139,6 +144,13 @@ struct State {
 
 State g_vk;
 std::mutex g_queue_mutex;
+
+// Not in the state: they outlive the device.
+bool g_device_lost = false;
+bool g_given_up = false;
+std::deque<std::chrono::steady_clock::time_point> g_losses;
+constexpr size_t kMaxLosses = 3;
+constexpr std::chrono::seconds kLossesTime{60};
 std::atomic<int> g_shader_effect{0};
 // Source-pixel crop applied before presentation and shader processing. A choice of the user, so it outlives a session.
 std::atomic<int> g_crop_left{0};
@@ -349,6 +361,37 @@ bool PickPhysicalDevice() {
     return false;
 }
 
+#ifndef NDEBUG
+// Debug builds only: `setprop debug.emucorer.vklost <n>` loses every device after n submissions of the core.
+std::atomic<int> g_submits_until_loss{0};
+
+VKAPI_ATTR VkResult VKAPI_CALL LosingQueueSubmit(VkQueue queue, uint32_t count, const VkSubmitInfo* submits, VkFence fence) {
+    if (g_submits_until_loss > 0 && --g_submits_until_loss > 0) return vkQueueSubmit(queue, count, submits, fence);
+    return VK_ERROR_DEVICE_LOST;
+}
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL LosingDeviceProcAddr(VkDevice device, const char* name) {
+    if (std::strcmp(name, "vkQueueSubmit") == 0) return reinterpret_cast<PFN_vkVoidFunction>(&LosingQueueSubmit);
+    return vkGetDeviceProcAddr(device, name);
+}
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL LosingInstanceProcAddr(VkInstance instance, const char* name) {
+    if (std::strcmp(name, "vkGetDeviceProcAddr") == 0) return reinterpret_cast<PFN_vkVoidFunction>(&LosingDeviceProcAddr);
+    return vkGetInstanceProcAddr(instance, name);
+}
+#endif
+
+PFN_vkGetInstanceProcAddr InstanceProcAddrForCore() {
+#ifndef NDEBUG
+    char value[PROP_VALUE_MAX] = {};
+    if (__system_property_get("debug.emucorer.vklost", value) > 0 && std::atoi(value) > 0) {
+        g_submits_until_loss = std::atoi(value);
+        return &LosingInstanceProcAddr;
+    }
+#endif
+    return &vkGetInstanceProcAddr;
+}
+
 bool CreateDevice() {
     if (g_vk.device != VK_NULL_HANDLE) return g_vk.device_ready;
     if (g_vk.negotiation == nullptr || g_vk.negotiation->create_device == nullptr) {
@@ -360,7 +403,7 @@ bool CreateDevice() {
     const char* required_extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     const bool created =
         g_vk.negotiation->create_device(&context, g_vk.instance, g_vk.physical_device, g_vk.surface,
-                                        &vkGetInstanceProcAddr, required_extensions, 1, nullptr, 0, nullptr);
+                                        InstanceProcAddrForCore(), required_extensions, 1, nullptr, 0, nullptr);
     if (!created || context.device == VK_NULL_HANDLE) {
         VK_LOGE("Core failed to create the Vulkan device");
         crash::Mark("vulkan: core failed to create the device");
@@ -1613,7 +1656,7 @@ void AbandonAcquiredImage() {
 }  // namespace
 
 bool Prepare(ANativeWindow* window, uint32_t window_generation) {
-    if (g_vk.requested || g_vk.active) return true;
+    if (g_vk.requested || g_vk.active || g_given_up) return true;
     if (window == nullptr) return false;
 
     if (!EnsureInstance() || !EnsureSurface(window, window_generation) || !PickPhysicalDevice()) {
@@ -1627,7 +1670,7 @@ bool Prepare(ANativeWindow* window, uint32_t window_generation) {
 }
 
 bool AcceptHardwareRender(ecr_hw_render_callback* callback) {
-    if (callback == nullptr) return false;
+    if (callback == nullptr || g_given_up) return false;
     g_vk.requested = true;
     g_vk.callback = callback;
     g_vk.context_reset_pending = true;
@@ -1712,9 +1755,43 @@ bool TakeDisplayTexture(const emucorer_display_texture& texture) {
     return true;
 }
 
+void MarkDeviceLost() {
+    if (g_device_lost) return;
+    g_device_lost = true;
+    VK_LOGE("The Vulkan device is lost");
+    crash::Mark("vulkan: device lost");
+}
+
+bool IsGivenUp() {
+    return g_given_up;
+}
+
+// Everything made on the lost device goes, and what the core asked for at its start stays. The core draws with its
+// software renderer until its context is reset, which hands its video memory from one renderer to the other.
+void LeaveLostDevice() {
+    const auto now = std::chrono::steady_clock::now();
+    while (!g_losses.empty() && now - g_losses.front() > kLossesTime) g_losses.pop_front();
+    g_losses.push_back(now);
+
+    ecr_hw_render_callback* const callback = g_vk.callback;
+    NotifyContextDestroy();
+    Destroy();
+    if (g_losses.size() > kMaxLosses) {
+        VK_LOGE("The Vulkan device was lost %zu times in a minute", g_losses.size());
+        g_losses.clear();
+        g_given_up = true;
+        return;
+    }
+    g_vk.requested = true;
+    g_vk.callback = callback;
+    g_vk.context_reset_pending = true;
+}
+
 bool EnsureContext(ANativeWindow* window, uint32_t window_generation) {
     if (!g_vk.requested) return false;
     if (window == nullptr) return false;
+    if (g_device_lost) LeaveLostDevice();
+    if (!g_vk.requested) return false;
     if (g_vk.failed) {
         if (window_generation == g_vk.window_generation) return false;
         g_vk.failed = false;
@@ -1762,7 +1839,9 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
     }
     if (source_width == 0 || source_height == 0) return false;
 
-    if (vkWaitForFences(g_vk.device, 1, &g_vk.frame_fence, VK_TRUE, kFenceWaitTimeoutNs) != VK_SUCCESS) {
+    const VkResult waited = vkWaitForFences(g_vk.device, 1, &g_vk.frame_fence, VK_TRUE, kFenceWaitTimeoutNs);
+    if (waited != VK_SUCCESS) {
+        if (waited == VK_ERROR_DEVICE_LOST) MarkDeviceLost();
         VK_LOGW("Vulkan frame fence timed out");
         return false;
     }
@@ -1784,6 +1863,7 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
     // transform reports SUBOPTIMAL_KHR on every present while still presenting
     // correctly; rebuilding it there just burns a full swapchain per frame.
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+        if (result == VK_ERROR_DEVICE_LOST) MarkDeviceLost();
         VK_LOGW("vkAcquireNextImageKHR failed (0x%x)", result);
         return false;
     }
@@ -1846,12 +1926,12 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
     submit_info.pCommandBuffers = &g_vk.command_buffer;
     submit_info.signalSemaphoreCount = 1;
     submit_info.pSignalSemaphores = &g_vk.present_semaphores[swapchain_index];
-    bool submitted;
+    VkResult submitted;
     {
         std::lock_guard<std::mutex> queue_lock(g_queue_mutex);
         vkResetFences(g_vk.device, 1, &g_vk.frame_fence);
-        submitted = vkQueueSubmit(g_vk.queue, 1, &submit_info, g_vk.frame_fence) == VK_SUCCESS;
-        if (!submitted) {
+        submitted = vkQueueSubmit(g_vk.queue, 1, &submit_info, g_vk.frame_fence);
+        if (submitted != VK_SUCCESS) {
             VK_LOGW("vkQueueSubmit failed");
             vkDestroyFence(g_vk.device, g_vk.frame_fence, nullptr);
             g_vk.frame_fence = VK_NULL_HANDLE;
@@ -1864,7 +1944,11 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
             }
         }
     }
-    if (!submitted) {
+    if (submitted == VK_ERROR_DEVICE_LOST) {
+        MarkDeviceLost();
+        return false;
+    }
+    if (submitted != VK_SUCCESS) {
         AbandonAcquiredImage();
         return false;
     }
@@ -1895,6 +1979,7 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
             }
         }
     } else if (result != VK_SUCCESS) {
+        if (result == VK_ERROR_DEVICE_LOST) MarkDeviceLost();
         VK_LOGW("vkQueuePresentKHR failed (0x%x)", result);
         return false;
     }
@@ -1940,6 +2025,8 @@ void Destroy() {
     }
     if (g_vk.instance != VK_NULL_HANDLE) vkDestroyInstance(g_vk.instance, nullptr);
     ResetRenderingState();
+    g_device_lost = false;
+    g_given_up = false;
     crash::Mark("vulkan destroy done");
 }
 

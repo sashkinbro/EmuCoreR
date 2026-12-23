@@ -446,6 +446,7 @@ void Context::WaitForCommandBufferCompletion(uint32_t index)
     const VkResult res = vkWaitForFences(m_device, 1, &m_frame_resources[index].fence, VK_TRUE, UINT64_MAX);
     if (res != VK_SUCCESS)
       LOG_VULKAN_ERROR(res, "vkWaitForFences failed: ");
+    m_device_lost |= (res == VK_ERROR_DEVICE_LOST);
   }
 
   // Clean up any resources for command buffers between the last known completed buffer and this
@@ -495,6 +496,7 @@ void Context::SubmitCommandBuffer()
   resources.submitted = (res == VK_SUCCESS); // nothing would ever signal the fence otherwise
   if (res != VK_SUCCESS)
     LOG_VULKAN_ERROR(res, "vkQueueSubmit failed: ");
+  m_device_lost |= (res == VK_ERROR_DEVICE_LOST);
 }
 
 void Context::ActivateCommandBuffer(uint32_t index)

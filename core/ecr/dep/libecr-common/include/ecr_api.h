@@ -794,6 +794,16 @@ struct emucorer_display_texture
   uint32_t frame_width, frame_height;
 };
 
+/**
+ * EmuCoreR frontend extension, Vulkan only: the driver has given up the device, and nothing drawn from now on appears.
+ * Said once per frame until the frontend destroys the context, makes a new device and resets the context. The core
+ * keeps the game going meanwhile; of its video memory it has what the game itself wrote there.
+ *
+ * @param[in] data unused.
+ * @returns \c true when the frontend is going to do that.
+ */
+#define EMUCORER_ENVIRONMENT_DEVICE_LOST (ECR_ENVIRONMENT_PRIVATE + 4)
+
 /* Environment commands. */
 /**
  * Requests the frontend to set the screen rotation.

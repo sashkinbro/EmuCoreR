@@ -25,6 +25,11 @@ bool IsRequested();
 bool IsActive();
 
 void NotifyContextDestroy();
+
+// The driver gave up the device. The next EnsureContext() makes a new one, and the core goes on with it.
+void MarkDeviceLost();
+// Whether the device was lost so often in a short time that another one won't help. Holds until Destroy().
+bool IsGivenUp();
 void SetShaderEffect(int effect);
 void SetDisplayCrop(int left, int top, int right, int bottom);
 
