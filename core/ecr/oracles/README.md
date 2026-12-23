@@ -87,9 +87,13 @@ Checks the sample queue and the resampler of the app (`app/src/main/cpp/audio_qu
 
 Checks how the app scales a frame of the software renderer into the window (`app/src/main/cpp/software_frame.h`) against a simple reference that looks up every pixel: 15, 16 and 32-bit frames of different sizes, windows with a stride, a shifted picture, black borders and screen effects, all with one scaler, so that nothing left from the frame before can be used. It also prints the time of a frame at the size of a phone's screen. The program needs neither the core nor a BIOS.
 
+## Present Geometry Oracle (`present_geometry_oracle.cpp`)
+
+The app can show the texture that the core displays as it is, without a frame made from it first. This checks where the picture goes then (`app/src/main/cpp/present_geometry.h`): each pixel of the window has to look at the same place as with a frame in between, for 20,000 random views, borders and crops. Needs no core, no game and no Vulkan; the build command is at the top of the file. The other half, what the core hands over, is checked by the GPU oracle with `--display-texture`, which takes the texture like the app does and compares every scene.
+
 ## Video Decoder Oracle (`mdec_oracle.cpp`)
 
-Compares the vector arithmetic of the MDEC (`core/cdrom/mdec_math.h`) with plain scalar code, for both decoders (the "old MDEC routines" option is on by default): every Y, Cb and Cr, and a million blocks for the transform, also with the largest values. It needs neither the core nor a game; the build command is at the top of the file. Only a real ARM device gives a meaningful time for it.
+Compares the vector arithmetic of the MDEC (`core/cdrom/mdec_math.h`) with plain scalar code, for both decoders (the old routines are used while a texture pack is on): every Y, Cb and Cr, and a million blocks for the transform, also with the largest values. It needs neither the core nor a game; the build command is at the top of the file. Only a real ARM device gives a meaningful time for it.
 
 To see that the videos of a game decode to the same pictures in two builds, run `gpu_oracle` with `--no-input`: with buttons pressed most games skip them.
 

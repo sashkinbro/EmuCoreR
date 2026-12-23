@@ -512,7 +512,18 @@ bool LibecrVulkanHostDisplay::Render()
   const bool offscreen       = IsLightgunOffscreen();
   const int32_t pos_x            = offscreen ? 0 : (((static_cast<int32_t>(gun_x) + 0x7FFF) * display_width)  / 0xFFFF);
   const int32_t pos_y            = offscreen ? 0 : (((static_cast<int32_t>(gun_y) + 0x7FFF) * display_height) / 0xFFFF);
-  if (display_width == 0 || display_height == 0 || !CheckFramebufferSize(display_width, display_height))
+  if (display_width == 0 || display_height == 0)
+    return false;
+
+  const bool show_crosshair = g_settings.controller_show_crosshair && HasSoftwareCursor() && (pos_x > 0 || pos_y > 0);
+  if (!show_crosshair && ShowDisplayTexture(display_width, display_height))
+  {
+    g_vulkan_context->ExecuteCommandBuffer(false);
+    g_retro_video_refresh_callback(RETRO_HW_FRAME_BUFFER_VALID, display_width, display_height, 0);
+    return true;
+  }
+
+  if (!CheckFramebufferSize(display_width, display_height))
     return false;
 
   VkCommandBuffer cmdbuffer = g_vulkan_context->GetCurrentCommandBuffer();
@@ -532,7 +543,7 @@ bool LibecrVulkanHostDisplay::Render()
                   m_display_texture_view_height, display_sampler);
   }
 
-  if (g_settings.controller_show_crosshair && HasSoftwareCursor() && (pos_x > 0 || pos_y > 0))
+  if (show_crosshair)
   {
     const float width_scale = (display_width / 2400.0f);
     const float height_scale = (display_height / 1920.0f);
@@ -557,6 +568,38 @@ bool LibecrVulkanHostDisplay::Render()
 
   g_retro_video_refresh_callback(RETRO_HW_FRAME_BUFFER_VALID, display_width, display_height, 0);
   return true;
+}
+
+bool LibecrVulkanHostDisplay::ShowDisplayTexture(uint32_t frame_width, uint32_t frame_height)
+{
+  Vulkan::Texture* const texture = static_cast<Vulkan::Texture*>(m_display_texture_handle);
+  texture->TransitionToLayout(g_vulkan_context->GetCurrentCommandBuffer(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+  retro_vulkan_image image = {};
+  image.image_view = texture->GetView();
+  image.image_layout = texture->GetLayout();
+  image.create_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+  image.create_info.image = texture->GetImage();
+  image.create_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  image.create_info.format = texture->GetFormat();
+  image.create_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+
+  const auto [left, top, width, height] =
+    CalculateDrawRect(static_cast<int32_t>(frame_width), static_cast<int32_t>(frame_height), 0, false);
+  const emucorer_display_texture offer = {&image,
+                                          static_cast<uint32_t>(m_display_texture_width),
+                                          static_cast<uint32_t>(m_display_texture_height),
+                                          m_display_texture_view_x,
+                                          m_display_texture_view_y,
+                                          m_display_texture_view_width,
+                                          m_display_texture_view_height,
+                                          left,
+                                          top,
+                                          width,
+                                          height,
+                                          frame_width,
+                                          frame_height};
+  return g_retro_environment_callback(EMUCORER_ENVIRONMENT_SHOW_DISPLAY_TEXTURE, const_cast<emucorer_display_texture*>(&offer));
 }
 
 void LibecrVulkanHostDisplay::RenderDisplay(int32_t left, int32_t top, int32_t width, int32_t height, void* texture_handle,

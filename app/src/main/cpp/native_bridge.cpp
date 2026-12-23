@@ -1228,6 +1228,10 @@ bool EnvironmentCallback(unsigned cmd, void* data) {
             return true;
         }
 
+        case EMUCORER_ENVIRONMENT_SHOW_DISPLAY_TEXTURE:
+            return data != nullptr &&
+                   vulkan::TakeDisplayTexture(*static_cast<const emucorer_display_texture*>(data));
+
         case EMUCORER_ENVIRONMENT_MEMORY_CARD_EVENT: {
             auto* event = static_cast<const emucorer_memory_card_event*>(data);
             if (event == nullptr || event->path == nullptr || event->path[0] == '\0')

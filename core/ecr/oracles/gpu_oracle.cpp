@@ -11,7 +11,7 @@
 //   clip/offset, texture-window wrap, Gouraud-textured modulation, winding/negative-vertex clipping,
 //   512x240 hi-res / 24-bit display, VRAM feedback self-copy, 2x upscaling, and GTE 3D PGXP checks.
 //
-//   Options: --list  --no-vulkan  --no-gl  --scene <name>  --shard <i>/<n>  --dump-dir <dir>
+//   Options: --list  --no-vulkan  --no-gl  --display-texture  --scene <name>  --shard <i>/<n>  --dump-dir <dir>
 //   --set <key>=<value> gives the core an option.
 //   With --bios <file> --game <cue> it plays a game instead, pressing buttons by itself, and compares every --every-th
 //   of --frames frames between the renderers, and the frames after a state is loaded with those before. With --no-input
@@ -118,6 +118,8 @@ struct GpuEnv {
   VkBuffer vk_staging_buf = VK_NULL_HANDLE;
   VkDeviceMemory vk_staging_mem = VK_NULL_HANDLE;
   VkDeviceSize vk_staging_size = 0;
+  bool vk_has_display_texture = false;  // taken from the core instead of a frame
+  emucorer_display_texture vk_display_texture{};
 
   RgbImage capture;
 };
@@ -224,6 +226,7 @@ void VkSetImage(void* handle, const struct retro_vulkan_image* image, uint32_t, 
   if (image) {
     env->vk_current_image = *image;
     env->vk_has_image = true;
+    env->vk_has_display_texture = false;
   } else {
     env->vk_has_image = false;
   }
@@ -407,7 +410,16 @@ bool EnsureVulkanStagingBuffer(GpuEnv& env, VkDeviceSize needed) {
 
 bool ReadbackVulkanFrame(GpuEnv& env, unsigned width, unsigned height) {
   if (!env.vk_has_image || env.vk_current_image.create_info.image == VK_NULL_HANDLE) return false;
-  const VkDeviceSize byte_size = static_cast<VkDeviceSize>(width) * height * 4u;
+  emucorer_display_texture shown{};
+  if (env.vk_has_display_texture) {
+    shown = env.vk_display_texture;
+  } else {
+    shown.view_width = shown.width = static_cast<int32_t>(width);
+    shown.view_height = shown.height = static_cast<int32_t>(height);
+  }
+  const uint32_t view_width = static_cast<uint32_t>(shown.view_width);
+  const uint32_t view_height = static_cast<uint32_t>(shown.view_height);
+  const VkDeviceSize byte_size = static_cast<VkDeviceSize>(view_width) * view_height * 4u;
   if (!EnsureVulkanStagingBuffer(env, byte_size)) return false;
 
   std::lock_guard<std::mutex> lock(env.vk_queue_mutex);
@@ -440,8 +452,8 @@ bool ReadbackVulkanFrame(GpuEnv& env, unsigned width, unsigned height) {
   region.bufferRowLength = 0;
   region.bufferImageHeight = 0;
   region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-  region.imageOffset = {0, 0, 0};
-  region.imageExtent = {width, height, 1};
+  region.imageOffset = {shown.view_x, shown.view_y, 0};
+  region.imageExtent = {view_width, view_height, 1};
   vkCmdCopyImageToBuffer(env.vk_cmd_buf, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                          env.vk_staging_buf, 1, &region);
 
@@ -475,11 +487,17 @@ bool ReadbackVulkanFrame(GpuEnv& env, unsigned width, unsigned height) {
   const bool is_bgr = (env.vk_current_image.create_info.format == VK_FORMAT_B8G8R8A8_UNORM);
   env.capture.width = width;
   env.capture.height = height;
-  env.capture.rgb.resize(static_cast<size_t>(width) * height * 3u);
-  for (size_t i = 0; i < static_cast<size_t>(width) * height; i++) {
-    env.capture.rgb[i * 3u + 0u] = rgba[i * 4u + (is_bgr ? 2u : 0u)];
-    env.capture.rgb[i * 3u + 1u] = rgba[i * 4u + 1u];
-    env.capture.rgb[i * 3u + 2u] = rgba[i * 4u + (is_bgr ? 0u : 2u)];
+  env.capture.rgb.assign(static_cast<size_t>(width) * height * 3u, 0);
+  for (int32_t y = std::max(shown.top, 0); y < std::min(shown.top + shown.height, static_cast<int32_t>(height)); y++) {
+    const size_t view_y = static_cast<size_t>(y - shown.top) * view_height / static_cast<size_t>(shown.height);
+    for (int32_t x = std::max(shown.left, 0); x < std::min(shown.left + shown.width, static_cast<int32_t>(width)); x++) {
+      const size_t view_x = static_cast<size_t>(x - shown.left) * view_width / static_cast<size_t>(shown.width);
+      const uint8_t* from = rgba + (view_y * view_width + view_x) * 4u;
+      uint8_t* to = &env.capture.rgb[(static_cast<size_t>(y) * width + static_cast<size_t>(x)) * 3u];
+      to[0] = from[is_bgr ? 2 : 0];
+      to[1] = from[1];
+      to[2] = from[is_bgr ? 0 : 2];
+    }
   }
   vkUnmapMemory(env.vk_ctx.device, env.vk_staging_mem);
   return true;
@@ -503,6 +521,8 @@ void LogCallback(enum retro_log_level level, const char* fmt, ...) {
 std::vector<std::pair<std::string, std::string>> g_option_overrides;
 
 std::string g_dump_dir;  // --dump-dir
+bool g_take_display_texture = false;  // --display-texture
+int g_display_textures_taken = 0;
 
 bool EnvironmentCallback(unsigned command, void* data) {
   switch (command) {
@@ -625,6 +645,14 @@ bool EnvironmentCallback(unsigned command, void* data) {
       if (!data || g_gpu->opts.renderer != "Vulkan" || g_gpu->vk_ctx.device == VK_NULL_HANDLE) return false;
       *static_cast<const retro_hw_render_interface**>(data) =
         reinterpret_cast<const retro_hw_render_interface*>(&g_gpu->vk_iface);
+      return true;
+    }
+    case EMUCORER_ENVIRONMENT_SHOW_DISPLAY_TEXTURE: {
+      if (!data || !g_take_display_texture) return false;
+      g_gpu->vk_display_texture = *static_cast<const emucorer_display_texture*>(data);
+      g_gpu->vk_current_image = *g_gpu->vk_display_texture.image;
+      g_gpu->vk_has_display_texture = g_gpu->vk_has_image = true;
+      g_display_textures_taken++;
       return true;
     }
     case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
@@ -2461,7 +2489,7 @@ int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IONBF, 0);
   setvbuf(stderr, nullptr, _IONBF, 0);
   if (argc < 2) {
-    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--no-vulkan] [--no-gl] [--dump-dir <dir>] [--shard <i>/<n>] [--scene <name>]\n", argv[0]);
+    std::fprintf(stderr, "Usage: %s <libecr_android.so> [--no-vulkan] [--no-gl] [--display-texture] [--dump-dir <dir>] [--shard <i>/<n>] [--scene <name>]\n", argv[0]);
     return 2;
   }
 
@@ -2474,6 +2502,7 @@ int main(int argc, char** argv) {
   for (int i = 2; i < argc; i++) {
     if (std::strcmp(argv[i], "--no-vulkan") == 0) run_vulkan = false;
     else if (std::strcmp(argv[i], "--no-gl") == 0) run_gl = false;
+    else if (std::strcmp(argv[i], "--display-texture") == 0) g_take_display_texture = true;
     else if (std::strcmp(argv[i], "--list") == 0) list = true;
     else if (std::strcmp(argv[i], "--dump-dir") == 0 && i + 1 < argc) dump_dir = argv[++i];
     else if (std::strcmp(argv[i], "--game") == 0 && i + 1 < argc) game.path = argv[++i];
@@ -2760,6 +2789,13 @@ int main(int argc, char** argv) {
   if (g_core_errors > 0) {
     std::printf("FAIL %d errors from the core or GL\n", g_core_errors);
     total_failures++;
+  }
+  if (g_take_display_texture && run_vulkan) {
+    std::printf("%d frames were the display texture itself\n", g_display_textures_taken);
+    if (g_display_textures_taken == 0) {
+      std::printf("FAIL the core never offered its display texture\n");
+      total_failures++;
+    }
   }
   std::printf("GPU Oracle Summary: %d comparisons, %d failures\n", total_checks, total_failures);
   return total_failures == 0 ? 0 : 1;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "vulkan_frontend.h"
+#include "present_geometry.h"
 #include "shader_chain.h"
 #include "shader_effects_spv.h"
 #include "native_crash_handler.h"
@@ -36,39 +37,6 @@ namespace {
 constexpr uint32_t kPreferredQueueFamilyNone = UINT32_MAX;
 constexpr uint64_t kFenceWaitTimeoutNs = 2'000'000'000ull;
 constexpr int kMaxSwapchainFailures = 3;
-
-// User-requested source-pixel crop.
-struct CropRect {
-    int left;
-    int top;
-    int right;
-    int bottom;
-};
-
-bool IsCropActive(const CropRect& crop) {
-    return crop.left > 0 || crop.top > 0 || crop.right > 0 || crop.bottom > 0;
-}
-
-// Keeps at least one pixel in each direction so blits never get an empty rect.
-CropRect ClampCrop(CropRect crop, uint32_t width, uint32_t height) {
-    if (crop.left < 0) crop.left = 0;
-    if (crop.top < 0) crop.top = 0;
-    if (crop.right < 0) crop.right = 0;
-    if (crop.bottom < 0) crop.bottom = 0;
-    if (width > 0) {
-        if (crop.left >= static_cast<int>(width)) crop.left = static_cast<int>(width) - 1;
-        if (crop.right > static_cast<int>(width) - 1 - crop.left) {
-            crop.right = static_cast<int>(width) - 1 - crop.left;
-        }
-    }
-    if (height > 0) {
-        if (crop.top >= static_cast<int>(height)) crop.top = static_cast<int>(height) - 1;
-        if (crop.bottom > static_cast<int>(height) - 1 - crop.top) {
-            crop.bottom = static_cast<int>(height) - 1 - crop.top;
-        }
-    }
-    return crop;
-}
 
 #if defined(EMUCORER_HAVE_LIBRASHADER)
 struct ShaderChainImage {
@@ -164,6 +132,8 @@ struct State {
     retro_hw_render_interface_vulkan interface = {};
     retro_vulkan_image frame_image = {};
     bool has_frame_image = false;
+    bool has_display_texture = false;  // the image is what the core displays, and not a frame made from it
+    emucorer_display_texture display_texture = {};
     uint32_t sync_index = 0;
 };
 
@@ -938,13 +908,17 @@ bool IsOnSide(VkSurfaceTransformFlagBitsKHR transform) {
            transform == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
 }
 
+bool WantsShaderChain() {
+#if defined(EMUCORER_HAVE_LIBRASHADER)
+    return shader_chain::IsEnabled() && !shader_chain::PresetPath().empty();
+#else
+    return false;
+#endif
+}
+
 // Only the presenter's own pass can turn the picture: a blit can't, and a shader chain ends with one.
 bool CanRotatePicture() {
-    if (g_vk.rotation_failed) return false;
-#if defined(EMUCORER_HAVE_LIBRASHADER)
-    if (shader_chain::IsEnabled() && !shader_chain::PresetPath().empty()) return false;
-#endif
-    return true;
+    return !g_vk.rotation_failed && !WantsShaderChain();
 }
 
 VkExtent2D WindowExtent() {
@@ -954,10 +928,10 @@ VkExtent2D WindowExtent() {
 }
 
 // From the window's coordinates to those of the images.
-PresentRect RotateRect(const PresentRect& rect) {
+RectF RotateRect(const RectF& rect) {
     const VkExtent2D window = WindowExtent();
-    const int right = static_cast<int>(window.width) - rect.x - rect.width;
-    const int bottom = static_cast<int>(window.height) - rect.y - rect.height;
+    const float right = static_cast<float>(window.width) - rect.x - rect.width;
+    const float bottom = static_cast<float>(window.height) - rect.y - rect.height;
     switch (g_vk.picture_transform) {
         case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR: return {bottom, rect.x, rect.height, rect.width};
         case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: return {right, bottom, rect.width, rect.height};
@@ -1164,6 +1138,7 @@ void SetImage(void*, const retro_vulkan_image* image, uint32_t num_semaphores, c
     }
     g_vk.frame_image = *image;
     g_vk.has_frame_image = true;
+    g_vk.has_display_texture = false;
 }
 
 uint32_t GetSyncIndex(void*) {
@@ -1316,8 +1291,7 @@ bool RecordPresentBlit(uint32_t swapchain_index, uint32_t source_width, uint32_t
     return vkEndCommandBuffer(command_buffer) == VK_SUCCESS;
 }
 
-bool RecordPresentEffect(uint32_t swapchain_index, uint32_t source_width, uint32_t source_height,
-                         const PresentRect& dst, const CropRect& crop, int effect) {
+bool RecordPresentEffect(uint32_t swapchain_index, const PresentPart& part, int effect) {
     if (!EnsureEffectPipeline()) return false;
     if (swapchain_index >= g_vk.swapchain_framebuffers.size()) return false;
 
@@ -1332,11 +1306,6 @@ bool RecordPresentEffect(uint32_t swapchain_index, uint32_t source_width, uint32
     const VkImage source_image = g_vk.frame_image.create_info.image;
     const VkImageLayout source_layout = g_vk.frame_image.image_layout;
     const VkImage target_image = g_vk.swapchain_images[swapchain_index];
-
-    // The push-constant source rect is normalised texture space; the crop
-    // offsets trim the sampled region to the user's selection.
-    const float inv_width = source_width > 0 ? 1.0f / static_cast<float>(source_width) : 0.0f;
-    const float inv_height = source_height > 0 ? 1.0f / static_cast<float>(source_height) : 0.0f;
 
     VkImageMemoryBarrier source_barrier{};
     source_barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -1403,11 +1372,15 @@ bool RecordPresentEffect(uint32_t swapchain_index, uint32_t source_width, uint32
     // sample the source rect's edge (CLAMP_TO_EDGE), painting the letterbox
     // bars with the frame's edge colours instead of leaving them black. Map
     // the unit destination rect through a destination-sized viewport instead.
-    const PresentRect target = RotateRect(dst);
-    const VkViewport viewport{static_cast<float>(target.x), static_cast<float>(target.y),
-                              static_cast<float>(target.width), static_cast<float>(target.height), 0.0f, 1.0f};
-    const VkRect2D scissor{{target.x, target.y},
-                           {static_cast<uint32_t>(target.width), static_cast<uint32_t>(target.height)}};
+    const RectF target = RotateRect(part.target);
+    const VkViewport viewport{target.x, target.y, std::max(target.width, 1.0f), std::max(target.height, 1.0f), 0.0f, 1.0f};
+    const int32_t scissor_left = std::max(static_cast<int32_t>(std::lround(target.x)), 0);
+    const int32_t scissor_top = std::max(static_cast<int32_t>(std::lround(target.y)), 0);
+    const int32_t scissor_right = static_cast<int32_t>(std::lround(target.x + target.width));
+    const int32_t scissor_bottom = static_cast<int32_t>(std::lround(target.y + target.height));
+    const VkRect2D scissor{{scissor_left, scissor_top},
+                           {static_cast<uint32_t>(std::max(scissor_right - scissor_left, 0)),
+                            static_cast<uint32_t>(std::max(scissor_bottom - scissor_top, 0))}};
     vkCmdSetViewport(command_buffer, 0, 1, &viewport);
     vkCmdSetScissor(command_buffer, 0, 1, &scissor);
     vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk.effect_pipeline);
@@ -1419,16 +1392,14 @@ bool RecordPresentEffect(uint32_t swapchain_index, uint32_t source_width, uint32
     constants.dst_y = 0.0f;
     constants.dst_w = 1.0f;
     constants.dst_h = 1.0f;
-    constants.src_x = static_cast<float>(crop.left) * inv_width;
-    constants.src_y = static_cast<float>(crop.top) * inv_height;
-    constants.src_w = static_cast<float>(static_cast<int32_t>(source_width) - crop.left - crop.right) *
-                      inv_width;
-    constants.src_h = static_cast<float>(static_cast<int32_t>(source_height) - crop.top - crop.bottom) *
-                      inv_height;
+    constants.src_x = part.source.x;
+    constants.src_y = part.source.y;
+    constants.src_w = part.source.width;
+    constants.src_h = part.source.height;
     // Output pixel count of the drawn image, used by the sharpening effect to
     // derive its texel scale from the on-screen size.
-    constants.out_w = static_cast<float>(dst.width);
-    constants.out_h = static_cast<float>(dst.height);
+    constants.out_w = part.target.width;
+    constants.out_h = part.target.height;
     constants.effect = static_cast<float>(effect);
     constants.quarter_turns = g_vk.picture_transform == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR    ? 1.0f
                               : g_vk.picture_transform == VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR ? 2.0f
@@ -1436,7 +1407,7 @@ bool RecordPresentEffect(uint32_t swapchain_index, uint32_t source_width, uint32
                                                                                                   : 0.0f;
     vkCmdPushConstants(command_buffer, g_vk.effect_pipeline_layout,
                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(constants), &constants);
-    vkCmdDraw(command_buffer, 3, 1, 0, 0);
+    if (scissor.extent.width > 0 && scissor.extent.height > 0) vkCmdDraw(command_buffer, 3, 1, 0, 0);
     vkCmdEndRenderPass(command_buffer);
 
     target_barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -1711,6 +1682,36 @@ void SetDisplayCrop(int left, int top, int right, int bottom) {
     g_crop_bottom = clamp(bottom);
 }
 
+bool TakeDisplayTexture(const emucorer_display_texture& texture) {
+    if (texture.image == nullptr || texture.image->image_view == VK_NULL_HANDLE || !IsActive() ||
+        g_vk.device == VK_NULL_HANDLE) {
+        return false;
+    }
+    if (texture.view_width <= 0 || texture.view_height <= 0 || texture.width <= 0 || texture.height <= 0) return false;
+
+    // A chain of shaders wants an image with nothing but the picture, and the lines of a television are counted over
+    // the whole frame, with the black around the picture.
+    constexpr int kTelevision = 1;
+    constexpr int kSharp = 3;
+    constexpr int kNearest = 4;
+    const int effect = g_shader_effect.load(std::memory_order_relaxed);
+    if (WantsShaderChain() || effect == kTelevision) return false;
+
+    // These two look at single pixels, and a picture made smaller than it is would flicker with them.
+    if ((effect == kSharp || effect == kNearest) &&
+        (texture.view_width > texture.width || texture.view_height > texture.height)) {
+        return false;
+    }
+    if (!EnsureEffectPipeline()) return false;
+
+    g_vk.frame_image = *texture.image;
+    g_vk.has_frame_image = true;
+    g_vk.display_texture = texture;
+    g_vk.display_texture.image = nullptr;  // only valid during the call
+    g_vk.has_display_texture = true;
+    return true;
+}
+
 bool EnsureContext(ANativeWindow* window, uint32_t window_generation) {
     if (!g_vk.requested) return false;
     if (window == nullptr) return false;
@@ -1791,11 +1792,7 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
         return false;
     }
 
-#if defined(EMUCORER_HAVE_LIBRASHADER)
-    const bool want_chain = shader_chain::IsEnabled() && !shader_chain::PresetPath().empty();
-#else
-    constexpr bool want_chain = false;
-#endif
+    const bool want_chain = !g_vk.has_display_texture && WantsShaderChain();
     const CropRect crop = ClampCrop(
         CropRect{g_crop_left, g_crop_top, g_crop_right, g_crop_bottom}, source_width, source_height);
     if (IsCropActive(crop)) {
@@ -1827,11 +1824,12 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
         // One pass that clears the borders and draws the picture. A blit has to clear the whole image before it.
         constexpr int kBilinear = 5;
         const int effect = g_shader_effect.load(std::memory_order_relaxed);
-        recorded = RecordPresentEffect(swapchain_index, source_width, source_height, dst, crop,
-                                       effect != 0 ? effect : kBilinear);
+        const PresentPart part = g_vk.has_display_texture ? DisplayTexturePart(g_vk.display_texture, dst, crop)
+                                                          : FramePart(source_width, source_height, dst, crop);
+        recorded = RecordPresentEffect(swapchain_index, part, effect != 0 ? effect : kBilinear);
         if (recorded) wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     }
-    if (!recorded && g_vk.picture_transform == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+    if (!recorded && !g_vk.has_display_texture && g_vk.picture_transform == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
         recorded = RecordPresentBlit(swapchain_index, source_width, source_height, dst, crop);
     if (!recorded) {
         VK_LOGW("Failed to record Vulkan present commands");

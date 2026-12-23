@@ -771,6 +771,29 @@ struct emucorer_memory_card_event
   enum emucorer_memory_card_event_type type;
 };
 
+/**
+ * EmuCoreR frontend extension, Vulkan only: the frontend may show the texture that the core displays as it is, without a
+ * frame made from it first. When it takes the texture, the next video refresh shows it: no image is set for that frame.
+ * The core submits its commands before the refresh and leaves the texture as it is until the refresh returns; later it
+ * draws to it again, with a barrier after the reads of the fragment shader.
+ *
+ * @param[in] data <tt>const struct emucorer_display_texture*</tt>.
+ * @returns \c true when the frontend takes it. Otherwise the core makes a frame.
+ */
+#define EMUCORER_ENVIRONMENT_SHOW_DISPLAY_TEXTURE (RETRO_ENVIRONMENT_PRIVATE + 3)
+
+struct emucorer_display_texture
+{
+  const struct retro_vulkan_image* image;
+  uint32_t texture_width;
+  uint32_t texture_height;
+  /* the part of the texture with the picture */
+  int32_t view_x, view_y, view_width, view_height;
+  /* where it goes in the frame that the refresh speaks of; black around it */
+  int32_t left, top, width, height;
+  uint32_t frame_width, frame_height;
+};
+
 /* Environment commands. */
 /**
  * Requests the frontend to set the screen rotation.

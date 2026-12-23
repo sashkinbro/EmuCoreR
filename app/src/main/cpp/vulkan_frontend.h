@@ -15,13 +15,6 @@
 
 namespace emucorer::vulkan {
 
-struct PresentRect {
-    int x;
-    int y;
-    int width;
-    int height;
-};
-
 bool Prepare(ANativeWindow* window, uint32_t window_generation);
 
 bool AcceptHardwareRender(retro_hw_render_callback* callback);
@@ -34,6 +27,9 @@ bool IsActive();
 void NotifyContextDestroy();
 void SetShaderEffect(int effect);
 void SetDisplayCrop(int left, int top, int right, int bottom);
+
+// Takes the texture that the core displays for the next Present(), if it can be shown without a frame made from it.
+bool TakeDisplayTexture(const emucorer_display_texture& texture);
 
 bool EnsureContext(ANativeWindow* window, uint32_t window_generation);
 bool Present(uint32_t source_width, uint32_t source_height, double display_aspect, bool stretch,

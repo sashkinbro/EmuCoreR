@@ -87,6 +87,9 @@ private:
 
   retro_hw_render_interface_vulkan* m_ri = nullptr;
 
+  /// Offers the display texture to the frontend, which saves a pass that would only copy it.
+  bool ShowDisplayTexture(uint32_t frame_width, uint32_t frame_height);
+
   Vulkan::Texture m_frame_texture;
   retro_vulkan_image m_frame_view = {};
   VkFramebuffer m_frame_framebuffer = VK_NULL_HANDLE;
