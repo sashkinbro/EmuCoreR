@@ -28,6 +28,7 @@
 #include <libretro_vulkan.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdarg>
@@ -39,6 +40,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -1098,6 +1100,8 @@ struct GpuScene {
   // Turns the pack off and on in the middle, which forgets all that was seen, and goes on from a state made before that.
   // Later the renderer has to make all its textures anew.
   bool state_with_pack = false;
+  // As fast as a console, for what is read from the disk meanwhile: a phone plays a hundred frames before a picture is read.
+  bool real_time = false;
 };
 
 // Pictures of a pack instead of uploads, with mask checks around them, past the edge of VRAM, and drawn from.
@@ -1669,7 +1673,7 @@ std::vector<GpuScene> BuildScenes() {
   for (const bool with_state : {false, true}) {
     GpuScene pages{with_state ? "texture_pack_pages_state" : "texture_pack_pages", 1, false, 40.0, 99.0,
                    [](BiosBuilder& b) { BuildPagePackScene(b, false); }, [](BiosBuilder& b) { BuildPagePackScene(b, true); }, WritePagePack,
-                   {{"ecr_TextureReplacements_PreloadTextures", "false"}}, 100, with_state};
+                   {{"ecr_TextureReplacements_PreloadTextures", "false"}}, 100, with_state, true};
     scenes.push_back(std::move(pages));
   }
 
@@ -2142,6 +2146,7 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
         }
         if (f == half + 3u && !unserialize(state.data(), state.size())) std::printf("CORE ERROR: the state does not load\n"), g_core_errors++;
       }
+      if (scene.real_time && with_pack) std::this_thread::sleep_for(std::chrono::milliseconds(16));
       run_frame(f == scene.frames - 1u);
     }
   } else {
