@@ -1,5 +1,7 @@
 package com.sbro.emucorer.ui.settings
 
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -91,6 +93,16 @@ class ControlsEditorScreenInstrumentedTest {
             assertTrue(copy.positionX > 0.3f)
             assertTrue(copy.positionY > 0.4f)
         }
+    }
+
+    @Test
+    fun toolsStayWhereTheyAreWhenAControlIsSelected() {
+        showEditor(CustomTouchControlLibrary(controls = listOf(CustomTouchControl(id = "jump", name = "Jump", actionId = "cross")))) {}
+        val tool = composeRule.onNodeWithTag("controls_editor_add_button")
+        val before = tool.getUnclippedBoundsInRoot().top
+        composeRule.onNodeWithTag("controls_editor_custom_jump", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("controls_editor_duplicate").assertIsEnabled()
+        assertEquals(before.value, tool.getUnclippedBoundsInRoot().top.value, 0.5f)
     }
 
     @Test

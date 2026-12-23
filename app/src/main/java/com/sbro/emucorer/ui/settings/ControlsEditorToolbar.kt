@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -38,10 +39,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sbro.emucorer.R
 import com.sbro.emucorer.ui.common.fadingHorizontalScroll
@@ -97,13 +100,22 @@ private val ToolPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
 
 @Composable
 private fun EditorTitle(model: ControlsEditorModel, subtitle: String?) {
+    val typography = MaterialTheme.typography
+    // Room for the name of the selected control from the start, or the tools below jump away from the finger.
+    val textRoom = with(LocalDensity.current) {
+        typography.titleMedium.lineHeight.toDp() +
+            typography.labelMedium.lineHeight.toDp() * (if (subtitle == null) 1 else 2)
+    }
     Surface(
         modifier = Modifier.padding(horizontal = 16.dp),
         color = editorAccent().copy(alpha = 0.9f),
         shape = neonShape(16.dp)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            modifier = Modifier
+                .padding(horizontal = 18.dp, vertical = 10.dp)
+                .heightIn(min = textRoom),
+            verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -123,7 +135,9 @@ private fun EditorTitle(model: ControlsEditorModel, subtitle: String?) {
                 Text(
                     text = model.selectedCustomControl?.name ?: controlTitle(it),
                     style = MaterialTheme.typography.labelMedium,
-                    color = editorOnAccent().copy(alpha = 0.84f)
+                    color = editorOnAccent().copy(alpha = 0.84f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
