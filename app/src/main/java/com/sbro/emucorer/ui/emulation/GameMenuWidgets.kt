@@ -145,7 +145,11 @@ internal fun SettingsToggle(
                     helpText = helpText,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     modifier = Modifier.weight(1f),
-                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (enabled) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = UNAVAILABLE_CONTENT_ALPHA)
+                    }
                 )
             }
             Switch(
@@ -437,7 +441,7 @@ internal fun LiveSliderRow(
                     color = if (enabled) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = UNAVAILABLE_CONTENT_ALPHA)
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -450,7 +454,7 @@ internal fun LiveSliderRow(
                 color = if (enabled) {
                     MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = UNAVAILABLE_CONTENT_ALPHA)
                 }
             )
         }
@@ -475,6 +479,9 @@ internal fun LiveSliderRow(
     }
 }
 
+/** Text and icons of a row that cannot be used now, such as gamepad options without a gamepad. */
+private const val UNAVAILABLE_CONTENT_ALPHA = 0.48f
+
 @Composable
 internal fun MenuButton(
     modifier: Modifier = Modifier,
@@ -483,6 +490,8 @@ internal fun MenuButton(
     onClick: () -> Unit,
     isDestructive: Boolean = false,
     enabled: Boolean = true,
+    /** Drawn faded. Not the same as disabled: buttons are also disabled for the moment of a save, and must not flicker. */
+    unavailable: Boolean = false,
     showProgress: Boolean = false,
     containerColor: Color? = null
 ) {
@@ -520,6 +529,7 @@ internal fun MenuButton(
                 imageVector = icon,
                 contentDescription = null,
                 tint = when {
+                    unavailable -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = UNAVAILABLE_CONTENT_ALPHA)
                     isDestructive -> MaterialTheme.colorScheme.error
                     else -> MaterialTheme.colorScheme.primary
                 },
@@ -530,7 +540,11 @@ internal fun MenuButton(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                    color = when {
+                        unavailable -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = UNAVAILABLE_CONTENT_ALPHA)
+                        isDestructive -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
                 )
             }
             if (showProgress) {

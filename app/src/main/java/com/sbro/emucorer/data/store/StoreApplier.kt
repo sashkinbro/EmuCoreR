@@ -104,6 +104,41 @@ class StoreApplier(context: Context) {
         }
     }
 
+    /** Whether this device may use [item]: APPLIED when it may, otherwise why not. Null = no longer in the catalog. */
+    suspend fun allows(item: StoreItem?): StoreApplyResult = when {
+        item == null -> StoreApplyResult.APPLIED
+        item.minAppVersionCode > BuildConfig.VERSION_CODE -> StoreApplyResult.UNSUPPORTED
+        item.requiresPro && !preferences.proUnlocked.first() -> StoreApplyResult.NEEDS_PRO
+        else -> StoreApplyResult.APPLIED
+    }
+
+    /**
+     * Applies an installed item picked in its settings row. Unlike [apply], a controls package changes only
+     * the look: the player's own layout and buttons stay. Themes and sounds have their own ways to be picked.
+     */
+    suspend fun applyChoice(id: String, item: StoreItem?): StoreApplyResult = withContext(Dispatchers.IO) {
+        try {
+            val installed = installs.find(id) ?: return@withContext StoreApplyResult.NOT_INSTALLED
+            allows(item).takeIf { it != StoreApplyResult.APPLIED }?.let { return@withContext it }
+            when (installed.kind) {
+                StoreKind.CONTROLS -> {
+                    StoreControlSkins.load(appContext, id) ?: return@withContext StoreApplyResult.NOT_INSTALLED
+                    preferences.setTouchControlSkinPack(id)
+                    StoreApplyResult.APPLIED
+                }
+                StoreKind.WALLPAPER -> applyWallpaper(installed)
+                StoreKind.FONT -> applyFont(installed)
+                StoreKind.HANDLE -> applyHandle(installed)
+                StoreKind.MOTION -> applyMotion(installed)
+                StoreKind.THEME, StoreKind.SOUNDS -> StoreApplyResult.FAILED
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            StoreApplyResult.FAILED
+        }
+    }
+
     /** Deletes the installed files and resets anything that pointed at them (applied theme, controls skin). */
     suspend fun remove(id: String): Boolean {
         val installed = installs.find(id) ?: return false

@@ -15,7 +15,10 @@ class Ps1CatalogMatcher(context: Context) {
         val missing = games.filterNot { it in known }
         if (missing.isNotEmpty() && catalog.ensureDatabaseReady()) {
             // A player's file may be called anything; the serial still says which game it is.
-            val names = missing.associateWith { listOfNotNull(it.title, titles.titleForSerial(it.serial)) }
+            val names = missing.associateWith { game ->
+                val written = listOfNotNull(game.title, titles.titleForSerial(game.serial))
+                written + written.mapNotNull(Ps1CatalogAliases::catalogName)
+            }
             val found = catalog.matchTitles(names.values.flatten())
             names.forEach { (game, candidates) -> known[game] = candidates.firstNotNullOfOrNull(found::get) }
         }

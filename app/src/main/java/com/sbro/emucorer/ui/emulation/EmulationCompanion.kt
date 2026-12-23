@@ -16,7 +16,7 @@ import com.sbro.emucorer.R
 import com.sbro.emucorer.core.EmulatorBridge
 import com.sbro.emucorer.data.CompanionDisplayMode
 import com.sbro.emucorer.data.CompanionDisplaySettings
-import com.sbro.emucorer.ui.common.ControlSkinBitmaps
+import com.sbro.emucorer.ui.common.AppliedControlSkin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +32,7 @@ internal fun EmulationCompanion(
     display: Display?,
     companionSettings: CompanionDisplaySettings,
     padIndex: Int,
-    skin: ControlSkinBitmaps?,
+    skin: AppliedControlSkin,
     feel: TouchStickFeel,
     actions: GameMenuActions,
     onSwapScreens: (() -> Unit)?
@@ -95,7 +95,7 @@ internal fun EmulationCompanion(
             slotsRevision = slots.current.modified
         ),
         gamepad = {
-            TouchPadLook(skin, feel) {
+            if (skin.loaded) TouchPadLook(skin.bitmaps, feel) {
                 LocalMultiplayerTouchZone(
                     modifier = Modifier.fillMaxSize(),
                     padIndex = pad,

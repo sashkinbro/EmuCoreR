@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,6 +55,7 @@ import com.sbro.emucorer.data.SettingsSnapshot
 import com.sbro.emucorer.ui.common.EmulationSideArtworkOverlay
 import com.sbro.emucorer.ui.common.ProvideGamepadMenuAction
 import com.sbro.emucorer.ui.common.ProvideGamepadUiNavigation
+import com.sbro.emucorer.ui.common.LocalControlSkin
 import com.sbro.emucorer.ui.common.rememberAppliedControlSkin
 import com.sbro.emucorer.ui.common.rememberDebouncedClick
 import com.sbro.emucorer.ui.common.safeLaunch
@@ -240,7 +242,8 @@ fun EmulationScreen(
     // The controls come back when the menu has slid away, together with the game: building them takes
     // a frame or two, and the animation must not lose those.
     val menuAway = !menuTransition.currentState && menuTransition.isIdle
-    val controlsShown = controlsWanted && !covered && menuAway
+    // Not before the skin is known: the ordinary controls would show up for a moment.
+    val controlsShown = controlsWanted && !covered && menuAway && skin.loaded
     DisposableEffect(freePad, controlsShown) {
         onDispose { if (controlsShown) freePad?.let(EmulatorBridge::resetPadState) }
     }
@@ -293,7 +296,7 @@ fun EmulationScreen(
         )
         if (!covered) InputAtOnce()
         if (controlsShown) {
-            TouchPadLook(skin, feel) {
+            TouchPadLook(skin.bitmaps, feel) {
                 EmulationControls(
                     state, touchPad, dimming, dimFactor, insets, viewModel.settings::toggleLeftInputMode, viewModel::onPadInput
                 )
@@ -301,7 +304,11 @@ fun EmulationScreen(
         }
         if (!covered) FloatingQuickActions(state, preferences, onSave = requestSave, onLoad = requestLoad)
 
-        if (editingControls) ControlsEditor(state, viewModel.settings, insets, onClose = { editingControls = false })
+        if (editingControls) {
+            CompositionLocalProvider(LocalControlSkin provides skin.bitmaps) {
+                ControlsEditor(state, viewModel.settings, insets, onClose = { editingControls = false })
+            }
+        }
 
         val menuShown = state.showMenu && !editingControls
         LaunchedEffect(menuShown) { UiSoundManager.setGameMenuOpen(menuShown) }

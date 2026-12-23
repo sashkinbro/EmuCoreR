@@ -40,6 +40,24 @@ class Ps1CatalogMatcherDeviceTest {
     }
 
     @Test
+    fun gamesTheCatalogCallsDifferently() {
+        assertEquals("Crash Bandicoot: Warped", nameOf("Crash Bandicoot 3", "SCES-01420"))
+        assertEquals("Crash Team Racing", nameOf("CTR - Crash Team Racing"))
+        assertEquals("James Bond 007: Tomorrow Never Dies", nameOf("007 - Tomorrow Never Dies"))
+        assertEquals("Disney's Tarzan", nameOf("Disneys Tarzan"))
+        assertEquals("A Bug's Life", nameOf("Disney-Pixar A Bug's Life"))
+    }
+
+    /** A name mistyped in the list, or renamed in a newer catalog, would silently lose the cover. */
+    @Test
+    fun everyWrittenDownNameIsInTheCatalog() {
+        val missing = Ps1CatalogAliases.names.filterNot { (title, name) ->
+            title == normalizeIdentityTitle(title) && nameOf(title) == name
+        }
+        assertTrue(missing.toString(), missing.isEmpty())
+    }
+
+    @Test
     fun manyAtOnceGiveTheSameAnswersAndCatalogCovers() {
         val games = listOf(Game("Tekken 3", null), Game("nothing like this", null), Game("Gran Turismo", "SCUS-94194"))
         repeat(2) {

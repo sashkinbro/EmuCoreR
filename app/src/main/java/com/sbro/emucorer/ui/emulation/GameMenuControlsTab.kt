@@ -379,6 +379,7 @@ private fun GamepadControls(
         text = stringResource(R.string.settings_gamepad_mapping_title),
         onClick = actions.mapGamepad,
         enabled = connected,
+        unavailable = !connected,
         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
     )
 
