@@ -18,6 +18,7 @@ import com.sbro.emucorer.core.CrashLogger
 import com.sbro.emucorer.core.CoreRuntime
 import com.sbro.emucorer.core.DocumentPathResolver
 import com.sbro.emucorer.core.EmulatorBridge
+import com.sbro.emucorer.core.EmulatorStorage
 import com.sbro.emucorer.core.GamepadManager
 import com.sbro.emucorer.core.GpuHardwareProfiles
 import com.sbro.emucorer.core.KeyboardMouseManager
@@ -306,6 +307,9 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         keeper.begin(if (launch.isGame) game.key?.let(profiles::get) else null)
     }
 
+    /** A game is running or on its way, also for a screen that comes back after the activity was recreated. */
+    val hasGame: Boolean get() = _uiState.value.let { it.isRunning || it.isStarting }
+
     private suspend fun start(launch: Launch) {
         showStatus("status_preparing")
         if (_uiState.value.isRunning || EmulatorBridge.hasValidVm()) {
@@ -334,10 +338,17 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         EmulationCrashContext.update(_uiState.value, game, if (started) "running" else "launch_failed", launch.path)
         if (!started) {
             AppAnalytics.logEmulationStartFailed(launch.analyticsType, "native_start")
-            if (!_uiState.value.isPaused && !cancelPendingStart && !isShuttingDown) {
-                _uiState.update { it.copy(isRunning = false, statusMessage = null) }
+            // The menu may be open, or the app in the background: it failed all the same.
+            if (!cancelPendingStart && !isShuttingDown) {
+                pausedForBackground = false
+                _uiState.update { it.copy(isRunning = false, isPaused = false, showMenu = false, statusMessage = null) }
                 showToast("launch_failed")
             }
+            return
+        }
+        if (cancelPendingStart) {
+            // The player left while the core was starting, and the end may have found nothing to end yet.
+            performShutdown()
             return
         }
         AppAnalytics.logEmulationStarted(
@@ -365,6 +376,9 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
     /** Everything before the core starts. Returns what it has to open, or null if that can't be done. */
     private suspend fun prepare(launch: Launch): String? {
         _uiState.update { it.copy(isStarting = true, statusMessage = "status_checking_bios") }
+        if (!withContext(Dispatchers.IO) { EmulatorStorage.isAvailable(preferences.getEmulatorDataPathSync()) }) {
+            return failStart(launch, "storage_missing", "storage_missing")
+        }
         val config = loadLaunchConfig(ownProfile = launch.isGame)
         val renderer = launch.renderer ?: config.renderer
         Log.i(TAG, "Launch config loaded bios=${config.biosPath} renderer=$renderer override=${launch.renderer != null}")
@@ -372,6 +386,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
 
         showStatus("status_applying_config")
         delay(200.milliseconds)
+        EmulatorBridge.dropSessionCoreOptions()
         applyLaunchConfig(config, renderer)
         shaders.refreshSelection()
         showStatus("status_loading_game")

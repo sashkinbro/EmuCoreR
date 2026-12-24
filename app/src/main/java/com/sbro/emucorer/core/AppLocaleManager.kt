@@ -14,8 +14,8 @@ object AppLocaleManager {
         val locale = Locale.forLanguageTag(languageTag)
         Locale.setDefault(locale)
 
-        val configuration = Configuration(base.resources.configuration)
-        configuration.setLocale(locale)
+        // Only the language is overridden: everything else goes on following the system while the app runs.
+        val configuration = Configuration()
         configuration.setLocales(LocaleList(locale))
         return base.createConfigurationContext(configuration)
     }

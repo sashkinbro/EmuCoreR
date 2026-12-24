@@ -40,6 +40,7 @@ import kotlinx.coroutines.runBlocking
 internal object CoreRuntime {
     private const val TAG = "CoreRuntime"
     private const val DEFAULT_FRAME_WIDTH = 320
+    private const val AUDIO_CHECK_FRAMES = 120
     private const val DEFAULT_FRAME_HEIGHT = 240
     private const val SAVE_STATE_MAGIC = 0x54534345
     private const val SAVE_STATE_VERSION = 1
@@ -471,6 +472,8 @@ internal object CoreRuntime {
         true
     }
 
+    private val sessionCoreOptions = ConcurrentHashMap.newKeySet<String>()
+
     private fun applyStartOptions(coreRenderer: Int) {
         // The core GPU renderer option is read while the core boots; the
         // frontend negotiates the matching hardware context per selection.
@@ -568,7 +571,22 @@ internal object CoreRuntime {
      */
     fun applyCoreOption(key: String, value: String) {
         if (EcrOptions.isRetired(key)) return
+        sessionCoreOptions.add(key)
         bridge.nativeSetOption(key, value)
+    }
+
+    /**
+     * Before the next game: the native side keeps options for as long as the app runs, so what
+     * [applyCoreOption] set for the last game has to be taken back. A new renderer keeps them.
+     */
+    fun dropSessionCoreOptions(onDropped: (key: String, value: String) -> Unit) {
+        sessionCoreOptions.toList().forEach { key ->
+            sessionCoreOptions.remove(key)
+            coreOptionValue(key)?.let { value ->
+                bridge.nativeSetOption(key, value)
+                onDropped(key, value)
+            }
+        }
     }
 
     /** Persists and forwards the app's aspect-ratio selection (0..4). */
@@ -908,6 +926,8 @@ internal object CoreRuntime {
         surfaceWidth = width
         surfaceHeight = height
         return sessionLock.withLock {
+            // Destroyed while this waited for a load or a save.
+            if (surface !== value) return@withLock false
             val attached = session == 0L || bridge.setSurface(session, value, activeCoreRenderer) == 0
             if (!attached)
                 Log.e(TAG, "Failed to attach ${RendererDefaults.coreRendererName(activeCoreRenderer)} presentation surface")
@@ -1076,6 +1096,7 @@ internal object CoreRuntime {
             windowFrameRate = frameRate
             bridge.setWindowFrameRate(frameRate.toFloat())
         }
+        var unlimitedFrames = 0
         try {
             while (running) {
                 // Owns the thread-affine EGL context, so any queued save/load
@@ -1115,6 +1136,11 @@ internal object CoreRuntime {
                     pacer.reset()
                     updatePerformanceHint(0L)
                     updateWindowFrameRate(0.0)
+                    // The pacer notices a lost output, but it isn't asked without a limit.
+                    if (++unlimitedFrames >= AUDIO_CHECK_FRAMES) {
+                        unlimitedFrames = 0
+                        output.bufferedFrames()
+                    }
                 }
                 val measureFrame = performanceMetricsEnabled
                 val t0 = if (measureFrame) System.nanoTime() else 0L

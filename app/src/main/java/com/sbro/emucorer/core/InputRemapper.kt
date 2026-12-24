@@ -65,14 +65,13 @@ object InputRemapper {
     fun setProfile(next: InputRemapProfile) {
         val sanitized = next.sanitized()
         if (sanitized == profile) return
-        val toRelease = synchronized(lock) {
+        synchronized(lock) {
             // Release everything first: a changed mapping must not strand a held target.
             val pending = releaseAllLocked()
             profile = sanitized
             keyMap = buildKeyMap(sanitized)
-            pending
+            pending.forEach { (channel, key) -> sink?.emit(channel.pad, key, 0, false, channel.source) }
         }
-        toRelease.forEach { (channel, key) -> sink?.emit(channel.pad, key, 0, false, channel.source) }
     }
 
     /** Clears state for one pad (and one source, or every source when [source] is null). */
@@ -138,9 +137,9 @@ object InputRemapper {
                 }
             }
             updateTurboLocked()
+            // Still under the lock: a tick of the turbo must not arrive after the release it doesn't know of.
+            sink?.let { target -> out.forEach { (key2, value, src) -> target.emit(padIndex, key2, value.range, value.pressed, src) } }
         }
-        val target = sink ?: return true
-        out.forEach { (key2, value, src) -> target.emit(padIndex, key2, value.range, value.pressed, src) }
         return true
     }
 
@@ -227,10 +226,11 @@ object InputRemapper {
                         recomputeLocked(state, target, p)?.let { out += channel to (target to it) }
                     }
                 }
-            }
-            val target = sink ?: continue
-            out.forEach { (channel, event) ->
-                target.emit(channel.pad, event.first, event.second.range, event.second.pressed, channel.source)
+                sink?.let { target ->
+                    out.forEach { (channel, event) ->
+                        target.emit(channel.pad, event.first, event.second.range, event.second.pressed, channel.source)
+                    }
+                }
             }
         }
     }

@@ -815,22 +815,28 @@ object GamepadManager {
 
     fun setEmulationInputEnabled(enabled: Boolean) {
         emulationInputEnabled = enabled
-        if (!enabled) {
-            turboJobs.values.forEach { it.cancel() }
-            turboJobs.clear()
-            synchronized(connectionLock) {
-                heldButtonsByDeviceAndKey.clear()
-                // The release of a hotkey that opened the menu is not seen here; kept, it would swallow the next one.
-                hotkeyHeldKeys.clear()
-                heldAxisButtons.clear()
-                axisBaselines.clear()
-            }
-            releaseHeldActions { true }
-            resetAnalogState()
-            stopAllGamepadVibrations()
-            EmulatorBridge.resetKeyStatus()
-        }
+        if (!enabled) releaseHeldInput()
         KeyboardMouseManager.setEmulationInputEnabled(enabled)
+    }
+
+    /**
+     * Lets go of everything that is held. Also for a window that loses the focus: a stick that is
+     * let go of meanwhile never reports it.
+     */
+    fun releaseHeldInput() {
+        turboJobs.values.forEach { it.cancel() }
+        turboJobs.clear()
+        synchronized(connectionLock) {
+            heldButtonsByDeviceAndKey.clear()
+            // The release of a hotkey that opened the menu is not seen here; kept, it would swallow the next one.
+            hotkeyHeldKeys.clear()
+            heldAxisButtons.clear()
+            axisBaselines.clear()
+        }
+        releaseHeldActions { true }
+        resetAnalogState()
+        stopAllGamepadVibrations()
+        EmulatorBridge.resetKeyStatus()
     }
 
     /** Allows keyboard/mouse mappings to reuse the existing quick save/load flow. */

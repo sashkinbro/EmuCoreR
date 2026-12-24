@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -256,49 +257,53 @@ internal fun CompanionTouchpad(
                         val held = BooleanArray(4)
                         var lastTime = down.uptimeMillis
                         var last = down.position
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            ring = change.position
-                            if (!analog) {
-                                var delta = change.position - anchor
-                                val length = delta.getDistance()
-                                // The anchor trails the finger, so turning back answers at once.
-                                if (length > dpadLeash) {
-                                    anchor += delta * ((length - dpadLeash) / length)
-                                    delta = change.position - anchor
-                                }
-                                val pressed = swipeDpadDirections(delta.x, delta.y, dpadDeadzone)
-                                for (i in 0 until 4) {
-                                    if (pressed[i] != held[i]) {
-                                        held[i] = pressed[i]
-                                        currentInput.padKey(CompanionDpadKeys[i], pressed[i])
+                        // Also when the kind of pad changes under the finger.
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                ring = change.position
+                                if (!analog) {
+                                    var delta = change.position - anchor
+                                    val length = delta.getDistance()
+                                    // The anchor trails the finger, so turning back answers at once.
+                                    if (length > dpadLeash) {
+                                        anchor += delta * ((length - dpadLeash) / length)
+                                        delta = change.position - anchor
                                     }
+                                    val pressed = swipeDpadDirections(delta.x, delta.y, dpadDeadzone)
+                                    for (i in 0 until 4) {
+                                        if (pressed[i] != held[i]) {
+                                            held[i] = pressed[i]
+                                            currentInput.padKey(CompanionDpadKeys[i], pressed[i])
+                                        }
+                                    }
+                                } else {
+                                    val dt = max(8L, change.uptimeMillis - lastTime) / 1000f
+                                    val vx = (change.position.x - last.x) / dt
+                                    val vy = (change.position.y - last.y) / dt
+                                    currentInput.rightStick(
+                                        (vx / fullSpeed * gain).coerceIn(-1f, 1f),
+                                        (vy / fullSpeed * gain).coerceIn(-1f, 1f)
+                                    )
+                                    // A finger that stops moving lets the stick go back to centre.
+                                    release?.cancel()
+                                    release = scope.launch { delay(70); currentInput.rightStick(0f, 0f) }
                                 }
-                            } else {
-                                val dt = max(8L, change.uptimeMillis - lastTime) / 1000f
-                                val vx = (change.position.x - last.x) / dt
-                                val vy = (change.position.y - last.y) / dt
-                                currentInput.rightStick(
-                                    (vx / fullSpeed * gain).coerceIn(-1f, 1f),
-                                    (vy / fullSpeed * gain).coerceIn(-1f, 1f)
-                                )
-                                // A finger that stops moving lets the stick go back to centre.
-                                release?.cancel()
-                                release = scope.launch { delay(70); currentInput.rightStick(0f, 0f) }
+                                lastTime = change.uptimeMillis
+                                last = change.position
+                                change.consume()
                             }
-                            lastTime = change.uptimeMillis
-                            last = change.position
-                            change.consume()
+                        } finally {
+                            release?.cancel()
+                            if (analog) {
+                                currentInput.rightStick(0f, 0f)
+                            } else {
+                                for (i in 0 until 4) if (held[i]) currentInput.padKey(CompanionDpadKeys[i], false)
+                            }
+                            ring = Offset.Unspecified
                         }
-                        release?.cancel()
-                        if (analog) {
-                            currentInput.rightStick(0f, 0f)
-                        } else {
-                            for (i in 0 until 4) if (held[i]) currentInput.padKey(CompanionDpadKeys[i], false)
-                        }
-                        ring = Offset.Unspecified
                     }
                 },
             contentAlignment = Alignment.Center
@@ -319,8 +324,9 @@ internal fun CompanionTouchpad(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((key, name) in companionPadKeys(analog)) {
-                CompanionHoldKey(name, Modifier.weight(1f)) { pressed -> currentInput.padKey(key, pressed) }
+            for ((code, name) in companionPadKeys(analog)) {
+                // Another kind of pad has other buttons here.
+                key(code) { CompanionHoldKey(name, Modifier.weight(1f)) { pressed -> currentInput.padKey(code, pressed) } }
             }
         }
     }
@@ -363,9 +369,12 @@ private fun CompanionHoldKey(label: String, modifier: Modifier, onPress: (Boolea
                 detectTapGestures(onPress = {
                     pressed = true
                     onPress(true)
-                    tryAwaitRelease()
-                    pressed = false
-                    onPress(false)
+                    try {
+                        val _ = tryAwaitRelease()
+                    } finally {
+                        pressed = false
+                        onPress(false)
+                    }
                 })
             },
         contentAlignment = Alignment.Center

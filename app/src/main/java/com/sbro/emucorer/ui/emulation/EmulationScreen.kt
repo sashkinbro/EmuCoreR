@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.emulation
 
+import android.app.Activity
 import com.sbro.emucorer.ui.common.clickableBackdrop
 import android.graphics.PixelFormat
 import android.view.MotionEvent
@@ -108,8 +109,11 @@ fun EmulationScreen(
     var exiting by remember { mutableStateOf(false) }
     KeepScreenOn(state.keepScreenOn)
     PauseInBackground(viewModel)
-    LaunchedEffect(gamePath, bootToBios, bootSmokeProbe, autotestMode, rendererOverride, restoredAfterProcessDeath) {
-        if (restoredAfterProcessDeath) return@LaunchedEffect
+    // The activity was recreated, for another language for example: the view model kept the game running.
+    val resumed = remember { viewModel.hasGame }
+    val processDied = restoredAfterProcessDeath && !resumed
+    LaunchedEffect(gamePath, bootToBios, bootSmokeProbe, autotestMode, rendererOverride, processDied) {
+        if (processDied || resumed) return@LaunchedEffect
         viewModel.startEmulation(
             path = gamePath,
             slotToLoad = saveSlot,
@@ -120,8 +124,8 @@ fun EmulationScreen(
         )
     }
     val sessionLost = stringResource(R.string.emulation_session_restored_unavailable)
-    LaunchedEffect(restoredAfterProcessDeath) {
-        if (!restoredAfterProcessDeath || exiting) return@LaunchedEffect
+    LaunchedEffect(processDied) {
+        if (!processDied || exiting) return@LaunchedEffect
         Toast.makeText(context, sessionLost, Toast.LENGTH_LONG).show()
         exiting = true
         completeEmulationExit(0L, restoreWindow, navigateAway)
@@ -129,7 +133,7 @@ fun EmulationScreen(
     DisposableEffect(Unit) {
         onDispose {
             GamepadManager.setEmulationInputEnabled(false)
-            viewModel.stopEmulation()
+            if ((context as? Activity)?.isChangingConfigurations != true) viewModel.stopEmulation()
         }
     }
 

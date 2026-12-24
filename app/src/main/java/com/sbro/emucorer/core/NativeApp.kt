@@ -271,6 +271,9 @@ object NativeApp {
         invalidateAnalogDpadOptionCache(key, value)
         CoreRuntime.applyCoreOption(key, value)
     }
+    fun dropSessionCoreOptions() = CoreRuntime.dropSessionCoreOptions { key, value ->
+        invalidateAnalogDpadOptionCache(key, value)
+    }
     @JvmStatic fun setFrameSkip(frames: Int) {
         val clamped = frames.coerceIn(0, 4)
         CoreRuntime.updateSetting("EmuCore/GS", "FrameSkip", clamped.toString())

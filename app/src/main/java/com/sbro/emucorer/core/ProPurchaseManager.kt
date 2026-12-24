@@ -94,6 +94,7 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
     // startup queries never set it, so they never log a purchase result.
     private val pendingLock = Any()
     private var pendingSource: String? = null
+    @Volatile private var awaitsPayment = false
     private var pendingTier: ProPurchaseTier? = null
 
     private val billingClient = BillingClient.newBuilder(appContext)
@@ -198,6 +199,11 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
         }
     }
 
+    /** Asks again when the app is back in front, until a payment that takes its time is through. */
+    fun refreshPendingPurchase() {
+        if (awaitsPayment && !_state.value.isPurchaseInProgress) restorePurchases(showMessage = false)
+    }
+
     fun restorePurchases(showMessage: Boolean = true) {
         if (!billingClient.isReady) {
             connect()
@@ -226,6 +232,7 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
                     .flatMap { @Suppress("DEPRECATION") it.products }
                     .filterTo(linkedSetOf(), ProPurchaseTier.productIds::contains)
                 val hasPro = activePurchases.isNotEmpty()
+                awaitsPayment = purchases.any { it.purchaseState == Purchase.PurchaseState.PENDING }
                 // A purchase that was PENDING when it was started completes later; it shows up here.
                 val awaited = synchronized(pendingLock) { pendingTier?.productId }
                 if (awaited != null && activePurchases.any { @Suppress("DEPRECATION") (awaited in it.products) }) {
@@ -260,7 +267,14 @@ class ProPurchaseManager private constructor(context: Context) : PurchasesUpdate
                     if (purchases.any(::isActiveProPurchase)) {
                         logPendingResult("completed")
                     } else if (purchases.any { it.purchaseState == Purchase.PurchaseState.PENDING }) {
+                        // Paid later, in cash for example. Nothing is owned yet, and nothing is lost either.
                         logPendingResult("pending", clear = false)
+                        awaitsPayment = true
+                        _state.value = _state.value.copy(
+                            isPurchaseInProgress = false,
+                            messageResId = R.string.pro_message_pending_confirmation
+                        )
+                        return
                     }
                     handlePurchases(purchases, showUnlockMessage = true)
                 }

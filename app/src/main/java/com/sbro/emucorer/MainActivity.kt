@@ -1,5 +1,6 @@
 package com.sbro.emucorer
 
+import com.sbro.emucorer.core.ProPurchaseManager
 import com.sbro.emucorer.ui.theme.isDark
 import com.sbro.emucorer.data.theme.ThemePackageRepository
 import android.annotation.SuppressLint
@@ -378,6 +379,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        ProPurchaseManager.getInstance(applicationContext).refreshPendingPurchase()
         UiSoundManager.refresh()
         KeyboardMouseManager.refreshConnectionState()
         window.decorView.post {
@@ -392,13 +394,18 @@ open class MainActivity : ComponentActivity() {
             KeyboardMouseManager.refreshConnectionState()
             KeyboardMouseManager.refreshPointerCapture()
         } else {
-            KeyboardMouseManager.releaseAll()
+            releaseGameInput()
             updatePointerCapture(false)
         }
     }
 
-    override fun onPause() {
+    private fun releaseGameInput() {
         KeyboardMouseManager.releaseAll()
+        if (GamepadManager.isEmulationInputEnabled()) GamepadManager.releaseHeldInput()
+    }
+
+    override fun onPause() {
+        releaseGameInput()
         updatePointerCapture(false)
         super.onPause()
     }

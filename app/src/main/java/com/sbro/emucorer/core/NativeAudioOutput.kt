@@ -25,7 +25,8 @@ internal class NativeAudioOutput : PacedAudio {
     private var nextAttemptNanos = System.nanoTime()
 
     init {
-        check(open()) { "Could not open native AAudio output" }
+        // The device may be changing right now. The game starts anyway, and the sound follows.
+        if (!open()) Log.w(TAG, "AAudio output is not available yet")
     }
 
     private fun open(): Boolean {

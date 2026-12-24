@@ -1023,6 +1023,11 @@ object EmulatorBridge {
         runSerial { options.forEach { (key, value) -> NativeApp.applyCoreOption(key, value) } }
     }
 
+    /** The options of the last game go back to those of the app. */
+    suspend fun dropSessionCoreOptions() {
+        if (isNativeLoaded) runSerial { NativeApp.dropSessionCoreOptions() }
+    }
+
     /** An option of the app, kept for every session. */
     suspend fun setCoreOption(key: String, value: String) {
         if (isNativeLoaded) runSerial { NativeApp.setCoreOption(key, value) }
