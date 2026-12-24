@@ -1400,8 +1400,6 @@
     <string name="ecr_core_cpu_executionmode">Modo de execução da CPU</string>
     <string name="ecr_core_cpu_executionmode_desc">Qual modo usar para a emulação da CPU. O recompilador oferece o melhor desempenho.</string>
     <string name="ecr_core_choice_cached_interpreter">Interpretador em cache</string>
-    <string name="ecr_core_gpu_usethread">Renderização multithread (software)</string>
-    <string name="ecr_core_gpu_usethread_desc">Usa uma segunda thread para desenhar os gráficos. Atualmente disponível apenas para o renderizador de software.</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">Usar renderizador de software para leituras (reiniciar)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">Executa o renderizador de software em paralelo para leituras da VRAM. Alguns jogos podem exigir a ativação desta opção para produzir efeitos de framebuffer corretos (por exemplo, desfoque de movimento, redemoinhos de batalha etc.) ou para corrigir texturas corrompidas ao usar renderizadores de hardware. Requer reiniciar o núcleo para aplicar.</string>
     <string name="ecr_core_gpu_msaa">Antisserrilhado multisample</string>

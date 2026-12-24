@@ -27,7 +27,8 @@ class ShaderChainInstrumentedTest {
                     bridge.setPadButtons(session, 0, if (index < 3 || index % 2 == 0) 0xffff else 0xbfff)
                     bridge.runFrame(session)
                     var blue = -1
-                    val deadline = System.nanoTime() + 100_000_000
+                    // The picture comes from another thread, which compiles the shaders for the first ones.
+                    val deadline = System.nanoTime() + 3_000_000_000
                     while (System.nanoTime() < deadline) {
                         val frame = reader.acquireLatestImage() ?: continue
                         frame.use {

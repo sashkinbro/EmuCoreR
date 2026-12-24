@@ -1434,8 +1434,6 @@
     <string name="ecr_core_cpu_executionmode">CPU Execution Mode</string>
     <string name="ecr_core_cpu_executionmode_desc">Which mode to use for CPU emulation. Recompiler provides the best performance.</string>
     <string name="ecr_core_choice_cached_interpreter">Cached Interpreter</string>
-    <string name="ecr_core_gpu_usethread">Threaded Rendering (Software)</string>
-    <string name="ecr_core_gpu_usethread_desc">Uses a second thread for drawing graphics. Currently only available for the software renderer.</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">Use Software Renderer For Readbacks (Restart)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">Runs the software renderer in parallel for VRAM readbacks. Some games may require this to be enabled to produce proper framebuffer effects (e.g. motion blur, battle swirls, etc.), or otherwise fix corrupted textures when using the hardware renderers. Requires the core to be restarted to apply.</string>
     <string name="ecr_core_gpu_msaa">Multisample Antialiasing</string>

@@ -51,6 +51,7 @@
 #include "vulkan_frontend.h"
 #include "archive_disc.h"
 #include "native_crash_handler.h"
+#include "renderer_pause.h"
 #include "software_frame.h"
 #include "window_frame_rate.h"
 
@@ -200,7 +201,7 @@ struct FrontendState {
     std::atomic<float> window_frame_rate{0.0f};
     // Something changed how the last frame looks, and a paused game makes no new one.
     std::atomic<bool> redraw_wanted{false};
-    bool redrawing = false;  // only the frame thread uses these two
+    bool redrawing = false;  // only the frame thread uses these two, and the renderer while a frame is redrawn
     bool redrawn = false;
 
     // Core options (overrides only). GET_VARIABLE falls back to the core default
@@ -222,7 +223,7 @@ struct FrontendState {
     // Presentation aspect ratio taken from the core's AV info. The core is
     // only queried when it announces new geometry or when an option that can
     // alter the frame aspect changes, instead of on every presented frame.
-    // Written by the thread that runs the core, read by others with the lock.
+    // Written by the thread that runs the core, while the renderer has nothing to do, and read by others with the lock.
     double aspect_ratio = 4.0 / 3.0;
     double frames_per_second = 60.0;
     std::atomic<bool> av_info_refresh_pending{true};
@@ -274,8 +275,9 @@ ANativeWindow* AcquireWindow() {
 bool g_archive_disk_vfs = false;
 
 // ---------------------------------------------------------------------------
-// OpenGL ES hardware renderer state. Created and used exclusively on the frame
-// worker thread, because EGL contexts are thread-affine.
+// OpenGL ES hardware renderer state. Created and changed on the frame worker
+// thread while the renderer is paused, and used by the thread that draws, which
+// has the EGL context in between.
 // ---------------------------------------------------------------------------
 struct GlRenderState {
     EGLDisplay display = EGL_NO_DISPLAY;
@@ -286,7 +288,6 @@ struct GlRenderState {
     bool pending = false;
     bool ready = false;
     bool failed = false;
-    bool context_lost = false;
     int swap_failures = 0;
     bool has_window = false;  // else [surface] is a small one off the screen, which only keeps the context usable
     uint32_t window_generation = 0;
@@ -300,6 +301,7 @@ struct GlRenderState {
 };
 
 GlRenderState g_gl;
+std::atomic<bool> g_gl_context_lost{false};  // the thread that draws finds out
 
 // Frontend post-processing effect selected from the RetroArch shader preset.
 // 0 = off, 1 = CRT, 2 = LCD, 3 = sharp bilinear, 4 = nearest, 5 = bilinear.
@@ -1041,7 +1043,7 @@ void HandleFailedSwap() {
     LOGE("EGL: eglSwapBuffers failed (0x%x)", error);
     g_frontend.redrawn = false;
     if (error == EGL_CONTEXT_LOST) {
-        g_gl.context_lost = true;
+        g_gl_context_lost = true;
     } else if (++g_gl.swap_failures <= kMaxSwapFailures) {
         // Counts as another window, so the next frame makes the surface anew.
         std::lock_guard<std::mutex> lock(g_frontend.mutex);
@@ -1069,7 +1071,10 @@ bool EnsureHardwareContext() {
     }
 
     if (g_gl.callback == nullptr) return false;
-    if (g_gl.context_lost) LeaveLostGlContext();
+    if (g_gl_context_lost) {
+        const emucorer::RendererPause pause;
+        LeaveLostGlContext();
+    }
 
     const bool first = !g_gl.ready || g_gl.pending;
     ANativeWindow* window = nullptr;
@@ -1083,6 +1088,7 @@ bool EnsureHardwareContext() {
         if (window != nullptr) ANativeWindow_acquire(window);
     }
 
+    const emucorer::RendererPause pause;
     const bool current = CreateEglContext(window);
     if (window != nullptr) ANativeWindow_release(window);
     if (!current || (first && !g_gl.has_window)) {
@@ -1120,6 +1126,7 @@ void DestroyHardwareContext() {
         eglTerminate(g_gl.display);
     }
     g_gl = GlRenderState{};
+    g_gl_context_lost = false;
 }
 
 // Releases the core's hardware renderer through its context_destroy callback.
@@ -1321,6 +1328,18 @@ bool EnvironmentCallback(unsigned cmd, void* data) {
         case EMUCORER_ENVIRONMENT_SHOW_DISPLAY_TEXTURE:
             return data != nullptr &&
                    vulkan::TakeDisplayTexture(*static_cast<const emucorer_display_texture*>(data));
+
+        case EMUCORER_ENVIRONMENT_FRAME_READY:
+            if (g_frontend.av_info_refresh_pending.exchange(false)) {
+                // The frames before this one still have the old shape.
+                EmuCoreRSyncRenderer();
+                ecr_system_av_info info{};
+                ecr_get_system_av_info(&info);
+                std::lock_guard<std::mutex> lock(g_frontend.mutex);
+                g_frontend.aspect_ratio = info.geometry.aspect_ratio;
+                g_frontend.frames_per_second = info.timing.fps;
+            }
+            return true;
 
         case EMUCORER_ENVIRONMENT_DEVICE_LOST:
             vulkan::MarkDeviceLost();
@@ -1525,17 +1544,11 @@ void PresentSoftwareFrame(const void* data, unsigned width, unsigned height, siz
     ANativeWindow_unlockAndPost(window);
 }
 
+// On the frame worker thread for a software frame, and on the one that draws for a hardware frame.
 void EcrVideoRefresh(const void* data, unsigned width, unsigned height, size_t pitch) {
     // The same frame as before. It is on the screen already, and a swap would show an older one.
     if (data == nullptr) return;
     g_frontend.redrawn = g_frontend.redrawing;
-    if (g_frontend.av_info_refresh_pending.exchange(false)) {
-        ecr_system_av_info info{};
-        ecr_get_system_av_info(&info);
-        std::lock_guard<std::mutex> lock(g_frontend.mutex);
-        g_frontend.aspect_ratio = info.geometry.aspect_ratio;
-        g_frontend.frames_per_second = info.timing.fps;
-    }
     if (data == ECR_HW_FRAME_BUFFER_VALID) {
         {
             // Hardware frames report the capped display size here; the overlay
@@ -1674,9 +1687,9 @@ std::string RendererOptionForInteger(int renderer) {
 
 // ---------------------------------------------------------------------------
 // ADPF (Android performance hint) session for the frame pipeline: the frame
-// worker thread that runs ecr_run() (CoreRuntime's loop; the OpenGL ES and
-// Vulkan renderers draw and present on it too) plus the software renderer's
-// GPU thread, whose id the core tells. Each completed frame reports its
+// worker thread that runs ecr_run() (CoreRuntime's loop) plus the core's GPU
+// thread, which draws and, with OpenGL ES and Vulkan, presents too. The core
+// tells its id. Each completed frame reports its
 // wall time against the frame period the Kotlin loop paces to, so a governor
 // that drops clocks while the screen is not touched sees the overrun and
 // raises them again. The session is closed while paused, without a surface,
@@ -1684,7 +1697,7 @@ std::string RendererOptionForInteger(int renderer) {
 // the next completed frame.
 // ---------------------------------------------------------------------------
 
-// Implemented by the core: 0 while the software renderer has no thread of its own.
+// Implemented by the core: 0 while the renderer has no thread of its own.
 extern "C" int EmuCoreRGetGpuThreadId();
 
 namespace {
@@ -1935,6 +1948,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_destroySession(JNIEnv*, jobject, jl
     std::lock_guard<std::mutex> lock(g_frontend.core_mutex);
     crash::Mark("session destroy begin core=%d game=%d", g_frontend.core_initialized ? 1 : 0,
                 g_frontend.game_loaded ? 1 : 0);
+    const emucorer::RendererPause pause;
     DestroyHardwareRendererContext();
     if (g_frontend.game_loaded) {
         ecr_unload_game();
@@ -2162,10 +2176,14 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_redrawFrame(JNIEnv*, jobject, jlong
         !vulkan::IsGivenUp() && !g_gl.failed) {
         return JNI_FALSE;
     }
+    EmuCoreRSyncRenderer();
     g_frontend.redrawn = false;
     g_frontend.redrawing = true;
     // No later frame makes up for one that is lost, as when the window was turned and its images are made anew.
-    for (int attempt = 0; attempt < 3 && !g_frontend.redrawn; attempt++) ecr_show_frame();
+    for (int attempt = 0; attempt < 3 && !g_frontend.redrawn; attempt++) {
+        ecr_show_frame();
+        EmuCoreRSyncRenderer();
+    }
     g_frontend.redrawing = false;
     return g_frontend.redrawn ? JNI_TRUE : JNI_FALSE;
 }

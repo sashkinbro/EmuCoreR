@@ -98,11 +98,29 @@ extern "C" __attribute__((visibility("default"))) int EmuCoreRGetPadAnalogState(
   return s_pad_analog_state[port].load(std::memory_order_relaxed);
 }
 
-// EmuCoreR Android frontend hook: lets the app add the software renderer's thread to its
-// performance hint session. 0 without such a thread.
+// EmuCoreR Android frontend hook: lets the app add the thread that draws to its performance hint
+// session. 0 without such a thread.
 extern "C" __attribute__((visibility("default"))) int EmuCoreRGetGpuThreadId()
 {
-  return GPUBackend::GetGPUThreadId();
+  return GPUCommandThread::GetThreadId();
+}
+
+// EmuCoreR Android frontend hooks: hardware frames are drawn and presented on a thread of the core.
+// Between Pause and Resume that thread doesn't exist, and what it had is with the caller: the OpenGL
+// context and the right to use the Vulkan device. Sync waits for the frames that were sent to it.
+extern "C" __attribute__((visibility("default"))) void EmuCoreRPauseRenderer()
+{
+  GPU::PauseRenderer();
+}
+
+extern "C" __attribute__((visibility("default"))) void EmuCoreRResumeRenderer()
+{
+  GPU::ResumeRenderer();
+}
+
+extern "C" __attribute__((visibility("default"))) void EmuCoreRSyncRenderer()
+{
+  GPU::SyncRenderer();
 }
 
 extern "C" __attribute__((visibility("default"))) void EmuCoreRSaveCardsWhilePaused()
@@ -496,7 +514,7 @@ ecr_audio_sample_batch_t g_ecr_audio_sample_batch_callback;
 ecr_input_poll_t g_ecr_input_poll_callback;
 ecr_input_state_t g_ecr_input_state_callback;
 
-bool g_ecr_skip_video_this_frame = false;
+static bool s_skip_video_this_frame = false;
 bool g_ecr_skip_audio_this_frame = false;
 
 static ecr_log_callback s_libecr_log_callback = {};
@@ -933,6 +951,9 @@ void HostInterface::GetSystemAVInfo(struct ecr_system_av_info* info, bool use_re
 
 bool HostInterface::UpdateSystemAVInfo(bool use_resolution_scale)
 {
+  // The frontend may make its own things for the frames anew.
+  const GPU::RendererPause pause;
+
   struct ecr_system_av_info avi;
   GetSystemAVInfo(&avi, use_resolution_scale);
   if (!g_ecr_environment_callback(ECR_ENVIRONMENT_SET_SYSTEM_AV_INFO, &avi))
@@ -946,6 +967,8 @@ bool HostInterface::UpdateSystemAVInfo(bool use_resolution_scale)
 
 void HostInterface::UpdateGeometry()
 {
+  const GPU::RendererPause pause;
+
   struct ecr_system_av_info avi;
   const bool use_resolution_scale = (g_settings.gpu_renderer != GPURenderer::Software);
   GetSystemAVInfo(&avi, use_resolution_scale);
@@ -1161,12 +1184,12 @@ void HostInterface::ecr_run_frame()
     int flags = 0;
     if (g_ecr_environment_callback(ECR_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &flags))
     {
-      g_ecr_skip_video_this_frame = (flags & ECR_AV_ENABLE_VIDEO) == 0;
+      s_skip_video_this_frame = (flags & ECR_AV_ENABLE_VIDEO) == 0;
       g_ecr_skip_audio_this_frame = (flags & ECR_AV_ENABLE_AUDIO) == 0;
     }
     else
     {
-      g_ecr_skip_video_this_frame = false;
+      s_skip_video_this_frame = false;
       g_ecr_skip_audio_this_frame = false;
     }
   }
@@ -1209,7 +1232,7 @@ void HostInterface::ecr_run_frame()
     UpdateGeometry();
   }
 
-  m_display->Render();
+  PresentFrame(!s_skip_video_this_frame);
 
   if (g_settings.audio_fast_hook)
     m_audio_stream->UploadToFrontend();
@@ -1220,7 +1243,6 @@ void HostInterface::ShowFrame()
   if (System::IsShutdown())
     return;
 
-  g_ecr_skip_video_this_frame = false;
   if (HasCoreVariablesChanged() || controller_dirty)
   {
     controller_dirty = false;
@@ -1230,7 +1252,19 @@ void HostInterface::ShowFrame()
       UpdateGeometry();
   }
 
-  m_display->Render();
+  PresentFrame(true);
+}
+
+void HostInterface::PresentFrame(bool show)
+{
+  if (show)
+    g_ecr_environment_callback(EMUCORER_ENVIRONMENT_FRAME_READY, nullptr);
+
+  const HostDisplay::FrameInfo info = m_display->GetFrameInfo(show);
+  if (g_gpu)
+    g_gpu->Present(info);
+  else
+    m_display->Render(info);
 }
 
 unsigned HostInterface::ecr_get_region()
@@ -1475,10 +1509,6 @@ bool HostInterface::UpdateCoreOptionsDisplay(bool controller)
   option_display.key = "ecr_GPU_PGXPEnable";
   g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
-  option_display.visible = !hardware_renderer;
-  option_display.key = "ecr_GPU_UseThread";
-  g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-
   option_display.visible = pgxp_enable;
   option_display.key = "ecr_GPU_PGXPCulling";
   g_ecr_environment_callback(ECR_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
@@ -1649,6 +1679,9 @@ void HostInterface::LoadSettings()
 
 void HostInterface::UpdateSettings()
 {
+  // The renderer reads the settings while it draws.
+  const GPU::RendererPause pause;
+
   Settings old_settings(std::move(g_settings));
   LoadSettings();
   ApplyGameSettings();
@@ -2375,6 +2408,8 @@ void HostInterface::HardwareRendererContextReset()
 
 void HostInterface::SwitchToHardwareRenderer()
 {
+  const GPU::RendererPause pause;
+
   struct ecr_system_av_info avi;
   g_host_interface_storage.GetSystemAVInfo(&avi, true);
 
@@ -2439,6 +2474,8 @@ void HostInterface::HardwareRendererContextDestroy()
 {
   Log_InfoPrintf("Hardware context destroyed");
 
+  const GPU::RendererPause pause;
+
   // switch back to software
   if (g_host_interface_storage.m_using_hardware_renderer)
     g_host_interface_storage.SwitchToSoftwareRenderer();
@@ -2455,6 +2492,8 @@ void HostInterface::HardwareRendererContextDestroy()
 void HostInterface::SwitchToSoftwareRenderer()
 {
   Log_InfoPrintf("Switching to software renderer");
+
+  const GPU::RendererPause pause;
 
   // keep the hw renderer around in case we need it later
   // but keep it active until we've recreated the GPU so we can save the state

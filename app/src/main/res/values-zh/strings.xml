@@ -1399,8 +1399,6 @@
     <string name="ecr_core_cpu_executionmode">CPU 执行模式</string>
     <string name="ecr_core_cpu_executionmode_desc">用于 CPU 模拟的模式。重编译器提供最佳性能。</string>
     <string name="ecr_core_choice_cached_interpreter">缓存解释器</string>
-    <string name="ecr_core_gpu_usethread">多线程渲染（软件）</string>
-    <string name="ecr_core_gpu_usethread_desc">使用第二个线程绘制图形。目前仅适用于软件渲染器。</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">使用软件渲染器进行回读（重启）</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">并行运行软件渲染器以进行 VRAM 回读。部分游戏可能需要启用此选项才能产生正确的帧缓冲效果（例如动态模糊、战斗漩涡等），或在硬件渲染器下修复损坏的纹理。需要重启核心才能生效。</string>
     <string name="ecr_core_gpu_msaa">多重采样抗锯齿</string>

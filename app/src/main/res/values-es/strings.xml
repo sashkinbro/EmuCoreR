@@ -1400,8 +1400,6 @@
     <string name="ecr_core_cpu_executionmode">Modo de ejecución de la CPU</string>
     <string name="ecr_core_cpu_executionmode_desc">Qué modo usar para la emulación de la CPU. El recompilador ofrece el mejor rendimiento.</string>
     <string name="ecr_core_choice_cached_interpreter">Intérprete en caché</string>
-    <string name="ecr_core_gpu_usethread">Renderizado multihilo (software)</string>
-    <string name="ecr_core_gpu_usethread_desc">Usa un segundo hilo para dibujar gráficos. Actualmente solo está disponible para el renderizador por software.</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">Usar renderizador por software para las lecturas (reinicio)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">Ejecuta el renderizador por software en paralelo para las lecturas de VRAM. Algunos juegos pueden requerir activar esta opción para producir efectos de búfer de fotograma correctos (por ejemplo, desenfoque de movimiento, remolinos de combate, etc.) o para corregir texturas dañadas al usar renderizadores por hardware. Requiere reiniciar el núcleo para aplicarse.</string>
     <string name="ecr_core_gpu_msaa">Suavizado de múltiples muestras</string>

@@ -19,7 +19,7 @@ static uint32_t s_frames = 0;
 
 void Add(Counter counter, uint32_t amount)
 {
-  s_counts[static_cast<size_t>(counter)] += amount;
+  __atomic_fetch_add(&s_counts[static_cast<size_t>(counter)], amount, __ATOMIC_RELAXED);
 }
 
 uint32_t* GetCounter(Counter counter)

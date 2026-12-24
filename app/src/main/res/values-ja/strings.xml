@@ -1397,8 +1397,6 @@
     <string name="ecr_core_cpu_executionmode">CPU実行モード</string>
     <string name="ecr_core_cpu_executionmode_desc">CPUエミュレーションに使用するモード。最高のパフォーマンスはリコンパイラが提供します。</string>
     <string name="ecr_core_choice_cached_interpreter">キャッシュ付きインタプリタ</string>
-    <string name="ecr_core_gpu_usethread">スレッドレンダリング（ソフトウェア）</string>
-    <string name="ecr_core_gpu_usethread_desc">グラフィック描画に2つ目のスレッドを使用します。現在はソフトウェアレンダラーでのみ利用可能です。</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">リードバックにソフトウェアレンダラーを使用（再起動）</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">VRAMリードバックのためにソフトウェアレンダラーを並行して実行します。一部のゲームでは正しいフレームバッファ効果（モーションブラー、バトルスワールなど）のために、またはハードウェアレンダラー使用時の壊れたテクスチャを修正するためにこのオプションが必要です。適用にはコアの再起動が必要です。</string>
     <string name="ecr_core_gpu_msaa">マルチサンプルアンチエイリアス</string>

@@ -25,7 +25,6 @@ internal val ps1Previews: List<Pair<Int, CustomPreview>> by lazy {
         R.string.ecr_core_cdrom_readaheadsectors_desc to readaheadPreview,
         R.string.ecr_core_cpu_executionmode_desc to cpuModePreview,
         // Renderer and display.
-        R.string.ecr_core_gpu_usethread_desc to ps1GpuThreadPreview.labeled(HELP_OFF_ON),
         R.string.ecr_core_gpu_usesoftwarerendererforreadbacks_desc to readbacksPreview,
         R.string.ecr_core_gpu_ditheringmode_desc to ditheringPreview,
         R.string.ecr_core_gpu_forcentsctimings_desc to forceNtscPreview,

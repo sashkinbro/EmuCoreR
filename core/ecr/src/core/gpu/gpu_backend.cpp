@@ -1,19 +1,16 @@
 #include "core/gpu/gpu_backend.h"
-#include "common/util/align.h"
-#include "common/util/timer.h"
 #include "core/system/settings.h"
 
-#include <pthread.h>
-#include <unistd.h>
-
-GPUBackend::GPUBackend() = default;
+// Its commands take long to draw, so the thread starts early and stays awake for more.
+GPUBackend::GPUBackend() : GPUCommandThread(256, 200) {}
 
 GPUBackend::~GPUBackend() = default;
 
 bool GPUBackend::Initialize(bool force_thread)
 {
+  // The one that is forced belongs to a hardware renderer, which draws the frames.
   if (force_thread || g_settings.gpu_use_thread)
-    StartGPUThread();
+    StartThread(!force_thread);
 
   return true;
 }
@@ -28,18 +25,18 @@ void GPUBackend::UpdateSettings()
 {
   Sync(true);
 
-  if (m_use_gpu_thread != g_settings.gpu_use_thread)
+  if (IsUsingThread() != g_settings.gpu_use_thread)
   {
     if (!g_settings.gpu_use_thread)
-      StopGPUThread();
+      StopThread();
     else
-      StartGPUThread();
+      StartThread(true);
   }
 }
 
 void GPUBackend::Shutdown()
 {
-  StopGPUThread();
+  StopThread();
 }
 
 GPUBackendFillVRAMCommand* GPUBackend::NewFillVRAMCommand()
@@ -90,223 +87,6 @@ GPUBackendDrawLineCommand* GPUBackend::NewDrawLineCommand(uint32_t num_vertices)
     static_cast<GPUBackendDrawLineCommand*>(AllocateCommand(GPUBackendCommandType::DrawLine, size));
   cmd->num_vertices = static_cast<uint16_t>(num_vertices);
   return cmd;
-}
-
-void* GPUBackend::AllocateCommand(GPUBackendCommandType command, uint32_t size)
-{
-  // Ensure size is a multiple of 4 so we don't end up with an unaligned command.
-  size = Common::AlignUpPow2(size, 4);
-
-  for (;;)
-  {
-    const uint32_t read_ptr = m_command_fifo_read_ptr.load(std::memory_order_acquire);
-    const uint32_t write_ptr = m_command_fifo_write_ptr.load(std::memory_order_relaxed);
-    if (read_ptr > write_ptr)
-    {
-      if ((read_ptr - write_ptr) < (size + sizeof(GPUBackendCommandType)))
-      {
-        WaitForCommandSpace(read_ptr);
-        continue;
-      }
-    }
-    else
-    {
-      const uint32_t available_size = COMMAND_QUEUE_SIZE - write_ptr;
-      if ((size + sizeof(GPUBackendCommand)) > available_size)
-      {
-        // With both at the start, a full queue would look like an empty one.
-        if (read_ptr == 0)
-        {
-          WaitForCommandSpace(read_ptr);
-          continue;
-        }
-
-        // allocate a dummy command to wrap the buffer around
-        GPUBackendCommand* dummy_cmd = reinterpret_cast<GPUBackendCommand*>(&m_command_fifo_data[write_ptr]);
-        dummy_cmd->type = GPUBackendCommandType::Wraparound;
-        dummy_cmd->size = available_size;
-        dummy_cmd->params.bits = 0;
-        m_command_fifo_write_ptr.store(0, std::memory_order_seq_cst);
-        continue;
-      }
-    }
-
-    GPUBackendCommand* cmd = reinterpret_cast<GPUBackendCommand*>(&m_command_fifo_data[write_ptr]);
-    cmd->type = command;
-    cmd->size = size;
-    return cmd;
-  }
-}
-
-void GPUBackend::WaitForCommandSpace(uint32_t read_ptr)
-{
-  WakeGPUThread();
-  for (uint32_t i = 0; m_command_fifo_read_ptr.load(std::memory_order_acquire) == read_ptr; i++)
-  {
-    // The queue is full, so the other thread has work for a while.
-    if (i < 256)
-      asm volatile("yield" ::: "memory");
-    else
-      usleep(50);
-  }
-}
-
-uint32_t GPUBackend::GetPendingCommandSize() const
-{
-  const uint32_t read_ptr = m_command_fifo_read_ptr.load(std::memory_order_seq_cst);
-  const uint32_t write_ptr = m_command_fifo_write_ptr.load(std::memory_order_seq_cst);
-  return (write_ptr >= read_ptr) ? (write_ptr - read_ptr) : (COMMAND_QUEUE_SIZE - read_ptr + write_ptr);
-}
-
-void GPUBackend::PushCommand(GPUBackendCommand* cmd)
-{
-  if (!m_use_gpu_thread)
-  {
-    // single-thread mode
-    if (cmd->type != GPUBackendCommandType::Sync)
-      HandleCommand(cmd);
-  }
-  else
-  {
-    const uint32_t new_write_ptr = m_command_fifo_write_ptr.load(std::memory_order_relaxed) + cmd->size;
-    m_command_fifo_write_ptr.store(new_write_ptr, std::memory_order_seq_cst);
-    if (m_gpu_thread_sleeping.load(std::memory_order_seq_cst) && GetPendingCommandSize() >= THRESHOLD_TO_WAKE_GPU)
-      WakeGPUThread();
-  }
-}
-
-void GPUBackend::WakeGPUThread()
-{
-  if (!m_gpu_thread_sleeping.load(std::memory_order_seq_cst))
-    return;
-
-  std::unique_lock<std::mutex> lock(m_sync_mutex);
-  if (!m_gpu_thread_sleeping.load(std::memory_order_relaxed))
-    return;
-
-  m_wake_gpu_thread_cv.notify_one();
-}
-
-void GPUBackend::StartGPUThread()
-{
-  m_gpu_loop_done.store(false);
-  m_use_gpu_thread = true;
-  m_gpu_thread = std::thread(&GPUBackend::RunGPULoop, this);
-}
-
-void GPUBackend::StopGPUThread()
-{
-  if (!m_use_gpu_thread)
-    return;
-
-  m_gpu_loop_done.store(true);
-  WakeGPUThread();
-  m_gpu_thread.join();
-  m_use_gpu_thread = false;
-}
-
-void GPUBackend::Sync(bool allow_sleep)
-{
-  if (!m_use_gpu_thread)
-    return;
-
-  GPUBackendSyncCommand* cmd =
-    static_cast<GPUBackendSyncCommand*>(AllocateCommand(GPUBackendCommandType::Sync, sizeof(GPUBackendSyncCommand)));
-  cmd->allow_sleep = allow_sleep;
-  PushCommand(cmd);
-  WakeGPUThread();
-
-  m_sync_event.Wait();
-  m_sync_event.Reset();
-}
-
-void GPUBackend::RunGPULoop()
-{
-  pthread_setname_np(pthread_self(), "EmuCoreR-GPU");
-  int thread_id = gettid();
-  s_gpu_thread_id.store(thread_id, std::memory_order_relaxed);
-
-  // How long to look for new commands before going to sleep, in the timer's
-  // native integer units. Comparing Values directly avoids a per-iteration trip
-  // through floating-point nanoseconds.
-  const Common::Timer::Value spin_time = Common::Timer::ConvertSecondsToValue(0.0002);
-  Common::Timer::Value last_command_time = 0;
-  uint32_t spin_iters = 0;
-
-  for (;;)
-  {
-    uint32_t write_ptr = m_command_fifo_write_ptr.load(std::memory_order_acquire);
-    uint32_t read_ptr = m_command_fifo_read_ptr.load(std::memory_order_relaxed);
-    if (read_ptr == write_ptr)
-    {
-      if ((spin_iters++ & 63u) != 0u)
-      {
-        asm volatile("yield" ::: "memory");
-        continue;
-      }
-
-      const Common::Timer::Value current_time = Common::Timer::GetValue();
-      if ((current_time - last_command_time) < spin_time)
-        continue;
-
-      std::unique_lock<std::mutex> lock(m_sync_mutex);
-      m_gpu_thread_sleeping.store(true, std::memory_order_seq_cst);
-      m_wake_gpu_thread_cv.wait(lock, [this]() { return m_gpu_loop_done.load() || GetPendingCommandSize() > 0; });
-      m_gpu_thread_sleeping.store(false, std::memory_order_relaxed);
-      spin_iters = 0;
-
-      if (!m_gpu_loop_done.load())
-        continue;
-      break;
-    }
-
-    if (write_ptr < read_ptr)
-      write_ptr = COMMAND_QUEUE_SIZE;
-
-    bool allow_sleep = false;
-    uint32_t published_read_ptr = read_ptr;
-    while (read_ptr < write_ptr)
-    {
-      // what is done makes room for the other thread before the end of the batch
-      if ((read_ptr - published_read_ptr) >= COMMAND_QUEUE_SIZE / 16)
-      {
-        m_command_fifo_read_ptr.store(read_ptr, std::memory_order_release);
-        published_read_ptr = read_ptr;
-      }
-
-      const GPUBackendCommand* cmd = reinterpret_cast<const GPUBackendCommand*>(&m_command_fifo_data[read_ptr]);
-      read_ptr += cmd->size;
-
-      switch (cmd->type)
-      {
-        case GPUBackendCommandType::Wraparound:
-        {
-          write_ptr = m_command_fifo_write_ptr.load(std::memory_order_acquire);
-          read_ptr = 0;
-          published_read_ptr = 0;
-        }
-        break;
-
-        case GPUBackendCommandType::Sync:
-        {
-          m_sync_event.Signal();
-          allow_sleep = static_cast<const GPUBackendSyncCommand*>(cmd)->allow_sleep;
-        }
-        break;
-
-        default:
-          HandleCommand(cmd);
-          break;
-      }
-    }
-
-    spin_iters = 0;
-    last_command_time = allow_sleep ? 0 : Common::Timer::GetValue();
-    m_command_fifo_read_ptr.store(read_ptr, std::memory_order_release);
-  }
-
-  // Unless the thread of a newer backend runs already.
-  s_gpu_thread_id.compare_exchange_strong(thread_id, 0, std::memory_order_relaxed);
 }
 
 void GPUBackend::HandleCommand(const GPUBackendCommand* cmd)

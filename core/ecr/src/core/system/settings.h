@@ -35,6 +35,7 @@ struct Settings
   uint32_t gpu_resolution_scale = 1;
   uint32_t gpu_multisamples = 1;
   bool gpu_use_thread = true;
+  bool gpu_use_render_thread = true;
   bool gpu_use_software_renderer_for_readbacks = false;
   bool gpu_per_sample_shading = false;
   GPUDitheringMode gpu_dithering_mode = DEFAULT_GPU_DITHERING_MODE;

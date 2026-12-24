@@ -58,7 +58,7 @@ namespace System {
 
 struct MemorySaveState
 {
-  std::unique_ptr<HostDisplayTexture> vram_texture;
+  std::unique_ptr<HostDisplayTexture, GPU::TextureDeleter> vram_texture;
   std::unique_ptr<GrowableMemoryByteStream> state_stream;
 };
 
@@ -486,6 +486,7 @@ DiscRegion GetRegionForPsf(const char* path)
 
 bool RecreateGPU(GPURenderer renderer, bool update_display /* = true*/)
 {
+  const GPU::RendererPause pause;
   ClearMemorySaveStates();
   g_gpu->RestoreGraphicsAPIState();
 
@@ -769,6 +770,8 @@ void Shutdown()
 {
   if (s_state == State::Shutdown)
     return;
+
+  const GPU::RendererPause pause;
 
   ClearMemorySaveStates();
 
@@ -1969,7 +1972,10 @@ void UpdateRunningGame(const char* path, CDImage* image)
     }
   }
 
-  g_texture_replacements.SetGameID(s_running_game_code);
+  {
+    const GPU::RendererPause pause;
+    g_texture_replacements.SetGameID(s_running_game_code);
+  }
 
   g_host_interface->OnRunningGameChanged(s_running_game_path, image, s_running_game_code, s_running_game_title);
 }
@@ -2157,7 +2163,7 @@ bool SaveMemoryState(MemorySaveState* mss)
   if (!DoState(sw, &host_texture, false, true))
   {
     Log_ErrorPrint("Failed to create runahead memory state.");
-    delete host_texture;
+    mss->vram_texture.reset(host_texture);
     return false;
   }
 

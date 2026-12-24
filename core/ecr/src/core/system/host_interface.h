@@ -206,6 +206,7 @@ private:
   void UpdateControllersPlayStationMouse(uint32_t index);
   void GetSystemAVInfo(struct ecr_system_av_info* info, bool use_resolution_scale);
   void UpdateGeometry();
+  void PresentFrame(bool show);
   void UpdateLogging();
 
   bool UpdateGameSettings();
@@ -293,5 +294,4 @@ extern ecr_input_state_t g_ecr_input_state_callback;
 // the next "live" frame is correct - we just drop the frontend-side output
 // for the discarded frames, avoiding audio glitches and wasted GPU work.
 // Both default to false; see ecr_run_frame() for how they're refreshed.
-extern bool g_ecr_skip_video_this_frame;
 extern bool g_ecr_skip_audio_this_frame;

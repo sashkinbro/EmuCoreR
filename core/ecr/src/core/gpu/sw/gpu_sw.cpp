@@ -487,10 +487,8 @@ void GPU_SW::UpdateDisplay()
   m_backend.Sync(true);
 
   {
-    m_host_display->SetDisplayParameters(m_crtc_state.display_width, m_crtc_state.display_height,
-                                         m_crtc_state.display_origin_left, m_crtc_state.display_origin_top,
-                                         m_crtc_state.display_vram_width, m_crtc_state.display_vram_height,
-                                         GetDisplayAspectRatio());
+    m_host_display->SetDisplayParameters(GetDisplayParameters());
+    m_host_display->ReportDisplayParameters(GetDisplayParameters());
 
     if (IsDisplayDisabled())
     {

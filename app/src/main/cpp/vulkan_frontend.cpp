@@ -3,6 +3,7 @@
 
 #include "vulkan_frontend.h"
 #include "present_geometry.h"
+#include "renderer_pause.h"
 #include "shader_chain.h"
 #include "shader_effects_spv.h"
 #include "native_crash_handler.h"
@@ -144,6 +145,10 @@ struct State {
 
 State g_vk;
 std::mutex g_queue_mutex;
+
+// Whether a frame can be presented as things are, so that EnsureContext() has nothing to do for the same window. The
+// frame worker asks, and the thread that draws finds out when it is over.
+std::atomic<bool> g_ready{false};
 
 // Not in the state: they outlive the device.
 bool g_device_lost = false;
@@ -1679,6 +1684,7 @@ bool AcceptHardwareRender(ecr_hw_render_callback* callback) {
     g_vk.requested = true;
     g_vk.callback = callback;
     g_vk.context_reset_pending = true;
+    g_ready = false;
     if (!g_vk.active) g_vk.failed = false;
     VK_LOGI("Accepted Vulkan hardware renderer request");
     return true;
@@ -1763,6 +1769,7 @@ bool TakeDisplayTexture(const emucorer_display_texture& texture) {
 void MarkDeviceLost() {
     if (g_device_lost) return;
     g_device_lost = true;
+    g_ready = false;
     VK_LOGE("The Vulkan device is lost");
     crash::Mark("vulkan: device lost");
 }
@@ -1823,19 +1830,27 @@ void LeaveLostDevice() {
 bool EnsureContext(ANativeWindow* window, uint32_t window_generation) {
     if (!g_vk.requested) return false;
     if (window == nullptr) return false;
+    // A window without a size can't be drawn to, and that is no fault of Vulkan.
+    const bool has_size = ANativeWindow_getWidth(window) > 0 && ANativeWindow_getHeight(window) > 0;
+    // Only this thread changes the window and what is made for it.
+    if (g_ready && window_generation == g_vk.preparation_generation && g_vk.preparation_window == window)
+        return has_size;
+
+    const RendererPause pause;
     if (g_device_lost) LeaveLostDevice();
     if (!g_vk.requested) return false;
-    // A window without a size can't be drawn to, and that is no fault of Vulkan.
-    if (ANativeWindow_getWidth(window) <= 0 || ANativeWindow_getHeight(window) <= 0) return false;
+    if (!has_size) return false;
     if (g_vk.failed && !CanTryAgain(window_generation)) return false;
 
     const bool window_changed =
         window_generation != g_vk.preparation_generation || g_vk.preparation_window != window;
     if (g_vk.active && !window_changed && g_vk.swapchain != VK_NULL_HANDLE &&
         !g_vk.context_reset_pending) {
+        g_ready = true;
         return true;
     }
 
+    g_ready = false;
     const bool was_active = g_vk.active;
     if (!EnsureInstance() || !EnsureSurface(window, window_generation) || !PickPhysicalDevice() ||
         !CreateDevice()) {
@@ -1859,11 +1874,14 @@ bool EnsureContext(ANativeWindow* window, uint32_t window_generation) {
     } else if (window_changed) {
         VK_LOGI("Vulkan presentation surface rebound; core display kept");
     }
+    g_ready = !g_device_lost && !g_vk.failed;
     return true;
 }
 
-bool Present(uint32_t source_width, uint32_t source_height, double display_aspect, bool stretch,
-             double frames_per_second) {
+namespace {
+
+bool PresentFrame(uint32_t source_width, uint32_t source_height, double display_aspect, bool stretch,
+                  double frames_per_second) {
     if (!IsActive() || g_vk.device == VK_NULL_HANDLE || g_vk.swapchain == VK_NULL_HANDLE || !g_vk.has_frame_image) {
         return false;
     }
@@ -2016,6 +2034,15 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
     return true;
 }
 
+}  // namespace
+
+bool Present(uint32_t source_width, uint32_t source_height, double display_aspect, bool stretch,
+             double frames_per_second) {
+    const bool presented = PresentFrame(source_width, source_height, display_aspect, stretch, frames_per_second);
+    if (g_device_lost || g_vk.failed || g_vk.swapchain == VK_NULL_HANDLE) g_ready = false;
+    return presented;
+}
+
 void Destroy() {
     crash::Mark("vulkan destroy begin (device=%d instance=%d)",
                 g_vk.device != VK_NULL_HANDLE ? 1 : 0, g_vk.instance != VK_NULL_HANDLE ? 1 : 0);
@@ -2051,6 +2078,7 @@ void Destroy() {
     }
     if (g_vk.instance != VK_NULL_HANDLE) vkDestroyInstance(g_vk.instance, nullptr);
     ResetRenderingState();
+    g_ready = false;
     g_device_lost = false;
     g_given_up = false;
     crash::Mark("vulkan destroy done");

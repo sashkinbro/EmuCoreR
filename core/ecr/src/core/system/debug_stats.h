@@ -2,7 +2,7 @@
 #include "core/types.h"
 
 // Counters for finding out what the core does, written to the log every few seconds. They exist in debug builds only: with
-// NDEBUG the macros are empty and none of this is compiled. Used from the emulation thread.
+// NDEBUG the macros are empty and none of this is compiled. The threads that run the emulation and draw both count.
 #ifndef NDEBUG
 
 namespace DebugStats {

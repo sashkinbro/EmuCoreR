@@ -1,4 +1,5 @@
 #include "core/gpu/hw/gpu_hw_opengl.h"
+#include "core/gpu/hw/gpu_threaded.h"
 #include "common/io/state_wrapper.h"
 #include "common/util/align.h"
 #include "common/util/log.h"
@@ -475,9 +476,9 @@ void LibecrOpenGLHostDisplay::RenderSoftwareCursor(int32_t left, int32_t bottom,
   glBindSampler(0, 0);
 }
 
-bool LibecrOpenGLHostDisplay::Render()
+bool LibecrOpenGLHostDisplay::Render(const FrameInfo& info)
 {
-  if (g_ecr_skip_video_this_frame)
+  if (!info.show)
     return true;
 
   // No display texture this frame -> send the ECR frame-dupe
@@ -496,8 +497,8 @@ bool LibecrOpenGLHostDisplay::Render()
   const GLuint fbo = static_cast<GLuint>(
     static_cast<ecr_hw_render_callback*>(m_window_info.display_connection)->get_current_framebuffer());
   const uint32_t resolution_scale = g_host_interface_storage.GetResolutionScale();
-  uint32_t display_width = static_cast<uint32_t>(m_display_width) * resolution_scale;
-  uint32_t display_height = static_cast<uint32_t>(m_display_height) * resolution_scale;
+  uint32_t display_width = static_cast<uint32_t>(m_display.width) * resolution_scale;
+  uint32_t display_height = static_cast<uint32_t>(m_display.height) * resolution_scale;
   // The frontend scales this frame into the physical surface. Rendering it
   // larger than the surface only adds GPU work that is immediately scaled
   // away, so cap it at the surface size and switch to a linear sampler when
@@ -525,9 +526,9 @@ bool LibecrOpenGLHostDisplay::Render()
   // sample input twice per frame across two callsites, which is
   // undefined behavior per the ECR spec (frontends are not
   // required to keep input_state values fresh outside of a poll).
-  const int16_t  gun_x     = GetLightgunRawX();
-  const int16_t  gun_y     = GetLightgunRawY();
-  const bool offscreen = IsLightgunOffscreen();
+  const int16_t  gun_x     = info.lightgun_raw_x;
+  const int16_t  gun_y     = info.lightgun_raw_y;
+  const bool offscreen = info.lightgun_offscreen;
   const int32_t pos_x = offscreen ? 0 : (((static_cast<int32_t>(gun_x) + 0x7FFF) * display_width)  / 0xFFFF);
   const int32_t pos_y = offscreen ? 0 : (((static_cast<int32_t>(gun_y) + 0x7FFF) * display_height) / 0xFFFF);
 
@@ -2368,10 +2369,7 @@ void GPU_HW_OpenGL::UpdateDisplay()
   // after all rendering for this frame is done.
   ReadVRAMShadowForReplacements();
 
-    m_host_display->SetDisplayParameters(m_crtc_state.display_width, m_crtc_state.display_height,
-                                         m_crtc_state.display_origin_left, m_crtc_state.display_origin_top,
-                                         m_crtc_state.display_vram_width, m_crtc_state.display_vram_height,
-                                         GetDisplayAspectRatio());
+    m_host_display->SetDisplayParameters(GetDisplayParameters());
 
     const uint32_t resolution_scale = m_GPUSTAT.display_area_color_depth_24 ? 1 : m_resolution_scale;
     const uint32_t vram_offset_x = m_crtc_state.display_vram_left;
@@ -2994,7 +2992,7 @@ void GPU_HW_OpenGL::DownsampleFramebufferBoxFilter(GL::Texture& source, uint32_t
 
 std::unique_ptr<GPU> GPU::CreateHardwareOpenGLRenderer()
 {
-  return std::make_unique<GPU_HW_OpenGL>();
+  return std::make_unique<GPU_Threaded>(std::make_unique<GPU_HW_OpenGL>());
 }
 
 // EmuCoreR frontend hook: the frontend runs RetroArch shader chains through

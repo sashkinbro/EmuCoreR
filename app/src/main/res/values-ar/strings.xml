@@ -1406,8 +1406,6 @@
     <string name="ecr_core_cpu_executionmode">وضع تنفيذ CPU</string>
     <string name="ecr_core_cpu_executionmode_desc">أي وضع يُستخدم لمحاكاة CPU. يوفر مُعيد الترجمة أفضل أداء.</string>
     <string name="ecr_core_choice_cached_interpreter">مفسّر مخزّن مؤقتًا</string>
-    <string name="ecr_core_gpu_usethread">رسم متعدد الخيوط (برمجي)</string>
-    <string name="ecr_core_gpu_usethread_desc">يستخدم خيطًا ثانيًا لرسم الرسومات. متاح حاليًا للعارض البرمجي فقط.</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">استخدام العارض البرمجي للقراءات (إعادة تشغيل)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">يشغّل العارض البرمجي بالتوازي لقراءات VRAM. قد تتطلب بعض الألعاب تفعيل هذا الخيار للحصول على تأثيرات مخزن الإطار الصحيحة (مثل ضبابية الحركة ودوامات المعارك وغيرها) أو لإصلاح القوام التالف عند استخدام العارضات العتادية. يتطلب إعادة تشغيل النواة ليطبَّق.</string>
     <string name="ecr_core_gpu_msaa">تنعيم متعدد العينات</string>

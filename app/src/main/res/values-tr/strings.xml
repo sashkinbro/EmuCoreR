@@ -1398,8 +1398,6 @@
     <string name="ecr_core_cpu_executionmode">CPU yürütme modu</string>
     <string name="ecr_core_cpu_executionmode_desc">CPU emülasyonu için hangi modun kullanılacağı. En iyi performansı recompiler sunar.</string>
     <string name="ecr_core_choice_cached_interpreter">Önbellekli yorumlayıcı</string>
-    <string name="ecr_core_gpu_usethread">Çok iş parçacıklı oluşturma (yazılım)</string>
-    <string name="ecr_core_gpu_usethread_desc">Grafikleri çizmek için ikinci bir iş parçacığı kullanır. Şu anda yalnızca yazılım oluşturucusu için kullanılabilir.</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">Okumalar için yazılım oluşturucusunu kullan (yeniden başlatma)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">VRAM okumaları için yazılım oluşturucusunu paralel olarak çalıştırır. Bazı oyunlar doğru framebuffer efektleri (örn. hareket bulanıklığı, savaş girdapları vb.) üretmek veya donanım oluşturucuları kullanırken bozuk dokuları düzeltmek için bu seçeneğin etkinleştirilmesini gerektirebilir. Uygulanması için çekirdeğin yeniden başlatılması gerekir.</string>
     <string name="ecr_core_gpu_msaa">Çok örnekli kenar yumuşatma</string>

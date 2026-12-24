@@ -86,6 +86,7 @@ struct RgbCapture {
 
 struct BenchOptions {
   uint32_t in_flight = 1;
+  double fps = 0;  // as fast as a player sees the game, for the work of the CPU per frame; 0 is without a limit
   uint32_t show_every = 1;  // faster than the screen, the app shows only some of the frames
   uint32_t present_width = 0, present_height = 0;
   bool state = false;
@@ -1013,7 +1014,6 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   const auto run_frame = [&](uint32_t f, bool capture) {
     PressForFrame(f);
     env.capture_last = capture;
-    if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
     api.ecr_run();
     g_progress.fetch_add(1, std::memory_order_relaxed);
   };
@@ -1027,7 +1027,6 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
       // --plays: the same frames again and again, for what goes wrong only now and then at one place of a game
       for (uint32_t play = 1; loaded && play < g_options.plays; play++) {
         for (uint32_t f = 0; f < measure_frames; f++) run_frame(f, false);
-        if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
         loaded = load_state(state.data(), state.size());
       }
       std::vector<double> first_ms;
@@ -1037,7 +1036,6 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
         first_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - f0).count());
       }
       st.slow_first = SlowFrames(first_ms);
-      if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
       loaded = loaded && load_state(state.data(), state.size());
     }
     if (!loaded) std::fprintf(stderr, "The state %s does not load\n", g_options.from.c_str());
@@ -1058,12 +1056,15 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   for (uint32_t f = 0; f < measure_frames; f++) {
     const bool for_sheet = sheet_count != 0u && (f + 1u) % g_options.sheet_every == 0u;
     PressForFrame(f);
-    env.capture_last = (f + 1u == measure_frames) || for_sheet;
-    if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
+    const bool capture = env.dump_requested && ((f + 1u == measure_frames) || for_sheet);
+    if (env.capture_last != capture) api.SyncRenderer();
+    env.capture_last = capture;
+    if (g_options.fps > 0) std::this_thread::sleep_until(t0 + std::chrono::duration<double>(f / g_options.fps));
     const auto f0 = std::chrono::steady_clock::now();
     api.ecr_run();
     const auto f1 = std::chrono::steady_clock::now();
     frame_ms.push_back(std::chrono::duration<double, std::milli>(f1 - f0).count());
+    if (capture) api.SyncRenderer();
     g_progress.fetch_add(1, std::memory_order_relaxed);
     if (g_options.hash_every != 0u && (f + 1u) % g_options.hash_every == 0u) {
       std::vector<uint8_t> state(state_size());
@@ -1083,16 +1084,17 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
       }
     }
   }
+  api.PauseRenderer();
   if (is_gl) glFinish();
   else if (is_vk && env.vk_ctx.queue != VK_NULL_HANDLE) vkQueueWaitIdle(env.vk_ctx.queue);
   const auto t1 = std::chrono::steady_clock::now();
+  api.ResumeRenderer();
   st.thread_cpu_ms = (CpuMs(CLOCK_THREAD_CPUTIME_ID) - thread_cpu) / measure_frames;
   st.process_cpu_ms = (CpuMs(CLOCK_PROCESS_CPUTIME_ID) - process_cpu) / measure_frames;
 
   if (sheet_rows != 0u) WriteRgbPng(g_options.sheet, SHEET_COLUMNS * SHEET_WIDTH, sheet_rows * SHEET_HEIGHT, sheet.data());
   if (!g_options.from.empty() || !g_options.to.empty()) {
     std::vector<uint8_t> state(state_size());
-    if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
     if (save_state(state.data(), state.size())) {
       while (!state.empty() && state.back() == 0u) state.pop_back();
       st.state_hash = HashState(state);
@@ -1110,7 +1112,6 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
     std::vector<uint8_t> state(size ? size() : 0u);
     constexpr int TIMES = 10;
     for (int i = 0; i < TIMES && save && load; i++) {
-      if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
       const auto s0 = std::chrono::steady_clock::now();
       const bool saved = save(state.data(), state.size());
       const auto s1 = std::chrono::steady_clock::now();
@@ -1125,11 +1126,9 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
     }
   }
 
+  api.PauseRenderer();
   if (is_gl) {
-    if (env.hw_cb.context_destroy) {
-      eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
-      env.hw_cb.context_destroy();
-    }
+    if (env.hw_cb.context_destroy) env.hw_cb.context_destroy();
     api.ecr_unload_game(); api.ecr_deinit(); ShutdownHeadlessEgl(env);
   } else if (is_vk) {
     CleanupVulkanOracleResources(env);
@@ -1138,6 +1137,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   } else {
     api.ecr_unload_game(); api.ecr_deinit();
   }
+  api.ResumeRenderer();
 
   st.total_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
   st.avg_ms = st.total_ms / static_cast<double>(measure_frames);
@@ -1271,7 +1271,7 @@ int main(int argc, char** argv) {
 
   if (argc < 2) {
     std::fprintf(stderr, "Usage: %s <libecr_android.so> [--bios <path>] [--game <name=cue>]... [--game-frames <N>] [--warmup <N>] [--dump-dir <dir>] [--skip-interp] [--games-only]\n"
-                         "  [--in-flight <N>] [--show-every <N>] [--present <W>x<H>] [--set <key>=<value>]... [--only <text>] [--state]\n"
+                         "  [--in-flight <N>] [--show-every <N>] [--fps <N>] [--present <W>x<H>] [--set <key>=<value>]... [--only <text>] [--state]\n"
                          "  [--from <state>] [--to <state>] [--script <buttons:frames ...>] [--sheet <png> <N>] [--hash-every <N>] [--stuck-after <seconds>]\n", argv[0]);
     return 2;
   }
@@ -1315,6 +1315,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--only") == 0 && i + 1 < argc) g_options.only = argv[++i];
     else if (std::strcmp(argv[i], "--in-flight") == 0 && i + 1 < argc)
       g_options.in_flight = std::min<uint32_t>(static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10)), MAX_IN_FLIGHT);
+    else if (std::strcmp(argv[i], "--fps") == 0 && i + 1 < argc) g_options.fps = std::strtod(argv[++i], nullptr);
     else if (std::strcmp(argv[i], "--show-every") == 0 && i + 1 < argc)
       g_options.show_every = std::max<uint32_t>(static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10)), 1u);
     else if (std::strcmp(argv[i], "--present") == 0 && i + 1 < argc &&

@@ -3,6 +3,7 @@
 #include "common/util/fifo_queue.h"
 #include "common/util/rectangle.h"
 #include "core/gpu/gpu_types.h"
+#include "core/system/host_display.h"
 #include "core/system/timers.h"
 #include "core/types.h"
 #include <algorithm>
@@ -12,14 +13,13 @@
 
 class StateWrapper;
 
-class HostDisplay;
-class HostDisplayTexture;
-
 class TimingEvent;
 class Timers;
 
 class GPU
 {
+  friend class GPU_Threaded;
+
 public:
   enum class BlitterState : uint8_t
   {
@@ -123,6 +123,7 @@ public:
 
   float ComputeVerticalFrequency() const;
   float GetDisplayAspectRatio() const;
+  HostDisplay::DisplayParameters GetDisplayParameters() const;
 
   // gpu_hw_opengl.cpp
   static std::unique_ptr<GPU> CreateHardwareOpenGLRenderer();
@@ -142,7 +143,7 @@ public:
 
   /// Returns a signature for all 64x256-word shadow pages touched by a VRAM
   /// rectangle. Right/bottom may extend past VRAM to describe wrapped regions.
-  uint64_t GetVRAMRegionRevision(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom) const;
+  virtual uint64_t GetVRAMRegionRevision(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom) const;
 
   /// Makes the picture again from VRAM as it is now, between two frames.
   void RemakeDisplay()
@@ -152,9 +153,41 @@ public:
     ResetGraphicsAPIState();
   }
 
+  /// Shows the picture that UpdateDisplay() has made last.
+  virtual void Present(const HostDisplay::FrameInfo& info);
+
+  /// Hardware renderers draw on a thread of their own. Until the last PauseRenderer() has its ResumeRenderer(), they draw
+  /// on the thread that runs the emulation instead, which has the graphics context then. Only that thread may call these.
+  static void PauseRenderer();
+  static void ResumeRenderer();
+
+  /// Returns once the renderer has done everything it was given so far.
+  static void SyncRenderer();
+
+  /// Deletes a texture of the renderer, for a std::unique_ptr.
+  struct TextureDeleter
+  {
+    void operator()(HostDisplayTexture* texture) const;
+  };
+
+  class RendererPause
+  {
+  public:
+    RendererPause() { PauseRenderer(); }
+    ~RendererPause() { ResumeRenderer(); }
+    RendererPause(const RendererPause&) = delete;
+    RendererPause& operator=(const RendererPause&) = delete;
+  };
+
 protected:
-  /// Bumps the VRAM generation counter. Called by every backend path which
-  /// writes VRAM.
+  static bool IsRendererPaused() { return s_renderer_pauses > 0; }
+
+  /// Deletes a texture where the renderer draws.
+  virtual void DeleteRendererTexture(HostDisplayTexture* texture) { delete texture; }
+
+  virtual void StartRenderThread() {}
+  virtual void StopRenderThread() {}
+  virtual void SyncRenderThread() {}
 
   /// Bumps the per-page revisions after the CPU shadow has actually changed.
   /// Right/bottom may extend past VRAM to describe wrapped regions.
@@ -219,11 +252,15 @@ protected:
   uint32_t ReadGPUREAD();
   void FinishVRAMWrite();
 
-  /// Returns the number of vertices in the buffered poly-line.
+  /// Returns the number of vertices in the words of a poly-line.
+  ALWAYS_INLINE uint32_t GetPolyLineVertexCount(uint32_t num_words) const
+  {
+    return (num_words + static_cast<uint32_t>(m_render_command.shading_enable)) >>
+           static_cast<uint8_t>(m_render_command.shading_enable);
+  }
   ALWAYS_INLINE uint32_t GetPolyLineVertexCount() const
   {
-    return (static_cast<uint32_t>(m_blit_buffer.size()) + static_cast<uint32_t>(m_render_command.shading_enable)) >>
-           static_cast<uint8_t>(m_render_command.shading_enable);
+    return GetPolyLineVertexCount(static_cast<uint32_t>(m_blit_buffer.size()));
   }
 
   /// Returns true if the drawing area is valid (i.e. left <= right, top <= bottom).
@@ -301,7 +338,26 @@ protected:
     AddCommandTicks(std::max(width, height));
   }
 
+  static inline uint32_t s_renderer_pauses = 0;
+
   HostDisplay* m_host_display = nullptr;
+
+  // True for the renderer behind a GPU_Threaded. That one has the registers, the timing and the commands of the game, and
+  // a renderer gets from it what it has to draw.
+  bool m_is_renderer = false;
+
+  /// Where PGXP puts a vertex.
+  struct PreciseVertex
+  {
+    float x, y, w;
+    uint32_t has_depth;
+  };
+
+  // The words of the command a renderer has to draw, without the first one, and for a polygon with PGXP the places of its
+  // vertices, else null.
+  const uint32_t* m_draw_words = nullptr;
+  uint32_t m_draw_num_words = 0;
+  const PreciseVertex* m_draw_precise_vertices = nullptr;
 
   std::unique_ptr<TimingEvent> m_crtc_tick_event;
   std::unique_ptr<TimingEvent> m_command_tick_event;
@@ -395,6 +451,32 @@ protected:
     bool texture_y_flip;
     bool texture_page_changed;
     bool texture_window_changed;
+
+    ALWAYS_INLINE void SetPage(GPUDrawModeReg reg)
+    {
+      mode_reg.bits = reg.bits;
+      texture_page_x = reg.GetTexturePageBaseX();
+      texture_page_y = reg.GetTexturePageBaseY();
+    }
+    ALWAYS_INLINE void SetPalette(uint16_t value)
+    {
+      palette_reg = value;
+      texture_palette_x = static_cast<uint32_t>(value & 0x3F) * 16;
+      texture_palette_y = static_cast<uint32_t>(value >> 6);
+    }
+    ALWAYS_INLINE void SetWindow(uint32_t value)
+    {
+      const uint8_t mask_x = static_cast<uint8_t>(value & UINT32_C(0x1F));
+      const uint8_t mask_y = static_cast<uint8_t>((value >> 5) & UINT32_C(0x1F));
+      const uint8_t offset_x = static_cast<uint8_t>((value >> 10) & UINT32_C(0x1F));
+      const uint8_t offset_y = static_cast<uint8_t>((value >> 15) & UINT32_C(0x1F));
+
+      texture_window_value = value;
+      texture_window.and_x = ~(mask_x * 8);
+      texture_window.and_y = ~(mask_y * 8);
+      texture_window.or_x = (offset_x & mask_x) * 8u;
+      texture_window.or_y = (offset_y & mask_y) * 8u;
+    }
 
     /// Returns a rectangle comprising the texture palette area.
     ALWAYS_INLINE_RELEASE Common::Rectangle<uint32_t> GetTexturePaletteRectangle() const
@@ -527,6 +609,7 @@ protected:
   GPURenderCommand m_render_command{};
 
   ALWAYS_INLINE uint32_t FifoPop() { return static_cast<uint32_t>(m_fifo.Pop()); }
+  void FifoPopToBlitBuffer(uint32_t count);
   ALWAYS_INLINE uint32_t FifoPeek() { return static_cast<uint32_t>(m_fifo.Peek()); }
   ALWAYS_INLINE uint32_t FifoPeek(uint32_t i) { return static_cast<uint32_t>(m_fifo.Peek(i)); }
 

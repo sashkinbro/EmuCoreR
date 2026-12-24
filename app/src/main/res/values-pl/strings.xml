@@ -1419,8 +1419,6 @@
     <string name="ecr_core_cpu_executionmode">Tryb wykonywania CPU</string>
     <string name="ecr_core_cpu_executionmode_desc">Który tryb wybrać do emulacji CPU. Najlepszą wydajność zapewnia rekompilator.</string>
     <string name="ecr_core_choice_cached_interpreter">Buforowany interpreter</string>
-    <string name="ecr_core_gpu_usethread">Renderowanie wielowątkowe (programowe)</string>
-    <string name="ecr_core_gpu_usethread_desc">Używa drugiego wątku do rysowania grafiki. Obecnie dostępne tylko dla renderera programowego.</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">Użyj renderera programowego do odczytów (restart)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">Uruchamia renderer programowy równolegle do odczytów VRAM. Niektóre gry mogą wymagać włączenia tej opcji, aby uzyskać prawidłowe efekty bufora ramki (np. rozmycie ruchu, wiry bitewne itp.) lub naprawić uszkodzone tekstury przy rendererach sprzętowych. Zmiana wymaga ponownego uruchomienia rdzenia.</string>
     <string name="ecr_core_gpu_msaa">Wygładzanie wielopróbkowe</string>

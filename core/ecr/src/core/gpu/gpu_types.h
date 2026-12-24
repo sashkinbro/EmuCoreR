@@ -212,7 +212,14 @@ enum class GPUBackendCommandType : uint8_t
   SetDrawingArea,
   DrawPolygon,
   DrawRectangle,
-  DrawLine
+  DrawLine,
+
+  // Only for the thread of a hardware renderer, see GPU_Threaded.
+  Draw,
+  ClearDisplay,
+  UpdateDisplay,
+  Present,
+  Call
 };
 
 union GPUBackendCommandParameters

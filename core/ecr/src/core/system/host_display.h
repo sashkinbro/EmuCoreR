@@ -40,6 +40,27 @@ public:
     OpenGLES
   };
 
+  /// The simulated screen, and the part of it that the picture takes.
+  struct DisplayParameters
+  {
+    int32_t width = 0;
+    int32_t height = 0;
+    int32_t active_left = 0;
+    int32_t active_top = 0;
+    int32_t active_width = 0;
+    int32_t active_height = 0;
+    float aspect_ratio = 1.0f;
+  };
+
+  /// What a frame needs from the thread that runs the emulation.
+  struct FrameInfo
+  {
+    bool show; // false for a frame that is only drawn
+    bool lightgun_offscreen;
+    int16_t lightgun_raw_x;
+    int16_t lightgun_raw_y;
+  };
+
   virtual ~HostDisplay();
 
   ALWAYS_INLINE int32_t GetWindowWidth() const { return static_cast<int32_t>(m_window_info.surface_width); }
@@ -55,21 +76,21 @@ public:
   }
 
   // Lightgun position cached per frame at controller-update time, in
-  // ECR's normalized [-0x7FFF, 0x7FFF] screen coordinates. The HW
-  // renderers consume these directly so they don't have to re-poll
-  // input from inside the render path - see ecr_run_frame() in
-  // libecr_host_interface.cpp where they are populated. Reading
+  // ECR's normalized [-0x7FFF, 0x7FFF] screen coordinates. The renderers
+  // get it with the frame, see GetFrameInfo(). Reading
   // input twice per frame is undefined per the ECR spec
   // (frontends may return stale or fresh values), so renderers must
   // never call g_ecr_input_state_callback themselves.
-  ALWAYS_INLINE int16_t GetLightgunRawX() const { return m_lightgun_raw_x; }
-  ALWAYS_INLINE int16_t GetLightgunRawY() const { return m_lightgun_raw_y; }
-  ALWAYS_INLINE bool IsLightgunOffscreen() const { return m_lightgun_offscreen; }
   ALWAYS_INLINE void SetLightgunState(int16_t raw_x, int16_t raw_y, bool offscreen)
   {
     m_lightgun_raw_x = raw_x;
     m_lightgun_raw_y = raw_y;
     m_lightgun_offscreen = offscreen;
+  }
+
+  ALWAYS_INLINE FrameInfo GetFrameInfo(bool show) const
+  {
+    return {show, m_lightgun_offscreen, m_lightgun_raw_x, m_lightgun_raw_y};
   }
 
   virtual RenderAPI GetRenderAPI() const = 0;
@@ -94,12 +115,14 @@ public:
                                                             uint32_t data_stride, bool dynamic = false) = 0;
 
   /// Returns false if the window was completely occluded.
-  virtual bool Render() = 0;
+  virtual bool Render(const FrameInfo& info) = 0;
 
   const void* GetDisplayTextureHandle() const { return m_display_texture_handle; }
-  int32_t GetDisplayWidth() const { return m_display_width; }
-  int32_t GetDisplayHeight() const { return m_display_height; }
-  float GetDisplayAspectRatio() const { return m_display_aspect_ratio; }
+
+  // As reported, so only for the thread that runs the emulation.
+  int32_t GetDisplayWidth() const { return m_reported_display.width; }
+  int32_t GetDisplayHeight() const { return m_reported_display.height; }
+  float GetDisplayAspectRatio() const { return m_reported_display.aspect_ratio; }
 
   void ClearDisplayTexture()
   {
@@ -125,17 +148,11 @@ public:
     m_display_texture_view_height = view_height;
   }
 
-  void SetDisplayParameters(int32_t display_width, int32_t display_height, int32_t active_left, int32_t active_top, int32_t active_width,
-                            int32_t active_height, float display_aspect_ratio)
-  {
-    m_display_width = display_width;
-    m_display_height = display_height;
-    m_display_active_left = active_left;
-    m_display_active_top = active_top;
-    m_display_active_width = active_width;
-    m_display_active_height = active_height;
-    m_display_aspect_ratio = display_aspect_ratio;
-  }
+  /// For the picture that is being made, on the thread that draws it.
+  void SetDisplayParameters(const DisplayParameters& parameters) { m_display = parameters; }
+
+  /// The same for everything outside of the drawing, on the thread that runs the emulation.
+  void ReportDisplayParameters(const DisplayParameters& parameters) { m_reported_display = parameters; }
 
   static uint32_t GetDisplayPixelFormatSize(HostDisplayPixelFormat format);
 
@@ -167,9 +184,10 @@ protected:
   ALWAYS_INLINE bool HasSoftwareCursor() const { return static_cast<bool>(m_cursor_texture); }
   ALWAYS_INLINE bool HasDisplayTexture() const { return (m_display_texture_handle != nullptr); }
 
-  void CalculateDrawRect(int32_t window_width, int32_t window_height, float* out_left, float* out_top, float* out_width,
-                         float* out_height, float* out_left_padding, float* out_top_padding, float* out_scale,
-                         float* out_x_scale, bool apply_aspect_ratio = true) const;
+  static void CalculateDrawRect(const DisplayParameters& display, int32_t window_width, int32_t window_height,
+                                float* out_left, float* out_top, float* out_width, float* out_height,
+                                float* out_left_padding, float* out_top_padding, float* out_scale, float* out_x_scale,
+                                bool apply_aspect_ratio = true);
 
   WindowInfo m_window_info;
 
@@ -181,13 +199,8 @@ protected:
   int16_t  m_lightgun_raw_y = 0;
   bool m_lightgun_offscreen = true;
 
-  int32_t m_display_width = 0;
-  int32_t m_display_height = 0;
-  int32_t m_display_active_left = 0;
-  int32_t m_display_active_top = 0;
-  int32_t m_display_active_width = 0;
-  int32_t m_display_active_height = 0;
-  float m_display_aspect_ratio = 1.0f;
+  DisplayParameters m_display;
+  DisplayParameters m_reported_display;
 
   void* m_display_texture_handle = nullptr;
   HostDisplayPixelFormat m_display_texture_format = HostDisplayPixelFormat::Count;

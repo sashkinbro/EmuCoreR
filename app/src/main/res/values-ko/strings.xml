@@ -1397,8 +1397,6 @@
     <string name="ecr_core_cpu_executionmode">CPU 실행 모드</string>
     <string name="ecr_core_cpu_executionmode_desc">CPU 에뮬레이션에 사용할 모드입니다. 최고 성능은 리컴파일러가 제공합니다.</string>
     <string name="ecr_core_choice_cached_interpreter">캐시된 인터프리터</string>
-    <string name="ecr_core_gpu_usethread">스레드 렌더링 (소프트웨어)</string>
-    <string name="ecr_core_gpu_usethread_desc">그래픽 그리기에 두 번째 스레드를 사용합니다. 현재 소프트웨어 렌더러에서만 사용할 수 있습니다.</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">리드백에 소프트웨어 렌더러 사용 (재시작)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">VRAM 리드백을 위해 소프트웨어 렌더러를 병렬로 실행합니다. 일부 게임은 올바른 프레임버퍼 효과(예: 모션 블러, 배틀 스월 등)를 위해 또는 하드웨어 렌더러 사용 시 손상된 텍스처를 고치기 위해 이 옵션이 필요할 수 있습니다. 적용하려면 코어를 다시 시작해야 합니다.</string>
     <string name="ecr_core_gpu_msaa">멀티샘플 안티앨리어싱</string>

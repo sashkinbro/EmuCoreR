@@ -77,23 +77,23 @@ void HostDisplay::ClearSoftwareCursor()
   m_cursor_texture_scale = 1.0f;
 }
 
-void HostDisplay::CalculateDrawRect(int32_t window_width, int32_t window_height, float* out_left, float* out_top,
-                                    float* out_width, float* out_height, float* out_left_padding,
-                                    float* out_top_padding, float* out_scale, float* out_x_scale,
-                                    bool apply_aspect_ratio /* = true */) const
+void HostDisplay::CalculateDrawRect(const DisplayParameters& display, int32_t window_width, int32_t window_height,
+                                    float* out_left, float* out_top, float* out_width, float* out_height,
+                                    float* out_left_padding, float* out_top_padding, float* out_scale,
+                                    float* out_x_scale, bool apply_aspect_ratio /* = true */)
 {
   const float window_ratio = static_cast<float>(window_width) / static_cast<float>(window_height);
-  const float display_aspect_ratio = m_display_aspect_ratio;
+  const float display_aspect_ratio = display.aspect_ratio;
   const float x_scale =
     apply_aspect_ratio ?
-      (display_aspect_ratio / (static_cast<float>(m_display_width) / static_cast<float>(m_display_height))) :
+      (display_aspect_ratio / (static_cast<float>(display.width) / static_cast<float>(display.height))) :
       1.0f;
-  const float display_width = static_cast<float>(m_display_width) * x_scale;
-  const float display_height = static_cast<float>(m_display_height);
-  const float active_left = static_cast<float>(m_display_active_left) * x_scale;
-  const float active_top = static_cast<float>(m_display_active_top);
-  const float active_width = static_cast<float>(m_display_active_width) * x_scale;
-  const float active_height = static_cast<float>(m_display_active_height);
+  const float display_width = static_cast<float>(display.width) * x_scale;
+  const float display_height = static_cast<float>(display.height);
+  const float active_left = static_cast<float>(display.active_left) * x_scale;
+  const float active_top = static_cast<float>(display.active_top);
+  const float active_width = static_cast<float>(display.active_width) * x_scale;
+  const float active_height = static_cast<float>(display.active_height);
   if (out_x_scale)
     *out_x_scale = x_scale;
 
@@ -135,8 +135,8 @@ std::tuple<int32_t, int32_t, int32_t, int32_t> HostDisplay::CalculateDrawRect(in
                                                               bool apply_aspect_ratio /* = true */) const
 {
   float left, top, width, height, left_padding, top_padding;
-  CalculateDrawRect(window_width, window_height - top_margin, &left, &top, &width, &height, &left_padding, &top_padding,
-                    nullptr, nullptr, apply_aspect_ratio);
+  CalculateDrawRect(m_display, window_width, window_height - top_margin, &left, &top, &width, &height, &left_padding,
+                    &top_padding, nullptr, nullptr, apply_aspect_ratio);
 
   return std::make_tuple(static_cast<int32_t>(left + left_padding), static_cast<int32_t>(top + top_padding) + top_margin,
                          static_cast<int32_t>(width), static_cast<int32_t>(height));
@@ -148,8 +148,8 @@ std::tuple<float, float> HostDisplay::ConvertWindowCoordinatesToDisplayCoordinat
 {
   float left, top, width, height, left_padding, top_padding;
   float scale, x_scale;
-  CalculateDrawRect(window_width, window_height - top_margin, &left, &top, &width, &height, &left_padding, &top_padding,
-                    &scale, &x_scale);
+  CalculateDrawRect(m_reported_display, window_width, window_height - top_margin, &left, &top, &width, &height,
+                    &left_padding, &top_padding, &scale, &x_scale);
 
   // convert coordinates to active display region, then to full display region
   const float scaled_display_x = static_cast<float>(window_x) - left_padding;

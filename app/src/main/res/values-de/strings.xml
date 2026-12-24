@@ -1400,8 +1400,6 @@
     <string name="ecr_core_cpu_executionmode">CPU-Ausführungsmodus</string>
     <string name="ecr_core_cpu_executionmode_desc">Welcher Modus für die CPU-Emulation verwendet wird. Die beste Leistung bietet der Recompiler.</string>
     <string name="ecr_core_choice_cached_interpreter">Gecachter Interpreter</string>
-    <string name="ecr_core_gpu_usethread">Gethreadetes Rendering (Software)</string>
-    <string name="ecr_core_gpu_usethread_desc">Verwendet einen zweiten Thread zum Zeichnen der Grafik. Derzeit nur für den Software-Renderer verfügbar.</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">Software-Renderer für Readbacks verwenden (Neustart)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">Führt den Software-Renderer parallel für VRAM-Readbacks aus. Manche Spiele benötigen diese Option für korrekte Framebuffer-Effekte (z. B. Bewegungsunschärfe, Kampfstrudel usw.) oder um beschädigte Texturen bei Hardware-Renderern zu beheben. Zum Anwenden muss der Core neu gestartet werden.</string>
     <string name="ecr_core_gpu_msaa">Multisample-Kantenglättung</string>

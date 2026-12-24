@@ -496,7 +496,6 @@ internal object CoreRuntime {
             bridge.nativeSetOption("ecr_TextureReplacements_PreloadTextures", preload.toString())
         }
         // Sensible defaults for a handheld.
-        bridge.nativeSetOption("ecr_GPU_UseThread", "true")
         bridge.nativeSetOption("ecr_CDROM_ReadThread", "true")
         bridge.nativeSetOption("ecr_Main_ApplyGameSettings", "true")
         // Explicit user choices from the settings screen, game manager and
@@ -561,6 +560,7 @@ internal object CoreRuntime {
      * that must not pollute the global option store.
      */
     fun applyCoreOption(key: String, value: String) {
+        if (EcrOptions.isRetired(key)) return
         bridge.nativeSetOption(key, value)
     }
 

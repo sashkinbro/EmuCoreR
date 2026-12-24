@@ -336,12 +336,27 @@ struct EcrApi {
     LOAD_SYM(ecr_get_memory_data);
     LOAD_SYM(ecr_get_memory_size);
 #undef LOAD_SYM
+    pause_renderer = reinterpret_cast<void (*)()>(dlsym(handle, "EmuCoreRPauseRenderer"));
+    resume_renderer = reinterpret_cast<void (*)()>(dlsym(handle, "EmuCoreRResumeRenderer"));
+    sync_renderer = reinterpret_cast<void (*)()>(dlsym(handle, "EmuCoreRSyncRenderer"));
     return true;
   }
+
+  // Hardware frames are drawn and refreshed on a thread of the core, which has the OpenGL context too. While it is
+  // paused, all of that is with the caller. Cores without such a thread do it all in ecr_run().
+  void PauseRenderer() const { if (pause_renderer) pause_renderer(); }
+  void ResumeRenderer() const { if (resume_renderer) resume_renderer(); }
+  // Returns once the frames so far are drawn and refreshed.
+  void SyncRenderer() const { if (sync_renderer) sync_renderer(); }
 
   ~EcrApi() {
     if (handle) dlclose(handle);
   }
+
+ private:
+  void (*pause_renderer)() = nullptr;
+  void (*resume_renderer)() = nullptr;
+  void (*sync_renderer)() = nullptr;
 };
 
 }  // namespace ecr_oracle

@@ -38,6 +38,8 @@ add_library(core
   gpu/gpu.h
   gpu/gpu_backend.cpp
   gpu/gpu_backend.h
+  gpu/gpu_command_thread.cpp
+  gpu/gpu_command_thread.h
   gpu/gpu_commands.cpp
   gpu/gpu_types.h
   gpu/texture_replacements.cpp
@@ -53,6 +55,8 @@ add_library(core
   gpu/hw/gpu_hw_texture_cache.h
   gpu/hw/gpu_hw_vulkan.cpp
   gpu/hw/gpu_hw_vulkan.h
+  gpu/hw/gpu_threaded.cpp
+  gpu/hw/gpu_threaded.h
   gpu/hw/shader_cache_version.h
   gpu/hw/shadergen.cpp
   gpu/hw/shadergen.h
@@ -125,4 +129,4 @@ add_library(core
 
 target_include_directories(core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(core PUBLIC Threads::Threads common miniz libecr-common vulkan-loader vixl)
-target_link_libraries(core PRIVATE glad openbios stb xxhash)
+target_link_libraries(core PRIVATE glad openbios stb xxhash EGL)

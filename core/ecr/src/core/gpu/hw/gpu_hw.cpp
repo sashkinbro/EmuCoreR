@@ -834,6 +834,7 @@ void GPU_HW::LoadVertices()
   if (m_GPUSTAT.check_mask_before_draw)
     m_current_depth++;
 
+  const uint32_t* words = m_draw_words;
   const GPURenderCommand rc{m_render_command.bits};
   const uint32_t texpage = static_cast<uint32_t>(m_draw_mode.mode_reg.bits) | (static_cast<uint32_t>(m_draw_mode.palette_reg) << 16);
   const float depth = m_pgxp_depth_buffer ? 1.f : GetCurrentNormalizedVertexDepth();
@@ -846,7 +847,7 @@ void GPU_HW::LoadVertices()
       const uint32_t first_color = rc.color_for_first_vertex;
       const bool shaded = rc.shading_enable;
       const bool textured = rc.texture_enable;
-      const bool pgxp = g_settings.gpu_pgxp_enable;
+      const bool pgxp = (m_draw_precise_vertices != nullptr);
 
       const uint32_t num_vertices = rc.quad_polygon ? 4 : 3;
       std::array<BatchVertex, 4> vertices;
@@ -855,10 +856,9 @@ void GPU_HW::LoadVertices()
       bool out_of_range = false;
       for (uint32_t i = 0; i < num_vertices; i++)
       {
-        const uint32_t color = (shaded && i > 0) ? (FifoPop() & UINT32_C(0x00FFFFFF)) : first_color;
-        const uint64_t maddr_and_pos = m_fifo.Pop();
-        const GPUVertexPosition vp{static_cast<uint32_t>(maddr_and_pos)};
-        const uint16_t texcoord = textured ? static_cast<uint16_t>(FifoPop()) : 0;
+        const uint32_t color = (shaded && i > 0) ? (*(words++) & UINT32_C(0x00FFFFFF)) : first_color;
+        const GPUVertexPosition vp{*(words++)};
+        const uint16_t texcoord = textured ? static_cast<uint16_t>(*(words++)) : 0;
         const int32_t native_x = m_drawing_offset.x + vp.x;
         const int32_t native_y = m_drawing_offset.y + vp.y;
         native_vertex_positions[i][0] = native_x;
@@ -870,10 +870,11 @@ void GPU_HW::LoadVertices()
 
         if (pgxp)
         {
-          const bool vertex_depth =
-            PGXP::GetPreciseVertex(static_cast<uint32_t>(maddr_and_pos >> 32), vp.bits, native_x, native_y, m_drawing_offset.x,
-                                   m_drawing_offset.y, &vertices[i].x, &vertices[i].y, &vertices[i].w);
-          valid_geometry_depth &= vertex_depth;
+          const PreciseVertex& precise = m_draw_precise_vertices[i];
+          vertices[i].x = precise.x;
+          vertices[i].y = precise.y;
+          vertices[i].w = precise.w;
+          valid_geometry_depth &= (precise.has_depth != 0);
         }
       }
       if (pgxp)
@@ -950,10 +951,7 @@ void GPU_HW::LoadVertices()
         BreakTwoPassBatchOnOverlap(triangles, rc.quad_polygon ? 2u : 1u);
       }
 
-      if ((max_x - min_x) >= MAX_PRIMITIVE_WIDTH || (max_y - min_y) >= MAX_PRIMITIVE_HEIGHT)
-      {
-      }
-      else
+      if ((max_x - min_x) < MAX_PRIMITIVE_WIDTH && (max_y - min_y) < MAX_PRIMITIVE_HEIGHT)
       {
         const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x, m_drawing_area.left, m_drawing_area.right));
         const uint32_t clip_right = static_cast<uint32_t>(std::clamp<int32_t>(max_x, m_drawing_area.left, m_drawing_area.right)) + 1u;
@@ -964,10 +962,6 @@ void GPU_HW::LoadVertices()
         IncludeBatchDrawnRectangle(min_x, max_x, min_y, max_y);
         MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
         OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
-        AddDrawTriangleTicks(native_vertex_positions[0][0], native_vertex_positions[0][1],
-                             native_vertex_positions[1][0], native_vertex_positions[1][1],
-                             native_vertex_positions[2][0], native_vertex_positions[2][1], rc.shading_enable,
-                             rc.texture_enable, rc.transparency_enable);
 
         std::memcpy(m_batch_current_vertex_ptr, vertices.data(), sizeof(BatchVertex) * 3);
         m_batch_current_vertex_ptr += 3;
@@ -982,10 +976,7 @@ void GPU_HW::LoadVertices()
         const int32_t max_y_123 = std::max(max_y_12, native_vertex_positions[3][1]);
 
         // Cull polygons which are too large.
-        if ((max_x_123 - min_x_123) >= MAX_PRIMITIVE_WIDTH || (max_y_123 - min_y_123) >= MAX_PRIMITIVE_HEIGHT)
-        {
-        }
-        else
+        if ((max_x_123 - min_x_123) < MAX_PRIMITIVE_WIDTH && (max_y_123 - min_y_123) < MAX_PRIMITIVE_HEIGHT)
         {
           const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x_123, m_drawing_area.left, m_drawing_area.right));
           const uint32_t clip_right =
@@ -997,10 +988,6 @@ void GPU_HW::LoadVertices()
           IncludeBatchDrawnRectangle(min_x_123, max_x_123, min_y_123, max_y_123);
           MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
           OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
-          AddDrawTriangleTicks(native_vertex_positions[2][0], native_vertex_positions[2][1],
-                               native_vertex_positions[1][0], native_vertex_positions[1][1],
-                               native_vertex_positions[3][0], native_vertex_positions[3][1], rc.shading_enable,
-                               rc.texture_enable, rc.transparency_enable);
 
           AddVertex(vertices[2]);
           AddVertex(vertices[1]);
@@ -1030,11 +1017,11 @@ void GPU_HW::LoadVertices()
     case GPUPrimitive::Rectangle:
     {
       const uint32_t color = rc.color_for_first_vertex;
-      const GPUVertexPosition vp{FifoPop()};
+      const GPUVertexPosition vp{*(words++)};
       const int32_t pos_x = TruncateGPUVertexPosition(m_drawing_offset.x + vp.x);
       const int32_t pos_y = TruncateGPUVertexPosition(m_drawing_offset.y + vp.y);
 
-      const auto [texcoord_x, texcoord_y] = UnpackTexcoord(rc.texture_enable ? static_cast<uint16_t>(FifoPop()) : 0);
+      const auto [texcoord_x, texcoord_y] = UnpackTexcoord(rc.texture_enable ? static_cast<uint16_t>(*(words++)) : 0);
       uint16_t orig_tex_left = static_cast<uint16_t>(texcoord_x);
       uint16_t orig_tex_top = static_cast<uint16_t>(texcoord_y);
       int32_t rectangle_width;
@@ -1055,7 +1042,7 @@ void GPU_HW::LoadVertices()
           break;
         default:
         {
-          const uint32_t width_and_height = FifoPop();
+          const uint32_t width_and_height = *(words++);
           rectangle_width = static_cast<int32_t>(width_and_height & VRAM_WIDTH_MASK);
           rectangle_height = static_cast<int32_t>((width_and_height >> 16) & VRAM_HEIGHT_MASK);
 
@@ -1129,7 +1116,6 @@ void GPU_HW::LoadVertices()
       IncludeBatchDrawnRectangle(pos_x, pos_x + rectangle_width, pos_y, pos_y + rectangle_height);
       MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
       OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
-      AddDrawRectangleTicks(clip_right - clip_left, clip_bottom - clip_top, rc.texture_enable, rc.transparency_enable);
 
       if (m_sw_renderer)
       {
@@ -1158,15 +1144,15 @@ void GPU_HW::LoadVertices()
         if (rc.shading_enable)
         {
           start_color = rc.color_for_first_vertex;
-          start_pos.bits = FifoPop();
-          end_color = FifoPop() & UINT32_C(0x00FFFFFF);
-          end_pos.bits = FifoPop();
+          start_pos.bits = *(words++);
+          end_color = *(words++) & UINT32_C(0x00FFFFFF);
+          end_pos.bits = *(words++);
         }
         else
         {
           start_color = end_color = rc.color_for_first_vertex;
-          start_pos.bits = FifoPop();
-          end_pos.bits = FifoPop();
+          start_pos.bits = *(words++);
+          end_pos.bits = *(words++);
         }
 
         if (!IsDrawingAreaIsValid())
@@ -1190,7 +1176,6 @@ void GPU_HW::LoadVertices()
             m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
             MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
             OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
-            AddDrawLineTicks(clip_right - clip_left, clip_bottom - clip_top, rc.shading_enable);
 
         // TODO: Should we do a PGXP lookup here? Most lines are 2D.
         DrawLine(static_cast<float>(start_x), static_cast<float>(start_y), start_color, static_cast<float>(end_x),
@@ -1208,15 +1193,14 @@ void GPU_HW::LoadVertices()
       else
       {
         // Multiply by two because we don't use line strips.
-        const uint32_t num_vertices = GetPolyLineVertexCount();
+        const uint32_t num_vertices = GetPolyLineVertexCount(m_draw_num_words);
 
         if (!IsDrawingAreaIsValid())
           return;
 
         const bool shaded = rc.shading_enable;
 
-        uint32_t buffer_pos = 0;
-        const GPUVertexPosition start_vp{m_blit_buffer[buffer_pos++]};
+        const GPUVertexPosition start_vp{*(words++)};
         int32_t start_x = start_vp.x + m_drawing_offset.x;
         int32_t start_y = start_vp.y + m_drawing_offset.y;
         uint32_t start_color = rc.color_for_first_vertex;
@@ -1235,8 +1219,8 @@ void GPU_HW::LoadVertices()
 
         for (uint32_t i = 1; i < num_vertices; i++)
         {
-          const uint32_t end_color = shaded ? (m_blit_buffer[buffer_pos++] & UINT32_C(0x00FFFFFF)) : start_color;
-          const GPUVertexPosition vp{m_blit_buffer[buffer_pos++]};
+          const uint32_t end_color = shaded ? (*(words++) & UINT32_C(0x00FFFFFF)) : start_color;
+          const GPUVertexPosition vp{*(words++)};
           const int32_t end_x = m_drawing_offset.x + vp.x;
           const int32_t end_y = m_drawing_offset.y + vp.y;
 
@@ -1257,7 +1241,6 @@ void GPU_HW::LoadVertices()
           m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
           MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
             OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
-            AddDrawLineTicks(clip_right - clip_left, clip_bottom - clip_top, rc.shading_enable);
 
             // TODO: Should we do a PGXP lookup here? Most lines are 2D.
             DrawLine(static_cast<float>(start_x), static_cast<float>(start_y), start_color, static_cast<float>(end_x),
@@ -1658,7 +1641,7 @@ uint32_t GPU_HW::GetRequiredVerticesForCurrentCommand() const
       break;
     case GPUPrimitive::Line:
     default:
-      required_vertices = m_render_command.polyline ? (GetPolyLineVertexCount() * 6u) : 6u;
+      required_vertices = m_render_command.polyline ? (GetPolyLineVertexCount(m_draw_num_words) * 6u) : 6u;
       break;
   }
 

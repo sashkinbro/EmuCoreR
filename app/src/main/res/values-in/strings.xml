@@ -1412,8 +1412,6 @@
     <string name="ecr_core_cpu_executionmode">Mode eksekusi CPU</string>
     <string name="ecr_core_cpu_executionmode_desc">Mode yang digunakan untuk emulasi CPU. Recompiler memberikan performa terbaik.</string>
     <string name="ecr_core_choice_cached_interpreter">Penerjemah tercache</string>
-    <string name="ecr_core_gpu_usethread">Rendering multithread (perangkat lunak)</string>
-    <string name="ecr_core_gpu_usethread_desc">Menggunakan thread kedua untuk menggambar grafik. Saat ini hanya tersedia untuk renderer perangkat lunak.</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">Gunakan renderer perangkat lunak untuk pembacaan (mulai ulang)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">Menjalankan renderer perangkat lunak secara paralel untuk pembacaan VRAM. Sebagian game mungkin memerlukan opsi ini agar efek framebuffer yang benar muncul (misalnya motion blur, pusaran pertempuran, dll.) atau untuk memperbaiki tekstur rusak saat memakai renderer perangkat keras. Perlu memulai ulang core agar diterapkan.</string>
     <string name="ecr_core_gpu_msaa">Antialias multisampel</string>

@@ -1413,8 +1413,6 @@
     <string name="ecr_core_cpu_executionmode">حالت اجرای CPU</string>
     <string name="ecr_core_cpu_executionmode_desc">کدام حالت برای شبیه‌سازی CPU استفاده شود. بازکامپایلر بهترین کارایی را ارائه می‌دهد.</string>
     <string name="ecr_core_choice_cached_interpreter">مفسر کش‌شده</string>
-    <string name="ecr_core_gpu_usethread">رندر چندنخی (نرم‌افزاری)</string>
-    <string name="ecr_core_gpu_usethread_desc">از نخ دومی برای رسم گرافیک استفاده می‌کند. در حال حاضر فقط برای رندرر نرم‌افزاری در دسترس است.</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">استفاده از رندرر نرم‌افزاری برای خواندن‌ها (راه‌اندازی مجدد)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">رندرر نرم‌افزاری را برای خواندن‌های VRAM به‌صورت موازی اجرا می‌کند. برخی بازی‌ها ممکن است برای تولید اثرهای درست فریم‌بافر (مثل تاری حرکت، گرداب‌های نبرد و غیره) یا رفع بافت‌های خراب هنگام استفاده از رندررهای سخت‌افزاری به این گزینه نیاز داشته باشند. برای اعمال، هسته باید راه‌اندازی مجدد شود.</string>
     <string name="ecr_core_gpu_msaa">ضدلب‌دندانگی چندنمونه‌ای</string>

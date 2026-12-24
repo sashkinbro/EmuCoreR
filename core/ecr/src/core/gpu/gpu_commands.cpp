@@ -15,6 +15,25 @@ static constexpr uint32_t ReplaceZero(uint32_t value, uint32_t value_for_zero)
   return value == 0 ? value_for_zero : value;
 }
 
+void GPU::FifoPopToBlitBuffer(uint32_t count)
+{
+  size_t position = m_blit_buffer.size();
+  m_blit_buffer.resize(position + count);
+  while (count > 0)
+  {
+    // The words are in the lower halves, below the addresses they came from.
+    const uint32_t contiguous = std::min(count, m_fifo.GetContiguousSize());
+    const uint64_t* const from = m_fifo.GetReadPointer();
+    uint32_t* const to = &m_blit_buffer[position];
+    for (uint32_t i = 0; i < contiguous; i++)
+      to[i] = static_cast<uint32_t>(from[i]);
+
+    m_fifo.Remove(contiguous);
+    position += contiguous;
+    count -= contiguous;
+  }
+}
+
 void GPU::ExecuteCommands()
 {
   m_syncing = true;
@@ -40,9 +59,7 @@ void GPU::ExecuteCommands()
         case BlitterState::WritingVRAM:
         {
           const uint32_t words_to_copy = std::min(m_blit_remaining_words, m_fifo.GetSize());
-          m_blit_buffer.reserve(m_blit_buffer.size() + words_to_copy);
-          for (uint32_t i = 0; i < words_to_copy; i++)
-            m_blit_buffer.push_back(FifoPop());
+          FifoPopToBlitBuffer(words_to_copy);
           m_blit_remaining_words -= words_to_copy;
 
           if (m_blit_remaining_words == 0)
@@ -73,11 +90,7 @@ void GPU::ExecuteCommands()
           const bool found_terminator = (terminator_index < m_fifo.GetSize());
           const uint32_t words_to_copy = std::min(terminator_index, m_fifo.GetSize());
           if (words_to_copy > 0)
-          {
-            m_blit_buffer.reserve(m_blit_buffer.size() + words_to_copy);
-            for (uint32_t i = 0; i < words_to_copy; i++)
-              m_blit_buffer.push_back(FifoPop());
-          }
+            FifoPopToBlitBuffer(words_to_copy);
 
           if (found_terminator)
           {
@@ -418,13 +431,8 @@ bool GPU::HandleRenderPolyLineCommand()
   m_render_command.bits = rc.bits;
   m_fifo.RemoveOne();
 
-  const uint32_t words_to_pop = min_words - 1;
-  // m_blit_buffer.resize(words_to_pop);
-  // FifoPopRange(m_blit_buffer.data(), words_to_pop);
   m_blit_buffer.clear();
-  m_blit_buffer.reserve(words_to_pop);
-  for (uint32_t i = 0; i < words_to_pop; i++)
-    m_blit_buffer.push_back(static_cast<uint32_t>(FifoPop()));
+  FifoPopToBlitBuffer(min_words - 1);
 
   // polyline goes via a different path through the blit buffer
   m_blitter_state = BlitterState::DrawingPolyLine;

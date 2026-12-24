@@ -28,7 +28,7 @@ public:
   std::unique_ptr<HostDisplayTexture> CreateTexture(uint32_t width, uint32_t height, uint32_t layers, uint32_t levels, uint32_t samples,
                                                     HostDisplayPixelFormat format, const void* data, uint32_t data_stride,
                                                     bool dynamic = false) override;
-  bool Render() override;
+  bool Render(const FrameInfo& info) override;
 
   bool SupportsDisplayPixelFormat(HostDisplayPixelFormat format) const override;
 

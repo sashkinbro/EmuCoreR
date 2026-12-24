@@ -1410,8 +1410,6 @@
     <string name="ecr_core_cpu_executionmode">Режим виконання CPU</string>
     <string name="ecr_core_cpu_executionmode_desc">Який режим використовувати для емуляції CPU. Найкращу продуктивність забезпечує рекомпілятор.</string>
     <string name="ecr_core_choice_cached_interpreter">Кешований інтерпретатор</string>
-    <string name="ecr_core_gpu_usethread">Багатопотоковий рендеринг (програмний)</string>
-    <string name="ecr_core_gpu_usethread_desc">Використовує другий потік для малювання графіки. Наразі доступно лише для програмного рендерера.</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">Використовувати програмний рендерер для зчитувань (перезапуск)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">Запускає програмний рендерер паралельно для зчитувань VRAM. Деякі ігри можуть вимагати ввімкнення цієї опції для правильних ефектів кадрового буфера (наприклад, розмиття руху, бойові вихори тощо) або для виправлення пошкоджених текстур під час використання апаратних рендерерів. Щоб застосувати, потрібно перезапустити ядро.</string>
     <string name="ecr_core_gpu_msaa">Мультисемплове згладжування</string>

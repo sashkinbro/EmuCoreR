@@ -1398,8 +1398,6 @@
     <string name="ecr_core_cpu_executionmode">CPU निष्पादन मोड</string>
     <string name="ecr_core_cpu_executionmode_desc">CPU एमुलेशन के लिए कौन-सा मोड उपयोग करना है। रीकम्पाइलर सर्वोत्तम प्रदर्शन देता है।</string>
     <string name="ecr_core_choice_cached_interpreter">कैश्ड इंटरप्रेटर</string>
-    <string name="ecr_core_gpu_usethread">थ्रेडेड रेंडरिंग (सॉफ़्टवेयर)</string>
-    <string name="ecr_core_gpu_usethread_desc">ग्राफ़िक्स बनाने के लिए दूसरा थ्रेड उपयोग करता है। वर्तमान में केवल सॉफ़्टवेयर रेंडरर के लिए उपलब्ध है।</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">रीडबैक के लिए सॉफ़्टवेयर रेंडरर उपयोग करें (पुनः आरंभ)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">VRAM रीडबैक के लिए सॉफ़्टवेयर रेंडरर समानांतर चलाता है। कुछ गेम में सही फ़्रेमबफ़र प्रभाव (जैसे मोशन ब्लर, बैटल स्वर्ल आदि) के लिए या हार्डवेयर रेंडरर उपयोग करते समय खराब टेक्सचर ठीक करने के लिए यह विकल्प सक्षम करना आवश्यक हो सकता है। लागू करने के लिए कोर को पुनः आरंभ करना आवश्यक है।</string>
     <string name="ecr_core_gpu_msaa">मल्टीसैंपल एंटी-अलियासिंग</string>

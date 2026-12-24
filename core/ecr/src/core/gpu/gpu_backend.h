@@ -1,13 +1,7 @@
 #pragma once
-#include "common/thread/event.h"
-#include "common/util/heap_array.h"
-#include "core/gpu/gpu_types.h"
-#include <atomic>
-#include <condition_variable>
-#include <mutex>
-#include <thread>
+#include "core/gpu/gpu_command_thread.h"
 
-class GPUBackend
+class GPUBackend : public GPUCommandThread
 {
 public:
   GPUBackend();
@@ -28,12 +22,6 @@ public:
   GPUBackendDrawRectangleCommand* NewDrawRectangleCommand();
   GPUBackendDrawLineCommand* NewDrawLineCommand(uint32_t num_vertices);
 
-  void PushCommand(GPUBackendCommand* cmd);
-  void Sync(bool allow_sleep);
-
-  /// Kernel id of the running GPU thread, 0 without one. Any thread may ask.
-  static int GetGPUThreadId() { return s_gpu_thread_id.load(std::memory_order_relaxed); }
-
 protected:
   virtual void FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color, GPUBackendCommandParameters params) = 0;
   virtual void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data,
@@ -45,40 +33,9 @@ protected:
   virtual void DrawLine(const GPUBackendDrawLineCommand* cmd) = 0;
   virtual void FlushRender() = 0;
 
-  void HandleCommand(const GPUBackendCommand* cmd);
+  void HandleCommand(const GPUBackendCommand* cmd) override;
 
   uint16_t* m_vram_ptr = nullptr;
 
   Common::Rectangle<uint32_t> m_drawing_area{};
-
-  Common::Event m_sync_event;
-  std::atomic_bool m_gpu_thread_sleeping{false};
-  std::atomic_bool m_gpu_loop_done{false};
-  std::thread m_gpu_thread;
-  bool m_use_gpu_thread = false;
-
-  std::mutex m_sync_mutex;
-  std::condition_variable m_wake_gpu_thread_cv;
-
-  static constexpr uint32_t COMMAND_QUEUE_SIZE = 4 * 1024 * 1024, THRESHOLD_TO_WAKE_GPU = 256;
-
-  HeapArray<uint8_t, COMMAND_QUEUE_SIZE> m_command_fifo_data;
-  alignas(64) std::atomic<uint32_t> m_command_fifo_read_ptr{0};
-  alignas(64) std::atomic<uint32_t> m_command_fifo_write_ptr{0};
-
-private:
-  static inline std::atomic<int> s_gpu_thread_id{0};
-
-  /// Thread entry point for the GPU worker. Drains the command FIFO until
-  /// m_gpu_loop_done is set.
-  void RunGPULoop();
-
-  void* AllocateCommand(GPUBackendCommandType command, uint32_t size);
-  uint32_t GetPendingCommandSize() const;
-
-  /// Returns once the GPU thread has read past read_ptr.
-  void WaitForCommandSpace(uint32_t read_ptr);
-  void WakeGPUThread();
-  void StartGPUThread();
-  void StopGPUThread();
 };

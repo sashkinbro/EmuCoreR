@@ -12,6 +12,7 @@
 #include "core/system/settings.h"
 #include "core/system/system.h"
 #include "core/system/timers.h"
+#include <arm_neon.h>
 #include <cmath>
 #include <cstring>
 std::unique_ptr<GPU> g_gpu;
@@ -28,14 +29,17 @@ bool GPU::Initialize(HostDisplay* host_display)
   m_host_display = host_display;
   m_force_progressive_scan = (g_settings.display_deinterlacing_mode == DisplayDeinterlacingMode::Progressive);
   m_force_ntsc_timings = g_settings.gpu_force_ntsc_timings;
-  m_crtc_tick_event = TimingEvents::CreateTimingEvent(
-    "GPU CRTC Tick", 1, 1,
-    [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<GPU*>(param)->CRTCTickEvent(ticks); }, this,
-    true);
-  m_command_tick_event = TimingEvents::CreateTimingEvent(
-    "GPU Command Tick", 1, 1,
-    [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<GPU*>(param)->CommandTickEvent(ticks); }, this,
-    true);
+  if (!m_is_renderer)
+  {
+    m_crtc_tick_event = TimingEvents::CreateTimingEvent(
+      "GPU CRTC Tick", 1, 1,
+      [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<GPU*>(param)->CRTCTickEvent(ticks); }, this,
+      true);
+    m_command_tick_event = TimingEvents::CreateTimingEvent(
+      "GPU Command Tick", 1, 1,
+      [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<GPU*>(param)->CommandTickEvent(ticks); },
+      this, true);
+  }
   m_fifo_size = g_settings.gpu_fifo_size;
   m_max_run_ahead = g_settings.gpu_max_run_ahead;
   m_console_is_pal = System::IsPALRegion();
@@ -323,8 +327,53 @@ void GPU::ResetGraphicsAPIState() {}
 
 void GPU::RestoreGraphicsAPIState() {}
 
+void GPU::Present(const HostDisplay::FrameInfo& info)
+{
+  m_host_display->Render(info);
+}
+
+void GPU::PauseRenderer()
+{
+  if (s_renderer_pauses++ == 0 && g_gpu)
+    g_gpu->StopRenderThread();
+}
+
+void GPU::ResumeRenderer()
+{
+  if (--s_renderer_pauses == 0 && g_gpu)
+    g_gpu->StartRenderThread();
+}
+
+void GPU::SyncRenderer()
+{
+  if (g_gpu)
+    g_gpu->SyncRenderThread();
+}
+
+void GPU::TextureDeleter::operator()(HostDisplayTexture* texture) const
+{
+  if (g_gpu)
+    g_gpu->DeleteRendererTexture(texture);
+  else
+    delete texture;
+}
+
+HostDisplay::DisplayParameters GPU::GetDisplayParameters() const
+{
+  return {m_crtc_state.display_width,
+          m_crtc_state.display_height,
+          m_crtc_state.display_origin_left,
+          m_crtc_state.display_origin_top,
+          m_crtc_state.display_vram_width,
+          m_crtc_state.display_vram_height,
+          GetDisplayAspectRatio()};
+}
+
 void GPU::UpdateDMARequest(bool trigger_dma)
 {
+  if (m_is_renderer)
+    return;
+
   switch (m_blitter_state)
   {
     case BlitterState::Idle:
@@ -489,10 +538,24 @@ void GPU::DMAWrite(const uint32_t* words, uint32_t address, uint32_t increment, 
   if (contiguous > 0)
   {
     uint32_t* fifo_ptr = reinterpret_cast<uint32_t*>(m_fifo.GetWritePointer());
-    for (uint32_t i = 0; i < contiguous; i++)
+    const bool pgxp = g_settings.gpu_pgxp_enable;
+    uint32_t i = 0;
+    if (!pgxp)
+    {
+      static constexpr uint32_t s_steps[4] = {0, 1, 2, 3};
+      const uint32x4_t steps = vmulq_n_u32(vld1q_u32(s_steps), increment);
+      for (; i + 4 <= contiguous; i += 4)
+      {
+        const uint32x4_t addresses = vandq_u32(vaddq_u32(vdupq_n_u32(address), steps), vdupq_n_u32(mask));
+        vst2q_u32(fifo_ptr, (uint32x4x2_t{{vld1q_u32(&words[i]), addresses}}));
+        fifo_ptr += 8;
+        address = (address + increment * 4) & mask;
+      }
+    }
+    for (; i < contiguous; i++)
     {
       *(fifo_ptr++) = words[i];
-      *(fifo_ptr++) = g_settings.gpu_pgxp_enable ? PGXP::CaptureGPUVertex(address, words[i]) : address;
+      *(fifo_ptr++) = pgxp ? PGXP::CaptureGPUVertex(address, words[i]) : address;
       address = (address + increment) & mask;
     }
 
@@ -687,7 +750,8 @@ void GPU::UpdateCRTCConfig()
     static_cast<uint16_t>(System::ScaleTicksToOverclock(static_cast<TickCount>(cs.horizontal_sync_start)));
   cs.in_hblank = (cs.current_tick_in_scanline >= cs.horizontal_sync_start);
 
-  System::SetVerticalFrequency(ComputeVerticalFrequency());
+  if (!m_is_renderer)
+    System::SetVerticalFrequency(ComputeVerticalFrequency());
 
   UpdateCRTCDisplayParameters();
   UpdateCRTCTickEvent();
@@ -882,6 +946,9 @@ static int64_t GetOverclockDenominator()
 
 void GPU::UpdateCRTCTickEvent()
 {
+  if (m_is_renderer)
+    return;
+
   const CRTCState& cs = m_crtc_state;
   const TickCount line_ticks = cs.horizontal_total;
 
@@ -1106,6 +1173,9 @@ void GPU::CommandTickEvent(TickCount ticks)
 
 void GPU::UpdateCommandTickEvent()
 {
+  if (m_is_renderer)
+    return;
+
   if (m_pending_command_ticks <= 0)
     m_command_tick_event->Deactivate();
   else if (!m_command_tick_event->IsActive())
@@ -1505,9 +1575,6 @@ void GPU::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint
   else if (IsInterlacedRenderingEnabled())
   {
     // Hardware tests show that fills seem to break on the first two lines when the offset matches the displayed field.
-    if (IsCRTCScanlinePending())
-      SynchronizeCRTC();
-
     const uint32_t active_field = GetActiveLineLSB();
     for (uint32_t yoffs = 0; yoffs < height; yoffs++)
     {
@@ -1673,12 +1740,10 @@ void GPU::SetDrawMode(uint16_t value)
   if ((new_mode_reg.bits & GPUDrawModeReg::TEXTURE_PAGE_MASK) !=
       (m_draw_mode.mode_reg.bits & GPUDrawModeReg::TEXTURE_PAGE_MASK))
   {
-    m_draw_mode.texture_page_x = new_mode_reg.GetTexturePageBaseX();
-    m_draw_mode.texture_page_y = new_mode_reg.GetTexturePageBaseY();
     m_draw_mode.texture_page_changed = true;
   }
 
-  m_draw_mode.mode_reg.bits = new_mode_reg.bits;
+  m_draw_mode.SetPage(new_mode_reg);
 
   if (m_GPUSTAT.draw_to_displayed_field != new_mode_reg.draw_to_displayed_field)
     FlushRender();
@@ -1695,9 +1760,7 @@ void GPU::SetTexturePalette(uint16_t value)
   if (m_draw_mode.palette_reg == value)
     return;
 
-  m_draw_mode.texture_palette_x = static_cast<uint32_t>(value & 0x3F) * 16;
-  m_draw_mode.texture_palette_y = static_cast<uint32_t>(value >> 6);
-  m_draw_mode.palette_reg = value;
+  m_draw_mode.SetPalette(value);
   m_draw_mode.texture_page_changed = true;
 }
 
@@ -1709,15 +1772,6 @@ void GPU::SetTextureWindow(uint32_t value)
 
   FlushRender();
 
-  const uint8_t mask_x = static_cast<uint8_t>(value & UINT32_C(0x1F));
-  const uint8_t mask_y = static_cast<uint8_t>((value >> 5) & UINT32_C(0x1F));
-  const uint8_t offset_x = static_cast<uint8_t>((value >> 10) & UINT32_C(0x1F));
-  const uint8_t offset_y = static_cast<uint8_t>((value >> 15) & UINT32_C(0x1F));
-
-  m_draw_mode.texture_window.and_x = ~(mask_x * 8);
-  m_draw_mode.texture_window.and_y = ~(mask_y * 8);
-  m_draw_mode.texture_window.or_x = (offset_x & mask_x) * 8u;
-  m_draw_mode.texture_window.or_y = (offset_y & mask_y) * 8u;
-  m_draw_mode.texture_window_value = value;
+  m_draw_mode.SetWindow(value);
   m_draw_mode.texture_window_changed = true;
 }

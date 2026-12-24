@@ -87,6 +87,13 @@ public:
 
   void Remove(uint32_t count)
   {
+    if constexpr (std::is_trivially_destructible_v<T>)
+    {
+      m_head = (m_head + count) % CAPACITY;
+      m_size -= count;
+      return;
+    }
+
     for (uint32_t i = 0; i < count; i++)
     {
       m_ptr[m_head].~T();
@@ -185,6 +192,17 @@ public:
       std::abort();
 
     std::memset(this->m_ptr, 0, sizeof(T) * CAPACITY);
+  }
+
+  HeapFIFOQueue(const HeapFIFOQueue&) = delete;
+  HeapFIFOQueue& operator=(const HeapFIFOQueue&) = delete;
+
+  void Swap(HeapFIFOQueue& other)
+  {
+    std::swap(this->m_ptr, other.m_ptr);
+    std::swap(this->m_head, other.m_head);
+    std::swap(this->m_tail, other.m_tail);
+    std::swap(this->m_size, other.m_size);
   }
 
   ~HeapFIFOQueue()

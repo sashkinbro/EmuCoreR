@@ -1,4 +1,5 @@
 #include "core/gpu/hw/gpu_hw_vulkan.h"
+#include "core/gpu/hw/gpu_threaded.h"
 #include "common/io/state_wrapper.h"
 #include "common/thread/thread_priority.h"
 #include "common/util/log.h"
@@ -456,7 +457,7 @@ bool LibecrVulkanHostDisplay::ChangeRenderWindow(const WindowInfo& new_wi)
   return true;
 }
 
-bool LibecrVulkanHostDisplay::Render()
+bool LibecrVulkanHostDisplay::Render(const FrameInfo& info)
 {
   if (g_vulkan_context->IsDeviceLost())
   {
@@ -475,7 +476,7 @@ bool LibecrVulkanHostDisplay::Render()
     return true;
   }
 
-  if (g_ecr_skip_video_this_frame)
+  if (!info.show)
   {
     g_vulkan_context->ExecuteCommandBuffer(false);
     return true;
@@ -485,8 +486,8 @@ bool LibecrVulkanHostDisplay::Render()
   // after them, and what a resize replaces is destroyed after them. Nothing here has to wait for the screen.
 
   const uint32_t resolution_scale = g_host_interface_storage.GetResolutionScale();
-  uint32_t display_width    = static_cast<uint32_t>(m_display_width) * resolution_scale;
-  uint32_t display_height   = static_cast<uint32_t>(m_display_height) * resolution_scale;
+  uint32_t display_width    = static_cast<uint32_t>(m_display.width) * resolution_scale;
+  uint32_t display_height   = static_cast<uint32_t>(m_display.height) * resolution_scale;
 
   // The frontend scales this texture into the physical surface. Rendering the
   // display pass larger than the surface only adds GPU work that the frontend
@@ -515,9 +516,9 @@ bool LibecrVulkanHostDisplay::Render()
   // Lightgun state was cached at controller-update time; do NOT call
   // g_ecr_input_state_callback() from the renderer - see the matching
   // comment in gpu_hw_opengl.cpp::Render().
-  const int16_t  gun_x           = GetLightgunRawX();
-  const int16_t  gun_y           = GetLightgunRawY();
-  const bool offscreen       = IsLightgunOffscreen();
+  const int16_t  gun_x           = info.lightgun_raw_x;
+  const int16_t  gun_y           = info.lightgun_raw_y;
+  const bool offscreen       = info.lightgun_offscreen;
   const int32_t pos_x            = offscreen ? 0 : (((static_cast<int32_t>(gun_x) + 0x7FFF) * display_width)  / 0xFFFF);
   const int32_t pos_y            = offscreen ? 0 : (((static_cast<int32_t>(gun_y) + 0x7FFF) * display_height) / 0xFFFF);
   if (display_width == 0 || display_height == 0)
@@ -3614,10 +3615,7 @@ void GPU_HW_Vulkan::UpdateDisplay()
   VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
 
   {
-    m_host_display->SetDisplayParameters(m_crtc_state.display_width, m_crtc_state.display_height,
-                                         m_crtc_state.display_origin_left, m_crtc_state.display_origin_top,
-                                         m_crtc_state.display_vram_width, m_crtc_state.display_vram_height,
-                                         GetDisplayAspectRatio());
+    m_host_display->SetDisplayParameters(GetDisplayParameters());
 
     const uint32_t resolution_scale = m_GPUSTAT.display_area_color_depth_24 ? 1 : m_resolution_scale;
     const uint32_t vram_offset_x = m_crtc_state.display_vram_left;
@@ -4692,5 +4690,5 @@ void GPU_HW_Vulkan::DownsampleFramebufferAdaptive(Vulkan::Texture& source, uint3
 
 std::unique_ptr<GPU> GPU::CreateHardwareVulkanRenderer()
 {
-  return std::make_unique<GPU_HW_Vulkan>();
+  return std::make_unique<GPU_Threaded>(std::make_unique<GPU_HW_Vulkan>());
 }

@@ -258,17 +258,6 @@ object EcrCoreOptions {
             defaultValue = "1",
         ),
         Option(
-            key = "ecr_GPU_UseThread",
-            label = "Threaded Rendering (Software)",
-            description = "Uses a second thread for drawing graphics. Currently only available for the software renderer.",
-            category = "enhancement",
-            choices = listOf(
-                Choice("true", "Enabled"),
-                Choice("false", "Disabled"),
-            ),
-            defaultValue = "true",
-        ),
-        Option(
             key = "ecr_GPU_UseSoftwareRendererForReadbacks",
             label = "Use Software Renderer For Readbacks (Restart)",
             description = "Runs the software renderer in parallel for VRAM readbacks. Some games may require this to be enabled to produce proper framebuffer effects (e.g. motion blur, battle swirls ect.), or otherwise fix corrupted textures when using the hardware renderers. Requires the core to be restarted to apply.",

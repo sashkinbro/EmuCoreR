@@ -120,13 +120,13 @@ bool LibecrHostDisplay::BeginSetDisplayPixels(HostDisplayPixelFormat format, uin
   if (!CheckPixelFormat(ecr_pf))
     return false;
 
-  const uint32_t full_width = (static_cast<uint32_t>(m_display_active_left) + static_cast<uint32_t>(m_display_width - m_display_active_left - m_display_active_width) + width);
-  const uint32_t full_height = (static_cast<uint32_t>(m_display_active_top) + static_cast<uint32_t>(m_display_height - m_display_active_top - m_display_active_height) + height);
+  const uint32_t full_width = (static_cast<uint32_t>(m_display.active_left) + static_cast<uint32_t>(m_display.width - m_display.active_left - m_display.active_width) + width);
+  const uint32_t full_height = (static_cast<uint32_t>(m_display.active_top) + static_cast<uint32_t>(m_display.height - m_display.active_top - m_display.active_height) + height);
   const uint32_t pixel_size = GetDisplayPixelFormatSize(format);
   const uint32_t pitch = Common::AlignUpPow2(full_width * GetDisplayPixelFormatSize(format), 4);
   const uint32_t required_size = full_height * pitch;
-  const std::array<uint32_t, 5> layout = {static_cast<uint32_t>(m_display_active_left),
-                                          static_cast<uint32_t>(m_display_active_top), width, height, pitch};
+  const std::array<uint32_t, 5> layout = {static_cast<uint32_t>(m_display.active_left),
+                                          static_cast<uint32_t>(m_display.active_top), width, height, pitch};
   if (m_frame_buffer.size() != (required_size / 4) || m_frame_buffer_layout != layout)
   {
     // what was a picture can be a border now
@@ -136,7 +136,7 @@ bool LibecrHostDisplay::BeginSetDisplayPixels(HostDisplayPixelFormat format, uin
 
   m_frame_buffer_pitch = pitch;
   SetDisplayTexture(m_frame_buffer.data(), format, full_width, full_height, 0, 0, full_width, full_height);
-  *out_buffer = reinterpret_cast<uint8_t*>(m_frame_buffer.data()) + (static_cast<uint32_t>(m_display_active_top) * pitch) + (static_cast<uint32_t>(m_display_active_left) * pixel_size);
+  *out_buffer = reinterpret_cast<uint8_t*>(m_frame_buffer.data()) + (static_cast<uint32_t>(m_display.active_top) * pitch) + (static_cast<uint32_t>(m_display.active_left) * pixel_size);
   *out_pitch = pitch;
   return true;
 }
@@ -146,7 +146,7 @@ void LibecrHostDisplay::EndSetDisplayPixels()
   // noop
 }
 
-bool LibecrHostDisplay::Render()
+bool LibecrHostDisplay::Render(const FrameInfo& info)
 {
   if (HasDisplayTexture())
   {
@@ -154,11 +154,11 @@ bool LibecrHostDisplay::Render()
     // (single-instance runahead skip frame, fast-forward, etc.), suppress
     // the refresh callback. The HW renderers' GPU state has already been
     // produced and remains intact for the next live frame.
-    if (!g_ecr_skip_video_this_frame)
+    if (info.show)
       g_ecr_video_refresh_callback(m_display_texture_handle, m_display_texture_view_width,
                                      m_display_texture_view_height, m_frame_buffer_pitch);
   }
-  else if (!g_ecr_skip_video_this_frame)
+  else if (info.show)
     g_ecr_video_refresh_callback(nullptr, 0, 0, 0);
 
   return true;

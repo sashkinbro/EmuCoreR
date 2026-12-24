@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 SBRO
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// GPU queue oracle: the queue between the emulation and the thread of the software renderer (core/gpu/gpu_backend.cpp).
+// GPU queue oracle: the queue between the emulation and the thread that draws (core/gpu/gpu_command_thread.cpp).
 //
 // Pushes numbered commands of all sizes, up to a whole VRAM, while the reader stalls at random for long enough to let the
 // queue fill up. Every command has to arrive once, in order and with its data, and Sync() may only return after all of
-// them. It doesn't need the core.
+// them. After WakeThread() they have to arrive without anything more being pushed. It doesn't need the core.
 //
 // Build:  clang++ --target=aarch64-none-linux-android26 -std=c++17 -O2 -Wall -Wextra -static-libstdc++
 //         -Icore/ecr/oracles/stubs -Icore/ecr/src core/ecr/oracles/gpu_queue_oracle.cpp
-//         core/ecr/src/common/thread/event.cpp core/ecr/src/common/util/timer.cpp -o gpu_queue_oracle
+//         core/ecr/src/core/gpu/gpu_command_thread.cpp core/ecr/src/common/thread/event.cpp core/ecr/src/common/util/timer.cpp -o gpu_queue_oracle
 #include "core/gpu/gpu_backend.cpp"
 
 #include <chrono>
@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <random>
+#include <unistd.h>
 
 namespace {
 
@@ -32,6 +33,8 @@ public:
     : m_random(seed), m_stall_one_in(stall_one_in), m_stall_us(stall_us)
   {
   }
+
+  using GPUCommandThread::WakeThread;
 
   std::atomic<uint32_t> arrived{0};
   std::atomic<uint32_t> errors{0};
@@ -90,7 +93,7 @@ bool Run(const char* name, uint32_t seed, uint32_t commands, uint32_t max_words,
   TestBackend backend(seed, stall_one_in, stall_us);
   backend.Initialize(true);
   std::minstd_rand random(seed * 7919u + 1u);
-  uint32_t early_syncs = 0;
+  uint32_t early_syncs = 0, left_behind = 0;
   const auto start = std::chrono::steady_clock::now();
   uint32_t number = 0;
   for (; number < commands; number++)
@@ -121,16 +124,24 @@ bool Run(const char* name, uint32_t seed, uint32_t commands, uint32_t max_words,
       backend.Sync(random() % 2u == 0);
       if (backend.arrived != number + 1u) early_syncs++;
     }
+    else if (random() % sync_one_in == 0)
+    {
+      backend.WakeThread();
+      for (uint32_t wait = 0; backend.arrived != number + 1u && wait < 20000u; wait++) usleep(100);
+      if (backend.arrived == number + 1u) continue;
+      left_behind++;
+      backend.Sync(true);
+    }
   }
   backend.Sync(true);
   const uint32_t arrived = backend.arrived;
   const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
   backend.Shutdown();
 
-  const bool ok = arrived == commands && backend.errors == 0 && early_syncs == 0 && !backend.tail_too_small;
+  const bool ok = arrived == commands && backend.errors == 0 && early_syncs == 0 && left_behind == 0 && !backend.tail_too_small;
   std::printf("%s %-14s seed=%" PRIu32 " commands=%" PRIu32 " arrived=%" PRIu32 " errors=%" PRIu32 " early syncs=%" PRIu32
-              " tail=%s most waiting=%" PRIu32 " KB in %.0f ms\n",
-              ok ? "PASS" : "FAIL", name, seed, commands, arrived, backend.errors.load(), early_syncs,
+              " left behind=%" PRIu32 " tail=%s most waiting=%" PRIu32 " KB in %.0f ms\n",
+              ok ? "PASS" : "FAIL", name, seed, commands, arrived, backend.errors.load(), early_syncs, left_behind,
               backend.tail_too_small ? "TOO SMALL" : "ok", backend.most_pending / 1024u, ms);
   return ok;
 }

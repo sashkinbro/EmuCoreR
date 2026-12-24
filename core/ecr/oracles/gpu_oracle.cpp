@@ -725,7 +725,17 @@ bool EnvironmentCallback(unsigned command, void* data) {
   }
 }
 
+// On the thread that draws.
+void CheckGlErrors() {
+  if (eglGetCurrentContext() == EGL_NO_CONTEXT) return;
+  for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError()) {
+    std::printf("GL ERROR: 0x%x\n", error);
+    g_core_errors++;
+  }
+}
+
 void VideoCallback(const void* data, unsigned width, unsigned height, size_t pitch) {
+  if (data == ECR_HW_FRAME_BUFFER_VALID && g_gpu && g_gpu->opts.renderer == "OpenGL") CheckGlErrors();
   if (!g_gpu || !g_gpu->capture_enabled || !data || width == 0 || height == 0) return;
 
   if (data == ECR_HW_FRAME_BUFFER_VALID) {
@@ -2403,6 +2413,7 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
   }
 
   const auto run_frame = [&](bool capture) {
+    if (env.capture_enabled != capture) api.SyncRenderer();
     env.capture_enabled = capture;
     if (env.vk_device_lost) {
       env.hw_cb.context_destroy();
@@ -2415,14 +2426,9 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
       if (InitHeadlessVulkanForEnv(env)) env.hw_cb.context_reset();
       else std::printf("CORE ERROR: no new device\n"), g_core_errors++;
     }
-    if (is_gl) eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
     api.ecr_run();
-    if (is_gl) {
-      for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError()) {
-        std::printf("GL ERROR: 0x%x in frame %u of %s\n", error, env.frame, scene.name);
-        g_core_errors++;
-      }
-    }
+    if (capture || g_lose_device != 0) api.SyncRenderer();
+    if (is_gl) CheckGlErrors();
     env.frame++;
   };
 
@@ -2493,11 +2499,10 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
     }
   }
 
+  api.PauseRenderer();
   if (is_gl) {
-    if (env.hw_cb.context_destroy) {
-      eglMakeCurrent(env.egl_display, env.egl_surface, env.egl_surface, env.egl_context);
-      env.hw_cb.context_destroy();
-    }
+    CheckGlErrors();
+    if (env.hw_cb.context_destroy) env.hw_cb.context_destroy();
     api.ecr_unload_game();
     api.ecr_deinit();
     ShutdownHeadlessEgl(env);
@@ -2511,6 +2516,7 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
     api.ecr_unload_game();
     api.ecr_deinit();
   }
+  api.ResumeRenderer();
 
   if (is_vk && scene.max_draws != 0 && g_draws > scene.max_draws && g_lose_device == 0) {
     std::printf("CORE ERROR: %u draws in %s, not more than %u are needed\n", g_draws, scene.name, scene.max_draws);

@@ -1421,8 +1421,6 @@
     <string name="ecr_core_cpu_executionmode">Režim vykonávání CPU</string>
     <string name="ecr_core_cpu_executionmode_desc">Který režim použít pro emulaci CPU. Nejlepší výkon poskytuje rekompilátor.</string>
     <string name="ecr_core_choice_cached_interpreter">Kešovaný interpret</string>
-    <string name="ecr_core_gpu_usethread">Vícevláknové vykreslování (softwarové)</string>
-    <string name="ecr_core_gpu_usethread_desc">Používá druhé vlákno pro kreslení grafiky. Nyní dostupné jen pro softwarový renderer.</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks">Použít softwarový renderer pro čtení (restart)</string>
     <string name="ecr_core_gpu_usesoftwarerendererforreadbacks_desc">Spouští softwarový renderer paralelně pro čtení z VRAM. Některé hry mohou vyžadovat tuto volbu pro správné efekty framebufferu (např. motion blur, bitevní víry atd.) nebo pro opravu poškozených textur při použití hardwarových rendererů. Změna vyžaduje restart jádra.</string>
     <string name="ecr_core_gpu_msaa">Vícenásobné vyhlazování</string>

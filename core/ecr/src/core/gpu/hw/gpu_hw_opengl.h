@@ -49,7 +49,7 @@ public:
   void EndSetDisplayPixels() override;
   bool SetDisplayPixels(HostDisplayPixelFormat format, uint32_t width, uint32_t height, const void* buffer, uint32_t pitch) override;
 
-  bool Render() override;
+  bool Render(const FrameInfo& info) override;
 
 protected:
   bool CreateResources() override;

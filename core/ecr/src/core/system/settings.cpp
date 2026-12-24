@@ -67,7 +67,10 @@ void Settings::Load(LibecrSettingsInterface& si)
   gpu_renderer = ParseRendererName(si.GetStringValue("GPU", "Renderer", GetRendererName(DEFAULT_GPU_RENDERER)).c_str())
                    .value_or(DEFAULT_GPU_RENDERER);
   gpu_resolution_scale = static_cast<uint32_t>(si.GetIntValue("GPU", "ResolutionScale", 1));
+  // These two are not among the options: only the tests compare with a renderer that has no thread of its own. The first
+  // is for the software renderer, and the second, read when the renderer starts, for the others.
   gpu_use_thread = si.GetBoolValue("GPU", "UseThread", true);
+  gpu_use_render_thread = si.GetBoolValue("GPU", "UseRenderThread", true);
   gpu_use_software_renderer_for_readbacks = si.GetBoolValue("GPU", "UseSoftwareRendererForReadbacks", false);
   const std::string dithering_mode = si.GetStringValue("GPU", "DitheringMode", "");
   if (!dithering_mode.empty())

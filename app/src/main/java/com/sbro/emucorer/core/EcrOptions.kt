@@ -27,7 +27,10 @@ object EcrOptions {
     fun value(key: String): String? = cache[normalizeOptionKey(key)]
 
     /** All persisted core option overrides. */
-    fun persistedEntries(): Map<String, String> = HashMap(cache)
+    fun persistedEntries(): Map<String, String> = cache.filterKeys { !isRetired(it) }
+
+    /** Options that are always on now. What was once stored for them, or for a game, no longer counts. */
+    fun isRetired(key: String): Boolean = normalizeOptionKey(key) == "ecr_GPU_UseThread"
 
     fun set(key: String, value: String) {
         val normalizedKey = normalizeOptionKey(key)

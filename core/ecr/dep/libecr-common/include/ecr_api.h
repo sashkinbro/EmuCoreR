@@ -804,6 +804,14 @@ struct emucorer_display_texture
  */
 #define EMUCORER_ENVIRONMENT_DEVICE_LOST (ECR_ENVIRONMENT_PRIVATE + 4)
 
+/**
+ * EmuCoreR frontend extension: a frame is ready and goes to the renderer after this call. The refresh of a hardware frame
+ * comes later and on another thread, so whatever the frontend wants to ask the core for it has to be asked now.
+ *
+ * @param[in] data unused.
+ */
+#define EMUCORER_ENVIRONMENT_FRAME_READY (ECR_ENVIRONMENT_PRIVATE + 5)
+
 /* Environment commands. */
 /**
  * Requests the frontend to set the screen rotation.

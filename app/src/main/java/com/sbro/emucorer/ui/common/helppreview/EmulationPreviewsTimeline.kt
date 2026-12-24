@@ -157,34 +157,12 @@ private val LIT_SECOND_IDLE = floatArrayOf(1f, 0.25f)
 // PlayStation (EmuCoreR) timelines.
 // ---------------------------------------------------------------------------------------------------
 
-private val TAGS_CPU_GPU = arrayOf("CPU", "GPU")
-private val COLORS_CPU_GPU = intArrayOf(TEAL, BLUE)
 private val TAGS_CPU_CD = arrayOf("CPU", "CD")
 private val COLORS_CPU_CD = intArrayOf(TEAL, AMBER)
 private val TAGS_CPU_SPU = arrayOf("CPU", "SPU")
 private val COLORS_CPU_SPU = intArrayOf(TEAL, GREEN)
-private val D_122 = floatArrayOf(1.22f)
 private val D_READ = floatArrayOf(0.92f, 0.92f, 1.55f, 0.92f)
 private val D_AUDIO = floatArrayOf(1.12f)
-
-/** Threaded software rendering: off, the CPU draws the picture after running the game; on, a second thread draws it. */
-internal val ps1GpuThreadPreview = CustomPreview(drawer = { c, w, h, t, after, _, _ ->
-    Strip.setup(w, h, t, 2)
-    stripBase(c, w, h, TAGS_CPU_GPU, COLORS_CPU_GPU, if (after) null else LIT_SECOND_IDLE)
-    beginContent(c)
-    frames(if (after) D_ONE else D_122) { _, x ->
-        frameMarks(c, x)
-        work(c, 0, x, 0f, 0.6f, TEAL, "CPU")
-        if (after) {
-            work(c, 1, x, 0.08f, 0.7f, BLUE, "GPU")
-        } else {
-            work(c, 0, x, 0.6f, 1.22f, BLUE, "GPU")
-            idle(c, 1, x, 0f, 1.22f)
-        }
-    }
-    endContent(c)
-    fps(c, w, h, after, if (after) 60 else 49)
-})
 
 /** CD-ROM read thread: off, every disc read stalls the game for a moment; on, a second thread reads ahead. */
 internal val ps1ReadThreadPreview = CustomPreview(drawer = { c, w, h, t, after, _, _ ->

@@ -50,7 +50,7 @@ public:
                              uint32_t* out_pitch) override;
   void EndSetDisplayPixels() override;
 
-  bool Render() override;
+  bool Render(const FrameInfo& info) override;
 
 protected:
   bool CreateResources() override;
