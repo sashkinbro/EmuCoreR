@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.SoundPool
 import android.os.SystemClock
+import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -32,6 +33,7 @@ object Ps1ShellAudio {
 
     private const val SAMPLE_RATE = 44100
     private const val BOOT_SOUND_LATEST_MS = 600L
+    private const val SLOW_WAVE_SAMPLES = 32
     private val lock = Any()
 
     @Volatile
@@ -201,37 +203,49 @@ object Ps1ShellAudio {
         }.getOrNull() ?: return
 
         val chunk = ShortArray(2048)
-        var sampleIdx = 0L
         val freqs = doubleArrayOf(110.0, 164.81, 220.0, 246.94, 329.63)
         val amps = doubleArrayOf(0.28, 0.22, 0.16, 0.12, 0.09)
+        // Phases are added up: computed from the time, the slow detuning would grow with every minute.
+        val phases = DoubleArray(freqs.size)
+        val steps = DoubleArray(freqs.size)
+        val gains = DoubleArray(freqs.size)
+        var sampleIdx = 0L
         var fadeGain = 0.0
 
         try {
             track.play()
             while (!stopped()) {
                 for (i in chunk.indices) {
-                    val t = sampleIdx.toDouble() / SAMPLE_RATE.toDouble()
-                    val lfo1 = 0.72 + 0.28 * sin(2.0 * PI * 0.11 * t)
-                    val lfo2 = 0.75 + 0.25 * sin(2.0 * PI * 0.07 * t + 1.4)
+                    // The slow waves move far too little to be computed for every sample.
+                    if (i % SLOW_WAVE_SAMPLES == 0) {
+                        val t = sampleIdx.toDouble() / SAMPLE_RATE
+                        val lfo1 = 0.72 + 0.28 * sin(2.0 * PI * 0.11 * t)
+                        val lfo2 = 0.75 + 0.25 * sin(2.0 * PI * 0.07 * t + 1.4)
+                        for (f in freqs.indices) {
+                            val detune = 1.0 + 0.0014 * sin(2.0 * PI * (0.05 + f * 0.017) * t)
+                            steps[f] = 2.0 * PI * freqs[f] * detune / SAMPLE_RATE
+                            gains[f] = amps[f] * if (f % 2 == 0) lfo1 else lfo2
+                        }
+                    }
                     var sum = 0.0
-                    for (fIdx in freqs.indices) {
-                        val detune = 1.0 + 0.0014 * sin(2.0 * PI * (0.05 + fIdx * 0.017) * t)
-                        val mod = if (fIdx % 2 == 0) lfo1 else lfo2
-                        sum += amps[fIdx] * mod * sin(2.0 * PI * freqs[fIdx] * detune * t)
+                    for (f in freqs.indices) {
+                        sum += gains[f] * sin(phases[f])
+                        phases[f] += steps[f]
+                        if (phases[f] >= 2.0 * PI) phases[f] -= 2.0 * PI
                     }
                     fadeGain = (fadeGain + 1.0 / (SAMPLE_RATE * 1.2)).coerceAtMost(1.0)
                     val s = tanh(sum * 0.22 * fadeGain)
                     chunk[i] = (s * 32767.0).roundToInt().coerceIn(-32767, 32767).toShort()
                     sampleIdx++
                 }
-                track.write(chunk, 0, chunk.size)
+                // A track that is gone returns at once: without this the loop would spin on a whole core.
+                if (track.write(chunk, 0, chunk.size) < 0) break
             }
         } catch (_: Throwable) {
         } finally {
-            val _ = runCatching {
-                track.stop()
-                track.release()
-            }
+            val stop = runCatching { track.stop() }
+            track.release()
+            if (stop.isFailure) Log.w("Ps1ShellAudio", "The ambient track ended early", stop.exceptionOrNull())
         }
     }
 

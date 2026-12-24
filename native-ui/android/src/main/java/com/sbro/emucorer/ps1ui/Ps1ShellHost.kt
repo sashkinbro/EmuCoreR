@@ -35,7 +35,8 @@ object Ps1ShellHost {
 
     private const val KEY_REPEAT_INTERVAL_MS = 125L
     private const val AXIS_REPEAT_DELAY_MS = 380L
-    private const val AXIS_DEADZONE = 0.55f
+    private const val AXIS_PRESS = 0.55f
+    private const val AXIS_RELEASE = 0.35f
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -201,16 +202,19 @@ object Ps1ShellHost {
         val ax = if (abs(hatX) > abs(stickX)) hatX else stickX
         val ay = if (abs(hatY) > abs(stickY)) hatY else stickY
 
+        // Let go of further in than it is pressed, or a stick that trembles at the edge steps again and again.
+        val edge = if (activeAxisDirection >= 0) AXIS_RELEASE else AXIS_PRESS
         val dir = when {
-            ay < -AXIS_DEADZONE && abs(ay) >= abs(ax) -> KEY_UP
-            ay > AXIS_DEADZONE && abs(ay) >= abs(ax) -> KEY_DOWN
-            ax < -AXIS_DEADZONE && abs(ax) > abs(ay) -> KEY_LEFT
-            ax > AXIS_DEADZONE && abs(ax) > abs(ay) -> KEY_RIGHT
+            ay < -edge && abs(ay) >= abs(ax) -> KEY_UP
+            ay > edge && abs(ay) >= abs(ax) -> KEY_DOWN
+            ax < -edge && abs(ax) > abs(ay) -> KEY_LEFT
+            ax > edge && abs(ax) > abs(ay) -> KEY_RIGHT
             else -> -1
         }
         if (dir < 0) {
             releaseAxis()
-            return false
+            // Left to the system, a stick on its way would be turned into a press of its own: two steps for one.
+            return true
         }
         if (dir != activeAxisDirection) {
             releaseAxis()

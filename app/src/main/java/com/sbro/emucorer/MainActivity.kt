@@ -401,6 +401,7 @@ open class MainActivity : ComponentActivity() {
 
     private fun releaseGameInput() {
         KeyboardMouseManager.releaseAll()
+        GamepadUiInputRouter.releaseAxis()
         if (GamepadManager.isEmulationInputEnabled()) GamepadManager.releaseHeldInput()
     }
 
@@ -548,7 +549,10 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onGenericMotionEvent(event: MotionEvent?): Boolean {
-        if (event != null && Ps1ShellHost.handleMotionEvent(event)) return true
+        if (event != null && Ps1ShellHost.handleMotionEvent(event)) {
+            GamepadUiInputRouter.releaseAxis()
+            return true
+        }
         if (event != null && GamepadManager.isGameController(event.device) && !GamepadManager.isEmulationInputEnabled()) {
             if (GamepadUiInputRouter.handleMotionEvent(event)) return true
         }

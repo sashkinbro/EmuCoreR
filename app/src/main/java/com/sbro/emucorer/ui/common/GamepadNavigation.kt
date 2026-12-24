@@ -1,5 +1,7 @@
 package com.sbro.emucorer.ui.common
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -62,7 +64,8 @@ private data class GamepadFirstFocusRegistration(
 object GamepadUiInputRouter {
     private const val AXIS_PRESS_THRESHOLD = 0.62f
     private const val AXIS_RELEASE_THRESHOLD = 0.34f
-    private const val AXIS_REPEAT_MS = 170L
+    private const val AXIS_REPEAT_DELAY_MS = 400L
+    private const val AXIS_REPEAT_MS = 140L
 
     private val lock = Any()
     private val navigationRegistrations = mutableListOf<GamepadNavigationRegistration>()
@@ -71,7 +74,16 @@ object GamepadUiInputRouter {
     private var focusedSlider: Pair<Any, (Boolean) -> Unit>? = null
     private val firstFocusRegistrations = mutableListOf<GamepadFirstFocusRegistration>()
     private var lastAxisDirection: GamepadUiDirection? = null
-    private var lastAxisEventTimeMs: Long = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // A hat or a stick that is held still sends no further events, so the repeats are counted here.
+    private val axisRepeat = object : Runnable {
+        override fun run() {
+            val direction = synchronized(lock) { lastAxisDirection } ?: return
+            if (GamepadManager.isEmulationInputEnabled()) return releaseAxis()
+            if (move(direction)) mainHandler.postDelayed(this, AXIS_REPEAT_MS)
+        }
+    }
 
     fun registerNavigation(
         token: Any,
@@ -198,26 +210,22 @@ object GamepadUiInputRouter {
         if (event.actionMasked != MotionEvent.ACTION_MOVE) return false
         val direction = resolveAxisDirection(event)
         if (direction == null) {
-            synchronized(lock) {
-                resetAxisStateLocked()
-            }
-            return false
+            releaseAxis()
+            // Left to the system, a stick on its way would be turned into a press of its own: two steps for one.
+            return activeNavigation() != null
         }
-
-        val now = SystemClock.elapsedRealtime()
-        val shouldTrigger = synchronized(lock) {
-            val trigger = direction != lastAxisDirection ||
-                (now - lastAxisEventTimeMs) >= AXIS_REPEAT_MS
-            if (trigger) {
-                lastAxisDirection = direction
-                lastAxisEventTimeMs = now
-            }
-            trigger
+        synchronized(lock) {
+            if (direction == lastAxisDirection) return true
+            resetAxisStateLocked()
+            lastAxisDirection = direction
         }
-        if (!shouldTrigger) return true
-
-        return move(direction)
+        val moved = move(direction)
+        if (moved) mainHandler.postDelayed(axisRepeat, AXIS_REPEAT_DELAY_MS)
+        return moved
     }
+
+    /** Forgets a held direction: its release goes elsewhere once the window loses the focus. */
+    fun releaseAxis() = synchronized(lock) { resetAxisStateLocked() }
 
     fun shouldMapToPrimaryClick(event: KeyEvent): Boolean {
         return event.keyCode == KeyEvent.KEYCODE_BUTTON_A ||
@@ -274,8 +282,9 @@ object GamepadUiInputRouter {
     }
 
     private fun resetAxisStateLocked() {
+        if (lastAxisDirection == null) return
         lastAxisDirection = null
-        lastAxisEventTimeMs = 0L
+        mainHandler.removeCallbacks(axisRepeat)
     }
 
     private data class AxisVector(val x: Float, val y: Float)
