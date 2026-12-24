@@ -367,14 +367,15 @@ class EmuAchievementRepository(context: Context) {
 
     private fun DocumentSnapshot.toAchievementSnapshot(): AchievementSnapshot? {
         if (!exists()) return null
+        // The short names are those of PlayerProfileRepository, the long ones of its first version.
         val rawGames = get("games") as? Map<*, *> ?: emptyMap<String, Any>()
         val games = rawGames.values.mapNotNull { raw ->
             val map = raw as? Map<*, *> ?: return@mapNotNull null
             AchievementGame(
-                title = map["title"] as? String ?: return@mapNotNull null,
-                serial = map["serial"] as? String,
-                totalPlayTimeMs = (map["totalPlayTimeMs"] as? Number)?.toLong() ?: 0L,
-                sessions = (map["sessions"] as? Number)?.toLong() ?: 0L
+                title = (map["t"] ?: map["title"]) as? String ?: return@mapNotNull null,
+                serial = (map["s"] ?: map["serial"]) as? String,
+                totalPlayTimeMs = ((map["ms"] ?: map["totalPlayTimeMs"]) as? Number)?.toLong() ?: 0L,
+                sessions = ((map["n"] ?: map["sessions"]) as? Number)?.toLong() ?: 0L
             )
         }
         return AchievementSnapshot(

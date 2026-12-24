@@ -250,8 +250,8 @@ fun AppNavigation(
     val context = LocalContext.current
     val activity = context as? ComponentActivity
     val featureManagersEnabled = FeatureGate.isEnabled(context)
-    val preferences = AppPreferences(context)
-    val saveStateRepository = SaveStateRepository(context)
+    val preferences = remember(context) { AppPreferences(context) }
+    val saveStateRepository = remember(context) { SaveStateRepository(context) }
     val startupDestination by produceState<StartupDestination?>(
         initialValue = null,
         key1 = preferences,
@@ -442,8 +442,11 @@ fun AppNavigation(
         ProvideGamepadUiNavigation(
             enabled = true,
             onBack = {
-                if (navController.previousBackStackEntry != null) {
-                    navController.popBackStack()
+                // The same way as the back of the system: a dialog, an open drawer or a draft comes first.
+                val back = activity?.onBackPressedDispatcher
+                if (back?.hasEnabledCallbacks() == true) {
+                    back.onBackPressed()
+                    true
                 } else {
                     false
                 }

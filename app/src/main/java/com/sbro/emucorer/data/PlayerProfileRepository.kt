@@ -29,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -147,10 +148,10 @@ class PlayerProfileRepository(context: Context) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             trySend(firebaseAuth.currentUser?.toPlayerAccount())
         }
+        // It is told the current state at once.
         auth.addAuthStateListener(listener)
-        trySend(auth.currentUser?.toPlayerAccount())
         awaitClose { auth.removeAuthStateListener(listener) }
-    }
+    }.distinctUntilChanged()
 
     fun hasSignedInUser(): Boolean = auth.currentUser != null
 
@@ -799,7 +800,8 @@ class PlayerProfileRepository(context: Context) {
             transaction.set(userRef, userData, SetOptions.merge())
             transaction.set(publicProfileRef, publicProfileData, SetOptions.merge())
             transaction.set(leaderboardRef, leaderboardData, SetOptions.merge())
-            existingGames.entries
+            // Playing keeps these up to date; only a profile of an older version has none yet.
+            if ((snapshot.getLong(FIELD_PROFILE_SCHEMA_VERSION) ?: 0L) < PROFILE_SCHEMA_VERSION) existingGames.entries
                 .sortedByDescending { (_, value) -> value.toGameMap().longValue(GAME_TOTAL_MS) }
                 .take(PUBLIC_MIGRATION_GAME_LIMIT)
                 .forEach { (gameKey, gameData) ->

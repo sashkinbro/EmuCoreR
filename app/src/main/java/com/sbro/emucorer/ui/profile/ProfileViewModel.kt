@@ -39,6 +39,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -636,7 +637,11 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
 
     private fun observeProfile(uid: String) {
         profileJob = viewModelScope.launch {
-            repository.observeProfile(uid).collect { stored ->
+            repository.observeProfile(uid).catch { error ->
+                // The account may be closed or signed out elsewhere while the page is open.
+                Log.w("Profile", "The profile can't be read any more", error)
+                _uiState.update { it.copy(isProfileLoading = false) }
+            }.collect { stored ->
                 val profile = stored?.copy(games = repository.withCatalogCovers(stored.games))
                 val previousTotal = _uiState.value.profile?.totalPlayTimeMs
                 _uiState.update {

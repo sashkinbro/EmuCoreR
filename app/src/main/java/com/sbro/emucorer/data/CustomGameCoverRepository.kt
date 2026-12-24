@@ -44,7 +44,8 @@ class CustomGameCoverRepository(context: Context) {
     fun saveCustomCover(gamePath: String, sourceUri: Uri): String? = synchronized(filesLock) {
         val key = stableKey(gamePath)
         val extension = resolveExtension(sourceUri)
-        val targetFile = File(directory, "$key.$extension")
+        // A new name for every picture: the old one is still in the memory under its own.
+        val targetFile = File(directory, "$key.${System.currentTimeMillis()}.$extension")
         val tempFile = File(directory, "$key.$extension.tmp")
 
         runCatching {

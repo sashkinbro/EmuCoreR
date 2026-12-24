@@ -127,10 +127,15 @@ fun PerGameSettingsManagerScreen(
 
     val games = manager.games
     val selectedGame = games.firstOrNull { it.path == selectedGamePath }
-    LaunchedEffect(initialGamePath, games, manager.profiles) {
-        val requested = initialGamePath?.takeIf { path -> games.any { it.path == path } }
+    // The game the screen was opened for is shown once; after that the player chooses.
+    var requestedGame by rememberSaveable { mutableStateOf(initialGamePath) }
+    LaunchedEffect(games, manager.profiles) {
+        val requested = requestedGame?.takeIf { path -> games.any { it.path == path } }
         when {
-            requested != null && selectedGamePath != requested -> selectedGamePath = requested
+            requested != null -> {
+                selectedGamePath = requested
+                requestedGame = null
+            }
             games.none { it.path == selectedGamePath } ->
                 selectedGamePath = manager.profiles?.firstOrNull()?.gameKey ?: games.firstOrNull()?.path
         }

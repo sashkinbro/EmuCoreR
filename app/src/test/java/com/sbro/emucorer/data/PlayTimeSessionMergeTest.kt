@@ -33,6 +33,7 @@ class PlayTimeSessionMergeTest {
     fun settingsResetKeepsSetupAndNoticesButNotSettings() {
         assertTrue(AppPreferences.survivesSettingsReset(booleanPreferencesKey("onboarding_completed")))
         assertTrue(AppPreferences.survivesSettingsReset(stringPreferencesKey("bios_path")))
+        assertTrue(AppPreferences.survivesSettingsReset(booleanPreferencesKey("pro_unlocked")))
         assertTrue(AppPreferences.survivesSettingsReset(stringPreferencesKey("game_paths")))
         assertTrue(AppPreferences.survivesSettingsReset(booleanPreferencesKey("mediatek_settings_notice_shown")))
         assertTrue(AppPreferences.survivesSettingsReset(longPreferencesKey("pro_promo_hidden_until_store")))

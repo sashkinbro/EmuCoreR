@@ -155,7 +155,8 @@ object BiosValidator {
             lowerTitle.contains("playstation 1 bios") || lowerTitle == "ps1 bios" ||
             lowerTitle == "psx bios"
         val serialLooksLikeBios = serial.orEmpty().lowercase().contains("bios")
-        val biosHint = isLikelyBiosName(fileName)
+        // Many games carry "psx" or "ps1" in the name; a BIOS has one size.
+        val biosHint = isLikelyBiosName(fileName) && (fileSize <= 0L || fileSize == BIOS_IMAGE_SIZE)
         val likelyBiosSizedBlob = ext in biosImageExtensions && fileSize == BIOS_IMAGE_SIZE
 
         return titleLooksLikeBios ||

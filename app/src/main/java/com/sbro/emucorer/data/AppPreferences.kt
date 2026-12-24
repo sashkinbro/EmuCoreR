@@ -687,6 +687,8 @@ class AppPreferences(private val context: Context) {
 
         /** Preference names a "reset all settings" keeps: setup state, one-time notices and internal counters. */
         private val SETTINGS_RESET_KEPT_NAMES = setOf(
+            // Paid for: it is not a setting.
+            "pro_unlocked",
             "onboarding_completed", "bios_path", "game_path", "game_paths", "emulator_data_path",
             "memory_card_slot_1", "memory_card_slot_2", "memory_cards_initialized",
             "age_signals_install_id", "welcome_dialog_shown", "mediatek_settings_notice_shown",

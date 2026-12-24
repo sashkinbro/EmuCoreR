@@ -42,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -274,6 +275,16 @@ private fun CommentComposer(
 ) {
     var rating by rememberSaveable { mutableIntStateOf(0) }
     var text by rememberSaveable { mutableStateOf("") }
+    var submitted by remember { mutableStateOf(false) }
+    LaunchedEffect(isSubmitting) {
+        if (isSubmitting || !submitted) return@LaunchedEffect
+        submitted = false
+        // What could not be sent stays, to be tried again.
+        if (submitError == null) {
+            text = ""
+            rating = 0
+        }
+    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -310,6 +321,7 @@ private fun CommentComposer(
             }
             OutlinedTextField(
                 value = text,
+                readOnly = isSubmitting,
                 onValueChange = {
                     text = it.take(COMMENT_MAX_LENGTH)
                     onClearSubmitError()
@@ -347,9 +359,8 @@ private fun CommentComposer(
                     shape = neonButtonShape(),
                     enabled = !isSubmitting && rating > 0 && text.isNotBlank(),
                     onClick = {
+                        submitted = true
                         onSubmit(rating, text)
-                        text = ""
-                        rating = 0
                     }
                 ) {
                     if (isSubmitting) {

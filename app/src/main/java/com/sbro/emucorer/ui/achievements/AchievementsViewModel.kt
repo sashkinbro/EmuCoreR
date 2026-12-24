@@ -9,7 +9,9 @@ import com.sbro.emucorer.data.RetroAchievementsLibraryGame
 import com.sbro.emucorer.data.RetroAchievementsRepository
 import com.sbro.emucorer.data.RetroAchievementsState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -107,12 +109,17 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    private var gameJob: Job? = null
+
     fun openGame(game: RetroAchievementsLibraryGame) {
         _selectedGame.value = game
         _gameData.value = if (_state.value.game?.id == game.gameId) activeGameData() else null
-        viewModelScope.launch {
+        gameJob?.cancel()
+        gameJob = viewModelScope.launch {
             _gameDataLoading.value = true
             val data = runCatching { repository.loadGameAchievements(game) }.getOrNull()
+            // Another game was opened meanwhile, or none is any more.
+            ensureActive()
             _gameData.value = data ?: activeGameData()?.takeIf { it.gameId == game.gameId }
             _gameDataLoading.value = false
             _libraryGames.value = repository.currentLibraryGames()
@@ -120,6 +127,8 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun closeGame() {
+        gameJob?.cancel()
+        _gameDataLoading.value = false
         _selectedGame.value = null
         _gameData.value = null
     }

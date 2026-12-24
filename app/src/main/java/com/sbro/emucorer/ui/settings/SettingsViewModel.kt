@@ -1312,7 +1312,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setCoverDownloadBaseUrl(url: String?) {
         viewModelScope.launch {
             preferences.setCoverDownloadBaseUrl(url)
-            CoverArtRepository(getApplication()).clearCache()
+            withContext(Dispatchers.IO) { CoverArtRepository(getApplication()).clearCache() }
             clearCoverImageMemoryCache()
         }
     }
@@ -1320,7 +1320,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setCoverArtStyle(style: Int) {
         viewModelScope.launch {
             preferences.setCoverArtStyle(style)
-            CoverArtRepository(getApplication()).clearCache()
+            withContext(Dispatchers.IO) { CoverArtRepository(getApplication()).clearCache() }
             clearCoverImageMemoryCache()
         }
     }

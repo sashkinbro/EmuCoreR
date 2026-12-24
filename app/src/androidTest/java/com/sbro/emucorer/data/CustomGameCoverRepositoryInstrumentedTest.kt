@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import org.junit.Assert.*
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -80,6 +81,20 @@ class CustomGameCoverRepositoryInstrumentedTest {
         assertEquals(2, games.size)
         assertNull(games.first { it.path == path }.coverArtPath)
         assertEquals(defaultCover.path, games.first { it.path != path }.coverArtPath)
+    }
+
+    @Test
+    fun anotherPictureOfTheSameKindHasANameOfItsOwn() = withIsolatedCovers { context, root ->
+        val repository = CustomGameCoverRepository(context)
+        val source = File(root, "source.png").apply { writeText("first") }
+        val first = repository.saveCustomCover("/games/a.iso", Uri.fromFile(source))!!
+        Thread.sleep(5)
+        source.writeText("second")
+        val second = repository.saveCustomCover("/games/a.iso", Uri.fromFile(source))!!
+        assertNotEquals(first, second)
+        assertFalse(File(first).exists())
+        assertEquals(second, repository.findCustomCoverPath("/games/a.iso"))
+        assertEquals("second", File(second).readText())
     }
 
     @Test
