@@ -623,11 +623,6 @@ TickCount GPU::SystemTicksToCRTCTicks(TickCount sysclk_ticks, TickCount* fractio
   return ticks;
 }
 
-void GPU::AddCommandTicks(TickCount ticks)
-{
-  m_pending_command_ticks += ticks;
-}
-
 void GPU::SynchronizeCRTC()
 {
   m_crtc_tick_event->InvokeEarly();

@@ -7,6 +7,7 @@
 
 #include <EGL/egl.h>
 #include <algorithm>
+#include <arm_neon.h>
 #include <cstring>
 #include <type_traits>
 Log_SetChannel(GPU_Threaded);
@@ -109,6 +110,9 @@ struct GPU_Threaded::CallCommand : StateCommand
   void (*function)(void* argument);
   void* argument;
 };
+
+// 4 vertices with colour, position and texture coordinates, but the first colour is in the command.
+static constexpr uint32_t MAX_POLYGON_WORDS = 11;
 
 // A draw command is done quickly, so the thread is woken for a few hundred of them at once.
 GPU_Threaded::GPU_Threaded(std::unique_ptr<GPU> renderer)
@@ -301,10 +305,13 @@ void GPU_Threaded::HandleCommand(const GPUBackendCommand* base_cmd)
     case GPUBackendCommandType::Present:
     {
       renderer.ResetGraphicsAPIState();
-      m_host_display->Render(static_cast<const PresentCommand*>(base_cmd)->info);
+      const HostDisplay::FrameInfo& info = static_cast<const PresentCommand*>(base_cmd)->info;
+      m_host_display->Render(info);
       renderer.RestoreGraphicsAPIState();
-      m_frames_shown.fetch_add(1, std::memory_order_release);
-      m_frame_shown_event.Signal();
+      if (info.show)
+        m_frames_shown.fetch_add(1, std::memory_order_relaxed);
+      m_frames_done.fetch_add(1, std::memory_order_release);
+      m_frame_done_event.Signal();
     }
     break;
 
@@ -344,30 +351,38 @@ void GPU_Threaded::DispatchRenderCommand()
     cmd->num_words = static_cast<uint16_t>(num_words);
     cmd->has_precise_vertices = precise;
 
-    uint32_t* words = cmd->GetWords();
-    PreciseVertex* precise_vertex = cmd->GetPreciseVertices();
-    for (uint32_t i = 0; i < num_vertices; i++)
+    // Each has the address it was read from in its upper half.
+    std::array<uint64_t, MAX_POLYGON_WORDS> copy;
+    const uint64_t* in = m_fifo.GetReadPointer();
+    if (m_fifo.GetContiguousSize() < num_words)
     {
-      if (shaded && i > 0)
-        *(words++) = FifoPop();
-
-      const uint64_t maddr_and_pos = m_fifo.Pop();
-      const GPUVertexPosition vp{static_cast<uint32_t>(maddr_and_pos)};
-      *(words++) = vp.bits;
-
-      if (textured)
-        *(words++) = FifoPop();
-
-      if (precise)
-      {
-        precise_vertex->has_depth = PGXP::GetPreciseVertex(
-          static_cast<uint32_t>(maddr_and_pos >> 32), vp.bits, m_drawing_offset.x + vp.x, m_drawing_offset.y + vp.y,
-          m_drawing_offset.x, m_drawing_offset.y, &precise_vertex->x, &precise_vertex->y, &precise_vertex->w);
-        precise_vertex++;
-      }
+      for (uint32_t i = 0; i < num_words; i++)
+        copy[i] = m_fifo.Peek(i);
+      in = copy.data();
     }
 
-    AddDrawTicks(rc, cmd->GetWords(), num_words);
+    uint32_t* const words = cmd->GetWords();
+    for (uint32_t i = 0; i < num_words; i++)
+      words[i] = static_cast<uint32_t>(in[i]);
+
+    // With shading the colour comes before the position, but the first one is in the command.
+    const uint32_t words_per_vertex = 1u + static_cast<uint32_t>(shaded) + static_cast<uint32_t>(textured);
+    if (precise)
+    {
+      PreciseVertex* const precise_vertices = cmd->GetPreciseVertices();
+      for (uint32_t i = 0; i < num_vertices; i++)
+      {
+        PreciseVertex& vertex = precise_vertices[i];
+        const uint64_t maddr_and_pos = in[i * words_per_vertex];
+        const GPUVertexPosition vp{static_cast<uint32_t>(maddr_and_pos)};
+        vertex.has_depth = PGXP::GetPreciseVertex(
+          static_cast<uint32_t>(maddr_and_pos >> 32), vp.bits, m_drawing_offset.x + vp.x, m_drawing_offset.y + vp.y,
+          m_drawing_offset.x, m_drawing_offset.y, &vertex.x, &vertex.y, &vertex.w);
+      }
+    }
+    m_fifo.Remove(num_words);
+
+    AddPolygonTicks(rc, words, words_per_vertex);
     PushCommand(cmd);
     return;
   }
@@ -399,6 +414,56 @@ void GPU_Threaded::DispatchRenderCommand()
   PushCommand(cmd);
 }
 
+// AddDrawTriangleTicks() for the one or two triangles of a polygon at once.
+ALWAYS_INLINE_RELEASE void GPU_Threaded::AddPolygonTicks(GPURenderCommand rc, const uint32_t* words, uint32_t words_per_vertex)
+{
+  if (!IsDrawingAreaIsValid())
+    return;
+
+  // The triangles are 0, 1, 2 and 2, 1, 3: one corner of both in each, as x, y, x, y.
+  const uint32x2_t offset = vdup_n_u32((static_cast<uint32_t>(m_drawing_offset.x) & 0xFFFFu) |
+                                       (static_cast<uint32_t>(m_drawing_offset.y) << 16));
+  const auto get_corner = [&](uint32_t first, uint32_t second) {
+    uint32x2_t position = vld1_dup_u32(&words[first * words_per_vertex]);
+    position = vld1_lane_u32(&words[second * words_per_vertex], position, 1);
+    const int16x4_t signed_position = vshr_n_s16(vshl_n_s16(vreinterpret_s16_u32(position), 5), 5);
+    return vadd_s16(signed_position, vreinterpret_s16_u32(offset));
+  };
+  const int16x4_t corner_a = get_corner(0, 2);
+  const int16x4_t corner_b = get_corner(1, 1);
+  const int16x4_t corner_c = get_corner(2, rc.quad_polygon ? 3 : 2);
+
+  const int16x4_t size = vsub_s16(vmax_s16(vmax_s16(corner_a, corner_b), corner_c),
+                                  vmin_s16(vmin_s16(corner_a, corner_b), corner_c));
+  const int16x4_t max_size = vreinterpret_s16_u32(vdup_n_u32((MAX_PRIMITIVE_WIDTH - 1) | ((MAX_PRIMITIVE_HEIGHT - 1) << 16)));
+  const uint32x2_t too_large = vtst_u32(vreinterpret_u32_u16(vcgt_s16(size, max_size)), vdup_n_u32(UINT32_MAX));
+
+  const int16x4_t area_min = vreinterpret_s16_u32(vdup_n_u32(m_drawing_area.left | (m_drawing_area.top << 16)));
+  const int16x4_t area_max =
+    vsub_s16(vreinterpret_s16_u32(vdup_n_u32(m_drawing_area.right | (m_drawing_area.bottom << 16))), vdup_n_s16(1));
+  const auto clamp = [&](int16x4_t corner) {
+    // In this order, as an area of one pixel has the lower limit above the upper one.
+    return vbsl_s16(vclt_s16(corner, area_min), area_min, vmin_s16(corner, area_max));
+  };
+  const int16x4_t a = clamp(corner_a);
+  const int16x4_t ab = vsub_s16(clamp(corner_b), a);
+  const int16x4_t ac = vsub_s16(clamp(corner_c), a);
+  const int32x4_t products = vmull_s16(ab, vrev32_s16(ac));
+  const uint32x2_t doubled_area =
+    vreinterpret_u32_s32(vabd_s32(vuzp1_s32(vget_low_s32(products), vget_high_s32(products)),
+                                  vuzp2_s32(vget_low_s32(products), vget_high_s32(products))));
+
+  uint32x2_t pixels = vbic_u32(vshr_n_u32(doubled_area, 1), too_large);
+  if (rc.texture_enable)
+    pixels = vadd_u32(pixels, pixels);
+  if (rc.transparency_enable || m_GPUSTAT.check_mask_before_draw)
+    pixels = vadd_u32(pixels, vrshr_n_u32(pixels, 1));
+  if (m_GPUSTAT.SkipDrawingToActiveField())
+    pixels = vshr_n_u32(pixels, 1);
+
+  AddCommandTicks(static_cast<TickCount>(rc.quad_polygon ? vaddv_u32(pixels) : vget_lane_u32(pixels, 0)));
+}
+
 void GPU_Threaded::AddDrawTicks(GPURenderCommand rc, const uint32_t* words, uint32_t num_words)
 {
   if (!IsDrawingAreaIsValid())
@@ -413,33 +478,6 @@ void GPU_Threaded::AddDrawTicks(GPURenderCommand rc, const uint32_t* words, uint
 
   switch (rc.primitive)
   {
-    case GPUPrimitive::Polygon:
-    {
-      const uint32_t words_per_vertex = 1u + static_cast<uint32_t>(rc.shading_enable) + static_cast<uint32_t>(rc.texture_enable);
-      const uint32_t num_vertices = rc.quad_polygon ? 4 : 3;
-      int32_t x[4], y[4];
-      for (uint32_t i = 0; i < num_vertices; i++)
-      {
-        const GPUVertexPosition vp{words[i * words_per_vertex]};
-        x[i] = m_drawing_offset.x + vp.x;
-        y[i] = m_drawing_offset.y + vp.y;
-      }
-
-      const auto add_triangle = [&](uint32_t a, uint32_t b, uint32_t c) {
-        const auto [min_x, max_x] = std::minmax({x[a], x[b], x[c]});
-        const auto [min_y, max_y] = std::minmax({y[a], y[b], y[c]});
-        if ((max_x - min_x) >= MAX_PRIMITIVE_WIDTH || (max_y - min_y) >= MAX_PRIMITIVE_HEIGHT)
-          return;
-
-        AddDrawTriangleTicks(x[a], y[a], x[b], y[b], x[c], y[c], rc.shading_enable, rc.texture_enable,
-                             rc.transparency_enable);
-      };
-      add_triangle(0, 1, 2);
-      if (rc.quad_polygon)
-        add_triangle(2, 1, 3);
-    }
-    break;
-
     case GPUPrimitive::Rectangle:
     {
       const GPUVertexPosition vp{words[0]};
@@ -577,11 +615,15 @@ void GPU_Threaded::Present(const HostDisplay::FrameInfo& info)
   PresentCommand* const cmd = NewCommand<PresentCommand>(GPUBackendCommandType::Present);
   cmd->info = info;
   m_frames_sent++;
+  m_frames_to_show += static_cast<uint32_t>(info.show);
   PushCommand(cmd);
   WakeThread();
 
-  while ((m_frames_sent - m_frames_shown.load(std::memory_order_acquire)) > 1)
-    m_frame_shown_event.Wait();
+  while ((m_frames_sent - m_frames_done.load(std::memory_order_acquire)) > MAX_FRAMES_WAITING ||
+         (m_frames_to_show - m_frames_shown.load(std::memory_order_relaxed)) > MAX_SHOWN_FRAMES_WAITING)
+  {
+    m_frame_done_event.Wait();
+  }
 }
 
 uint64_t GPU_Threaded::GetVRAMRegionRevision(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom) const

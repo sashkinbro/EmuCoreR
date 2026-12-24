@@ -293,7 +293,7 @@ protected:
       *y = m_drawing_area.bottom - 1;
   }
 
-  void AddCommandTicks(TickCount ticks);
+  ALWAYS_INLINE void AddCommandTicks(TickCount ticks) { m_pending_command_ticks += ticks; }
 
   void WriteGP1(uint32_t value);
   void EndCommand();

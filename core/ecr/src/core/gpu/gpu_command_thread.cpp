@@ -46,7 +46,8 @@ void* GPUCommandThread::AllocateCommand(GPUBackendCommandType command, uint32_t 
     else
     {
       const uint32_t available_size = COMMAND_QUEUE_SIZE - write_ptr;
-      if ((size + sizeof(GPUBackendCommand)) > available_size)
+      const bool start_again = write_ptr >= SIZE_TO_START_AGAIN && (write_ptr - read_ptr) <= SIZE_TO_START_AGAIN / 8;
+      if (start_again || (size + sizeof(GPUBackendCommand)) > available_size)
       {
         // With both at the start, a full queue would look like an empty one.
         if (read_ptr == 0)

@@ -23,6 +23,10 @@ public:
 protected:
   static constexpr uint32_t COMMAND_QUEUE_SIZE = 4 * 1024 * 1024;
 
+  /// From here on the queue goes back to its start as soon as the other thread has nearly caught up: memory that was used
+  /// a moment ago is still in the caches of both. The rest is for when it is behind, and for large transfers.
+  static constexpr uint32_t SIZE_TO_START_AGAIN = 512 * 1024;
+
   /// A sleeping thread is woken for this many bytes of commands, and looks for new ones for this long before it sleeps.
   GPUCommandThread(uint32_t bytes_to_wake, uint32_t microseconds_to_spin);
   virtual ~GPUCommandThread();

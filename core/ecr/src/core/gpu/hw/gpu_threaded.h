@@ -61,7 +61,8 @@ private:
 
   void ApplyState(const RendererState& state);
 
-  /// What the words of a draw command cost.
+  /// What a polygon costs, and anything else.
+  void AddPolygonTicks(GPURenderCommand rc, const uint32_t* words, uint32_t words_per_vertex);
   void AddDrawTicks(GPURenderCommand rc, const uint32_t* words, uint32_t num_words);
 
   /// Everything that a state has of the registers.
@@ -76,8 +77,13 @@ private:
   bool m_flush_pending = false;
   bool m_resetting = false;
 
-  // One frame may wait for its turn while another is drawn and shown.
+  // One frame may wait for its turn while another is drawn and shown: more of them would only make the controls slower.
+  // Those that nobody sees, as in fast forward, may be a few. Many games draw every other frame, and with one of these
+  // waiting the two threads would often have to wait for each other.
+  static constexpr uint32_t MAX_SHOWN_FRAMES_WAITING = 1, MAX_FRAMES_WAITING = 3;
   uint32_t m_frames_sent = 0;
+  uint32_t m_frames_to_show = 0;
+  std::atomic<uint32_t> m_frames_done{0};
   std::atomic<uint32_t> m_frames_shown{0};
-  Common::Event m_frame_shown_event{true};
+  Common::Event m_frame_done_event{true};
 };

@@ -18,7 +18,10 @@ namespace Vulkan {
 class Context
 {
 public:
-  static constexpr uint32_t NUM_COMMAND_BUFFERS = 3; // one is filled while the GPU has two
+  // One is filled while the GPU has the others. A shown frame waits for the one before it to leave the GPU, so it takes
+  // fast forward to use them all: every other frame of many games is next to nothing for the GPU, and with fewer of them
+  // the CPU would often wait for the frame before last.
+  static constexpr uint32_t NUM_COMMAND_BUFFERS = 5;
 
   ~Context();
 
