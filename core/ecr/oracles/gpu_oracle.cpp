@@ -2219,11 +2219,44 @@ std::vector<GpuScene> BuildScenes() {
     scenes.push_back(std::move(without));
   }
 
+  // The same mask bits after a copy, and as a texture, where they tell which texels are half transparent.
+  scenes.push_back({"transparent_texels_copied", 1, false, 40.0, 99.9, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x506050u);
+    EmitUploadGradient(b, 640, 0, 64, 64, 7, true);
+    for (uint16_t mode = 0; mode < 4; mode++) {
+      Gp0(b, 0xE1000400u | PackTexpage(10u, 0u, 2u, mode));
+      for (int16_t i = 0; i < 2; i++) {
+        Gp0(b, 0x66706050u);
+        Gp0(b, PackXY(static_cast<int16_t>(8 + mode * 48 + i * 6), static_cast<int16_t>(8 + i * 6)));
+        Gp0(b, PackUVPal(static_cast<uint8_t>(i * 3), 2, 0)); Gp0(b, PackXY(40, 40));
+      }
+    }
+    Gp0(b, 0x80000000u); Gp0(b, PackXY(0, 0)); Gp0(b, PackXY(0, 80)); Gp0(b, PackXY(208, 64));
+    Gp0(b, 0xE6000002u);
+    Gp0(b, 0x60F0C040u); Gp0(b, PackXY(0, 100)); Gp0(b, PackXY(208, 16));
+    // Once mask bits have been checked, a copy has to bring them along.
+    Gp0(b, 0xE6000000u);
+    EmitGpuWaitReady(b);
+    Gp0(b, 0x80000000u); Gp0(b, PackXY(0, 0)); Gp0(b, PackXY(224, 0)); Gp0(b, PackXY(64, 64));
+    Gp0(b, 0xE6000002u);
+    Gp0(b, 0x60F0C040u); Gp0(b, PackXY(224, 20)); Gp0(b, PackXY(64, 16));
+    Gp0(b, 0xE6000000u);
+    Gp0(b, 0xE1000400u | PackTexpage(0u, 0u, 2u, 1u));
+    Gp0(b, 0x66808080u); Gp0(b, PackXY(0, 160)); Gp0(b, PackUVPal(0, 0, 0)); Gp0(b, PackXY(208, 64));
+    b.HaltLoop();
+  }});
+  {
+    GpuScene without = scenes.back();
+    without.name = "transparent_copied_no_dual";
+    without.no_dual_source = true;
+    scenes.push_back(std::move(without));
+  }
+
   // The triangles of a leaning net only touch each other, so all of it can be one batch.
   scenes.push_back({"transparent_net_in_two_passes", 1, false, 30.0, 97.0, [](BiosBuilder& b) {
     EmitScenePrologue(b, 0x506050u);
     EmitUploadGradient(b, 640, 0, 64, 64, 7, true);
-    const uint32_t page = PackTexpage(10u, 0u, 2u, 1u);
+    const uint32_t page = PackTexpage(10u, 0u, 2u, 2u);  // the only mode that still takes two
     for (int16_t row = 0; row < 7; row++) {
       for (int16_t column = 0; column < 7; column++) {
         const auto point = [&](int16_t i, int16_t j) { return PackXY(static_cast<int16_t>(40 + i * 23 + j * 11), static_cast<int16_t>(20 + j * 19 + i * 9)); };
@@ -2329,6 +2362,67 @@ std::vector<GpuScene> BuildScenes() {
     // Its textures are stretched, and are read in the middle of a pixel now, not in its corner.
     if (std::strcmp(msaa.name, "textured_msaa") == 0) msaa.min_psnr_db = 22.0, msaa.min_within1_pct = 94.0;
     scenes.push_back(std::move(msaa));
+  }
+
+  // Texels of one color, some with the mask bit: a filter may only choose where the half transparent ones end, and that is in
+  // the middle, whichever way a set mask bit is stored.
+  for (const auto& [name, filter] : {std::pair{"transparent_stripes_bilinear", "BilinearBinAlpha"},
+                                     {"transparent_stripes_jinc2", "JINC2BinAlpha"}, {"transparent_stripes_xbr", "xBRBinAlpha"}}) {
+    scenes.push_back({name, 1, false, 26.0, 95.0, [](BiosBuilder& b) {
+      EmitScenePrologue(b, 0x506050u);
+      const auto rect = [&b](uint32_t command, int16_t x, int16_t y, int16_t w, int16_t h) {
+        Gp0(b, command); Gp0(b, PackXY(x, y)); Gp0(b, PackXY(w, h));
+      };
+      // Stripes of half transparent texels, drawn over their own color, so that only the mask bits differ. One by one: a
+      // filter would mix them with those next to them. Copied, and drawn as a texture themselves.
+      Gp0(b, 0xE407FFFFu);
+      Gp0(b, 0xE6000001u);
+      rect(0x60808080u, 640, 0, 64, 64);
+      Gp0(b, 0xE6000000u);
+      Gp0(b, 0xE4000000u | (239u << 10) | 319u);
+      rect(0x60808080u, 8, 8, 56, 56);
+      rect(0x60000000u, 90, 0, 210, 210);
+      rect(0x6040C0F0u, 8, 80, 40, 40);
+      Gp0(b, 0xE1000400u | PackTexpage(10u, 0u, 2u, 0u));
+      for (int16_t x = 8; x < 64; x += 4) {
+        Gp0(b, 0x66808080u); Gp0(b, PackXY(x, 8)); Gp0(b, PackUVPal(16, 0, 0)); Gp0(b, PackXY(2, 56));
+      }
+      EmitGpuWaitReady(b);
+      Gp0(b, 0x80000000u); Gp0(b, PackXY(8, 8)); Gp0(b, PackXY(704, 0)); Gp0(b, PackXY(56, 56));
+      EmitGpuWaitReady(b);
+      const uint32_t page = PackTexpage(11u, 0u, 2u, 0u);
+      Gp0(b, 0x2E808080u);
+      Gp0(b, PackXY(100, 8)); Gp0(b, PackUVPal(8, 8, 0));
+      Gp0(b, PackXY(292, 8)); Gp0(b, PackUVPal(32, 8, static_cast<uint16_t>(page)));
+      Gp0(b, PackXY(100, 200)); Gp0(b, PackUVPal(8, 32, 0));
+      Gp0(b, PackXY(292, 200)); Gp0(b, PackUVPal(32, 32, 0));
+      b.HaltLoop();
+    }});
+    scenes.back().no_dual_source = true;
+    scenes.back().settings = {{"ecr_GPU_TextureFilter", filter}};
+  }
+
+  // Texels as large as the pixels: a filter has nothing to do there, and the picture stays sharp. (JINC2 isn't exact there.)
+  for (const auto& [name, filter] : {std::pair{"filter_1to1_bilinear", "Bilinear"}, {"filter_1to1_xbr", "xBR"}}) {
+    scenes.push_back({name, 1, false, 45.0, 99.9, [](BiosBuilder& b) {
+      EmitScenePrologue(b, 0x506050u);
+      EmitGpuWaitReady(b);
+      Gp0(b, 0xA0000000u); Gp0(b, PackXY(640, 0)); Gp0(b, PackXY(32, 32));
+      uint32_t random = 12345u;
+      for (uint32_t i = 0; i < 32u * 32u / 2u; i++) {
+        random = random * 1103515245u + 12345u;
+        Gp0(b, ((random >> 1) & 0x7FFF7FFFu) | 0x00010001u);
+      }
+      EmitGpuWaitReady(b);
+      Gp0(b, 0xE1000400u | PackTexpage(10u, 0u, 2u, 0u));
+      for (int16_t y = 0; y < 6; y++) {
+        for (int16_t x = 0; x < 9; x++) {
+          Gp0(b, 0x65808080u); Gp0(b, PackXY(8 + x * 34, 8 + y * 36)); Gp0(b, PackUVPal(0, 0, 0)); Gp0(b, PackXY(32, 32));
+        }
+      }
+      b.HaltLoop();
+    }});
+    scenes.back().settings = {{"ecr_GPU_TextureFilter", filter}};
   }
 
   // The filters that work without dual source blending, on polygons without a texture too.

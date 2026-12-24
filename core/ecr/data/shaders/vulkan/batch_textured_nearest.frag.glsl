@@ -388,9 +388,13 @@ void main()
   {
     if (semitransparent)
     {
-      o_col0 = vec4(color, oalpha);
 #if defined(DUAL_SOURCE)
+      o_col0 = vec4(color, oalpha);
       o_col1 = vec4(0.0, 0.0, 0.0, u_dst_alpha_factor / ialpha);
+#else
+      // With both kinds of texels in one draw the alpha is also the factor of the background, see
+      // GPU_HW::BlendsWithMaskBit(). A half is stored as 128, and everything but 0 is a mask bit that is set.
+      o_col0 = vec4(color, (u_render_mode == 1u && u_dst_alpha_factor < 1.0) ? 0.5005 : oalpha);
 #endif
       if ((u_render_mode == 2u))
         discard;

@@ -126,11 +126,7 @@ uvec2 ApplyUpscaledTextureWindow(uvec2 coords)
 
 uvec2 FloatToIntegerCoords(vec2 coords)
 {
-#if defined(INTERP_SAMPLE) || defined(INTERP_CENTROID)
-  return uvec2(floor(coords)); // no offset in the VS with several samples in a pixel
-#else
-  return uvec2((RESOLUTION_SCALE == 1u) ? roundEven(coords) : floor(coords));
-#endif
+  return uvec2(floor(coords));
 }
 
 uint RGBA8ToRGBA5551(vec4 v)
@@ -156,7 +152,10 @@ uint RGBA8ToRGBA5551(vec4 v)
 // correct there.
 vec4 LoadVRAMTexel(uvec2 icoord)
 {
-  return texelFetch(samp0, ivec2(icoord), 0);
+  vec4 texel = texelFetch(samp0, ivec2(icoord), 0);
+  // A set mask bit can be a half too, see o_col0. The filters need a whole one.
+  texel.a = (texel.a != 0.0) ? 1.0 : 0.0;
+  return texel;
 }
 
 vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
@@ -280,6 +279,12 @@ void main()
   vec2 coords = v_tex0 * (((u_pgxp_interpolation & 1u) != 0u) ? 1.0 : affine_scale);
   if (palette)
     coords /= float(RESOLUTION_SCALE);
+#if !defined(INTERP_SAMPLE) && !defined(INTERP_CENTROID)
+  // The offset of the vertices at 1x puts the center of a pixel on the edge of its texel. For the filter that would be
+  // half a texel off, and the picture blurred.
+  if (RESOLUTION_SCALE == 1u)
+    coords += vec2(0.5, 0.5);
+#endif
 
   vec4 uv_limits = v_uv_limits;
   if (!palette)
@@ -336,9 +341,13 @@ void main()
   {
     if (semitransparent)
     {
-      o_col0 = vec4(color, oalpha);
 #if defined(DUAL_SOURCE)
+      o_col0 = vec4(color, oalpha);
       o_col1 = vec4(0.0, 0.0, 0.0, u_dst_alpha_factor / ialpha);
+#else
+      // With both kinds of texels in one draw the alpha is also the factor of the background, see
+      // GPU_HW::BlendsWithMaskBit(). A half is stored as 128, and everything but 0 is a mask bit that is set.
+      o_col0 = vec4(color, (u_render_mode == 1u && u_dst_alpha_factor < 1.0) ? 0.5005 : oalpha);
 #endif
       if ((u_render_mode == 2u))
         discard;

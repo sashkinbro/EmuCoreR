@@ -912,7 +912,8 @@ uint2 FloatToIntegerCoords(float2 coords)
 {
   // With the vertex offset applied at 1x resolution scale, we want to round the texture coordinates.
   // Floor them otherwise, as it currently breaks when upscaling as the vertex offset is not applied.
-  return uint2((RESOLUTION_SCALE == 1u && MULTISAMPLES == 1u) ? roundEven(coords) : floor(coords));
+  // The filters get the center of the texel.
+  return uint2((RESOLUTION_SCALE == 1u && MULTISAMPLES == 1u && TEXTURE_FILTERING == 0) ? roundEven(coords) : floor(coords));
 }
 
 // Loads a VRAM texel using exact integer coordinates (texelFetch / Load) at
@@ -934,7 +935,12 @@ uint2 FloatToIntegerCoords(float2 coords)
 // correct there.
 float4 LoadVRAMTexel(uint2 icoord)
 {
-  return LOAD_TEXTURE(samp0, int2(icoord), 0);
+  float4 texel = LOAD_TEXTURE(samp0, int2(icoord), 0);
+  #if TEXTURE_FILTERING
+    // A set mask bit can be a half too, see o_col0. The filters need a whole one.
+    texel.a = (texel.a != 0.0) ? 1.0 : 0.0;
+  #endif
+  return texel;
 }
 
 float4 SampleFromVRAM(uint4 texpage, float2 coords)
@@ -1095,6 +1101,11 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
 
     float4 texcol;
     #if TEXTURE_FILTERING
+      // The offset of the vertices at 1x puts the center of a pixel on the edge of its texel. For the filter that would
+      // be half a texel off, and the picture blurred.
+      if (RESOLUTION_SCALE == 1u && MULTISAMPLES == 1u)
+        coords += float2(0.5, 0.5);
+
       // TEXTURE_FILTERING != Nearest is settings-coupled to
       // m_using_uv_limits=true via ShouldUseUVLimits(), so u_uv_limits
       // is guaranteed 1 here and v_uv_limits is valid. No runtime
@@ -1232,7 +1243,9 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
         o_col0 = float4(color, oalpha);
         o_col1 = float4(0.0, 0.0, 0.0, u_dst_alpha_factor / ialpha);
       #else
-        o_col0 = float4(color, oalpha);
+        // With both kinds of texels in one draw the alpha is also the factor of the background, see
+        // GPU_HW::BlendsWithMaskBit(). A half is stored as 128, and everything but 0 is a mask bit that is set.
+        o_col0 = float4(color, (u_render_mode == 1u && u_dst_alpha_factor < 1.0) ? 0.5005 : oalpha);
       #endif
 
       // u_render_mode == 2 is BatchRenderMode::OnlyOpaque - the
@@ -1713,7 +1726,7 @@ std::string GPU_HW_ShaderGen::GenerateVRAMCopyFragmentShader()
 #endif
   o_col0 = float4(color.xyz, u_set_mask_bit ? 1.0 : color.a);
 #if !PGXP_DEPTH
-  o_depth = (u_set_mask_bit ? 1.0f : ((o_col0.a == 1.0) ? u_depth_value : 0.0));
+  o_depth = (u_set_mask_bit ? 1.0f : ((o_col0.a != 0.0) ? u_depth_value : 0.0));
 #else
   o_depth = 1.0f;
 #endif
@@ -1776,10 +1789,11 @@ std::string GPU_HW_ShaderGen::GenerateVRAMUpdateDepthFragmentShader()
 
   ss << R"(
 {
+  // The mask bit is set with any alpha but 0.
 #if MULTISAMPLING
-  o_depth = LOAD_TEXTURE_MS(samp0, int2(v_pos.xy), f_sample_index).a;
+  o_depth = (LOAD_TEXTURE_MS(samp0, int2(v_pos.xy), f_sample_index).a != 0.0) ? 1.0 : 0.0;
 #else
-  o_depth = LOAD_TEXTURE(samp0, int2(v_pos.xy), 0).a;
+  o_depth = (LOAD_TEXTURE(samp0, int2(v_pos.xy), 0).a != 0.0) ? 1.0 : 0.0;
 #endif
 }
 )";

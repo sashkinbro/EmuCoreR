@@ -28,5 +28,6 @@ layout(location = 0) in VertexData {
 
 void main()
 {
-  gl_FragDepth = texelFetch(samp0, ivec2(gl_FragCoord.xy), gl_SampleID).a;
+  // The mask bit is set with any alpha but 0.
+  gl_FragDepth = (texelFetch(samp0, ivec2(gl_FragCoord.xy), gl_SampleID).a != 0.0) ? 1.0 : 0.0;
 }

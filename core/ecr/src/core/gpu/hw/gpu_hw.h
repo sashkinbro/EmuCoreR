@@ -480,15 +480,16 @@ protected:
                                  m_supports_dual_source_blend);
   }
 
-  /// Without dual source blending there is only the alpha of the texel to say how much of the background stays. It is the
-  /// mask bit, 1 for the transparent texels and 0 for the opaque ones. That is right for the modes that add to the whole
-  /// background, unless the mask bit gets set for all of them.
+  /// Without dual source blending there is only the alpha of the texel to say how much of the background stays. It is also
+  /// the mask bit, which is set for the transparent texels and not for the opaque ones: 1 for the modes that add to the
+  /// whole background, and a half for the one that adds to half of it. Subtracting doesn't work this way, and neither does
+  /// it when the mask bit gets set for all of them.
   ALWAYS_INLINE static bool BlendsWithMaskBit(GPUTextureMode texture_mode, GPUTransparencyMode transparency_mode,
                                               bool set_mask_while_drawing, bool supports_dual_source_blend)
   {
     return (!supports_dual_source_blend && !set_mask_while_drawing && texture_mode != GPUTextureMode::Disabled &&
-            (transparency_mode == GPUTransparencyMode::BackgroundPlusForeground ||
-             transparency_mode == GPUTransparencyMode::BackgroundPlusQuarterForeground));
+            transparency_mode != GPUTransparencyMode::Disabled &&
+            transparency_mode != GPUTransparencyMode::BackgroundMinusForeground);
   }
   ALWAYS_INLINE bool BlendsWithMaskBit() const
   {
