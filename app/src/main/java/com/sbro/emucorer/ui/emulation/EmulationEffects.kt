@@ -3,15 +3,21 @@ package com.sbro.emucorer.ui.emulation
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.widget.Toast
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.areNavigationBarsVisible
+import androidx.compose.foundation.layout.areStatusBarsVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -41,6 +47,7 @@ private const val ORIENTATION_TOKEN = "emulation"
  * Turns the screen the way games want it and hides the system bars. Returns what puts both back;
  * leaving the game calls it before the navigation, so the next screen starts the right way round.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun rememberGameWindow(preferences: AppPreferences): () -> Unit {
     val activity = LocalContext.current as? Activity
@@ -48,8 +55,10 @@ internal fun rememberGameWindow(preferences: AppPreferences): () -> Unit {
     // to the PS1 shell, which releases its own override when it leaves the composition.
     val host = activity as? MainActivity
     val original = remember(activity) { activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    var left by remember { mutableStateOf(false) }
     val restore: () -> Unit = remember(activity, original) {
         {
+            left = true
             if (host != null) host.clearOrientationOverrideDeferred(ORIENTATION_TOKEN) else activity?.requestedOrientation = original
             activity?.window?.let { window ->
                 val bars = WindowCompat.getInsetsController(window, window.decorView)
@@ -72,15 +81,28 @@ internal fun rememberGameWindow(preferences: AppPreferences): () -> Unit {
     if (orientation != null) {
         DisposableEffect(activity, original, orientation) {
             if (host != null) host.setOrientationOverride(ORIENTATION_TOKEN, orientation) else activity?.requestedOrientation = orientation
-            activity?.window?.let { window ->
-                val bars = WindowCompat.getInsetsController(window, window.decorView)
-                bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                bars.hide(WindowInsetsCompat.Type.systemBars())
-            }
+            left = false
+            hideSystemBars(activity)
             onDispose { restore() }
         }
     }
+    // The screen before the game may show the bars once more while it goes away, as the library does when a shortcut
+    // opens a game right at the start.
+    val barsVisible = WindowInsets.areNavigationBarsVisible || WindowInsets.areStatusBarsVisible
+    LaunchedEffect(barsVisible, left, orientation) {
+        if (!barsVisible || left || orientation == null) return@LaunchedEffect
+        hideSystemBars(activity)
+        delay(700.milliseconds)
+        hideSystemBars(activity)
+    }
     return restore
+}
+
+private fun hideSystemBars(activity: Activity?) {
+    val window = activity?.window ?: return
+    val bars = WindowCompat.getInsetsController(window, window.decorView)
+    bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    bars.hide(WindowInsetsCompat.Type.systemBars())
 }
 
 @Composable
