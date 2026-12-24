@@ -11,12 +11,12 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sbro.emucorer.EmuCoreRApp
 import com.sbro.emucorer.R
 import com.sbro.emucorer.core.LocalTvUiEnvironment
 import com.sbro.emucorer.data.AppPreferences
@@ -100,7 +100,6 @@ internal fun rememberSettingsPickers(viewModel: SettingsViewModel, dialogs: Sett
         onGameFolderSelected = viewModel::setGamePath
     )
 
-    val scope = rememberCoroutineScope()
     val resources = LocalResources.current
     val backups = remember(context) {
         SettingsBackupRepository(
@@ -111,9 +110,14 @@ internal fun rememberSettingsPickers(viewModel: SettingsViewModel, dialogs: Sett
         )
     }
     fun runBackup(success: Int, failure: Int, work: suspend () -> Boolean) {
-        scope.launch {
-            val done = withContext(Dispatchers.IO) { work() }
-            Toast.makeText(context, resources.getString(if (done) success else failure), Toast.LENGTH_SHORT).show()
+        val texts = resources.getString(success) to resources.getString(failure)
+        val app = context.applicationContext as EmuCoreRApp
+        // Leaving the settings must not stop it halfway.
+        app.applicationScope.launch {
+            val done = work()
+            withContext(Dispatchers.Main) {
+                Toast.makeText(app, if (done) texts.first else texts.second, Toast.LENGTH_SHORT).show()
+            }
         }
     }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->

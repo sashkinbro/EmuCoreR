@@ -278,4 +278,18 @@ class PerGameMemoryCardPolicyTest {
     fun `an empty slot forces the no-card core type`() {
         assertEquals("None", ecrCardTypeForPath(null))
     }
+
+    @Test
+    fun `a renamed card stays with its game`() {
+        val profile = PerGameSettings(
+            gameKey = "a", gameTitle = "A", memoryCardSlot1 = "SLUS-00594.mcd", memoryCardSlot2 = "",
+            dedicatedMemoryCards = listOf("SLUS-00594.mcd", "Other.mcd")
+        )
+        assertTrue(profile.usesMemoryCard("slus-00594.MCD"))
+        val renamed = profile.withRenamedMemoryCard("SLUS-00594.mcd", "Metal Gear.mcd")
+        assertEquals("Metal Gear.mcd", renamed.memoryCardSlot1)
+        assertEquals("", renamed.memoryCardSlot2)
+        assertEquals(listOf("Metal Gear.mcd", "Other.mcd"), renamed.dedicatedMemoryCards)
+        assertFalse(renamed.usesMemoryCard("SLUS-00594.mcd"))
+    }
 }

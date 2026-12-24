@@ -68,12 +68,13 @@ class DriveBackupArchive(private val context: Context) {
         return when (parts[0]) {
             "memory-cards" -> parts.drop(1).none { it.startsWith(".") } && !name.endsWith(".tmp")
             "save-states" -> parts.size == 2 && name.endsWith(".rstate", ignoreCase = true)
-            "cheat-files", "patches" -> parts.size == 2 && name.endsWith(".pnach", true)
+            "cheat-files" -> parts.size == 2 && name.endsWith(".pnach", true)
+            "patches" -> parts.size == 2 && (name.endsWith(".pnach", true) || name.endsWith(".cht", true))
             "customization" -> parts.size == 2 && parts[1] in setOf("app_font", "home_background.jpg", "home_background.png", "home_background.gif", "home_background.mp4", "home_background.image", "home_background.video")
             "side-artwork" -> parts.size == 2 && parts[1] == "custom_side_artwork.image"
-            "covers" -> parts.size == 2 && parts[1].matches(Regex("[0-9a-f]{40}\\.[a-z0-9]{2,5}"))
+            "covers" -> parts.size == 2 && parts[1].matches(Regex("[0-9a-f]{40}(\\.[0-9]{1,16})?\\.[a-z0-9]{2,5}"))
             "textures" -> parts.size >= 3 && parts.none { it.equals("dumps", true) || it.startsWith(".") } &&
-                name.substringAfterLast('.').lowercase() in setOf("png", "dds", "ktx2")
+                name.substringAfterLast('.').lowercase() in setOf("png", "jpg", "tga", "bmp", "dds", "ktx2")
             else -> false
         }
     }

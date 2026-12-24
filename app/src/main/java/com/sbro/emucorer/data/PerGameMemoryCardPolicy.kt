@@ -79,6 +79,19 @@ fun validatePerGameMemoryCardName(
     else -> fallback
 }
 
+internal fun PerGameSettings.usesMemoryCard(name: String): Boolean =
+    memoryCardSlot1.equals(name, ignoreCase = true) || memoryCardSlot2.equals(name, ignoreCase = true) ||
+        dedicatedMemoryCards.any { it.equals(name, ignoreCase = true) }
+
+internal fun PerGameSettings.withRenamedMemoryCard(from: String, to: String): PerGameSettings {
+    fun renamed(name: String?): String? = if (name.equals(from, ignoreCase = true)) to else name
+    return copy(
+        memoryCardSlot1 = renamed(memoryCardSlot1),
+        memoryCardSlot2 = renamed(memoryCardSlot2),
+        dedicatedMemoryCards = dedicatedMemoryCards.map { if (it.equals(from, ignoreCase = true)) to else it }
+    )
+}
+
 /** Maps the stored tri-state value to the selector option id. */
 fun memoryCardOptionFor(
     selectedCardName: String?,

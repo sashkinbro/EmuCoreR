@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.sbro.emucorer.data
 
+import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.sbro.emucorer.core.EmulatorStorage
 import com.sbro.emucorer.core.NativeApp
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,6 +86,32 @@ class MemoryCardInstrumentedTest {
             if (info != null) {
                 runBlocking { repository.deleteCard(info) }
             }
+        }
+    }
+
+    @Test
+    fun restoredCardsKeepTheirNames() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = AppPreferences(context)
+        val repository = MemoryCardRepository(context, preferences)
+        val directory = EmulatorStorage.memoryCardsDir(context, preferences.getEmulatorDataPathSync())
+        val stamp = System.currentTimeMillis()
+        val names = listOf("Test $stamp (2).mcd", "Тест $stamp.mcd")
+        val archive = File(context.cacheDir, "cards-$stamp.zip")
+        try {
+            ZipOutputStream(archive.outputStream()).use { zip ->
+                names.forEachIndexed { index, name ->
+                    zip.putNextEntry(ZipEntry("memory-cards/$name"))
+                    zip.write(ByteArray(128 * 1024) { index.toByte() })
+                    zip.closeEntry()
+                }
+            }
+            assertEquals(names, repository.restoreCards(Uri.fromFile(archive)).cards.map { it.name })
+            names.forEachIndexed { index, name -> assertEquals(index.toByte(), File(directory, name).readBytes()[0]) }
+            assertFalse(repository.importCard(Uri.fromFile(File(context.cacheDir, "gone-$stamp.mcd")), "gone.mcd").success)
+        } finally {
+            names.forEach { File(directory, it).delete() }
+            archive.delete()
         }
     }
 }

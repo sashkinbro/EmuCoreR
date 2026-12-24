@@ -82,6 +82,13 @@ object EmulatorStorage {
         return defaultRoot(context).apply { ensureRootDirectories(this) }
     }
 
+    /**
+     * False when the chosen folder is on a card that is out or not mounted yet. [root] falls back to
+     * the internal folder then, which is fine to look at but not to play from: the saves would go there.
+     */
+    fun isAvailable(customRootPath: String?): Boolean =
+        customRootPath.isNullOrBlank() || isPreparedDirectoryTree(File(customRootPath))
+
     fun saveStatesDir(context: Context, customRootPath: String? = null): File =
         File(root(context, customRootPath), "sstates").apply { mkdirs() }
 

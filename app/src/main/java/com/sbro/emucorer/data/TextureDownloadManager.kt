@@ -2,6 +2,9 @@ package com.sbro.emucorer.data
 
 import android.content.Context
 import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.OsConstants
+import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -11,6 +14,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.sbro.emucorer.R
 import com.sbro.emucorer.core.CatalogAccess
 import java.io.File
 import java.io.IOException
@@ -166,6 +170,7 @@ class TextureDownloadWorker(
                     error = ""
                 )
             }
+            requireSpace(task)
             val parts = download(task)
 
             task = updateTask(task) {
@@ -187,6 +192,7 @@ class TextureDownloadWorker(
             val mergePart = installState.hasInstalledSiblingPart(task.packId, task.serial)
             val installed = TexturePackRepository(applicationContext, preferences)
                 .installRemotePack(archive, task.serial, mergeIntoExisting = mergePart)
+            if (installed.outOfSpace) throw NoSpaceException()
             if (!installed.success) throw PermanentDownloadException("Texture archive could not be installed")
 
             installState.removeTexturesForSerial(task.serial, keepSetOf = if (mergePart) task.packId else null)
@@ -221,7 +227,14 @@ class TextureDownloadWorker(
             TextureDownloadStore.discardPayload(applicationContext, key)
             markFailed(key, permanent.message.orEmpty())
             Result.failure()
+        } catch (full: NoSpaceException) {
+            stopWithoutSpace(key)
+            Result.failure()
         } catch (network: IOException) {
+            if (network.isOutOfSpace()) {
+                stopWithoutSpace(key)
+                return@withContext Result.failure()
+            }
             val current = TextureDownloadStore.read(applicationContext, key)
             if (current?.status != TextureDownloadStatus.PAUSED &&
                 current?.status != TextureDownloadStatus.CANCELLED
@@ -242,6 +255,20 @@ class TextureDownloadWorker(
             markFailed(key, error.message.orEmpty())
             Result.failure()
         }
+    }
+
+    /** The rest of the parts and the archive they are put together into have to fit, before any traffic is spent. */
+    private fun requireSpace(task: TextureDownloadTask) {
+        val missing = (task.totalBytes - TextureDownloadStore.downloadedBytes(applicationContext, task)).coerceAtLeast(0L)
+        val free = applicationContext.noBackupFilesDir.usableSpace
+        if (free < missing + task.totalBytes + SPACE_RESERVE_BYTES) throw NoSpaceException()
+    }
+
+    /** What is downloaded stays for the next try; only the copy put together from it goes. */
+    private fun stopWithoutSpace(key: String) {
+        TextureDownloadStore.archiveFile(applicationContext, key).delete()
+        TextureDownloadStore.trimPartial(applicationContext, key)
+        markFailed(key, applicationContext.getString(R.string.drive_error_space))
     }
 
     private suspend fun download(initialTask: TextureDownloadTask): List<File> {
@@ -489,6 +516,7 @@ class TextureDownloadWorker(
         private const val VERIFY_BUFFER_BYTES = 1024 * 1024
         private const val PROGRESS_UPDATE_MS = 750L
         private const val MAX_REDIRECTS = 8
+        private const val SPACE_RESERVE_BYTES = 64L * 1024 * 1024
         private const val WORK_SLICE_MS = 8 * 60_000L
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         private val CONTENT_RANGE = Regex("bytes\\s+(\\d+)-\\d+/(?:\\d+|\\*)", RegexOption.IGNORE_CASE)
@@ -500,6 +528,7 @@ internal object TextureDownloadStore {
     private const val MANIFEST = "task.json"
     private const val PARTIAL = "download.part"
     private const val ARCHIVE = "download.zip"
+    private const val TRIM_BYTES = 1024L * 1024
     private val lock = Any()
 
     fun createOrReset(context: Context, pack: RemoteTexturePack, serial: String): TextureDownloadTask = synchronized(lock) {
@@ -559,7 +588,14 @@ internal object TextureDownloadStore {
         transform: (TextureDownloadTask) -> TextureDownloadTask
     ): TextureDownloadTask? = synchronized(lock) {
         val current = readUnlocked(context, key) ?: return@synchronized null
-        transform(current).also { writeUnlocked(context, it) }
+        // A full disk must not take the app or the worker down with it.
+        transform(current).also { task ->
+            try {
+                writeUnlocked(context, task)
+            } catch (error: IOException) {
+                Log.w("TextureDownload", "The state of the download could not be saved", error)
+            }
+        }
     }
 
     fun partialFile(
@@ -582,6 +618,14 @@ internal object TextureDownloadStore {
             ?.filter { it.name == PARTIAL || it.name.startsWith("$PARTIAL.") }
             ?.forEach(File::delete)
         archiveFile(context, key).delete()
+    }
+
+    /** Frees the little the state file needs on a full disk; the download goes on from the shorter file. */
+    fun trimPartial(context: Context, key: String) = synchronized(lock) {
+        val last = directory(context, key).listFiles()
+            ?.filter { it.name == PARTIAL || it.name.startsWith("$PARTIAL.") }
+            ?.maxByOrNull(File::lastModified) ?: return@synchronized
+        val _ = runCatching { RandomAccessFile(last, "rw").use { it.setLength((it.length() - TRIM_BYTES).coerceAtLeast(0L)) } }
     }
 
     fun remove(context: Context, key: String) = synchronized(lock) {
@@ -705,3 +749,9 @@ private class PermanentDownloadException(message: String) : IOException(message)
  * needed for very large packs.
  */
 private class DownloadSliceExceededException : IOException("Texture download slice finished")
+
+private class NoSpaceException : Exception()
+
+internal fun Throwable.isOutOfSpace(): Boolean = generateSequence(this) { it.cause }.take(8).any { error ->
+    (error as? ErrnoException)?.errno == OsConstants.ENOSPC || error.message.orEmpty().contains("ENOSPC")
+}

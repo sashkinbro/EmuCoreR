@@ -2,6 +2,7 @@ package com.sbro.emucorer.data
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.sbro.emucorer.core.DocumentPathResolver
 import com.sbro.emucorer.core.EmulatorBridge
 import com.sbro.emucorer.core.EmulatorStorage
@@ -153,9 +154,10 @@ class MemoryCardRepository(
         if (!resolvedName.isSupportedMemoryCardName()) return MemoryCardWriteResult(success = false)
         val requested = normalizeName(resolvedName)
         val target = File(memoryCardsDir(), buildUniqueCardName(resolvedName))
-        val imported = context.contentResolver.openInputStream(uri)?.use { input ->
-            importExactCard(input, target)
-        } ?: false
+        // A provider may be offline, or the file may be gone or closed to the app.
+        val imported = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { importExactCard(it, target) }
+        }.onFailure { Log.w(TAG, "Unable to read the card", it) }.getOrNull() ?: false
         return MemoryCardWriteResult(
             success = imported,
             cardName = target.name,
@@ -198,11 +200,20 @@ class MemoryCardRepository(
             assignments.slot1.renameIfMatching(card.name, target.name),
             assignments.slot2.renameIfMatching(card.name, target.name)
         )
+        renameInProfiles(card.name, target.name)
         return MemoryCardWriteResult(
             success = true,
             cardName = target.name,
             previousName = card.name
         )
+    }
+
+    /** The games that use the card keep it under its new name. */
+    private fun renameInProfiles(from: String, to: String) {
+        val profiles = PerGameSettingsRepository(context)
+        profiles.getAll().filter { it.usesMemoryCard(from) }.forEach { profile ->
+            profiles.update(profile.gameKey) { it?.withRenamedMemoryCard(from, to) }
+        }
     }
 
     suspend fun deleteCard(card: MemoryCardInfo): MemoryCardWriteResult {
@@ -226,8 +237,7 @@ class MemoryCardRepository(
         return MemoryCardWriteResult(success = true, cardName = name, clearedSlots = clearedSlots)
     }
 
-    fun exportCard(card: MemoryCardInfo, destination: Uri): Boolean {
-        val source = File(card.path)
+    fun exportCard(source: File, destination: Uri): Boolean {
         if (!source.isValidPs1Card()) return false
         return runCatching {
             context.contentResolver.openOutputStream(destination)?.use { output ->
@@ -318,7 +328,7 @@ class MemoryCardRepository(
                         val entry = zip.nextEntry ?: break
                         val cardName = entry.safeMemoryCardName()
                         if (!entry.isDirectory && cardName != null) {
-                            val target = File(memoryCardsDir(), normalizeName(cardName))
+                            val target = File(memoryCardsDir(), cardName)
                             val overwritten = target.exists()
                             if (importExactCard(zip, target)) {
                                 restored += MemoryCardRestoredCard(target.name, overwritten)
@@ -395,6 +405,7 @@ class MemoryCardRepository(
     suspend fun notificationsEnabled(): Boolean = preferences.memoryCardNotifications.first()
 }
 
+private const val TAG = "MemoryCards"
 internal const val PS1_MEMORY_CARD_SIZE_BYTES = 128L * 1024L
 private const val PS1_MEMORY_CARD_EXTENSION = ".mcd"
 private const val DEFAULT_CARD_SLOT_1 = "MemoryCard1.mcd"
@@ -445,14 +456,17 @@ private fun String?.renameIfMatching(oldName: String, newName: String): String? 
 private fun Long.normalizeEpochMillis(): Long =
     if (this in 1 until 1_000_000_000_000L) this * 1000L else this
 
-private fun String.isSupportedMemoryCardName(): Boolean =
+internal fun String.isSupportedMemoryCardName(): Boolean =
     endsWith(".mcd", true) || endsWith(".mcr", true) || endsWith(".bin", true)
 
 private fun ZipEntry.safeMemoryCardName(): String? {
     val parts = name.replace('\\', '/').trim('/').split('/').filter(String::isNotBlank)
     if (parts.isEmpty() || parts.any { it == "." || it == ".." }) return null
+    // The name of the backup stays as it is, brackets and letters of any language too: it is the
+    // name the slots and the games know the card by.
     val candidate = parts.last()
-    return candidate.takeIf(String::isSupportedMemoryCardName)
+    if (!candidate.isSupportedMemoryCardName() || candidate.startsWith(".")) return null
+    return candidate.substringBeforeLast('.') + PS1_MEMORY_CARD_EXTENSION
 }
 
 private fun File.isValidPs1Card(): Boolean =

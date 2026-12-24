@@ -6,6 +6,7 @@ import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.sbro.emucorer.core.BackupSessionGate
 import com.sbro.emucorer.data.drive.DriveBackupArchive.Companion.hex
+import java.io.FileOutputStream
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
@@ -234,26 +235,41 @@ class DriveBackupApi(private val context: Context, private val email: String) {
     }
 
     suspend fun download(entry: DriveBackupEntry, target: File, progress: suspend (Long, Long) -> Unit) {
-        if (entry.size <= 0 || entry.size > target.parentFile!!.usableSpace - 32 * 1024 * 1024) throw DriveBackupException("space")
-        val conn = connection("$API/files/${enc(entry.id)}?alt=media", "GET")
-        try {
-            val code = conn.responseCode
-            if (code != 200) failure(code, conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty())
-            val hash = MessageDigest.getInstance("MD5")
-            var total = 0L
-            progress(0, entry.size)
-            conn.inputStream.use { input -> target.outputStream().use { output ->
-                val buffer = ByteArray(128 * 1024)
-                while (true) {
-                    currentCoroutineContext().ensureActive(); BackupSessionGate.checkpoint()
-                    val n = input.read(buffer); if (n < 0) break
-                    total += n
-                    if (total > entry.size) throw DriveBackupException("invalid")
-                    hash.update(buffer, 0, n); output.write(buffer, 0, n); progress(total, entry.size)
-                }
-            } }
-            if (total != entry.size || hash.digest().hex() != entry.md5) throw DriveBackupException("invalid")
-        } finally { conn.disconnect() }
+        if (target.length() > entry.size) target.delete()
+        // The system ends long work after some minutes: what an earlier run got is kept and added to.
+        val hash = MessageDigest.getInstance("MD5")
+        var total = 0L
+        if (target.isFile) target.inputStream().use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val n = input.read(buffer); if (n < 0) break
+                hash.update(buffer, 0, n); total += n
+            }
+        }
+        if (entry.size <= 0 || entry.size - total > target.parentFile!!.usableSpace - 32 * 1024 * 1024) throw DriveBackupException("space")
+        if (total < entry.size) {
+            val conn = connection("$API/files/${enc(entry.id)}?alt=media", "GET")
+            try {
+                if (total > 0) conn.setRequestProperty("Range", "bytes=$total-")
+                val code = conn.responseCode
+                if (code != 200 && code != 206) failure(code, conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty())
+                if (code == 200 && total > 0) { total = 0; hash.reset() }
+                progress(total, entry.size)
+                conn.inputStream.use { input -> FileOutputStream(target, total > 0).use { output ->
+                    val buffer = ByteArray(128 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive(); BackupSessionGate.checkpoint()
+                        val n = input.read(buffer); if (n < 0) break
+                        total += n
+                        if (total > entry.size) throw DriveBackupException("invalid")
+                        hash.update(buffer, 0, n); output.write(buffer, 0, n); progress(total, entry.size)
+                    }
+                } }
+            } finally { conn.disconnect() }
+        }
+        if (total < entry.size) throw IOException("Download ended early")
+        if (hash.digest().hex() != entry.md5) throw DriveBackupException("invalid")
     }
 
     companion object {

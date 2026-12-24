@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.memorycards
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.sbro.emucorer.ui.common.formatBytes
 import com.sbro.emucorer.ui.common.safeLaunch
 import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
@@ -75,6 +76,7 @@ import com.sbro.emucorer.ui.theme.neon.NeonSystemBanner
 import com.sbro.emucorer.ui.theme.neon.neonButtonShape
 import com.sbro.emucorer.ui.theme.neon.neonChipShape
 import com.sbro.emucorer.ui.theme.neon.neonShape
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -144,7 +146,8 @@ fun MemoryCardManagerScreen(
     val pendingRename = remember { mutableStateOf<MemoryCardInfo?>(null) }
     val pendingDuplicate = remember { mutableStateOf<MemoryCardInfo?>(null) }
     val pendingDelete = remember { mutableStateOf<MemoryCardInfo?>(null) }
-    val pendingExport = remember { mutableStateOf<MemoryCardInfo?>(null) }
+    // Its path outlives the app being closed while the target is chosen.
+    val pendingExport = rememberSaveable { mutableStateOf<String?>(null) }
 
     fun refresh() {
         scope.launch {
@@ -216,16 +219,16 @@ fun MemoryCardManagerScreen(
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
-        val card = pendingExport.value
+        val source = pendingExport.value?.let(::File)
         pendingExport.value = null
-        if (uri == null || card == null) return@rememberLauncherForActivityResult
+        if (uri == null || source == null) return@rememberLauncherForActivityResult
         scope.launch {
             isWorking = true
-            val success = withContext(Dispatchers.IO) { repository.exportCard(card, uri) }
+            val success = withContext(Dispatchers.IO) { repository.exportCard(source, uri) }
             isWorking = false
             showCardMessage(
                 if (success) {
-                    memoryCardMessage(exportSuccessTemplate, card.name)
+                    memoryCardMessage(exportSuccessTemplate, source.name)
                 } else {
                     exportFailureMessage
                 }
@@ -480,7 +483,7 @@ fun MemoryCardManagerScreen(
                             }
                         },
                         onExport = {
-                            pendingExport.value = card
+                            pendingExport.value = card.path
                             exportLauncher.safeLaunch(card.exportFileName()) { context.showNoDocumentPickerMessage() }
                         },
                         onDuplicate = { pendingDuplicate.value = card },

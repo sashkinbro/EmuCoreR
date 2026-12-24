@@ -195,6 +195,7 @@ internal fun BoxScope.ToastNotice(toastMessage: String?, insets: ScreenInsets) {
             "rewind_off" -> stringResource(R.string.emulation_rewind_off)
             "hardcore_limits" -> stringResource(R.string.emulation_hardcore_limits)
             "bios_missing" -> stringResource(R.string.emulation_bios_missing)
+            "storage_missing" -> stringResource(R.string.emulator_data_location_error)
             "launch_failed" -> stringResource(R.string.emulation_launch_failed)
             "launch_path_error" -> stringResource(R.string.emulation_launch_path_error)
             "disc_swap_success" -> stringResource(R.string.emulation_swap_disc_success)

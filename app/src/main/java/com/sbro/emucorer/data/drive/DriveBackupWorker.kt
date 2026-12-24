@@ -3,10 +3,12 @@ package com.sbro.emucorer.data.drive
 import android.content.Context
 import android.os.SystemClock
 import androidx.work.*
+import com.sbro.emucorer.EmuCoreRApp
 import com.sbro.emucorer.core.BackupSessionGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -51,6 +53,9 @@ internal class DriveTransferMeter(private val clock: () -> Long = SystemClock::e
             remainingSeconds = if (speed > 0) ceil((total - bytes) / speed).toLong().coerceAtLeast(0) else -1)
     }
 }
+
+private const val DOWNLOAD_PREFIX = "download-"
+private const val MAX_RETRIES = 8
 
 object DriveBackupWork {
     const val TAG = "drive-backup-operation"
@@ -100,7 +105,19 @@ object DriveBackupWork {
             if (automatic) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP, work)
     }
 
-    fun cancel(context: Context) { WorkManager.getInstance(context).cancelUniqueWork(TAG) }
+    fun cancel(context: Context) {
+        val app = context.applicationContext as EmuCoreRApp
+        WorkManager.getInstance(app).cancelUniqueWork(TAG)
+        // Nobody will go on with it; the worker holds the lock until it has let go of the file.
+        app.applicationScope.launch { mutex.withLock { discardDownloads(DriveBackupArchive(app).workDir) } }
+    }
+
+    internal fun discardDownloads(directory: File, except: File? = null) {
+        directory.listFiles().orEmpty()
+            .filter { it.name.startsWith(DOWNLOAD_PREFIX) && it != except }
+            .forEach { it.delete() }
+    }
+
     private fun constraints(settings: DriveBackupSettings) = Constraints.Builder()
         .setRequiredNetworkType(if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
         .setRequiresCharging(settings.chargingOnly).setRequiresBatteryNotLow(true)
@@ -131,7 +148,9 @@ class DriveBackupWorker(context: Context, params: WorkerParameters) : CoroutineW
                 if (restoreId != null) {
                     val entry = api.list().firstOrNull { it.id == restoreId } ?: throw DriveBackupException("missing")
                     phase("download")
-                    val download = File(archive.workDir, "download.zip")
+                    val download = File(archive.workDir, "$DOWNLOAD_PREFIX${entry.md5}.zip")
+                    DriveBackupWork.discardDownloads(archive.workDir, except = download)
+                    var unfinished = false
                     try {
                         api.download(entry, download) { done, total -> progress("download", done, total) }
                         phase("verify")
@@ -139,11 +158,17 @@ class DriveBackupWorker(context: Context, params: WorkerParameters) : CoroutineW
                         phase("restore")
                         archive.restore(manifest, inputData.getNullableStringArray("categories")?.filterNotNull()?.toSet().orEmpty())
                         store.update { it.copy(lastDigest = "", lastError = "restored") }
+                    } catch (error: Exception) {
+                        // Work the system stopped, that lost the network or that a game interrupted goes on from here.
+                        val again = error is IOException || (error as? DriveBackupException)?.reason == "busy"
+                        unfinished = error is CancellationException || (again && runAttemptCount < MAX_RETRIES)
+                        throw error
                     } finally {
-                        download.delete()
+                        if (!unfinished) download.delete()
                         DriveBackupArchive.clearChild(archive.workDir, File(archive.workDir, "extracted"))
                     }
                 } else {
+                    DriveBackupWork.discardDownloads(archive.workDir)
                     phase("prepare")
                     val pending = File(archive.workDir, "snapshot.zip")
                     val pendingInfo = File(archive.workDir, "snapshot.json")
@@ -188,7 +213,7 @@ class DriveBackupWorker(context: Context, params: WorkerParameters) : CoroutineW
                     else -> "failed"
                 }
                 store.update { it.copy(lastError = reason, needsAuthorization = reason == "auth") }
-                if (reason in setOf("network", "busy") && runAttemptCount < 8) Result.retry() else Result.failure()
+                if (reason in setOf("network", "busy") && runAttemptCount < MAX_RETRIES) Result.retry() else Result.failure()
             } finally { DriveBackupWork.operation.value = DriveOperation() }
         }
     }

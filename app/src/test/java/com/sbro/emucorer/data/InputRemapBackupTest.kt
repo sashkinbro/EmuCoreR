@@ -1,8 +1,14 @@
 package com.sbro.emucorer.data
 
 import android.content.Context
+import com.sbro.emucorer.core.EmulatorStorage
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -49,6 +55,59 @@ class InputRemapBackupTest {
         repository.setGameFeel("SCUS-94163", null)
         backup.restoreBackup(ByteArrayInputStream(bytes))
         assertEquals(feel, repository.read().feel["SCUS-94163"])
+    }
+
+    private fun backup() = SettingsBackupRepository(
+        context, AppPreferences(context), PerGameSettingsRepository(context), CheatRepository(context)
+    )
+
+    private fun card(name: String) =
+        File(EmulatorStorage.memoryCardsDir(context, AppPreferences(context).getEmulatorDataPathSync()), name)
+
+    private fun cardOf(byte: Int) = ByteArray(PS1_MEMORY_CARD_SIZE_BYTES.toInt()) { byte.toByte() }
+
+    @Test fun aDamagedBackupLeavesCardsAndSettingsAlone() = runBlocking {
+        val mine = card("Tekken 3 (2).mcd").apply { writeBytes(cardOf(1)) }
+        val bytes = ByteArrayOutputStream().also { backup().writeBackup(it) }.toByteArray()
+        mine.writeBytes(cardOf(2))
+        AppPreferences(context).setShowRecentGames(false)
+
+        // Cut in the middle of the archive, as after a download that stopped.
+        val cut = ByteArrayInputStream(bytes.copyOf(bytes.size * 2 / 3))
+        assertTrue(runCatching { backup().restoreBackup(cut) }.isFailure)
+        assertArrayEquals(cardOf(2), mine.readBytes())
+        assertEquals(false, AppPreferences(context).showRecentGames.first())
+
+        backup().restoreBackup(ByteArrayInputStream(bytes))
+        assertArrayEquals(cardOf(1), mine.readBytes())
+    }
+
+    @Test fun aFileThatIsNoBackupIsRefused() = runBlocking {
+        assertTrue(runCatching { backup().restoreBackup(ByteArrayInputStream("no archive".toByteArray())) }.isFailure)
+        val other = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { it.putNextEntry(ZipEntry("photo.jpg")); it.write(1); it.closeEntry() }
+        }
+        assertTrue(runCatching { backup().restoreBackup(ByteArrayInputStream(other.toByteArray())) }.isFailure)
+    }
+
+    @Test fun foldersOfAnotherPhoneDoNotReplaceThoseOfThisOne() = runBlocking {
+        val preferences = AppPreferences(context)
+        val here = File(context.filesDir, "games").apply { mkdirs() }
+        preferences.setBiosPath(here.path)
+        // Nothing can be made below a file: as good as a card that is out.
+        val missingCard = File(File(here, "file").apply { writeText("") }, "data").path
+        val bytes = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(ZipEntry("settings.json"))
+                zip.write(preferences.exportJson().put("biosPath", "content://other.phone/tree/bios")
+                    .put("emulatorDataPath", missingCard).toString().toByteArray())
+                zip.closeEntry()
+            }
+        }.toByteArray()
+        backup().restoreBackup(ByteArrayInputStream(bytes))
+        val restored = preferences.exportJson()
+        assertEquals(here.path, restored.optString("biosPath"))
+        assertEquals("", restored.optString("emulatorDataPath").takeIf { it != "null" }.orEmpty())
     }
 
     @Test fun newControlOptionsTravelWithCloudProfiles() {

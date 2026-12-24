@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.sbro.emucorer.core.EmulatorStorage
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
 import java.util.UUID
@@ -30,6 +31,7 @@ data class TexturePackSummary(
 
 data class TextureImportResult(
     val success: Boolean,
+    val outOfSpace: Boolean = false,
     val importedFiles: Int = 0,
     val importedSerials: Set<String> = emptySet()
 )
@@ -135,8 +137,8 @@ class TexturePackRepository(
                         val stagedTarget = safeChild(stagedRoot, relativeParts)
                             ?: error("Invalid texture archive path")
                         val announcedSize = entry.size.coerceAtLeast(0L).coerceAtMost(MAX_TEXTURE_FILE_BYTES)
-                        require(stagingRoot.usableSpace >= announcedSize + MIN_FREE_SPACE_BYTES) {
-                            "Not enough free space to import texture archive"
+                        if (stagingRoot.usableSpace < announcedSize + MIN_FREE_SPACE_BYTES) {
+                            throw IOException("ENOSPC: not enough free space to import texture archive")
                         }
                         stagedTarget.parentFile?.mkdirs()
                         stagedTarget.outputStream().use { output ->
@@ -182,8 +184,10 @@ class TexturePackRepository(
                     importedSerials = importedSerials
                 )
             }
-        } catch (_: Exception) {
-            TextureImportResult(success = false)
+        } catch (error: Exception) {
+            // Asked before the staged files go and make room again.
+            val full = error.isOutOfSpace() || stagingRoot.usableSpace < MIN_FREE_SPACE_BYTES
+            TextureImportResult(success = false, outOfSpace = full)
         } finally {
             stagingRoot.deleteRecursively()
         }

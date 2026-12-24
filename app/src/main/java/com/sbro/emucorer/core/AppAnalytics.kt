@@ -167,7 +167,7 @@ internal object AnalyticsDimensions {
     const val DEFAULT = "default"
 
     private val launchTypes = setOf("game", "bios", "autotest", "smoke_test")
-    private val failureReasons = setOf("bios_missing", "path_unavailable", "native_start")
+    private val failureReasons = setOf("bios_missing", "path_unavailable", "native_start", "storage_missing")
     private val saveStateActions = setOf("save", "load")
 
     fun sanitizeLaunchType(value: String): String = value.takeIf(launchTypes::contains) ?: "unknown"

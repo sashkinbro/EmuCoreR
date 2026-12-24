@@ -611,12 +611,19 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
                                             // Toggle a single ID so changes made in the
                                             // in-game menu cannot be overwritten by a
                                             // stale copy of the enabled set.
-                                            cheatRepository.setBlockEnabled(latest.gameKey, block.id, enabled)
-                                            cheatRepository.syncActiveCheats(
-                                                latest.gameKey,
-                                                latest.serial,
-                                                latest.crc
-                                            )
+                                            val saved = runCatching {
+                                                cheatRepository.setBlockEnabled(latest.gameKey, block.id, enabled)
+                                                cheatRepository.syncActiveCheats(
+                                                    latest.gameKey,
+                                                    latest.serial,
+                                                    latest.crc
+                                                )
+                                            }
+                                            if (saved.isFailure) {
+                                                // No room to write: the switch goes back to what is stored.
+                                                withContext(Dispatchers.Main) { config = latest }
+                                                return@withLock
+                                            }
                                             val coreFile = cheatRepository.activeCoreCheatFile(
                                                 latest.gameKey,
                                                 latest.serial,
