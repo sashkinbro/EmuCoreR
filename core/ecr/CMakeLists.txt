@@ -21,6 +21,23 @@ if(ECR_ENABLE_LTO)
   set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -flto=thin")
 endif()
 
+# Release builds are optimized for what games do. tools/pgo/README.md tells how the profile is made. Debug builds, and other
+# versions of the compiler that couldn't read it, do without.
+set(ECR_PROFILE "${CMAKE_CURRENT_SOURCE_DIR}/tools/pgo/ecr.profdata")
+option(ECR_PROFILE_GENERATE "Build a core that writes a profile" OFF)
+if(ECR_PROFILE_GENERATE)
+  add_compile_options(-fprofile-generate -fprofile-update=atomic "SHELL:-mllvm -static-func-full-module-prefix=false")
+  add_link_options(-fprofile-generate)
+elseif(NOT CMAKE_BUILD_TYPE STREQUAL "Debug" AND EXISTS "${ECR_PROFILE}" AND
+       CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 21)
+  add_compile_options("-fprofile-use=${ECR_PROFILE}" "SHELL:-mllvm -static-func-full-module-prefix=false"
+                      -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled -Wno-backend-plugin)
+  # Another profile means another core, but a compiler option names only the file.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ECR_PROFILE}")
+  file(MD5 "${ECR_PROFILE}" ECR_PROFILE_HASH)
+  add_compile_definitions("ECR_PROFILE_HASH=${ECR_PROFILE_HASH}")
+endif()
+
 # Default symbol visibility to hidden, that way we don't go through the PLT for intra-library calls.
 set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)

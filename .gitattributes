@@ -20,6 +20,7 @@
 
 # Binary
 *.webp binary
+*.profdata binary
 *.png binary
 *.jpg binary
 *.jar binary
