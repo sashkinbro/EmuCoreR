@@ -161,10 +161,14 @@ public:
 
     // Returns the resampled frames; they stay valid until the next call.
     const std::vector<int16_t>& Process(const int16_t* data, size_t frames) {
-        m_output.clear();
-        m_history.insert(m_history.end(), data, data + frames * 2);
+        const size_t kept = m_history.size();
+        m_history.resize(kept + frames * 2);
+        for (size_t i = 0; i < frames * 2; i++) m_history[kept + i] = static_cast<float>(data[i]);
 
         const size_t available = m_history.size() / 2;
+        // As many as fit before the last whole filter, one more for the rest of a step.
+        m_output.resize(available < m_taps ? 0 : ((available - m_taps + 1) * m_phases / m_step + 2) * 2);
+        int16_t* output = m_output.data();
         size_t position = 0;
         while (position + m_taps <= available) {
             const float* filter = &m_filter[static_cast<size_t>(m_phase) * m_taps];
@@ -178,14 +182,14 @@ public:
                 sum_left = vfmaq_f32(sum_left, samples.val[0], factors);
                 sum_right = vfmaq_f32(sum_right, samples.val[1], factors);
             }
-            const float left = vaddvq_f32(sum_left);
-            const float right = vaddvq_f32(sum_right);
-            m_output.push_back(ToSample(left));
-            m_output.push_back(ToSample(right));
-            m_phase += m_step;
-            position += m_phase / m_phases;
-            m_phase %= m_phases;
+            // Adds up each side, rounds to the nearest number and keeps it within 16 bits.
+            const float32x4_t pairs = vpaddq_f32(sum_left, sum_right);
+            const int16x4_t samples = vqmovn_s32(vcvtnq_s32_f32(vpaddq_f32(pairs, pairs)));
+            vst1_lane_s32(reinterpret_cast<int32_t*>(output), vreinterpret_s32_s16(samples), 0);
+            output += 2;
+            for (m_phase += m_step; m_phase >= m_phases; m_phase -= m_phases) position++;
         }
+        m_output.resize(static_cast<size_t>(output - m_output.data()));
         // A step is always shorter than the filter, so this is not more than there is.
         m_history.erase(m_history.begin(), m_history.begin() + static_cast<ptrdiff_t>(position * 2));
         return m_output;
@@ -208,9 +212,6 @@ private:
     }
     static double Window(double x) {
         return std::fabs(x) >= 1.0 ? 0.0 : Bessel(kWindowBeta * std::sqrt(1.0 - x * x)) / Bessel(kWindowBeta);
-    }
-    static int16_t ToSample(float value) {
-        return static_cast<int16_t>(std::lrintf(std::clamp(value, -32768.0f, 32767.0f)));
     }
 
     uint32_t m_input_rate = 0;
