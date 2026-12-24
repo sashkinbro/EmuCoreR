@@ -1,6 +1,7 @@
 package com.sbro.emucorer.ui.settings
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -20,6 +21,10 @@ class CustomCoverResetSettingsInstrumentedTest {
     fun libraryOffersBulkResetBelowCacheClearingAndAllowsCancel() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         composeRule.setContent { EmuCoreRTheme { SettingsScreen(initialTab = "library") } }
+        // The page only has the sections that are on the screen.
+        composeRule.onNode(hasScrollToNodeAction() and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .performScrollToNode(hasText(context.getString(R.string.settings_reset_custom_covers)))
         val reset = composeRule.onNodeWithText(context.getString(R.string.settings_reset_custom_covers))
         reset.performScrollTo().assertIsDisplayed()
         val clear = composeRule.onNodeWithText(context.getString(R.string.settings_clear_cover_cache))

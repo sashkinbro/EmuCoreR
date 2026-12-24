@@ -47,7 +47,7 @@ class ShaderPresetManagementInstrumentedTest {
             }
         }
         val delete = context.getString(R.string.delete)
-        compose.onNodeWithText("Shader choice").performClick()
+        compose.onNodeWithText("Shader choice", substring = true).performClick() // with the help dot
         compose.onNodeWithText(context.getString(R.string.settings_shader_presets_manage)).performClick()
         compose.onNodeWithText(context.getString(R.string.settings_general_tab)).performClick()
         // Opening a category scrolls to its current shader; protected leading options may be offscreen.
