@@ -567,10 +567,9 @@ void GPUTexturePageCache::DoState(StateWrapper& sw)
 }
 
 uint32_t GPUTexturePageCache::InvalidateEntriesInRect(uint16_t left, uint16_t top,
-                                                      uint16_t right, uint16_t bottom)
+                                                      uint16_t right, uint16_t bottom, uint32_t pages)
 {
   uint32_t invalidated = 0;
-  uint32_t pages = GetPageMask(left, top, right, bottom);
   while (pages != 0)
   {
     const uint32_t page = static_cast<uint32_t>(__builtin_ctz(pages));
@@ -697,7 +696,7 @@ void GPUTexturePageCache::AddWrittenRectangleInternal(uint16_t left, uint16_t to
     // decodes from. Partially covered rects stay so GPU-produced pixels never
     // leak into a decoded page.
     ClearDrawRectsInRect(left, top, right, bottom);
-    InvalidateEntriesInRect(left, top, right, bottom);
+    InvalidateEntriesInRect(left, top, right, bottom, GetPageMask(left, top, right, bottom));
   }
   else
   {
@@ -749,6 +748,7 @@ void GPUTexturePageCache::AddDrawnRectangleInternal(uint16_t rleft, uint16_t rto
     return;
 
   uint32_t pages = GetPageMask(rleft, rtop, rright, rbottom);
+  uint32_t new_pages = 0;
   while (pages != 0)
   {
     const uint32_t page = static_cast<uint32_t>(__builtin_ctz(pages));
@@ -762,7 +762,16 @@ void GPUTexturePageCache::AddDrawnRectangleInternal(uint16_t rleft, uint16_t rto
     const uint16_t right = std::min(rright, static_cast<uint16_t>(page_left + 64u));
     const uint16_t bottom = std::min(rbottom, static_cast<uint16_t>(page_top + 256u));
 
+    // Most draws are where something was drawn before. No entry there can be looked up until a write that covers all of
+    // that rectangle, and the write invalidates them.
     DrawTracker& dt = m_draw_trackers[page];
+    const auto covers = [left, top, right, bottom](const Rect& r) {
+      return r.left <= left && r.top <= top && r.right >= right && r.bottom >= bottom;
+    };
+    if (dt.saturated ? covers(dt.total) : std::any_of(dt.rects, dt.rects + dt.count, covers))
+      continue;
+
+    new_pages |= 1u << page;
     if (!dt.saturated)
     {
       bool merged = false;
@@ -799,7 +808,8 @@ void GPUTexturePageCache::AddDrawnRectangleInternal(uint16_t rleft, uint16_t rto
     }
   }
 
-  InvalidateEntriesInRect(rleft, rtop, rright, rbottom);
+  if (new_pages != 0)
+    InvalidateEntriesInRect(rleft, rtop, rright, rbottom, new_pages);
 }
 
 bool GPUTexturePageCache::AreSourcePagesDrawn(const SourceKey& key) const

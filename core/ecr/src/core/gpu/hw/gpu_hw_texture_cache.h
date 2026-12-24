@@ -275,9 +275,9 @@ private:
   // Compute VRAM page bitmask for a rect.
   static uint32_t GetPageMask(uint16_t left, uint16_t top, uint16_t right, uint16_t bottom);
 
-  // Invalidates entries whose rects intersect the argument. Returns the
-  // number of entries flipped from valid to invalid.
-  uint32_t InvalidateEntriesInRect(uint16_t left, uint16_t top, uint16_t right, uint16_t bottom);
+  // Invalidates entries of these VRAM pages whose rects intersect the
+  // argument. Returns the number of entries flipped from valid to invalid.
+  uint32_t InvalidateEntriesInRect(uint16_t left, uint16_t top, uint16_t right, uint16_t bottom, uint32_t pages);
 
   // Removes draw rects fully contained in the argument from all touched
   // pages; partially covered rects are kept. Called for writes whose result

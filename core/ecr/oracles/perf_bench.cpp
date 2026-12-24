@@ -18,6 +18,10 @@
 //   --present <W>x<H>     also draws each hardware frame into an image of that size, as the app does for the screen
 //   --set <key>=<value>   gives the core an option
 //   --only <text>         only configurations with this in their name
+//   --counters            what each thread took of the CPU per frame: the time on one and the time it waited for one,
+//                         cycles, instructions and what held them up. Only the measured frames count.
+//   --record <file>       a simpleperf profile of the measured frames alone, with the recompiler's code as it was then in
+//                         <file>.code: for each area its address and size, 8 bytes each, and the area
 //   --state               also times saving and loading a state
 //
 // To measure in the middle of a game, with the same buttons for every build:
@@ -57,10 +61,14 @@
 #include <ctime>
 #include <dlfcn.h>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
+#include <linux/perf_event.h>
 #include <mutex>
 #include <string>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <unwind.h>
@@ -102,6 +110,8 @@ struct BenchOptions {
   uint32_t sheet_every = 0;
   bool loading = false;
   bool rewind = false;
+  bool counters = false;
+  std::string record;
   uint32_t hash_every = 0;
   uint32_t stuck_after = 30;
   std::vector<std::pair<uint16_t, uint32_t>> script;
@@ -962,6 +972,82 @@ double CpuMs(clockid_t clock) {
   return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_nsec) * 1e-6;
 }
 
+// The CPU's own counters of all threads, in user code only.
+class ThreadCounters {
+ public:
+  void Start() {
+    for (const auto& entry : std::filesystem::directory_iterator("/proc/self/task")) {
+      Thread thread;
+      const std::string tid = entry.path().filename().string();
+      std::ifstream(entry.path() / "comm") >> thread.name;
+      thread.times = (entry.path() / "schedstat").string();
+      std::ifstream(thread.times) >> thread.on_cpu >> thread.waited;
+      for (size_t i = 0; i < std::size(kEvents); i++) {
+        perf_event_attr attr{};
+        attr.size = sizeof(attr);
+        attr.type = kEvents[i].type;
+        attr.config = kEvents[i].config;
+        attr.exclude_kernel = 1;
+        attr.exclude_hv = 1;
+        attr.read_format = PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING;
+        thread.fds[i] = static_cast<int>(syscall(__NR_perf_event_open, &attr, std::stoi(tid), -1, -1, 0));
+      }
+      m_threads.push_back(thread);
+    }
+  }
+  void Print(uint32_t frames) {
+    std::printf("COUNTERS a frame     ms on CPU  ms for one  k cycles  k instr.  IPC | a thousand instructions:");
+    for (size_t i = 2; i < std::size(kEvents); i++) std::printf(" %s", kEvents[i].name);
+    std::printf("\n");
+    for (Thread& thread : m_threads) {
+      double value[std::size(kEvents)] = {};
+      for (size_t i = 0; i < std::size(kEvents); i++) {
+        uint64_t data[3] = {};  // count, time enabled, time running
+        if (thread.fds[i] >= 0 && read(thread.fds[i], data, sizeof(data)) == sizeof(data) && data[2] != 0u)
+          value[i] = static_cast<double>(data[0]) * static_cast<double>(data[1]) / static_cast<double>(data[2]);
+        if (thread.fds[i] >= 0) close(thread.fds[i]);
+      }
+      if (value[0] / frames < 5000.0) continue;
+      uint64_t on_cpu = 0, waited = 0;
+      std::ifstream(thread.times) >> on_cpu >> waited;
+      std::printf("COUNTERS %-16s %9.2f %11.2f %9.0f %9.0f %5.2f |", thread.name.c_str(), static_cast<double>(on_cpu - thread.on_cpu) / frames / 1e6,
+                  static_cast<double>(waited - thread.waited) / frames / 1e6, value[0] / frames / 1e3, value[1] / frames / 1e3,
+                  value[1] / value[0]);
+      for (size_t i = 2; i < std::size(kEvents); i++)
+        std::printf(" %*.1f", static_cast<int>(std::strlen(kEvents[i].name)), value[i] / value[1] * 1000.0);
+      std::printf("\n");
+    }
+    m_threads.clear();
+  }
+
+ private:
+  struct Event { const char* name; uint32_t type; uint64_t config; };
+  static constexpr Event kEvents[] = {
+    {"cycles", PERF_TYPE_HARDWARE, PERF_COUNT_HW_CPU_CYCLES}, {"instructions", PERF_TYPE_HARDWARE, PERF_COUNT_HW_INSTRUCTIONS},
+    {"wrong-branches", PERF_TYPE_RAW, 0x10}, {"code-misses", PERF_TYPE_RAW, 0x01}, {"data-misses", PERF_TYPE_RAW, 0x03},
+    {"frontend-stalls", PERF_TYPE_RAW, 0x23}, {"backend-stalls", PERF_TYPE_RAW, 0x24}};
+  struct Thread { std::string name, times; uint64_t on_cpu = 0, waited = 0; int fds[std::size(kEvents)]; };
+  std::vector<Thread> m_threads;
+};
+
+void WriteGeneratedCode(const std::string& name) {
+  std::ofstream out(name, std::ios::binary);
+  std::ifstream maps("/proc/self/maps");
+  for (std::string line; std::getline(maps, line);) {
+    unsigned long start = 0, end = 0;
+    char access[5] = {}, path[256] = {};
+    const int fields = std::sscanf(line.c_str(), "%lx-%lx %4s %*s %*s %*s %255s", &start, &end, access, path);
+    if (fields < 3 || access[0] != 'r' || access[2] != 'x' || path[0] == '/' || std::strcmp(path, "[vdso]") == 0) continue;
+    const char* const code = reinterpret_cast<const char*>(start);
+    uint64_t size = end - start;
+    while (size >= 4096u && std::all_of(code + size - 4096u, code + size, [](char c) { return c == 0; })) size -= 4096u;
+    const uint64_t header[2] = {start, size};
+    if (size == 0u) continue;
+    out.write(reinterpret_cast<const char*>(header), sizeof(header));
+    out.write(code, static_cast<std::streamsize>(size));
+  }
+}
+
 BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::string& bios_name,
                         const std::string& game_path, const BenchConfig& cfg,
                         uint32_t warmup_frames, uint32_t measure_frames, bool want_dump) {
@@ -1077,6 +1163,18 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
 
   std::vector<double> frame_ms;
   frame_ms.reserve(measure_frames);
+  ThreadCounters counters;
+  if (g_options.counters) counters.Start();
+  pid_t recorder = -1;
+  if (!g_options.record.empty()) {
+    const std::string pid = std::to_string(getpid());
+    recorder = fork();
+    if (recorder == 0) {
+      execlp("simpleperf", "simpleperf", "record", "-e", "cpu-cycles:u", "-f", "4000", "-p", pid.c_str(), "-o", g_options.record.c_str(), nullptr);
+      _exit(1);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+  }
   const double thread_cpu = CpuMs(CLOCK_THREAD_CPUTIME_ID), process_cpu = CpuMs(CLOCK_PROCESS_CPUTIME_ID);
   const auto t0 = std::chrono::steady_clock::now();
   for (uint32_t f = 0; f < measure_frames; f++) {
@@ -1168,10 +1266,16 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
       std::printf("FAIL: the core has no EmuCoreRSetRewinding\n");
     }
   }
+  if (g_options.counters) counters.Print(measure_frames); // while the GPU thread is still there
   api.PauseRenderer();
   if (is_gl) glFinish();
   else if (is_vk && env.vk_ctx.queue != VK_NULL_HANDLE) vkQueueWaitIdle(env.vk_ctx.queue);
   const auto t1 = std::chrono::steady_clock::now();
+  if (recorder > 0) {
+    kill(recorder, SIGINT);
+    waitpid(recorder, nullptr, 0);
+    WriteGeneratedCode(g_options.record + ".code");
+  }
   api.ResumeRenderer();
   st.thread_cpu_ms = (CpuMs(CLOCK_THREAD_CPUTIME_ID) - thread_cpu) / measure_frames;
   st.process_cpu_ms = (CpuMs(CLOCK_PROCESS_CPUTIME_ID) - process_cpu) / measure_frames;
@@ -1386,6 +1490,8 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--state") == 0) g_options.state = true;
     else if (std::strcmp(argv[i], "--loading") == 0) g_options.loading = true;
     else if (std::strcmp(argv[i], "--rewind") == 0) g_options.rewind = true;
+    else if (std::strcmp(argv[i], "--counters") == 0) g_options.counters = true;
+    else if (std::strcmp(argv[i], "--record") == 0 && i + 1 < argc) g_options.record = argv[++i];
     else if (std::strcmp(argv[i], "--before") == 0 && i + 1 < argc) g_options.before = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
     else if (std::strcmp(argv[i], "--system") == 0 && i + 1 < argc) g_options.system = argv[++i];
     else if (std::strcmp(argv[i], "--from") == 0 && i + 1 < argc) g_options.from = argv[++i];
