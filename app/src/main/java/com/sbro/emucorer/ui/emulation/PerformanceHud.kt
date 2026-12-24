@@ -224,7 +224,7 @@ private fun buildPerformanceAnnotatedText(text: String, speedPercent: Float): An
             text,
             listOf(
                 "EmuCoreR", "FPS:", "Speed:", "Target:",
-                "Frame:", "Res:", "CPU:", "GPU:", "Audio:"
+                "Frame:", "Res:", "CPU:", "Core:", "Video:", "GPU:", "Audio:"
             ),
             SpanStyle(color = Color(0xFF9DD7FF))
         )

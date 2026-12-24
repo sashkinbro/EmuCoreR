@@ -61,7 +61,7 @@ internal fun buildPerformanceOverlayLayout(
             isRendererLine(line) -> PerformanceOverlayMetrics.RENDERER
             line.startsWith("Frame:") -> PerformanceOverlayMetrics.FRAME_TIME
             line.startsWith("Res:") -> PerformanceOverlayMetrics.RESOLUTION
-            line.startsWith("CPU:") -> PerformanceOverlayMetrics.HOST_CPU
+            line.startsWith("CPU:") || line.startsWith("Core:") -> PerformanceOverlayMetrics.HOST_CPU
             line.startsWith("GPU:") -> PerformanceOverlayMetrics.HOST_GPU
             line.startsWith("Audio:") -> PerformanceOverlayMetrics.AUDIO
             else -> 0
@@ -92,7 +92,7 @@ internal fun buildPerformanceOverlayLayout(
             line.startsWith("Speed:") || line.startsWith("Target:")
     }
     val hardwareLines = filtered.filter { line ->
-        line.startsWith("CPU:") || line.startsWith("GPU:")
+        line.startsWith("CPU:") || line.startsWith("Core:") || line.startsWith("GPU:")
     }
     val audioLines = filtered.filter { line -> line.startsWith("Audio:") }
     val rendererLine = filtered.firstOrNull(::isRendererLine)

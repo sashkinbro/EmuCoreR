@@ -202,12 +202,14 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
     private val cpuName = MobileSocNameMapper.currentDeviceName()
     private val gpuName = GpuHardwareProfiles.gpuDisplayName()
 
-    private fun readPerformance() {
+    private suspend fun readPerformance() {
         val state = _uiState.value
         if (!state.isRunning || state.isPaused || isShuttingDown || EmulatorBridge.runtimeFailure.value != null) return
         if (!state.showFps && !companionNeedsPerformance.value) return
-        val raw = NativeApp.getPerformanceMetricsSnapshot()?.takeIf(String::isNotBlank) ?: return
-        parsePerformanceSnapshot(raw, cpuName, gpuName)?.let { _performance.value = it }
+        val readout = withContext(Dispatchers.IO) {
+            NativeApp.getPerformanceMetricsSnapshot()?.let { parsePerformanceSnapshot(it, cpuName, gpuName) }
+        }
+        if (readout != null) _performance.value = readout
     }
 
     private suspend fun followHardcore() {

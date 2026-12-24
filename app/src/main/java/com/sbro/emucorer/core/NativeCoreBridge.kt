@@ -139,6 +139,9 @@ class NativeCoreBridge {
     /** Emulated vertical refresh in Hz, used for audio-synced frame pacing. */
     external fun getFrameRate(handle: Long): Double
 
+    /** The time the renderer's own thread has spent on the CPU, or 0 while there is no such thread. */
+    external fun getGpuThreadCpuTimeNanos(): Long
+
     /** The game only loads from the disc, and the user wants that to be fast. */
     external fun isLoading(handle: Long): Boolean
 

@@ -26,6 +26,16 @@ class PerformanceOverlayLayoutTest {
     }
 
     @Test
+    fun threadLoadsStandWithTheCpuAndGoWithIt() {
+        val text = "FPS:60.0\nCPU:Host\nCore:99.2% | Video:46.0%\nGPU:Host | 7.3%"
+        val shown = buildPerformanceOverlayLayout(text, PerformanceOverlayMetrics.HOST_CPU)
+        val hidden = buildPerformanceOverlayLayout(text, PerformanceOverlayMetrics.FPS)
+
+        assertEquals(listOf("CPU:Host", "Core:99.2%|Video:46.0%", "GPU:Host|7.3%"), shown.mainLines)
+        assertEquals(listOf("FPS:60.0"), hidden.mainLines)
+    }
+
+    @Test
     fun versionMetricIsPartOfTheDefaultMask() {
         assertTrue(PerformanceOverlayMetrics.isEnabled(PerformanceOverlayMetrics.DEFAULT, PerformanceOverlayMetrics.VERSION))
         assertFalse(PerformanceOverlayMetrics.isEnabled(PerformanceOverlayMetrics.DEFAULT, PerformanceOverlayMetrics.AUDIO))

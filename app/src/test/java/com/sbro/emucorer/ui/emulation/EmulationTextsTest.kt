@@ -8,16 +8,16 @@ class EmulationTextsTest {
     @Test
     fun `the numbers of the core become the overlay`() {
         val shown = parsePerformanceSnapshot(
-            "59.94\n100.0\nCPU:Host | 3.1%\nGPU:Host | 7.3% | Res:256x224\nFrame:0.7 ms", "Cortex-X4", "Adreno 830"
+            "59.94\n100.0\nCPU:Host\nCore:43.1% | Video:12.0%\nGPU:Host | 7.3% | Res:256x224\nFrame:0.7 ms", "Cortex-X4", "Adreno 830"
         )!!
         assertEquals("59.9", shown.fps.replace(',', '.'))
         assertEquals(100f, shown.speedPercent)
-        assertEquals("CPU:Cortex-X4 | 3.1%\nGPU:Adreno 830 | 7.3% | Res:256x224\nFrame:0.7 ms", shown.text)
+        assertEquals("CPU:Cortex-X4\nCore:43.1% | Video:12.0%\nGPU:Adreno 830 | 7.3% | Res:256x224\nFrame:0.7 ms", shown.text)
     }
 
     @Test
     fun `an unknown chip leaves the text as it is`() {
-        val text = "CPU:Host | 3.1%\nGPU:Host | 7.3%"
+        val text = "CPU:Host\nCore:43.1%\nGPU:Host | 7.3%"
         assertEquals(text, parsePerformanceSnapshot("60\n100\n$text", "Unknown", "")!!.text)
     }
 

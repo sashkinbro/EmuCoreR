@@ -5,6 +5,7 @@ package com.sbro.emucorer.core
 import android.content.Context
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Debug
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.util.Log
@@ -83,7 +84,7 @@ internal object CoreRuntime {
     @Volatile private var currentBiosOnly = false
     @Volatile private var performanceMetricsEnabled = false
     @Volatile private var detailedPerformanceMetrics = false
-    @Volatile private var performanceMetricsSnapshot: String? = null
+    @Volatile private var performanceSample: PerformanceSample? = null
     private var discDescriptor: ParcelFileDescriptor? = null
     private var discLink: File? = null
     private var discArchive: String? = null
@@ -231,10 +232,14 @@ internal object CoreRuntime {
     fun setPerformanceMetricsEnabled(visible: Boolean, detailed: Boolean) {
         performanceMetricsEnabled = visible
         detailedPerformanceMetrics = visible && detailed
-        if (!visible) performanceMetricsSnapshot = null
+        if (!visible) performanceSample = null
     }
 
-    fun performanceMetricsSnapshot(): String? = performanceMetricsSnapshot
+    /** The last second as text. Reads the load of the GPU from the system: not for the main or the emulation thread. */
+    fun performanceMetricsSnapshot(): String? {
+        val sample = performanceSample ?: return null
+        return sample.text(gpuLoadPercent = if (sample.details != null) GpuLoadReader.loadPercent() else null)
+    }
 
     fun setAudioGain(volume: Int, muted: Boolean) {
         val normalized = volume.coerceIn(AudioDefaults.VOLUME_MIN, AudioDefaults.VOLUME_MAX) /
@@ -696,7 +701,7 @@ internal object CoreRuntime {
             paused = false
             renderedFirstFrame = false
             sessionStartedAtNanos = 0L
-            performanceMetricsSnapshot = null
+            performanceSample = null
             _failure.value = null
         } finally {
             if (callerInterrupted) Thread.currentThread().interrupt()
@@ -1007,34 +1012,27 @@ internal object CoreRuntime {
         else -> if (filter <= 0) "Nearest" else "xBR"
     }
 
-    private fun publishPerformanceMetrics(fps: Double, frames: Int, frameNanos: Long,
-                                          audioStats: LongArray?, cpuLoadPercent: Double) {
+    /** Only takes the numbers down: the emulation thread must not wait for text or for the files of the system. */
+    private fun publishPerformanceMetrics(fps: Double, frames: Int, frameNanos: Long, output: NativeAudioOutput,
+                                          coreLoadPercent: Double?, videoLoadPercent: Double?) {
         if (frames <= 0 || !performanceMetricsEnabled) return
-        val softwareRenderer = activeCoreRenderer == RendererDefaults.CORE_SOFTWARE
         val targetFps = targetFrameRate(bridge.getFrameRate(session)).takeIf { it > 1.0 } ?: 59.94
-        val frameSize = bridge.getFrameSize(session)
-        val speed = fps / targetFps * 100.0
-        val renderer = RendererDefaults.coreRendererName(activeCoreRenderer)
-        val frameMs = frameNanos / frames / 1_000_000.0
-        val gpuLoad = if (detailedPerformanceMetrics) GpuLoadReader.loadPercent() else null
-        val overlay = buildString {
-            append(String.format(Locale.US, "FPS:%.1f | Speed:%.1f%% | Target:%.2f", fps, speed, targetFps))
-            if (detailedPerformanceMetrics) {
-                // The renderer line must end with " HW |" / " SW |" so the
-                // overlay recognises it as the active backend and keeps it on
-                // its own bottom line instead of duplicating it inline.
-                append('\n').append(renderer).append(if (softwareRenderer) " SW |" else " HW |")
-                append('\n').append("CPU:Host | ").append(String.format(Locale.US, "%.1f%%", cpuLoadPercent))
-                append('\n').append("GPU:Host")
-                if (gpuLoad != null) append(String.format(Locale.US, " | %.1f%%", gpuLoad))
-                append('\n').append("Res:").append(frameSize ushr 16).append('x').append(frameSize and 0xFFFF)
-                append('\n').append(String.format(Locale.US, "Frame:%.1f ms", frameMs))
-                if (audioStats != null && audioStats.size >= 8) {
-                    append('\n').append(String.format(Locale.US, "Audio:%d Hz | queue %d", audioStats[2], audioStats[4]))
-                }
-            }
+        performanceSample = if (!detailedPerformanceMetrics) PerformanceSample(fps, targetFps) else {
+            val audioStats = output.stats()
+            PerformanceSample(
+                fps, targetFps,
+                PerformanceSample.Details(
+                    rendererName = RendererDefaults.coreRendererName(activeCoreRenderer),
+                    softwareRenderer = activeCoreRenderer == RendererDefaults.CORE_SOFTWARE,
+                    frameMs = frameNanos / frames / 1_000_000.0,
+                    frameSize = bridge.getFrameSize(session),
+                    coreLoadPercent = coreLoadPercent ?: 0.0,
+                    videoLoadPercent = videoLoadPercent,
+                    audioRate = audioStats?.getOrNull(2),
+                    audioQueue = audioStats?.getOrNull(4)
+                )
+            )
         }
-        performanceMetricsSnapshot = String.format(Locale.US, "%.3f\n%.3f\n%s", fps, speed, overlay)
     }
 
     /** The user's target rate, or else the one of the console. */
@@ -1062,7 +1060,8 @@ internal object CoreRuntime {
         var metricsStartNanos = 0L
         var metricsFrames = 0
         var metricsFrameTotalNanos = 0L
-        var metricsStartCpuMs = 0L
+        var metricsStartCpuNanos = 0L
+        var metricsStartGpuCpuNanos = 0L
         val pacer = FramePacer(output)
         var hintTargetNanos = -1L
         var windowFrameRate = 0.0
@@ -1121,7 +1120,8 @@ internal object CoreRuntime {
                 val t0 = if (measureFrame) System.nanoTime() else 0L
                 if (measureFrame && metricsStartNanos == 0L) {
                     metricsStartNanos = t0
-                    metricsStartCpuMs = android.os.Process.getElapsedCpuTime()
+                    metricsStartCpuNanos = Debug.threadCpuTimeNanos()
+                    metricsStartGpuCpuNanos = bridge.getGpuThreadCpuTimeNanos()
                 }
                 var skippedPausedFrame = false
                 sessionLock.withLock {
@@ -1169,18 +1169,14 @@ internal object CoreRuntime {
                 if (now - metricsStartNanos >= 1_000_000_000L) {
                     val elapsed = now - metricsStartNanos
                     val fps = metricsFrames * 1_000_000_000.0 / elapsed
-                    val cpuNowMs = android.os.Process.getElapsedCpuTime()
-                    val cpuDeltaMs = (cpuNowMs - metricsStartCpuMs).coerceAtLeast(0L)
-                    val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-                    val cpuLoad = if (elapsed > 0L) {
-                        cpuDeltaMs.toDouble() / (elapsed / 1_000_000.0) / cores * 100.0
-                    } else {
-                        0.0
-                    }
+                    val cpuNow = Debug.threadCpuTimeNanos()
+                    val gpuCpuNow = bridge.getGpuThreadCpuTimeNanos()
                     publishPerformanceMetrics(fps, metricsFrames, metricsFrameTotalNanos,
-                        output.stats(), cpuLoad)
+                        output, threadLoadPercent(metricsStartCpuNanos, cpuNow, elapsed),
+                        threadLoadPercent(metricsStartGpuCpuNanos, gpuCpuNow, elapsed))
                     metricsStartNanos = now
-                    metricsStartCpuMs = cpuNowMs
+                    metricsStartCpuNanos = cpuNow
+                    metricsStartGpuCpuNanos = gpuCpuNow
                     metricsFrames = 0
                     metricsFrameTotalNanos = 0L
                 }

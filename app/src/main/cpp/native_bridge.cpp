@@ -2599,6 +2599,17 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getPresentRect(JNIEnv* env, jobject
     return result;
 }
 
+JNIEXPORT jlong JNICALL
+Java_com_sbro_emucorer_core_NativeCoreBridge_getGpuThreadCpuTimeNanos(JNIEnv*, jobject) {
+    const int32_t tid = EmuCoreRGetGpuThreadId();
+    if (tid <= 0) return 0;
+    // The clock of a thread by its id, as pthread_getcpuclockid makes it; an ended thread gives an error.
+    const auto clock = static_cast<clockid_t>((~static_cast<uint32_t>(tid) << 3) | 6u);
+    timespec time{};
+    if (clock_gettime(clock, &time) != 0) return 0;
+    return static_cast<jlong>(time.tv_sec) * 1'000'000'000LL + time.tv_nsec;
+}
+
 JNIEXPORT jdouble JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_getFrameRate(JNIEnv*, jobject, jlong handle) {
     if (handle == 0) return 0.0;
