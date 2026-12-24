@@ -7,7 +7,7 @@
 
 namespace TimingEvents {
 
-static TimingEvent* s_active_events_head;
+Queue g_queue;
 static TimingEvent* s_active_events_tail;
 static TimingEvent* s_current_event = nullptr;
 static uint32_t s_active_event_count = 0;
@@ -30,10 +30,10 @@ void Reset()
   s_global_tick_counter = 0;
 
   // Events that are always active start a new period. The rest are set up again by the device they belong to.
-  for (TimingEvent* event = s_active_events_head; event; event = event->next)
+  for (TimingEvent* event = g_queue.head; event; event = event->next)
   {
-    event->m_downcount = event->m_interval;
-    event->m_time_since_last_run = 0;
+    event->m_run_time = g_queue.time + event->m_interval;
+    event->m_last_run_time = g_queue.time;
   }
   SortEvents();
 }
@@ -53,31 +53,32 @@ void UpdateCPUDowncount()
 {
   if (!CPU::g_state.frame_done && (!CPU::HasPendingInterrupt() || CPU::g_using_interpreter))
   {
-    CPU::g_state.downcount = s_active_events_head->GetDowncount();
+    CPU::g_state.downcount = g_queue.head->GetDowncount();
   }
 }
 
-TimingEvent** GetHeadEventPtr()
+/// Whether an active event comes after another one.
+ALWAYS_INLINE static bool IsLater(const TimingEvent* event, uint32_t run_time)
 {
-  return &s_active_events_head;
+  return static_cast<int32_t>(event->m_run_time - run_time) > 0;
 }
 
 static void SortEvent(TimingEvent* event)
 {
-  const TickCount event_downcount = event->m_downcount;
+  const uint32_t run_time = event->m_run_time;
 
-  if (event->prev && event->prev->m_downcount > event_downcount)
+  if (event->prev && IsLater(event->prev, run_time))
   {
     // move backwards
     TimingEvent* current = event->prev;
-    while (current && current->m_downcount > event_downcount)
+    while (current && IsLater(current, run_time))
       current = current->prev;
 
     // unlink
     if (event->prev)
       event->prev->next = event->next;
     else
-      s_active_events_head = event->next;
+      g_queue.head = event->next;
     if (event->next)
       event->next->prev = event->prev;
     else
@@ -98,24 +99,24 @@ static void SortEvent(TimingEvent* event)
     else
     {
       // insert at front
-      s_active_events_head->prev = event;
+      g_queue.head->prev = event;
       event->prev = nullptr;
-      event->next = s_active_events_head;
-      s_active_events_head = event;
+      event->next = g_queue.head;
+      g_queue.head = event;
     }
   }
-  else if (event->next && event_downcount > event->next->m_downcount)
+  else if (event->next && IsLater(event, event->next->m_run_time))
   {
     // move forwards
     TimingEvent* current = event->next;
-    while (current && event_downcount > current->m_downcount)
+    while (current && IsLater(event, current->m_run_time))
       current = current->next;
 
     // unlink
     if (event->prev)
       event->prev->next = event->next;
     else
-      s_active_events_head = event->next;
+      g_queue.head = event->next;
     if (event->next)
       event->next->prev = event->prev;
     else
@@ -130,7 +131,7 @@ static void SortEvent(TimingEvent* event)
       if (current->prev)
         current->prev->next = event;
       else
-        s_active_events_head = event;
+        g_queue.head = event;
 
       current->prev = event;
     }
@@ -145,7 +146,7 @@ static void SortEvent(TimingEvent* event)
   }
 
   // Also when it was the first one before and has only come nearer, otherwise the CPU would run past it.
-  if (s_active_events_head == event)
+  if (g_queue.head == event)
     UpdateCPUDowncount();
 }
 
@@ -154,8 +155,8 @@ static void AddActiveEvent(TimingEvent* event)
   s_active_event_count++;
 
   TimingEvent* current = nullptr;
-  TimingEvent* next = s_active_events_head;
-  while (next && event->m_downcount > next->m_downcount)
+  TimingEvent* next = g_queue.head;
+  while (next && IsLater(event, next->m_run_time))
   {
     current = next;
     next = next->next;
@@ -174,16 +175,16 @@ static void AddActiveEvent(TimingEvent* event)
     {
       // first event
       s_active_events_tail = event;
-      s_active_events_head = event;
+      g_queue.head = event;
       UpdateCPUDowncount();
     }
   }
   else if (!current)
   {
     // new head
-    event->next = s_active_events_head;
-    s_active_events_head->prev = event;
-    s_active_events_head = event;
+    event->next = g_queue.head;
+    g_queue.head->prev = event;
+    g_queue.head = event;
     UpdateCPUDowncount();
   }
   else
@@ -209,8 +210,8 @@ static void RemoveActiveEvent(TimingEvent* event)
   }
   else
   {
-    s_active_events_head = event->next;
-    if (s_active_events_head)
+    g_queue.head = event->next;
+    if (g_queue.head)
       UpdateCPUDowncount();
   }
 
@@ -225,7 +226,7 @@ static void SortEvents()
   std::vector<TimingEvent*> events;
   events.reserve(s_active_event_count);
 
-  TimingEvent* next = s_active_events_head;
+  TimingEvent* next = g_queue.head;
   while (next)
   {
     TimingEvent* current = next;
@@ -235,7 +236,7 @@ static void SortEvents()
     current->next = nullptr;
   }
 
-  s_active_events_head = nullptr;
+  g_queue.head = nullptr;
   s_active_events_tail = nullptr;
   s_active_event_count = 0;
 
@@ -245,7 +246,7 @@ static void SortEvents()
 
 static TimingEvent* FindActiveEvent(const char* name)
 {
-  for (TimingEvent* event = s_active_events_head; event; event = event->next)
+  for (TimingEvent* event = g_queue.head; event; event = event->next)
   {
     if (event->GetName().compare(name) == 0)
       return event;
@@ -260,30 +261,23 @@ void RunEvents()
   CPU::ResetPendingTicks();
   while (pending_ticks > 0)
   {
-    const TickCount time = std::min(pending_ticks, s_active_events_head->GetDowncount());
+    const TickCount time = std::min(pending_ticks, g_queue.head->GetDowncount());
     s_global_tick_counter += static_cast<uint32_t>(time);
+    g_queue.time += static_cast<uint32_t>(time);
     pending_ticks -= time;
 
-    // Apply downcount to all events.
-    // This will result in a negative downcount for those events which are late.
-    for (TimingEvent* event = s_active_events_head; event; event = event->next)
-    {
-      event->m_downcount -= time;
-      event->m_time_since_last_run += time;
-    }
-
     // Now we can actually run the callbacks.
-    while (s_active_events_head->m_downcount <= 0)
+    while (g_queue.head->GetDowncount() <= 0)
     {
       // move it to the end, since that'll likely be its new position
-      TimingEvent* event = s_active_events_head;
+      TimingEvent* event = g_queue.head;
       s_current_event = event;
 
       // Factor late time into the time for the next invocation.
-      const TickCount ticks_late = -event->m_downcount;
-      const TickCount ticks_to_execute = event->m_time_since_last_run;
-      event->m_downcount += event->m_interval;
-      event->m_time_since_last_run = 0;
+      const TickCount ticks_late = -event->GetDowncount();
+      const TickCount ticks_to_execute = event->GetTimeSinceLastRun();
+      event->m_run_time += event->m_interval;
+      event->m_last_run_time = g_queue.time;
 
       // The cycles_late is only an indicator, it doesn't modify the cycles to execute.
       event->m_callback(event->m_callback_param, ticks_to_execute, ticks_late);
@@ -341,8 +335,8 @@ bool DoState(StateWrapper& sw)
       }
 
       // Using reschedule is safe here since we call sort afterwards.
-      event->m_downcount = downcount;
-      event->m_time_since_last_run = time_since_last_run;
+      event->m_run_time = g_queue.time + downcount;
+      event->m_last_run_time = g_queue.time - time_since_last_run;
       event->m_period = period;
       event->m_interval = interval;
     }
@@ -360,11 +354,12 @@ bool DoState(StateWrapper& sw)
 
     sw.Do(&s_active_event_count);
 
-    for (TimingEvent* event = s_active_events_head; event; event = event->next)
+    for (TimingEvent* event = g_queue.head; event; event = event->next)
     {
       sw.Do(&event->m_name);
-      sw.Do(&event->m_downcount);
-      sw.Do(&event->m_time_since_last_run);
+      TickCount downcount = event->GetDowncount(), time_since_last_run = event->GetTimeSinceLastRun();
+      sw.Do(&downcount);
+      sw.Do(&time_since_last_run);
       sw.Do(&event->m_period);
       sw.Do(&event->m_interval);
     }
@@ -377,7 +372,7 @@ bool DoState(StateWrapper& sw)
 
 TimingEvent::TimingEvent(std::string name, TickCount period, TickCount interval, TimingEventCallback callback,
                          void* callback_param)
-  : m_callback(callback), m_callback_param(callback_param), m_downcount(interval), m_time_since_last_run(0),
+  : m_callback(callback), m_callback_param(callback_param), m_run_time(interval), m_last_run_time(0),
     m_period(period), m_interval(interval), m_name(std::move(name))
 {
 }
@@ -390,12 +385,12 @@ TimingEvent::~TimingEvent()
 
 TickCount TimingEvent::GetTicksSinceLastExecution() const
 {
-  return CPU::GetPendingTicks() + m_time_since_last_run;
+  return CPU::GetPendingTicks() + GetTimeSinceLastRun();
 }
 
 TickCount TimingEvent::GetTicksUntilNextExecution() const
 {
-  return std::max(m_downcount - CPU::GetPendingTicks(), static_cast<TickCount>(0));
+  return std::max(GetDowncount() - CPU::GetPendingTicks(), static_cast<TickCount>(0));
 }
 
 void TimingEvent::Delay(TickCount ticks)
@@ -403,19 +398,19 @@ void TimingEvent::Delay(TickCount ticks)
   if (!m_active)
     return;
 
-  m_downcount += ticks;
+  m_run_time += ticks;
   TimingEvents::SortEvent(this);
 }
 
 void TimingEvent::Schedule(TickCount ticks)
 {
   const TickCount pending_ticks = CPU::GetPendingTicks();
-  m_downcount = pending_ticks + ticks;
+  m_run_time = TimingEvents::g_queue.time + pending_ticks + ticks;
 
   if (!m_active)
   {
     // Event is going active, so we want it to only execute ticks from the current timestamp.
-    m_time_since_last_run = -pending_ticks;
+    m_last_run_time = TimingEvents::g_queue.time + pending_ticks;
     m_active = true;
     TimingEvents::AddActiveEvent(this);
   }
@@ -447,12 +442,12 @@ void TimingEvent::InvokeEarly(bool force /* = false */)
     return;
 
   const TickCount pending_ticks = CPU::GetPendingTicks();
-  const TickCount ticks_to_execute = m_time_since_last_run + pending_ticks;
+  const TickCount ticks_to_execute = GetTimeSinceLastRun() + pending_ticks;
   if ((!force && ticks_to_execute < m_period) || ticks_to_execute <= 0)
     return;
 
-  m_downcount = pending_ticks + m_interval;
-  m_time_since_last_run -= ticks_to_execute;
+  m_run_time = TimingEvents::g_queue.time + pending_ticks + m_interval;
+  m_last_run_time += ticks_to_execute;
   m_callback(m_callback_param, ticks_to_execute, 0);
 
   // Since we've changed the downcount, we need to re-sort the events.
@@ -465,9 +460,9 @@ void TimingEvent::Activate()
     return;
 
   // leave the downcount intact
-  const TickCount pending_ticks = CPU::GetPendingTicks();
-  m_downcount += pending_ticks;
-  m_time_since_last_run -= pending_ticks;
+  const uint32_t time = TimingEvents::g_queue.time + CPU::GetPendingTicks();
+  m_run_time += time;
+  m_last_run_time += time;
 
   m_active = true;
   TimingEvents::AddActiveEvent(this);
@@ -478,9 +473,9 @@ void TimingEvent::Deactivate()
   if (!m_active)
     return;
 
-  const TickCount pending_ticks = CPU::GetPendingTicks();
-  m_downcount -= pending_ticks;
-  m_time_since_last_run += pending_ticks;
+  const uint32_t time = TimingEvents::g_queue.time + CPU::GetPendingTicks();
+  m_run_time -= time;
+  m_last_run_time -= time;
 
   m_active = false;
   TimingEvents::RemoveActiveEvent(this);

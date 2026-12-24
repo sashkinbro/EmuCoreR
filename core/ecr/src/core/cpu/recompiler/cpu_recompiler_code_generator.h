@@ -281,6 +281,7 @@ private:
   TickCount m_gte_done_cycle = 0;
 
   LabelType m_load_delay_entry;
+  LabelType m_load_delay_done;
 
   uint32_t m_pc = 0;
   bool m_pc_valid = false;

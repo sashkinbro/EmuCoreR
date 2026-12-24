@@ -21,7 +21,10 @@ public:
 
   // Returns the number of ticks between each event.
   ALWAYS_INLINE TickCount GetInterval() const { return m_interval; }
-  ALWAYS_INLINE TickCount GetDowncount() const { return m_downcount; }
+
+  // Without pending time.
+  TickCount GetDowncount() const;
+  TickCount GetTimeSinceLastRun() const;
 
   // Includes pending time.
   TickCount GetTicksSinceLastExecution() const;
@@ -61,8 +64,9 @@ public:
   TimingEventCallback m_callback;
   void* m_callback_param;
 
-  TickCount m_downcount;
-  TickCount m_time_since_last_run;
+  // Times of TimingEvents::Queue for active events, and relative to the current one for the others. They wrap around.
+  uint32_t m_run_time;
+  uint32_t m_last_run_time;
   TickCount m_period;
   TickCount m_interval;
   bool m_active = false;
@@ -88,6 +92,23 @@ void RunEvents();
 
 void UpdateCPUDowncount();
 
-TimingEvent** GetHeadEventPtr();
+/// The active events, sorted by their time. The recompiler reads this too.
+struct Queue
+{
+  TimingEvent* head = nullptr;
+  uint32_t time = 0; // never starts again, not even with a reset
+};
+
+extern Queue g_queue;
 
 } // namespace TimingEvents
+
+ALWAYS_INLINE TickCount TimingEvent::GetDowncount() const
+{
+  return static_cast<TickCount>(m_run_time - (m_active ? TimingEvents::g_queue.time : 0));
+}
+
+ALWAYS_INLINE TickCount TimingEvent::GetTimeSinceLastRun() const
+{
+  return static_cast<TickCount>((m_active ? TimingEvents::g_queue.time : 0) - m_last_run_time);
+}

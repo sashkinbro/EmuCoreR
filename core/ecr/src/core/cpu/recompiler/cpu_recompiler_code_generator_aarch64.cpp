@@ -176,11 +176,43 @@ void CodeGenerator::EmitLoadDelayCheck()
   m_emit->ldrb(GetHostReg32(RSCRATCH), a64::MemOperand(GetCPUPtrReg(), offsetof(State, load_delay_reg)));
   m_emit->cmp(GetHostReg32(RSCRATCH), static_cast<uint32_t>(Reg::count));
   m_emit->b(&m_load_delay_entry, a64::ne);
+  m_emit->Bind(&m_load_delay_done);
 }
 
 void CodeGenerator::EmitLoadDelayEntry()
 {
   m_emit->Bind(&m_load_delay_entry);
+
+  // The usual cases of CodeCache::FinishLoadDelay(), which knows only at run time what is known here already.
+  const Instruction first = m_block->instructions.front().instruction;
+  uint32_t reads, writes;
+  if (!g_settings.gpu_pgxp_enable && GetInstructionRegisters(first, &reads, &writes))
+  {
+    const bool can_trap = CanInstructionTrap(first, m_block->key.user_mode) &&
+                          (g_settings.cpu_recompiler_memory_exceptions || !IsMemoryLoadInstruction(first));
+    const uint32_t interpreted = reads | (can_trap ? writes : 0);
+    a64::Label interpret, value_not_seen;
+    if (interpreted != 0)
+    {
+      m_emit->Mov(a64::w9, interpreted);
+      m_emit->lsrv(a64::w9, a64::w9, GetHostReg32(RSCRATCH));
+      m_emit->tbnz(a64::w9, 0, &interpret);
+    }
+    if (writes != 0)
+    {
+      m_emit->cmp(GetHostReg32(RSCRATCH), static_cast<uint32_t>(__builtin_ctz(writes)));
+      m_emit->b(&value_not_seen, a64::eq);
+    }
+    m_emit->ldr(a64::w9, a64::MemOperand(GetCPUPtrReg(), offsetof(State, load_delay_value)));
+    m_emit->add(a64::x10, GetCPUPtrReg(), a64::Operand(GetHostReg64(RSCRATCH), a64::LSL, 2));
+    m_emit->str(a64::w9, a64::MemOperand(a64::x10, offsetof(State, regs.r)));
+    m_emit->Bind(&value_not_seen);
+    m_emit->Mov(a64::w9, static_cast<uint32_t>(Reg::count));
+    m_emit->strb(a64::w9, a64::MemOperand(GetCPUPtrReg(), offsetof(State, load_delay_reg)));
+    m_emit->b(&m_load_delay_done);
+    m_emit->Bind(&interpret);
+  }
+
   m_emit->Mov(GetHostReg64(RARG1), reinterpret_cast<uintptr_t>(m_block));
   EmitBranch(s_load_delay_entry);
 }
@@ -2564,11 +2596,12 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher(CodeBlock::HostCo
   m_emit->Bind(&no_interrupt);
 
   // TimingEvents::UpdateCPUDowncount:
-  // x8 <- head event->downcount
-  // downcount <- x8
-  EmitLoadGlobalAddress(8, TimingEvents::GetHeadEventPtr());
-  m_emit->ldr(a64::x8, a64::MemOperand(a64::x8));
-  m_emit->ldr(a64::w8, a64::MemOperand(a64::x8, offsetof(TimingEvent, m_downcount)));
+  // downcount <- time of the first event - current time
+  EmitLoadGlobalAddress(8, &TimingEvents::g_queue);
+  m_emit->ldr(a64::w9, a64::MemOperand(a64::x8, offsetof(TimingEvents::Queue, time)));
+  m_emit->ldr(a64::x8, a64::MemOperand(a64::x8, offsetof(TimingEvents::Queue, head)));
+  m_emit->ldr(a64::w8, a64::MemOperand(a64::x8, offsetof(TimingEvent, m_run_time)));
+  m_emit->sub(a64::w8, a64::w8, a64::w9);
   m_emit->str(a64::w8, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, downcount)));
 
   // Blocks keep the fastmem base up to date themselves, but what ran above may have changed it.
@@ -2601,9 +2634,11 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher(CodeBlock::HostCo
 
   // check events then for frame done
   m_emit->ldr(a64::w8, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, pending_ticks)));
-  EmitLoadGlobalAddress(9, TimingEvents::GetHeadEventPtr());
-  m_emit->ldr(a64::x9, a64::MemOperand(a64::x9));
-  m_emit->ldr(a64::w9, a64::MemOperand(a64::x9, offsetof(TimingEvent, m_downcount)));
+  EmitLoadGlobalAddress(9, &TimingEvents::g_queue);
+  m_emit->ldr(a64::w10, a64::MemOperand(a64::x9, offsetof(TimingEvents::Queue, time)));
+  m_emit->ldr(a64::x9, a64::MemOperand(a64::x9, offsetof(TimingEvents::Queue, head)));
+  m_emit->ldr(a64::w9, a64::MemOperand(a64::x9, offsetof(TimingEvent, m_run_time)));
+  m_emit->sub(a64::w9, a64::w9, a64::w10);
   m_emit->cmp(a64::w8, a64::w9);
   m_emit->b(&frame_done_loop, a64::lt);
   EmitCall(reinterpret_cast<const void*>(&TimingEvents::RunEvents));

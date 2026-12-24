@@ -478,10 +478,19 @@ bool DMA::TransferGPUToDevice()
     {
       if (mode == SyncMode::LinkedList)
       {
+        // Most entries of an ordering table are empty. Those with another one behind them only take their time.
         uint32_t header;
-        std::memcpy(&header, &Bus::g_ram[cs.base_address & mask], sizeof(header));
-        CPU::AddPendingTicks(LINKED_LIST_HEADER_READ_TICKS);
-        ticks_remaining -= LINKED_LIST_HEADER_READ_TICKS;
+        TickCount header_ticks = 0;
+        for (;;)
+        {
+          std::memcpy(&header, &Bus::g_ram[cs.base_address & mask], sizeof(header));
+          header_ticks += LINKED_LIST_HEADER_READ_TICKS;
+          if ((header >> 24) != 0 || (header & 0x800000) != 0 || !cs.request || header_ticks >= ticks_remaining)
+            break;
+          cs.base_address = header & BASE_ADDRESS_MASK;
+        }
+        CPU::AddPendingTicks(header_ticks);
+        ticks_remaining -= header_ticks;
         m_gpu_next_address = header & BASE_ADDRESS_MASK;
         m_gpu_words_remaining = header >> 24;
         cs.base_address = (cs.base_address + sizeof(header)) & BASE_ADDRESS_MASK;
