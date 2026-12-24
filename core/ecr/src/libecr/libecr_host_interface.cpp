@@ -34,8 +34,6 @@
 #include <memory>
 #include <utility>
 
-#include <unistd.h>
-
 #include <compat/strl.h>
 #include <file/file_path.h>
 #include <streams/file_stream.h>
@@ -173,21 +171,10 @@ extern "C" __attribute__((visibility("default"))) const char* EmuCoreRGetDiscGam
   return game_code.empty() ? nullptr : game_code.c_str();
 }
 
-// Same, for content-provider descriptors: resolves the real path behind the fd
-// (the raw /proc/self/fd path has no extension for CDImage to dispatch on).
-extern "C" __attribute__((visibility("default"))) const char* EmuCoreRGetDiscGameCodeFromFd(
-  int fd)
+// The discs the frontend serves can be asked for their game code before the first session starts.
+extern "C" __attribute__((visibility("default"))) void EmuCoreRInitFileAccess(ecr_environment_t environment)
 {
-  char proc_path[64];
-  std::snprintf(proc_path, sizeof(proc_path), "/proc/self/fd/%d", fd);
-
-  char target[4096];
-  const ssize_t length = readlink(proc_path, target, sizeof(target) - 1);
-  if (length <= 0)
-    return nullptr;
-
-  target[length] = '\0';
-  return EmuCoreRGetDiscGameCode(target);
+  vfs_hybrid_init(environment, nullptr);
 }
 
 // ---------------------------------------------------------------------------

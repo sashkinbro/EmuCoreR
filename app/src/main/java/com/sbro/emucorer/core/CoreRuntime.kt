@@ -38,6 +38,7 @@ import kotlinx.coroutines.runBlocking
  * pad contract as before, so the rest of the app is unchanged.
  */
 internal object CoreRuntime {
+    private val ARCHIVE_EXTENSIONS = setOf("zip", "7z", "rar")
     private const val TAG = "CoreRuntime"
     private const val DEFAULT_FRAME_WIDTH = 320
     private const val AUDIO_CHECK_FRAMES = 120
@@ -89,6 +90,11 @@ internal object CoreRuntime {
     private var discDescriptor: ParcelFileDescriptor? = null
     private var discLink: File? = null
     private var discArchive: String? = null
+
+    /** The disc in the drive under the name the core has for it, which is not always a file. */
+    @Volatile
+    var discPath: String? = null
+        private set
 
     private val pendingPadButtons = AtomicIntegerArray(IntArray(2) { -1 })
     private val pendingPadAnalog = AtomicIntegerArray(IntArray(2) { 0x80808080.toInt() })
@@ -325,7 +331,6 @@ internal object CoreRuntime {
         else listOf(requestedCore)
 
         shutdownSession()
-        applyArchiveDiskVfs(gamePath)
         // May copy a whole disc, and the surface can go away meanwhile, so this is not under the session lock.
         CrashLogger.stage("prepare disc")
         val disc = if (biosOnly) null else prepareDisc(gamePath) ?: run {
@@ -409,18 +414,6 @@ internal object CoreRuntime {
         } finally {
             if (!started) shutdownSession()
         }
-    }
-
-    /**
-     * Exposes the core VFS only when [gamePath] is an archive. Every other
-     * session keeps the plain file access the core had before archive support.
-     */
-    private fun applyArchiveDiskVfs(gamePath: String) {
-        val extension = gamePath.substringAfterLast('.', "").lowercase(Locale.US)
-        val archive = extension == "zip" || extension == "7z" || extension == "rar"
-        runCatching { bridge.nativeSetArchiveDiskVfs(archive) }
-            .onFailure { Log.w(TAG, "Unable to configure archive disc VFS", it) }
-        CrashLogger.stage("disc vfs", if (archive) "archive" else "file")
     }
 
     /** Without a [disc] only the BIOS runs. */
@@ -1239,24 +1232,46 @@ internal object CoreRuntime {
         discDescriptor = prepared.descriptor
         discLink = prepared.link
         discArchive = prepared.archive
+        discPath = prepared.path
+    }
+
+    /**
+     * The name under which the core can open a disc that is no file for it: one inside an archive or in a folder picked
+     * through the system. Null if it is a file, or can't be read in place. It must be unmounted afterwards.
+     */
+    internal fun mountDisc(context: Context, gamePath: String): String? {
+        if (discExtensionFor(context, gamePath) in ARCHIVE_EXTENSIONS) {
+            val descriptor = runCatching {
+                if (gamePath.startsWith("content://")) context.contentResolver.openFileDescriptor(Uri.parse(gamePath), "r")
+                else ParcelFileDescriptor.open(File(gamePath), ParcelFileDescriptor.MODE_READ_ONLY)
+            }.getOrNull() ?: return null
+            return descriptor.use { bridge.nativeMountArchive(it.fd) }
+        }
+        return DiscFiles.open(context, gamePath)
+            ?.use { bridge.nativeMountFiles(it.names.toTypedArray(), it.fds) }
     }
 
     private fun prepareDisc(gamePath: String): PreparedDisc? {
-        val extension = discExtensionFor(gamePath)
-        if (extension in setOf("zip", "7z", "rar")) {
-            val descriptor = runCatching {
-                if (gamePath.startsWith("content://")) context?.contentResolver?.openFileDescriptor(Uri.parse(gamePath), "r")
-                else ParcelFileDescriptor.open(File(gamePath), ParcelFileDescriptor.MODE_READ_ONLY)
-            }.getOrNull() ?: return null
-            val mounted = try { bridge.nativeMountArchive(descriptor.fd) } finally { descriptor.close() }
-            return mounted?.let { PreparedDisc(it, archive = it) }
-        }
-        if (!gamePath.startsWith("content://")) return PreparedDisc(gamePath)
         val appContext = context
+        val extension = discExtensionFor(gamePath)
+        val mounted = appContext?.let { mountDisc(it, gamePath) }
+        if (mounted != null) {
+            // Earlier versions copied every game that was played, and nobody took the copies away.
+            if (gamePath.startsWith("content://")) {
+                val _ = File(appContext.cacheDir, "ecr-cue").deleteRecursively()
+            }
+            return PreparedDisc(mounted, archive = mounted)
+        }
+        if (extension in ARCHIVE_EXTENSIONS) return null
+        if (!gamePath.startsWith("content://")) return PreparedDisc(gamePath)
         if (appContext != null) {
-            val directory = File(appContext.cacheDir, "ecr-cue/${gamePath.hashCode()}")
+            val copies = File(appContext.cacheDir, "ecr-cue")
+            CrashLogger.stage("disc copied", "its files can't be read in place")
+            val directory = File(copies, "${gamePath.hashCode()}")
+            // One disc is kept for the next start; more would fill the storage.
+            copies.listFiles().orEmpty().filter { it != directory }.forEach { val _ = it.deleteRecursively() }
             if (discExtensionFor(gamePath) == "cue") {
-                if (DocumentPathResolver.getPreparedCueLaunch(gamePath) == null) {
+                if (!DocumentPathResolver.isCuePrepared(gamePath)) {
                     val resolved = DocumentPathResolver.prepareGameLaunchPath(appContext, gamePath) ?: return null
                     if (!resolved.startsWith("content://")) return PreparedDisc(resolved)
                 }
@@ -1288,7 +1303,9 @@ internal object CoreRuntime {
         return null
     }
 
-    private fun discExtensionFor(gamePath: String): String {
+    private fun discExtensionFor(gamePath: String): String = discExtensionFor(context, gamePath)
+
+    private fun discExtensionFor(context: Context?, gamePath: String): String {
         val name = runCatching {
             context?.let { DocumentPathResolver.getDisplayName(it, gamePath) }
         }.getOrNull().orEmpty()
@@ -1305,6 +1322,7 @@ internal object CoreRuntime {
     }.getOrDefault(false)
 
     private fun releaseDiscDescriptor() {
+        discPath = null
         discArchive?.let { bridge.nativeUnmountArchive(it) }
         discArchive = null
         discLink?.let { link -> val _ = runCatching { link.delete() } }

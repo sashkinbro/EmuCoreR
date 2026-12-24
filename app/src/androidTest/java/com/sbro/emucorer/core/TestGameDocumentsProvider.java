@@ -20,14 +20,24 @@ import java.nio.charset.StandardCharsets;
 /** Owned CUE/track fixtures exposing the SAF document contract with opaque IDs. */
 public final class TestGameDocumentsProvider extends ContentProvider {
     private static final String CUE = "FILE \"track.bin\" BINARY\n TRACK 01 MODE2/2352\n INDEX 01 00:00:00\n";
+    /** A real folder shown as the document "folder", set by "grantFolderFixture". */
+    private static volatile File folder;
     @Override public boolean onCreate() { return true; }
+
+    private static File inFolder(String id) {
+        return id.equals("folder") ? folder : new File(folder, id.substring("folder/".length()));
+    }
 
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
         MatrixCursor cursor = new MatrixCursor(projection != null ? projection : new String[] {
             DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE,
             DocumentsContract.Document.COLUMN_FLAGS });
-        if ("children".equals(uri.getLastPathSegment())) {
+        if ("children".equals(uri.getLastPathSegment()) && DocumentsContract.getDocumentId(uri).startsWith("folder")) {
+            String parent = DocumentsContract.getDocumentId(uri);
+            File[] files = inFolder(parent).listFiles();
+            if (files != null) for (File file : files) addDocument(cursor, parent + "/" + file.getName());
+        } else if ("children".equals(uri.getLastPathSegment())) {
             addDocument(cursor, "root/cue");
             addDocument(cursor, "root/track");
         } else {
@@ -41,6 +51,19 @@ public final class TestGameDocumentsProvider extends ContentProvider {
         String[] columns = cursor.getColumnNames();
         Object[] row = new Object[columns.length];
         for (int i = 0; i < columns.length; i++) {
+            if (id.startsWith("folder")) {
+                File file = inFolder(id);
+                switch (columns[i]) {
+                    case DocumentsContract.Document.COLUMN_DOCUMENT_ID: row[i] = id; break;
+                    case DocumentsContract.Document.COLUMN_DISPLAY_NAME: row[i] = file.getName(); break;
+                    case DocumentsContract.Document.COLUMN_MIME_TYPE:
+                        row[i] = file.isDirectory() ? DocumentsContract.Document.MIME_TYPE_DIR : "application/octet-stream";
+                        break;
+                    case DocumentsContract.Document.COLUMN_SIZE: row[i] = file.length(); break;
+                    default: row[i] = 0; break;
+                }
+                continue;
+            }
             switch (columns[i]) {
                 case DocumentsContract.Document.COLUMN_DOCUMENT_ID: row[i] = id; break;
                 case DocumentsContract.Document.COLUMN_DISPLAY_NAME:
@@ -64,6 +87,7 @@ public final class TestGameDocumentsProvider extends ContentProvider {
             return ParcelFileDescriptor.open(new File(getContext().getCacheDir(), "archive-game.fixture"), flags);
         }
         if (!mode.equals("r")) throw new FileNotFoundException("Read-only fixture");
+        if (id.startsWith("folder/")) return ParcelFileDescriptor.open(inFolder(id), ParcelFileDescriptor.MODE_READ_ONLY);
         File file = new File(getContext().getCacheDir(), id.equals("root/cue") ? "swap-cue.fixture" : "swap-track.fixture");
         if (!file.exists()) {
             try (FileOutputStream output = new FileOutputStream(file)) {
@@ -84,6 +108,14 @@ public final class TestGameDocumentsProvider extends ContentProvider {
         if (method.equals("clearArchiveFixture")) {
             if (!target().equals(arg)) throw new IllegalArgumentException("Test target only");
             new File(getContext().getCacheDir(), "archive-game.fixture").delete();
+            return new Bundle();
+        }
+        if (method.equals("grantFolderFixture")) {
+            if (!target().equals(arg)) throw new IllegalArgumentException("Test target only");
+            folder = new File(extras.getString("folder"));
+            getContext().grantUriPermission(arg, DocumentsContract.buildTreeDocumentUri(authority(), "folder"),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION |
+                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
             return new Bundle();
         }
         if (!method.equals("grantFixture") && !method.equals("grantSingleFixture") && !method.equals("grantArchiveFixture")) return super.call(method, arg, extras);

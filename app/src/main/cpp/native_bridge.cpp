@@ -267,13 +267,6 @@ ANativeWindow* AcquireWindow() {
     return g_frontend.window;
 }
 
-// The ECR VFS is exposed only to sessions that mount an archive disc.
-// Returning it for every session would route the core's regular file access
-// (BIOS, ISO, memory cards) through the archive layer as well, which is a code
-// path that did not exist before archive support and is only needed for games
-// that stay inside a .zip/.7z/.rar file.
-bool g_archive_disk_vfs = false;
-
 // ---------------------------------------------------------------------------
 // OpenGL ES hardware renderer state. Created and changed on the frame worker
 // thread while the renderer is paused, and used by the thread that draws, which
@@ -1487,7 +1480,7 @@ bool EnvironmentCallback(unsigned cmd, void* data) {
             return true;
 
         case ECR_ENVIRONMENT_GET_VFS_INTERFACE: {
-            if (!g_archive_disk_vfs) return false;
+            // The core opens a file by itself first and asks here only for the discs mounted by archive_disc.
             auto* info = static_cast<ecr_vfs_interface_info*>(data);
             if (!info || info->required_interface_version > 3) return false;
             info->iface = const_cast<ecr_vfs_interface*>(emucorer::archive_disc::Interface());
@@ -1854,7 +1847,7 @@ extern void EmuCoreRSaveCardsWhilePaused();
 
 // Implemented by the core: reads the game serial from a disc image.
 extern const char* EmuCoreRGetDiscGameCode(const char* path);
-extern const char* EmuCoreRGetDiscGameCodeFromFd(int fd);
+extern void EmuCoreRInitFileAccess(ecr_environment_t environment);
 
 // Implemented by achievements_bridge.cpp: rcheevos client hooks.
 extern void EmuCoreRAchievementsInitializeJava(JNIEnv* env);
@@ -1915,11 +1908,21 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_nativeUnmountArchive(JNIEnv* env, j
     emucorer::archive_disc::Unmount(emucorer::jni::ToString(env, path));
 }
 
-JNIEXPORT void JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_nativeSetArchiveDiskVfs(JNIEnv*, jobject,
-                                                                     jboolean enabled) {
-    g_archive_disk_vfs = enabled == JNI_TRUE;
-    crash::Mark("archive disc vfs=%s", g_archive_disk_vfs ? "on" : "off");
+JNIEXPORT jstring JNICALL
+Java_com_sbro_emucorer_core_NativeCoreBridge_nativeMountFiles(JNIEnv* env, jobject, jobjectArray names,
+                                                              jintArray descriptors) {
+    const jsize count = env->GetArrayLength(names);
+    if (count != env->GetArrayLength(descriptors)) return nullptr;
+    std::vector<jint> fds(static_cast<size_t>(count));
+    env->GetIntArrayRegion(descriptors, 0, count, fds.data());
+    std::vector<std::pair<std::string, int>> files;
+    for (jsize i = 0; i < count; i++) {
+        auto* const name = static_cast<jstring>(env->GetObjectArrayElement(names, i));
+        files.emplace_back(emucorer::jni::ToString(env, name), fds[static_cast<size_t>(i)]);
+        env->DeleteLocalRef(name);
+    }
+    const std::string path = emucorer::archive_disc::MountFiles(files);
+    return path.empty() ? nullptr : emucorer::jni::NewString(env, path);
 }
 
 JNIEXPORT void JNICALL
@@ -2440,19 +2443,15 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_hasDiscMedia(JNIEnv*, jobject, jlon
 JNIEXPORT jstring JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_getDiscMetadata(JNIEnv* env, jobject, jstring path) {
     if (path == nullptr) return nullptr;
+    {
+        // A session sets this up too; before the first one a mounted disc couldn't be opened.
+        static std::once_flag file_access;
+        std::lock_guard<std::mutex> lock(g_frontend.core_mutex);
+        if (!g_frontend.core_initialized)
+            std::call_once(file_access, [] { EmuCoreRInitFileAccess(EnvironmentCallback); });
+    }
     const char* code = EmuCoreRGetDiscGameCode(emucorer::jni::ToString(env, path).c_str());
     const std::string serial = code != nullptr ? code : "";
-    if (serial.empty()) return nullptr;
-    const std::string payload = serial + "\n" + serial + "\n" + serial;
-    return emucorer::jni::NewString(env, payload);
-}
-
-JNIEXPORT jstring JNICALL
-Java_com_sbro_emucorer_core_NativeCoreBridge_getDiscMetadataFd(JNIEnv* env, jobject, jint fd,
-                                                               jlong /*offset*/, jlong /*size*/) {
-    const char* code = EmuCoreRGetDiscGameCodeFromFd(static_cast<int>(fd));
-    if (code == nullptr) return nullptr;
-    const std::string serial = code;
     if (serial.empty()) return nullptr;
     const std::string payload = serial + "\n" + serial + "\n" + serial;
     return emucorer::jni::NewString(env, payload);

@@ -70,28 +70,16 @@ object NativeApp {
             File(path).nameWithoutExtension
         }.orEmpty().takeIf(String::isNotBlank)
         val rawMetadata = runCatching {
-            if (path.startsWith("content://")) {
-                val appContext = contextRef?.get() ?: return@runCatching null
-                // For a prepared CUE launch the BIN descriptor is already open;
-                // metadata must be read from the BIN, not the tiny CUE text.
-                val preparedCue = DocumentPathResolver.getPreparedCueLaunch(path)
-                if (preparedCue != null && preparedCue.descriptors.isNotEmpty()) {
-                    CoreRuntime.bridge.getDiscMetadataFd(
-                        preparedCue.descriptors[0],
-                        0L,
-                        preparedCue.sizes.getOrElse(0) { 0L }
-                    )
+            // Without access to the file itself the disc is read in place, as when it is played.
+            val mounted = contextRef?.get()?.let { CoreRuntime.mountDisc(it, path) }
+            try {
+                if (mounted != null || !path.startsWith("content://")) {
+                    CoreRuntime.bridge.getDiscMetadata(mounted ?: path)
                 } else {
-                    appContext.contentResolver.openFileDescriptor(path.toUri(), "r")?.use { descriptor ->
-                        CoreRuntime.bridge.getDiscMetadataFd(
-                            descriptor.fd,
-                            0L,
-                            descriptor.statSize.coerceAtLeast(0L)
-                        )
-                    }
+                    null
                 }
-            } else {
-                CoreRuntime.bridge.getDiscMetadata(path)
+            } finally {
+                mounted?.let { CoreRuntime.bridge.nativeUnmountArchive(it) }
             }
         }.onFailure { error ->
             Log.w(TAG, "Unable to read PS1 disc metadata: $path", error)

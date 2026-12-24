@@ -107,7 +107,7 @@ class DiscSwapInstrumentedTest {
                         assertArrayEquals("SAF swap reset RAM", before, ram(save()))
                         assertTrue("opaque SAF CUE swap failed", CoreRuntime.changeDisc(cueUri.toString()))
                         assertArrayEquals("CUE swap reset RAM", before, ram(save()))
-                        assertTrue("track was not cached", File(copiedCue, "track_1.bin").delete())
+                        assertFalse("the disc was copied", copiedCue.exists())
                         // Renderer recreation must boot the successfully swapped image.
                         assertTrue(CoreRuntime.restartWithRenderer(renderer))
                         assertArrayEquals("renderer restart lost the swapped session", before, ram(save()))

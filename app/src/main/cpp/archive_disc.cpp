@@ -8,6 +8,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -28,11 +29,16 @@ constexpr size_t kMaxZipReaders = 4;
 struct MountState {
     int fd = -1;
     std::map<std::string, int64_t> entries;
+    // Without an archive: the open file of each entry.
+    std::map<std::string, int> files;
     struct Block { std::vector<uint8_t> data; uint64_t used; };
     std::map<std::pair<std::string, int64_t>, Block> blocks;
     std::mutex cache_mutex;
     uint64_t cache_clock = 0;
-    ~MountState() { if (fd >= 0) close(fd); }
+    ~MountState() {
+        if (fd >= 0) close(fd);
+        for (const auto& file : files) close(file.second);
+    }
 };
 struct Source { std::shared_ptr<MountState> mount; int64_t offset = 0; std::array<char, 65536> buffer{}; };
 struct Reader {
@@ -45,6 +51,7 @@ struct Reader {
 struct FileHandle {
     std::shared_ptr<MountState> mount;
     std::string path, entry;
+    int fd = -1;
     int64_t position = 0, size = 0;
     std::vector<std::unique_ptr<Reader>> readers;
     uint64_t clock = 0;
@@ -182,6 +189,7 @@ ecr_vfs_file_handle* Open(const char* path, unsigned mode, unsigned) {
     std::shared_ptr<MountState> mount; std::string entry;
     if (!Resolve(path, mount, entry)) return nullptr;
     auto f = std::make_unique<FileHandle>(); f->mount = mount; f->path = path; f->entry = entry; f->size = mount->entries.at(entry);
+    if (const auto file = mount->files.find(entry); file != mount->files.end()) f->fd = file->second;
     return reinterpret_cast<ecr_vfs_file_handle*>(f.release());
 }
 int Close(ecr_vfs_file_handle* h) { delete reinterpret_cast<FileHandle*>(h); return 0; }
@@ -199,6 +207,16 @@ int64_t Read(ecr_vfs_file_handle* h, void* output, uint64_t length) {
     const uint64_t wanted = std::min<uint64_t>(length, f.size - f.position);
     auto* dest = static_cast<uint8_t*>(output);
     uint64_t copied = 0;
+    if (f.fd >= 0) {
+        while (copied < wanted) {
+            const ssize_t n = pread(f.fd, dest + copied, wanted - copied, f.position);
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0 && copied == 0) return -1;
+            if (n <= 0) break;
+            copied += static_cast<uint64_t>(n); f.position += n;
+        }
+        return static_cast<int64_t>(copied);
+    }
     // Keep a bounded, shared cache of decompressed blocks in memory only.
     // A seek never materializes a complete image on storage.
     std::lock_guard lock(f.mount->cache_mutex);
@@ -262,6 +280,25 @@ std::string Mount(int fd) {
     const std::string id = std::to_string(g_next.fetch_add(1));
     { std::lock_guard lock(g_mutex); g_mounts[id] = mount; }
     return std::string(kPrefix) + id + "/" + selected;
+}
+std::string MountFiles(const std::vector<std::pair<std::string, int>>& files) {
+    if (files.empty()) return {};
+    auto mount = std::make_shared<MountState>();
+    for (const auto& [file_name, fd] : files) {
+        const std::string name = Normalize(file_name.c_str());
+        struct stat st{};
+        if (name.empty() || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) return {};
+        if (!mount->entries.emplace(name, st.st_size).second) continue;
+        const int copy = dup(fd);
+        if (copy < 0) return {};
+        mount->files.emplace(name, copy);
+        // Asked for once here, so that a file the system doesn't let read is known before the game starts.
+        char first;
+        if (pread(copy, &first, 1, 0) != 1) return {};
+    }
+    const std::string id = std::to_string(g_next.fetch_add(1));
+    { std::lock_guard lock(g_mutex); g_mounts[id] = mount; }
+    return std::string(kPrefix) + id + "/" + Normalize(files[0].first.c_str());
 }
 void Unmount(const std::string& path) {
     if (path.rfind(kPrefix, 0) != 0) return;

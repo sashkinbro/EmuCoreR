@@ -53,8 +53,8 @@ class NativeCoreBridge {
     external fun nativeMarkStage(stage: String)
 
     external fun nativeSetSaveDirectory(saveDir: String)
-    /** Enables the core VFS that serves discs from inside zip/7z/rar archives. */
-    external fun nativeSetArchiveDiskVfs(enabled: Boolean)
+    /** Lets the core read open files in place; the path is that of the first. Null if one can't be read at any place. */
+    external fun nativeMountFiles(names: Array<String>, descriptors: IntArray): String?
     external fun nativeMountArchive(fd: Int): String?
     external fun nativeUnmountArchive(path: String)
     external fun createSession(): Long
@@ -222,5 +222,4 @@ class NativeCoreBridge {
     // ---------------------------------------------------------------------
     external fun getDiscMetadata(path: String): String?
 
-    external fun getDiscMetadataFd(fd: Int, offset: Long, size: Long): String?
 }

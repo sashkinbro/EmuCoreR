@@ -1,6 +1,7 @@
 package com.sbro.emucorer.data
 
 import android.content.Context
+import com.sbro.emucorer.core.CoreRuntime
 import com.sbro.emucorer.core.DocumentPathResolver
 import com.sbro.emucorer.core.NativeApp
 import java.io.File
@@ -763,8 +764,7 @@ class RetroAchievementsRepository private constructor(context: Context) {
 
     fun onGameStarted(path: String) {
         ensureInitialized()
-        val hashablePath = runCatching { resolveHashablePath(path) }.getOrNull() ?: path
-        pendingGamePath = hashablePath
+        pendingGamePath = path
         loadPendingGame()
     }
 
@@ -785,7 +785,9 @@ class RetroAchievementsRepository private constructor(context: Context) {
         val username = storedUsername
         val token = storedToken
         if (!username.isNullOrBlank() && !token.isNullOrBlank()) NativeApp.achievementsLoginWithToken(username, token)
-        NativeApp.achievementsLoadGame(path)
+        // The core reads the disc for the hash, so it gets the name the core has for it: of a file, of one inside
+        // an archive or of one that is read in place.
+        NativeApp.achievementsLoadGame(CoreRuntime.discPath ?: path)
     }
 
     /** A game started without a connection gets its achievements later. Not with hardcore, which counts from the start of a game. */
@@ -799,41 +801,6 @@ class RetroAchievementsRepository private constructor(context: Context) {
             if (state.optBoolean("hardcore") || state.optBoolean("gameLoaded")) return
             if (state.optBoolean("loadCanBeRetried")) loginAndLoadGame(path) else if (state.optInt("loadState") !in 1..4) return
         }
-    }
-
-    /**
-     * rcheevos needs real, readable files: scoped storage denies direct reads
-     * of the shared-storage game library, so SAF discs are materialized into
-     * app cache exactly like the emulator core does before hashing. CUE sheets
-     * are rewritten with track paths relative to the cuesheet, which is what
-     * the rcheevos cdreader expects.
-     */
-    private fun resolveHashablePath(path: String): String? {
-        if (!path.startsWith("content://")) {
-            val file = File(path)
-            return if (file.isFile && file.canRead()) file.absolutePath else null
-        }
-
-        val direct = DocumentPathResolver.resolveFilePath(appContext, path)
-        if (direct != null) {
-            val file = File(direct)
-            if (file.isFile && file.canRead()) return file.absolutePath
-        }
-
-        val prepared = DocumentPathResolver.prepareGameLaunchPath(appContext, path) ?: return null
-        if (!prepared.startsWith("content://")) {
-            val file = File(prepared)
-            if (file.isFile && file.canRead()) return file.absolutePath
-        }
-
-        val directory = File(appContext.cacheDir, "ecr-cue/${prepared.hashCode()}")
-        DocumentPathResolver.materializeHashableCue(prepared, directory)?.let { return it }
-
-        val displayName = DocumentPathResolver.getDisplayName(appContext, prepared)
-        if (!displayName.endsWith(".cue", ignoreCase = true)) {
-            DocumentPathResolver.materializeSingleFileDisc(appContext, prepared, directory)?.let { return it }
-        }
-        return null
     }
 
     fun onGameStopped() {

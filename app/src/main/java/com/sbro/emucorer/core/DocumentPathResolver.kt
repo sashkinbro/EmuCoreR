@@ -42,16 +42,6 @@ object DocumentPathResolver {
         }
     }
 
-    class PreparedCueLaunch internal constructor(
-        val descriptors: IntArray,
-        val sizes: LongArray
-    )
-
-    private data class DocumentLocation(
-        val root: DocumentFile,
-        val parentSegments: List<String>
-    )
-
     private val preparedDiscLock = Any()
     private var preparedDiscResources: PreparedDiscResources? = null
 
@@ -146,10 +136,14 @@ object DocumentPathResolver {
                     directoryPath = file.parentFile?.absolutePath ?: file.absoluteFile.parent.orEmpty(),
                     fileName = file.name
                 )
-                file.isDirectory -> PreparedBiosSelection(
-                    directoryPath = file.absolutePath,
-                    fileName = findPreferredBiosFileName(file.absolutePath)
-                )
+                file.isDirectory -> {
+                    // It may be in a folder below the chosen one.
+                    val bios = findPreferredBiosFile(file)
+                    PreparedBiosSelection(
+                        directoryPath = (bios?.parentFile ?: file).absolutePath,
+                        fileName = bios?.name
+                    )
+                }
                 else -> null
             }
         }
@@ -200,7 +194,10 @@ object DocumentPathResolver {
 
     fun findPreferredBiosFileName(directoryPath: String?): String? {
         if (directoryPath.isNullOrBlank()) return null
-        val dir = File(directoryPath)
+        return findPreferredBiosFile(File(directoryPath))?.name
+    }
+
+    private fun findPreferredBiosFile(dir: File): File? {
         if (!dir.isDirectory) return null
 
         return dir.walkTopDown()
@@ -216,7 +213,6 @@ object DocumentPathResolver {
                 }.thenBy { it.name.lowercase() }
             )
             .firstOrNull()
-            ?.name
     }
 
     fun getDisplayName(context: Context, rawPath: String): String {
@@ -317,17 +313,8 @@ object DocumentPathResolver {
         resources?.close()
     }
 
-    fun getPreparedCueLaunch(launchPath: String): PreparedCueLaunch? =
-        synchronized(preparedDiscLock) {
-            preparedDiscResources
-                ?.takeIf { resources -> resources.launchPath == launchPath }
-                ?.let { resources ->
-                    PreparedCueLaunch(
-                        descriptors = resources.descriptors.map { it.fd }.toIntArray(),
-                        sizes = resources.descriptors.map { it.statSize.coerceAtLeast(0L) }.toLongArray()
-                    )
-                }
-        }
+    fun isCuePrepared(launchPath: String): Boolean =
+        synchronized(preparedDiscLock) { preparedDiscResources?.launchPath == launchPath }
 
     /**
      * Copies the open SAF CUE track descriptors into [targetDir] as real files
@@ -377,47 +364,6 @@ object DocumentPathResolver {
         }
         if (copyFailed || index != resources.descriptors.size) return null
         val cueFile = File(targetDir, "disc.cue")
-        cueFile.writeText(rewritten)
-        return cueFile.absolutePath
-    }
-
-    /**
-     * Like [materializePreparedCue], but the written cuesheet keeps the track
-     * files as names relative to the cuesheet itself. rcheevos resolves every
-     * `FILE` entry against the cuesheet directory, so the absolute paths used
-     * for emulation would be mangled there. Track files are shared with
-     * [materializePreparedCue] (`track_N.bin`) and reused when already copied.
-     */
-    fun materializeHashableCue(launchPath: String, targetDir: File): String? {
-        val resources = synchronized(preparedDiscLock) {
-            preparedDiscResources?.takeIf { it.launchPath == launchPath }
-        } ?: return null
-        if (!targetDir.exists() && !targetDir.mkdirs()) return null
-
-        var index = 0
-        val rewritten = cueBinaryFileRewrite.replace(resources.cueText) { match ->
-            val descriptor = resources.descriptors.getOrNull(index)
-            if (descriptor == null) {
-                match.value
-            } else {
-                index += 1
-                val trackFile = File(targetDir, "track_$index.bin")
-                val expected = descriptor.statSize
-                if (!(trackFile.isFile && expected > 0 && trackFile.length() == expected)) {
-                    val copied = runCatching {
-                        FileInputStream(descriptor.fileDescriptor).use { input ->
-                            FileOutputStream(trackFile).use { output -> input.copyTo(output) }
-                        }
-                        true
-                    }.onFailure { error ->
-                        Log.e(TAG, "Unable to materialize CUE track $index for $launchPath", error)
-                    }.getOrDefault(false)
-                    if (!copied) return@replace match.value
-                }
-                "${match.groupValues[1]}\"${trackFile.name}\"${match.groupValues[3]}"
-            }
-        }
-        val cueFile = File(targetDir, "ra.cue")
         cueFile.writeText(rewritten)
         return cueFile.absolutePath
     }
@@ -511,18 +457,20 @@ object DocumentPathResolver {
             return null
         }
 
-        val location = findDocumentLocation(context, cueUri)
-        if (location == null) {
+        val folder = findDocumentFolder(context, cueUri)?.let { (tree, id) -> DocumentFolder(context, tree, id) }
+        if (folder == null) {
             Log.e(TAG, "Unable to locate CUE parent inside a persisted SAF tree: $cueUri")
             return null
         }
 
         val openedDescriptors = ArrayList<ParcelFileDescriptor>(references.size)
         try {
-            for (reference in references) {
-                val document = resolveDocumentReference(location, reference, context)
+            for ((index, reference) in references.withIndex()) {
+                // Like the core: a sheet that wasn't renamed along with its first track still finds it.
+                val document = folder.find(reference)
+                    ?: (if (index == 0) folder.find(displayName.substringBeforeLast('.') + ".bin") else null)
                     ?: throw IOException("CUE track is missing or outside the selected tree: $reference")
-                val descriptor = context.contentResolver.openFileDescriptor(document.uri, "r")
+                val descriptor = context.contentResolver.openFileDescriptor(document, "r")
                     ?: throw IOException("DocumentsProvider returned no descriptor for: $reference")
                 if (descriptor.statSize == 0L) {
                     descriptor.close()
@@ -560,7 +508,7 @@ object DocumentPathResolver {
         return references
     }
 
-    private fun readLimitedCueText(reader: Reader): String {
+    internal fun readLimitedCueText(reader: Reader): String {
         val result = StringBuilder()
         val buffer = CharArray(4096)
         while (result.length <= MAX_CUE_TEXT_CHARS) {
@@ -576,65 +524,21 @@ object DocumentPathResolver {
         return result.toString()
     }
 
-    private fun findDocumentLocation(context: Context, documentUri: Uri): DocumentLocation? {
-        val documentId = runCatching { DocumentsContract.getDocumentId(documentUri) }.getOrNull()
-            ?: return null
-        val parentId = parentDocumentId(documentId) ?: return null
-        val persistedTrees = context.contentResolver.persistedUriPermissions
-            .asSequence()
-            .filter { permission -> permission.isReadPermission && permission.uri.authority == documentUri.authority }
-            .mapNotNull { permission ->
-                val rootId = runCatching { DocumentsContract.getTreeDocumentId(permission.uri) }.getOrNull()
-                    ?: return@mapNotNull null
-                val segments = relativeDocumentSegments(rootId, parentId) ?: return@mapNotNull null
-                Triple(permission.uri, rootId, segments)
+    /** The granted tree a document is in, and the id of the folder it is in. */
+    internal fun findDocumentFolder(context: Context, documentUri: Uri): Pair<Uri, String>? {
+        val documentId = runCatching { DocumentsContract.getDocumentId(documentUri) }.getOrNull() ?: return null
+        val folderId = parentDocumentId(documentId) ?: return null
+        return context.contentResolver.persistedUriPermissions
+            .filter { it.isReadPermission && it.uri.authority == documentUri.authority }
+            .mapNotNull { granted ->
+                runCatching { DocumentsContract.getTreeDocumentId(granted.uri) }.getOrNull()
+                    ?.takeIf { relativeDocumentSegments(it, folderId) != null }
+                    ?.let { granted.uri }
             }
-            .sortedByDescending { (_, rootId, _) -> rootId.length }
-
-        for ((treeUri, _, segments) in persistedTrees) {
-            val root = DocumentFile.fromTreeUri(context, treeUri) ?: continue
-            return DocumentLocation(root, segments)
-        }
-        return null
+            .firstOrNull()?.let { it to folderId }
     }
 
-    private fun resolveDocumentReference(
-        location: DocumentLocation,
-        reference: String,
-        context: Context
-    ): DocumentFile? {
-        if (reference.startsWith('/') || Regex("^[A-Za-z]:").containsMatchIn(reference)) return null
-        val targetSegments = ArrayList(location.parentSegments)
-        for (segment in reference.replace('\\', '/').split('/')) {
-            when {
-                segment.isBlank() || segment == "." -> Unit
-                segment == ".." -> {
-                    if (targetSegments.isEmpty()) return null
-                    targetSegments.removeAt(targetSegments.lastIndex)
-                }
-                else -> targetSegments += segment
-            }
-        }
-        if (targetSegments.isEmpty()) return null
-
-        var current = location.root
-        for ((index, segment) in targetSegments.withIndex()) {
-            val child = runCatching { current.listFiles() }
-                .getOrDefault(emptyArray())
-                .firstOrNull { candidate ->
-                    val name = runCatching { candidate.name }.getOrNull().orEmpty().ifBlank {
-                        getDisplayName(context, candidate.uri.toString())
-                    }
-                    name.equals(segment, ignoreCase = true)
-                } ?: return null
-            if (index == targetSegments.lastIndex) return child.takeIf { it.isFile }
-            if (!child.isDirectory) return null
-            current = child
-        }
-        return null
-    }
-
-    private fun parentDocumentId(documentId: String): String? {
+    internal fun parentDocumentId(documentId: String): String? {
         val separatorIndex = documentId.lastIndexOf('/')
         if (separatorIndex >= 0) return documentId.substring(0, separatorIndex)
         val volumeSeparatorIndex = documentId.indexOf(':')
@@ -657,7 +561,13 @@ object DocumentPathResolver {
             ?: runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
             ?: return null
 
-        val parts = Uri.decode(documentId).split(':', limit = 2)
+        // The id is decoded already. Some providers encode it twice, but a "%20" can also belong to the name.
+        return externalStoragePath(documentId)?.takeIf { '%' !in documentId || File(it).exists() }
+            ?: externalStoragePath(Uri.decode(documentId))
+    }
+
+    private fun externalStoragePath(documentId: String): String? {
+        val parts = documentId.split(':', limit = 2)
         if (parts.isEmpty()) return null
 
         val volume = parts[0]
