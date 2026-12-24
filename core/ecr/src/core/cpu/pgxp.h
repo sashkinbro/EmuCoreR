@@ -42,6 +42,8 @@ void OnStateWithoutPGXPLoaded();
 inline constexpr uint32_t GPU_VERTEX_SNAPSHOT_COUNT = 4096;
 inline constexpr uint32_t INVALID_GPU_VERTEX_TOKEN = 0xffffffffu;
 uint32_t CaptureGPUVertex(uint32_t address, uint32_t value);
+// Words of the RAM on their way to the GPU: each goes into out with its token in the upper half.
+void CaptureGPUVertices(uint64_t* out, const uint32_t* words, uint32_t address, uint32_t increment, uint32_t count);
 uint32_t ConsumeGPUWrite(uint32_t value);
 void DiscardGPUWrite();
 
@@ -51,6 +53,8 @@ void GTE_PushSXYZ2f(float x, float y, float z, uint32_t v);
 // Arithmetic results replace old register geometry even when raw bits match.
 void GTE_SetDataRegister(uint32_t index, uint32_t value);
 void GTE_PushDataFIFO(uint32_t first, uint32_t count, uint32_t value);
+// After a projection of that many vertices: the distances have moved on, and the results are integers.
+void GTE_FinishProjection(uint32_t vertices);
 int GTE_NCLIP_valid(uint32_t sxy0, uint32_t sxy1, uint32_t sxy2);
 double GTE_NCLIP();
 
@@ -72,11 +76,23 @@ void CPU_UpdateLoadDelay();
 void CPU_CommitLoadDelay();
 void CPU_FlushLoadDelay();
 void CPU_CancelLoadDelay(uint32_t reg);
+// A load whose value nothing reads or writes in the next instruction, so it can have it at once.
+void CPU_LoadNow(uint32_t instr, uint32_t value, uint32_t addr);
+// Finishes the load before one of the given register, which replaces a pending value of the same one.
+void CPU_FinishLoadDelay(uint32_t replaced_reg);
 uint32_t* CPU_GetLoadDelayRegister();
-// Layout for generated code: the pending value follows its register number and is copied whole to the register.
+// Layout for generated code: the pending value follows its register number and is copied whole to the register. All that
+// the functions below return is in one page, with the pending load.
 inline constexpr uint32_t LOAD_DELAY_VALUE_OFFSET = 4;
 inline constexpr uint32_t REGISTER_SIZE = 20;
+inline constexpr uint32_t FLAGS_OFFSET = 12;
+inline constexpr uint32_t VALUE_OFFSET = 16;
+inline constexpr uint32_t INTEGER_FLAG = 2; // all that an exact integer without a depth has set
 void* CPU_GetRegister(uint32_t reg);
+void* GTE_GetDataRegister(uint32_t reg);
+void* GTE_GetControlRegister(uint32_t reg);
+// Where the address of the values of the memory is. Those of the RAM come first, one for every word.
+void* GetMemoryPointer();
 void CPU_SB(uint32_t instr, uint8_t rtVal, uint32_t addr);
 void CPU_SH(uint32_t instr, uint16_t rtVal, uint32_t addr);
 void CPU_SW(uint32_t instr, uint32_t rtVal, uint32_t addr);

@@ -604,6 +604,85 @@ ALWAYS_INLINE static int64_t ScaleProjectedX(int64_t x)
   }
 }
 
+/// What the projection of a vertex gives without rounding. x, y and z are the sums before the shift, ir1, ir2, sz3 and
+/// quotient what the GTE has made of them.
+ALWAYS_INLINE static void PushPreciseVertex(int64_t x, int64_t y, int64_t z, uint8_t shift, bool lm, int32_t ir1,
+                                            int32_t ir2, uint32_t sz3, uint32_t quotient, uint32_t sxy)
+{
+  double precise_sz3, precise_ir1, precise_ir2;
+
+  if (g_settings.gpu_pgxp_preserve_proj_fp)
+  {
+    const double inv_shift = (shift != 0) ? (1.0 / 4096.0) : 1.0;
+    const double ir_min = lm ? 0.0 : static_cast<double>(IR123_MIN_VALUE);
+    precise_sz3 = std::clamp(static_cast<double>(z) * (1.0 / 4096.0), 0.0, 65535.0);
+    precise_ir1 = std::clamp(static_cast<double>(x) * inv_shift, ir_min, static_cast<double>(IR123_MAX_VALUE));
+    precise_ir2 = std::clamp(static_cast<double>(y) * inv_shift, ir_min, static_cast<double>(IR123_MAX_VALUE));
+  }
+  else
+  {
+    precise_sz3 = static_cast<double>(sz3);
+    precise_ir1 = static_cast<double>(ir1);
+    precise_ir2 = static_cast<double>(ir2);
+  }
+
+  // Perform projection divide and OFX/OFY addition in double to avoid float cancellation on large screen offsets.
+  const double h_d = static_cast<double>(REGS.H);
+  const double precise_z = std::max(h_d * 0.5, precise_sz3);
+  const double precise_h_div_sz =
+    (precise_z > 0.0) ? (h_d / precise_z) : (static_cast<double>(quotient) / 65536.0);
+  double precise_x_d = precise_ir1 * precise_h_div_sz;
+
+  if (!s_default_aspect_ratio)
+  {
+    switch (s_aspect_ratio)
+    {
+      case DisplayAspectRatio::MatchWindow:
+      case DisplayAspectRatio::Custom:
+        precise_x_d *= s_custom_aspect_ratio_d;
+        break;
+
+      case DisplayAspectRatio::R16_9:
+        precise_x_d *= 0.75;
+        break;
+
+      case DisplayAspectRatio::R19_9:
+        precise_x_d *= (12.0 / 19.0);
+        break;
+
+      case DisplayAspectRatio::R20_9:
+        precise_x_d *= 0.6;
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  precise_x_d += static_cast<double>(REGS.OFX) / 65536.0;
+  const double precise_y_d = (static_cast<double>(REGS.OFY) / 65536.0) + (precise_ir2 * precise_h_div_sz);
+
+  const float precise_x = std::clamp<float>(static_cast<float>(precise_x_d), -1024.0f, 1023.0f);
+  const float precise_y = std::clamp<float>(static_cast<float>(precise_y_d), -1024.0f, 1023.0f);
+  PGXP::GTE_PushSXYZ2f(precise_x, precise_y, static_cast<float>(precise_z), sxy);
+}
+
+/// The same for a vertex that has been projected by the short way, which doesn't set IR below 0 apart.
+ALWAYS_INLINE static void PushPreciseVertex(const int16_t V[3], uint32_t sz3, uint32_t sxy)
+{
+  int64_t sums[3];
+  for (uint32_t i = 0; i < 3; i++)
+  {
+    sums[i] = (static_cast<int64_t>(REGS.TR[i]) << 12) + static_cast<int64_t>(REGS.RT[i][0] * V[0]) +
+              static_cast<int64_t>(REGS.RT[i][1] * V[1]) + static_cast<int64_t>(REGS.RT[i][2] * V[2]);
+  }
+  const auto limit = [](int64_t sum) {
+    return std::clamp(static_cast<int32_t>(sum >> 12), IR123_MIN_VALUE, IR123_MAX_VALUE);
+  };
+  // The quotient is only looked at when both the distance and H are 0, which gives the largest one.
+  PushPreciseVertex(sums[0], sums[1], sums[2], 12, false, limit(sums[0]), limit(sums[1]), sz3, 0x1FFFFu, sxy);
+}
+
 template<bool pgxp_enable>
 static void RTPS(const int16_t V[3], uint8_t shift, bool lm, bool last)
 {
@@ -649,62 +728,7 @@ static void RTPS(const int16_t V[3], uint8_t shift, bool lm, bool last)
 
   if constexpr (pgxp_enable)
   {
-    double precise_sz3, precise_ir1, precise_ir2;
-
-    if (g_settings.gpu_pgxp_preserve_proj_fp)
-    {
-      const double inv_shift = (shift != 0) ? (1.0 / 4096.0) : 1.0;
-      const double ir_min = lm ? 0.0 : static_cast<double>(IR123_MIN_VALUE);
-      precise_sz3 = std::clamp(static_cast<double>(z) * (1.0 / 4096.0), 0.0, 65535.0);
-      precise_ir1 = std::clamp(static_cast<double>(x) * inv_shift, ir_min, static_cast<double>(IR123_MAX_VALUE));
-      precise_ir2 = std::clamp(static_cast<double>(y) * inv_shift, ir_min, static_cast<double>(IR123_MAX_VALUE));
-    }
-    else
-    {
-      precise_sz3 = static_cast<double>(REGS.SZ3);
-      precise_ir1 = static_cast<double>(REGS.IR1);
-      precise_ir2 = static_cast<double>(REGS.IR2);
-    }
-
-    // Perform projection divide and OFX/OFY addition in double to avoid float cancellation on large screen offsets.
-    const double h_d = static_cast<double>(REGS.H);
-    const double precise_z = std::max(h_d * 0.5, precise_sz3);
-    const double precise_h_div_sz =
-      (precise_z > 0.0) ? (h_d / precise_z) : (static_cast<double>(result) / 65536.0);
-    double precise_x_d = precise_ir1 * precise_h_div_sz;
-
-    if (!s_default_aspect_ratio)
-    {
-      switch (s_aspect_ratio)
-      {
-        case DisplayAspectRatio::MatchWindow:
-        case DisplayAspectRatio::Custom:
-          precise_x_d *= s_custom_aspect_ratio_d;
-          break;
-
-        case DisplayAspectRatio::R16_9:
-          precise_x_d *= 0.75;
-          break;
-
-        case DisplayAspectRatio::R19_9:
-          precise_x_d *= (12.0 / 19.0);
-          break;
-
-        case DisplayAspectRatio::R20_9:
-          precise_x_d *= 0.6;
-          break;
-
-        default:
-          break;
-      }
-    }
-
-    precise_x_d += static_cast<double>(REGS.OFX) / 65536.0;
-    const double precise_y_d = (static_cast<double>(REGS.OFY) / 65536.0) + (precise_ir2 * precise_h_div_sz);
-
-    const float precise_x = std::clamp<float>(static_cast<float>(precise_x_d), -1024.0f, 1023.0f);
-    const float precise_y = std::clamp<float>(static_cast<float>(precise_y_d), -1024.0f, 1023.0f);
-    PGXP::GTE_PushSXYZ2f(precise_x, precise_y, static_cast<float>(precise_z), REGS.dr32[14]);
+    PushPreciseVertex(x, y, z, shift, lm, REGS.IR1, REGS.IR2, REGS.SZ3, static_cast<uint32_t>(result), REGS.dr32[14]);
   }
 
   if (last)
@@ -721,10 +745,14 @@ static void RTPS(const int16_t V[3], uint8_t shift, bool lm, bool last)
 template<bool pgxp_enable>
 static void Execute_RTPS(Instruction inst)
 {
-  if constexpr (!pgxp_enable)
+  if (inst.sf && !inst.lm && Math::ProjectVertex(REGS, ScaleProjectedX))
   {
-    if (inst.sf && !inst.lm && Math::ProjectVertex(REGS, ScaleProjectedX))
-      return;
+    if constexpr (pgxp_enable)
+    {
+      PushPreciseVertex(REGS.V0, REGS.SZ3, REGS.dr32[14]);
+      PGXP::GTE_FinishProjection(1);
+    }
+    return;
   }
 
   REGS.FLAG.Clear();
@@ -735,10 +763,16 @@ static void Execute_RTPS(Instruction inst)
 template<bool pgxp_enable>
 static void Execute_RTPT(Instruction inst)
 {
-  if constexpr (!pgxp_enable)
+  if (inst.sf && !inst.lm && Math::ProjectTriangle(REGS, !s_default_aspect_ratio, ScaleProjectedX))
   {
-    if (inst.sf && !inst.lm && Math::ProjectTriangle(REGS, !s_default_aspect_ratio, ScaleProjectedX))
-      return;
+    if constexpr (pgxp_enable)
+    {
+      PushPreciseVertex(REGS.V0, REGS.SZ1, REGS.dr32[12]);
+      PushPreciseVertex(REGS.V1, REGS.SZ2, REGS.dr32[13]);
+      PushPreciseVertex(REGS.V2, REGS.SZ3, REGS.dr32[14]);
+      PGXP::GTE_FinishProjection(3);
+    }
+    return;
   }
 
   REGS.FLAG.Clear();

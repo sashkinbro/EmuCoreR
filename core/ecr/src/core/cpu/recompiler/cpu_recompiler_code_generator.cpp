@@ -1274,8 +1274,7 @@ void CodeGenerator::EmitPGXPMemoryALU(const CodeBlockInstruction& cbi, const Val
   if (dest == Reg::zero)
     return;
   const auto copy = [&](Reg source, const Value& value) {
-    EmitFunctionCall(nullptr, PGXP::CPU_MOVE,
-                     Value::FromConstantU32((static_cast<uint32_t>(dest) << 8) | static_cast<uint32_t>(source)), value);
+    EmitPGXPMove(static_cast<uint32_t>(dest), static_cast<uint32_t>(source), value);
   };
   if (inst.op != InstructionOp::funct)
   {
@@ -1453,10 +1452,143 @@ void CodeGenerator::EmitPGXPUpdateLoadDelay(const CodeBlockInstruction& cbi)
     EmitFunctionCall(nullptr, PGXP::CPU_CommitLoadDelay);
     EmitBindLabel(&no_load_delay);
   }
-  else if (m_register_cache.HasLoadDelay())
+  else if (m_register_cache.HasLoadDelay() && !m_pgxp_load_finished)
   {
     EmitPGXPCommitLoadDelay(m_register_cache.GetLoadDelayRegister());
   }
+}
+
+void CodeGenerator::EmitPGXPFinishLoadDelay(Reg replaced_reg)
+{
+  if (m_load_delay_dirty)
+  {
+    LabelType no_load_delay;
+    {
+      Value pending = m_register_cache.AllocateScratch(RegSize_32);
+      EmitLoadGlobal(pending.GetHostRegister(), RegSize_32, PGXP::CPU_GetLoadDelayRegister());
+      EmitCmp(pending.GetHostRegister(), Value::FromConstantU32(static_cast<uint32_t>(Reg::count)));
+    }
+    EmitConditionalBranch(Condition::Equal, false, &no_load_delay);
+    EmitFunctionCall(nullptr, PGXP::CPU_FinishLoadDelay, Value::FromConstantU32(static_cast<uint32_t>(replaced_reg)));
+    EmitBindLabel(&no_load_delay);
+  }
+  else if (m_register_cache.HasLoadDelay() && !m_pgxp_load_finished)
+  {
+    if (m_register_cache.GetLoadDelayRegister() == replaced_reg)
+      EmitStoreGlobal(PGXP::CPU_GetLoadDelayRegister(), Value::FromConstantU32(static_cast<uint32_t>(Reg::count)));
+    else
+      EmitPGXPCommitLoadDelay(m_register_cache.GetLoadDelayRegister());
+  }
+}
+
+bool CodeGenerator::CanFinishPGXPLoadNow(const CodeBlockInstruction& cbi) const
+{
+  uint32_t reads, writes;
+  return !cbi.is_branch_delay_slot && (&cbi + 1) < m_block_end &&
+         GetInstructionRegisters((&cbi + 1)->instruction, &reads, &writes) &&
+         ((reads | writes) & (UINT32_C(1) << static_cast<uint32_t>(cbi.instruction.i.rt.GetValue()))) == 0;
+}
+
+void CodeGenerator::EmitPGXPLoad(const CodeBlockInstruction& cbi, const Value& address, const Value& value)
+{
+  const Reg rt = cbi.instruction.i.rt;
+  if (!g_settings.gpu_pgxp_enable || rt == Reg::zero)
+    return;
+
+  const bool now = CanFinishPGXPLoadNow(cbi);
+  const uint32_t target = static_cast<uint32_t>(rt);
+  const auto call = [&]() {
+    EmitFunctionCall(nullptr, now ? PGXP::CPU_LoadNow : PGXP::CPU_LoadDelayAndUpdate,
+                     Value::FromConstantU32(cbi.instruction.bits), value, address);
+  };
+  EmitPGXPFinishLoadDelay(rt);
+  switch (cbi.instruction.op)
+  {
+    case InstructionOp::lb:
+    case InstructionOp::lbu:
+      EmitPGXPLoadByte(target, now);
+      break;
+
+    case InstructionOp::lh:
+    case InstructionOp::lhu:
+      EmitPGXPLoadHalfWord(target, address, now, call);
+      break;
+
+    case InstructionOp::lw:
+      EmitPGXPLoadWord(target, address, value, now, call);
+      break;
+
+    default: // mfc2, cfc2
+    {
+      const uint32_t rd = static_cast<uint32_t>(cbi.instruction.r.rd.GetValue());
+      const bool control = (cbi.instruction.cop.CommonOp() == CopCommonInstruction::cfcn);
+      const bool integer = (rd == 31 || (!control && (rd == 28 || rd == 29)));
+      const void* const source =
+        integer ? nullptr : (control ? PGXP::GTE_GetControlRegister(rd) : PGXP::GTE_GetDataRegister(rd));
+      EmitPGXPLoadGTE(target, source, value, now);
+    }
+    break;
+  }
+  m_pgxp_load_delay_updated = true;
+  m_pgxp_next_load_finished = now;
+}
+
+void CodeGenerator::EmitPGXPStoreWord(const CodeBlockInstruction& cbi, const Value& address, const Value& value)
+{
+  if (!g_settings.gpu_pgxp_enable)
+    return;
+
+  const uint32_t rt = static_cast<uint32_t>(cbi.instruction.i.rt.GetValue());
+  const bool from_gte = (cbi.instruction.op == InstructionOp::swc2);
+  const auto call = [&]() {
+    EmitFunctionCall(nullptr, from_gte ? PGXP::CPU_SWC2 : PGXP::CPU_SW, Value::FromConstantU32(cbi.instruction.bits),
+                     value, address);
+  };
+  if (from_gte && (rt == 28 || rt == 29 || rt == 31))
+    call(); // these have no value of their own
+  else
+    EmitPGXPStoreWord(rt, from_gte ? PGXP::GTE_GetDataRegister(rt) : nullptr, address, value, call);
+}
+
+// lwc2 if there is an address, otherwise mtc2 or ctc2.
+void CodeGenerator::EmitPGXPWriteGTE(const CodeBlockInstruction& cbi, const Value* address, const Value& value)
+{
+  if (!g_settings.gpu_pgxp_enable)
+    return;
+
+  const bool control = !address && (cbi.instruction.cop.CommonOp() == CopCommonInstruction::ctcn);
+  const uint32_t source = static_cast<uint32_t>(cbi.instruction.r.rt.GetValue());
+  const uint32_t reg = address ? source : static_cast<uint32_t>(cbi.instruction.r.rd.GetValue());
+  const auto call = [&]() {
+    EmitFunctionCall(nullptr, address ? PGXP::CPU_LWC2 : (control ? PGXP::CPU_CTC2 : PGXP::CPU_MTC2),
+                     Value::FromConstantU32(cbi.instruction.bits), value, address ? *address : value);
+  };
+
+  static constexpr uint32_t DATA_SIGNED = (1u << 1) | (1u << 3) | (1u << 5) | (0xFu << 8);
+  static constexpr uint32_t DATA_UNSIGNED = (1u << 7) | (0xFu << 16);
+  static constexpr uint32_t DATA_OTHER = (1u << 15) | (1u << 28) | (1u << 29) | (1u << 31);
+  static constexpr uint32_t CONTROL_SIGNED =
+    (1u << 4) | (1u << 12) | (1u << 20) | (1u << 26) | (1u << 27) | (1u << 29) | (1u << 30);
+  static constexpr uint32_t CONTROL_OTHER = 1u << 31;
+  const uint32_t bit = 1u << reg;
+  if ((bit & (control ? CONTROL_OTHER : DATA_OTHER)) != 0)
+  {
+    call();
+    return;
+  }
+
+  GTEHalfWord half = GTEHalfWord::None;
+  if ((bit & (control ? CONTROL_SIGNED : DATA_SIGNED)) != 0)
+    half = GTEHalfWord::Signed;
+  else if (!control && (bit & DATA_UNSIGNED) != 0)
+    half = GTEHalfWord::Unsigned;
+
+  if (control)
+    EmitPGXPStoreGTE({PGXP::GTE_GetControlRegister(reg)}, half, source, address, value, call);
+  else if (reg == 14) // register 15 mirrors it
+    EmitPGXPStoreGTE({PGXP::GTE_GetDataRegister(14), PGXP::GTE_GetDataRegister(15)}, half, source, address, value, call);
+  else
+    EmitPGXPStoreGTE({PGXP::GTE_GetDataRegister(reg)}, half, source, address, value, call);
 }
 
 void CodeGenerator::InstructionEpilogue(const CodeBlockInstruction& cbi)
@@ -1464,6 +1596,8 @@ void CodeGenerator::InstructionEpilogue(const CodeBlockInstruction& cbi)
   if (g_settings.gpu_pgxp_enable && !m_pgxp_load_delay_updated)
     EmitPGXPUpdateLoadDelay(cbi);
   m_pgxp_load_delay_updated = false;
+  m_pgxp_load_finished = m_pgxp_next_load_finished;
+  m_pgxp_next_load_finished = false;
 
   m_register_cache.UpdateLoadDelay();
 
@@ -1654,13 +1788,35 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
   }
 
   const bool pgxp_cpu = g_settings.UsingPGXPCPUMode() && dest != Reg::zero;
+  const auto emit_pgxp = [&](const auto function) {
+    const uint32_t target = static_cast<uint32_t>(dest);
+    const uint32_t rs = static_cast<uint32_t>(cbi.instruction.r.rs.GetValue());
+    const uint32_t rt = (op == InstructionOp::funct) ? static_cast<uint32_t>(cbi.instruction.r.rt.GetValue()) : rs;
+    if constexpr (std::is_same_v<decltype(function), void (*const)(uint32_t, uint32_t)>)
+    {
+      if (cbi.instruction.i.imm_zext32() == 0 && op != InstructionOp::andi)
+      {
+        EmitPGXPMove(target, rs, lhs);
+        return;
+      }
+      EmitPGXPOperation({target}, rs, rt, false, nullptr, 0, [&]() {
+        EmitFunctionCall(nullptr, function, Value::FromConstantU32(cbi.instruction.bits), lhs);
+      });
+    }
+    else
+    {
+      EmitPGXPOperation({target}, rs, rt, false, nullptr, 0, [&]() {
+        EmitFunctionCall(nullptr, function, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
+      });
+    }
+  };
   Value result;
   switch (cbi.instruction.op)
   {
     case InstructionOp::ori:
     {
       if (pgxp_cpu)
-        EmitFunctionCall(nullptr, &PGXP::CPU_ORI, Value::FromConstantU32(cbi.instruction.bits), lhs);
+        emit_pgxp(&PGXP::CPU_ORI);
 
       result = OrValues(lhs, rhs);
       if (spec_lhs && spec_rhs)
@@ -1671,7 +1827,7 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
     case InstructionOp::andi:
     {
       if (pgxp_cpu)
-        EmitFunctionCall(nullptr, &PGXP::CPU_ANDI, Value::FromConstantU32(cbi.instruction.bits), lhs);
+        emit_pgxp(&PGXP::CPU_ANDI);
 
       result = AndValues(lhs, rhs);
       if (spec_lhs && spec_rhs)
@@ -1682,7 +1838,7 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
     case InstructionOp::xori:
     {
       if (pgxp_cpu)
-        EmitFunctionCall(nullptr, &PGXP::CPU_XORI, Value::FromConstantU32(cbi.instruction.bits), lhs);
+        emit_pgxp(&PGXP::CPU_XORI);
 
       result = XorValues(lhs, rhs);
       if (spec_lhs && spec_rhs)
@@ -1697,7 +1853,7 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
         case InstructionFunct::or_:
         {
           if (pgxp_cpu)
-            EmitFunctionCall(nullptr, &PGXP::CPU_OR_, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
+            emit_pgxp(&PGXP::CPU_OR_);
 
           result = OrValues(lhs, rhs);
           if (spec_lhs && spec_rhs)
@@ -1708,7 +1864,7 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
         case InstructionFunct::and_:
         {
           if (pgxp_cpu)
-            EmitFunctionCall(nullptr, &PGXP::CPU_AND_, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
+            emit_pgxp(&PGXP::CPU_AND_);
 
           result = AndValues(lhs, rhs);
           if (spec_lhs && spec_rhs)
@@ -1719,7 +1875,7 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
         case InstructionFunct::xor_:
         {
           if (pgxp_cpu)
-            EmitFunctionCall(nullptr, &PGXP::CPU_XOR_, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
+            emit_pgxp(&PGXP::CPU_XOR_);
 
           result = XorValues(lhs, rhs);
           if (spec_lhs && spec_rhs)
@@ -1730,7 +1886,7 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
         case InstructionFunct::nor:
         {
           if (pgxp_cpu)
-            EmitFunctionCall(nullptr, &PGXP::CPU_NOR, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
+            emit_pgxp(&PGXP::CPU_NOR);
 
           result = NotValue(OrValues(lhs, rhs));
           if (spec_lhs && spec_rhs)
@@ -1756,6 +1912,53 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
   return true;
 }
 
+void CodeGenerator::EmitPGXPShift(const CodeBlockInstruction& cbi, const Value& rt, const Value& shamt)
+{
+  const Instruction inst = cbi.instruction;
+  if (!g_settings.UsingPGXPCPUMode() || inst.r.rd == Reg::zero)
+    return;
+
+  const uint32_t target = static_cast<uint32_t>(inst.r.rd.GetValue());
+  const uint32_t source = static_cast<uint32_t>(inst.r.rt.GetValue());
+  void (*function)(uint32_t, uint32_t);
+  switch (inst.r.funct)
+  {
+    case InstructionFunct::sllv:
+      EmitFunctionCall(nullptr, &PGXP::CPU_SLLV, Value::FromConstantU32(inst.bits), rt, shamt);
+      return;
+    case InstructionFunct::srlv:
+      EmitFunctionCall(nullptr, &PGXP::CPU_SRLV, Value::FromConstantU32(inst.bits), rt, shamt);
+      return;
+    case InstructionFunct::srav:
+      EmitFunctionCall(nullptr, &PGXP::CPU_SRAV, Value::FromConstantU32(inst.bits), rt, shamt);
+      return;
+    case InstructionFunct::sll:
+      function = &PGXP::CPU_SLL;
+      break;
+    case InstructionFunct::srl:
+      function = &PGXP::CPU_SRL;
+      break;
+    default:
+      function = &PGXP::CPU_SRA;
+      break;
+  }
+
+  const uint32_t shift = inst.r.shamt;
+  if (shift == 0)
+  {
+    EmitPGXPMove(target, source, rt);
+    return;
+  }
+
+  // A shift to the right keeps what it moves out of either half as a fraction.
+  uint32_t lost_bits = 0;
+  if (inst.r.funct != InstructionFunct::sll)
+    lost_bits = (shift < 16) ? (((1u << shift) - 1u) * 0x10001u) : (((1u << (shift - 16u)) - 1u) << 16);
+  EmitPGXPOperation({target}, source, source, shift < 16, &rt, lost_bits, [&]() {
+    EmitFunctionCall(nullptr, function, Value::FromConstantU32(inst.bits), rt);
+  });
+}
+
 bool CodeGenerator::Compile_Shift(const CodeBlockInstruction& cbi)
 {
   InstructionPrologue(cbi, 1);
@@ -1778,13 +1981,7 @@ bool CodeGenerator::Compile_Shift(const CodeBlockInstruction& cbi)
     shamt_spec = SpeculativeReadReg(cbi.instruction.r.rs);
   }
 
-  const bool pgxp_cpu = g_settings.UsingPGXPCPUMode() && cbi.instruction.r.rd != Reg::zero;
-  const auto emit_pgxp_shift_move = [&]() {
-    EmitFunctionCall(nullptr, &PGXP::CPU_MOVE,
-                     Value::FromConstantU32((static_cast<uint32_t>(cbi.instruction.r.rd.GetValue()) << 8) |
-                                            static_cast<uint32_t>(cbi.instruction.r.rt.GetValue())),
-                     rt);
-  };
+  EmitPGXPShift(cbi, rt, shamt);
   Value result;
   SpeculativeValue result_spec;
   switch (cbi.instruction.r.funct)
@@ -1792,19 +1989,6 @@ bool CodeGenerator::Compile_Shift(const CodeBlockInstruction& cbi)
     case InstructionFunct::sll:
     case InstructionFunct::sllv:
     {
-      if (pgxp_cpu)
-      {
-        if (cbi.instruction.r.funct == InstructionFunct::sll)
-        {
-          if (cbi.instruction.r.shamt == 0)
-            emit_pgxp_shift_move();
-          else
-            EmitFunctionCall(nullptr, &PGXP::CPU_SLL, Value::FromConstantU32(cbi.instruction.bits), rt);
-        }
-        else // if (cbi.instruction.r.funct == InstructionFunct::sllv)
-          EmitFunctionCall(nullptr, &PGXP::CPU_SLLV, Value::FromConstantU32(cbi.instruction.bits), rt, shamt);
-      }
-
       result = ShlValues(rt, shamt, false);
       if (rt_spec && shamt_spec)
         result_spec = *rt_spec << (*shamt_spec & 31u);
@@ -1814,19 +1998,6 @@ bool CodeGenerator::Compile_Shift(const CodeBlockInstruction& cbi)
     case InstructionFunct::srl:
     case InstructionFunct::srlv:
     {
-      if (pgxp_cpu)
-      {
-        if (cbi.instruction.r.funct == InstructionFunct::srl)
-        {
-          if (cbi.instruction.r.shamt == 0)
-            emit_pgxp_shift_move();
-          else
-            EmitFunctionCall(nullptr, &PGXP::CPU_SRL, Value::FromConstantU32(cbi.instruction.bits), rt);
-        }
-        else // if (cbi.instruction.r.funct == InstructionFunct::srlv)
-          EmitFunctionCall(nullptr, &PGXP::CPU_SRLV, Value::FromConstantU32(cbi.instruction.bits), rt, shamt);
-      }
-
       result = ShrValues(rt, shamt, false);
       if (rt_spec && shamt_spec)
         result_spec = *rt_spec >> (*shamt_spec & 31u);
@@ -1836,19 +2007,6 @@ bool CodeGenerator::Compile_Shift(const CodeBlockInstruction& cbi)
     case InstructionFunct::sra:
     case InstructionFunct::srav:
     {
-      if (pgxp_cpu)
-      {
-        if (cbi.instruction.r.funct == InstructionFunct::sra)
-        {
-          if (cbi.instruction.r.shamt == 0)
-            emit_pgxp_shift_move();
-          else
-            EmitFunctionCall(nullptr, &PGXP::CPU_SRA, Value::FromConstantU32(cbi.instruction.bits), rt);
-        }
-        else // if (cbi.instruction.r.funct == InstructionFunct::srav)
-          EmitFunctionCall(nullptr, &PGXP::CPU_SRAV, Value::FromConstantU32(cbi.instruction.bits), rt, shamt);
-      }
-
       result = SarValues(rt, shamt, false);
       if (rt_spec && shamt_spec)
         result_spec = static_cast<uint32_t>(static_cast<int32_t>(*rt_spec) >> (*shamt_spec & 31u));
@@ -1881,7 +2039,6 @@ bool CodeGenerator::Compile_Load(const CodeBlockInstruction& cbi)
   if (address_spec)
     address_spec = *address_spec + cbi.instruction.i.imm_sext32();
 
-  const bool pgxp_load = g_settings.gpu_pgxp_enable && cbi.instruction.i.rt != Reg::zero;
   Value result;
   switch (cbi.instruction.op)
   {
@@ -1892,12 +2049,7 @@ bool CodeGenerator::Compile_Load(const CodeBlockInstruction& cbi)
       result = EmitLoadGuestMemory(cbi, address, address_spec, RegSize_8, sign_extend);
       if (result.size != RegSize_32)
         ConvertValueSizeInPlace(&result, RegSize_32, sign_extend);
-      if (pgxp_load)
-      {
-        EmitFunctionCall(nullptr, PGXP::CPU_LoadDelayAndUpdate, Value::FromConstantU32(cbi.instruction.bits),
-                         Value::FromConstantU32(0), Value::FromConstantU32(0));
-        m_pgxp_load_delay_updated = true;
-      }
+      EmitPGXPLoad(cbi, Value::FromConstantU32(0), Value::FromConstantU32(0));
 
       if (address_spec)
       {
@@ -1916,12 +2068,7 @@ bool CodeGenerator::Compile_Load(const CodeBlockInstruction& cbi)
       if (result.size != RegSize_32)
         ConvertValueSizeInPlace(&result, RegSize_32, sign_extend);
 
-      if (pgxp_load)
-      {
-        EmitFunctionCall(nullptr, PGXP::CPU_LoadDelayAndUpdate, Value::FromConstantU32(cbi.instruction.bits), result,
-                         address);
-        m_pgxp_load_delay_updated = true;
-      }
+      EmitPGXPLoad(cbi, address, result);
 
       if (address_spec)
       {
@@ -1935,12 +2082,7 @@ bool CodeGenerator::Compile_Load(const CodeBlockInstruction& cbi)
     case InstructionOp::lw:
     {
       result = EmitLoadGuestMemory(cbi, address, address_spec, RegSize_32);
-      if (pgxp_load)
-      {
-        EmitFunctionCall(nullptr, PGXP::CPU_LoadDelayAndUpdate, Value::FromConstantU32(cbi.instruction.bits), result,
-                         address);
-        m_pgxp_load_delay_updated = true;
-      }
+      EmitPGXPLoad(cbi, address, result);
 
       if (address_spec)
         value_spec = SpeculativeReadMemory(*address_spec);
@@ -1979,8 +2121,10 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
     {
       if (g_settings.gpu_pgxp_enable)
       {
-        EmitFunctionCall(nullptr, PGXP::CPU_SB, Value::FromConstantU32(cbi.instruction.bits),
-                         value.ViewAsSize(RegSize_8), address);
+        EmitPGXPStorePart(static_cast<uint32_t>(cbi.instruction.i.rt.GetValue()), address, value, RegSize_8, [&]() {
+          EmitFunctionCall(nullptr, PGXP::CPU_SB, Value::FromConstantU32(cbi.instruction.bits),
+                           value.ViewAsSize(RegSize_8), address);
+        });
       }
 
       EmitStoreGuestMemory(cbi, address, address_spec, RegSize_8, value);
@@ -2010,8 +2154,10 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
     {
       if (g_settings.gpu_pgxp_enable)
       {
-        EmitFunctionCall(nullptr, PGXP::CPU_SH, Value::FromConstantU32(cbi.instruction.bits),
-                         value.ViewAsSize(RegSize_16), address);
+        EmitPGXPStorePart(static_cast<uint32_t>(cbi.instruction.i.rt.GetValue()), address, value, RegSize_16, [&]() {
+          EmitFunctionCall(nullptr, PGXP::CPU_SH, Value::FromConstantU32(cbi.instruction.bits),
+                           value.ViewAsSize(RegSize_16), address);
+        });
       }
 
       EmitStoreGuestMemory(cbi, address, address_spec, RegSize_16, value);
@@ -2039,9 +2185,7 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
 
     case InstructionOp::sw:
     {
-      if (g_settings.gpu_pgxp_enable)
-        EmitFunctionCall(nullptr, PGXP::CPU_SW, Value::FromConstantU32(cbi.instruction.bits), value, address);
-
+      EmitPGXPStoreWord(cbi, address, value);
       EmitStoreGuestMemory(cbi, address, address_spec, RegSize_32, value);
 
       if (address_spec)
@@ -2254,7 +2398,7 @@ bool CodeGenerator::Compile_MoveHiLo(const CodeBlockInstruction& cbi)
       if (g_settings.UsingPGXPCPUMode())
       {
         if (cbi.instruction.r.rd != Reg::zero)
-          EmitFunctionCall(nullptr, &PGXP::CPU_MFHI, Value::FromConstantU32(cbi.instruction.bits), hi);
+          EmitPGXPMove(static_cast<uint32_t>(cbi.instruction.r.rd.GetValue()), static_cast<uint32_t>(Reg::hi), hi);
       }
       else
       {
@@ -2270,7 +2414,7 @@ bool CodeGenerator::Compile_MoveHiLo(const CodeBlockInstruction& cbi)
     {
       Value rs = m_register_cache.ReadGuestRegister(cbi.instruction.r.rs);
       if (g_settings.UsingPGXPCPUMode())
-        EmitFunctionCall(nullptr, &PGXP::CPU_MTHI, Value::FromConstantU32(cbi.instruction.bits), rs);
+        EmitPGXPMove(static_cast<uint32_t>(Reg::hi), static_cast<uint32_t>(cbi.instruction.r.rs.GetValue()), rs);
 
       m_register_cache.WriteGuestRegister(Reg::hi, std::move(rs));
     }
@@ -2282,7 +2426,7 @@ bool CodeGenerator::Compile_MoveHiLo(const CodeBlockInstruction& cbi)
       if (g_settings.UsingPGXPCPUMode())
       {
         if (cbi.instruction.r.rd != Reg::zero)
-          EmitFunctionCall(nullptr, &PGXP::CPU_MFLO, Value::FromConstantU32(cbi.instruction.bits), lo);
+          EmitPGXPMove(static_cast<uint32_t>(cbi.instruction.r.rd.GetValue()), static_cast<uint32_t>(Reg::lo), lo);
       }
       else
       {
@@ -2298,7 +2442,7 @@ bool CodeGenerator::Compile_MoveHiLo(const CodeBlockInstruction& cbi)
     {
       Value rs = m_register_cache.ReadGuestRegister(cbi.instruction.r.rs);
       if (g_settings.UsingPGXPCPUMode())
-        EmitFunctionCall(nullptr, &PGXP::CPU_MTLO, Value::FromConstantU32(cbi.instruction.bits), rs);
+        EmitPGXPMove(static_cast<uint32_t>(Reg::lo), static_cast<uint32_t>(cbi.instruction.r.rs.GetValue()), rs);
 
       m_register_cache.WriteGuestRegister(Reg::lo, std::move(rs));
     }
@@ -2363,19 +2507,26 @@ bool CodeGenerator::Compile_Add(const CodeBlockInstruction& cbi)
   // detect register moves and handle them for pgxp, once it is clear that the instruction does not trap
   if (g_settings.UsingPGXPCPUMode() && dest != Reg::zero)
   {
-    if (rhs.HasConstantValue(0))
+    const uint32_t source = static_cast<uint32_t>(lhs_src);
+    if (cbi.instruction.op != InstructionOp::funct)
     {
-      EmitFunctionCall(nullptr, &PGXP::CPU_MOVE,
-                       Value::FromConstantU32((static_cast<uint32_t>(dest) << 8) | (static_cast<uint32_t>(lhs_src))),
-                       lhs);
-    }
-    else if (cbi.instruction.op != InstructionOp::funct)
-    {
-      EmitFunctionCall(nullptr, &PGXP::CPU_ADDI, Value::FromConstantU32(cbi.instruction.bits), lhs);
+      if (cbi.instruction.i.imm_zext32() == 0)
+      {
+        EmitPGXPMove(static_cast<uint32_t>(dest), source, lhs);
+      }
+      else
+      {
+        EmitPGXPOperation({static_cast<uint32_t>(dest)}, source, source, true, nullptr, 0, [&]() {
+          EmitFunctionCall(nullptr, &PGXP::CPU_ADDI, Value::FromConstantU32(cbi.instruction.bits), lhs);
+        });
+      }
     }
     else
     {
-      EmitFunctionCall(nullptr, &PGXP::CPU_ADD, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
+      const uint32_t rt = static_cast<uint32_t>(cbi.instruction.r.rt.GetValue());
+      EmitPGXPOperation({static_cast<uint32_t>(dest)}, source, rt, true, nullptr, 0, [&]() {
+        EmitFunctionCall(nullptr, &PGXP::CPU_ADD, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
+      });
     }
   }
 
@@ -2409,17 +2560,12 @@ bool CodeGenerator::Compile_Subtract(const CodeBlockInstruction& cbi)
 
   if (g_settings.UsingPGXPCPUMode() && cbi.instruction.r.rd != Reg::zero)
   {
-    if (rhs.HasConstantValue(0))
-    {
-      EmitFunctionCall(nullptr, &PGXP::CPU_MOVE,
-                       Value::FromConstantU32((static_cast<uint32_t>(cbi.instruction.r.rd.GetValue()) << 8) |
-                                              static_cast<uint32_t>(cbi.instruction.r.rs.GetValue())),
-                       lhs);
-    }
-    else
-    {
-      EmitFunctionCall(nullptr, &PGXP::CPU_SUB, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
-    }
+    EmitPGXPOperation({static_cast<uint32_t>(cbi.instruction.r.rd.GetValue())},
+                      static_cast<uint32_t>(cbi.instruction.r.rs.GetValue()),
+                      static_cast<uint32_t>(cbi.instruction.r.rt.GetValue()), true, nullptr, 0, [&]() {
+                        EmitFunctionCall(nullptr, &PGXP::CPU_SUB, Value::FromConstantU32(cbi.instruction.bits), lhs,
+                                         rhs);
+                      });
   }
 
   EmitPGXPMemoryALU(cbi, lhs, rhs);
@@ -2434,6 +2580,20 @@ bool CodeGenerator::Compile_Subtract(const CodeBlockInstruction& cbi)
   return true;
 }
 
+void CodeGenerator::EmitPGXPMultiplyDivide(const CodeBlockInstruction& cbi,
+                                           void (*function)(uint32_t, uint32_t, uint32_t), const Value& rs,
+                                           const Value& rt)
+{
+  if (!g_settings.UsingPGXPCPUMode())
+    return;
+
+  EmitPGXPOperation({static_cast<uint32_t>(Reg::hi), static_cast<uint32_t>(Reg::lo)},
+                    static_cast<uint32_t>(cbi.instruction.r.rs.GetValue()),
+                    static_cast<uint32_t>(cbi.instruction.r.rt.GetValue()), false, nullptr, 0, [&]() {
+                      EmitFunctionCall(nullptr, function, Value::FromConstantU32(cbi.instruction.bits), rs, rt);
+                    });
+}
+
 bool CodeGenerator::Compile_Multiply(const CodeBlockInstruction& cbi)
 {
   InstructionPrologue(cbi, 1);
@@ -2441,11 +2601,7 @@ bool CodeGenerator::Compile_Multiply(const CodeBlockInstruction& cbi)
   const bool signed_multiply = (cbi.instruction.r.funct == InstructionFunct::mult);
   Value rs = m_register_cache.ReadGuestRegister(cbi.instruction.r.rs);
   Value rt = m_register_cache.ReadGuestRegister(cbi.instruction.r.rt);
-  if (g_settings.UsingPGXPCPUMode())
-  {
-    EmitFunctionCall(nullptr, signed_multiply ? &PGXP::CPU_MULT : &PGXP::CPU_MULTU,
-                     Value::FromConstantU32(cbi.instruction.bits), rs, rt);
-  }
+  EmitPGXPMultiplyDivide(cbi, signed_multiply ? &PGXP::CPU_MULT : &PGXP::CPU_MULTU, rs, rt);
 
   std::pair<Value, Value> result = MulValues(rs, rt, signed_multiply);
   rs.ReleaseAndClear();
@@ -2507,8 +2663,7 @@ bool CodeGenerator::Compile_Divide(const CodeBlockInstruction& cbi)
   Value num = m_register_cache.ReadGuestRegister(cbi.instruction.r.rs);
   Value denom = m_register_cache.ReadGuestRegister(cbi.instruction.r.rt);
 
-  if (g_settings.UsingPGXPCPUMode())
-    EmitFunctionCall(nullptr, &PGXP::CPU_DIVU, Value::FromConstantU32(cbi.instruction.bits), num, denom);
+  EmitPGXPMultiplyDivide(cbi, &PGXP::CPU_DIVU, num, denom);
 
   if (num.IsConstant() && denom.IsConstant())
   {
@@ -2568,8 +2723,7 @@ bool CodeGenerator::Compile_SignedDivide(const CodeBlockInstruction& cbi)
   Value num = m_register_cache.ReadGuestRegister(cbi.instruction.r.rs);
   Value denom = m_register_cache.ReadGuestRegister(cbi.instruction.r.rt);
 
-  if (g_settings.UsingPGXPCPUMode())
-    EmitFunctionCall(nullptr, &PGXP::CPU_DIV, Value::FromConstantU32(cbi.instruction.bits), num, denom);
+  EmitPGXPMultiplyDivide(cbi, &PGXP::CPU_DIV, num, denom);
 
   if (num.IsConstant() && denom.IsConstant())
   {
@@ -2686,16 +2840,7 @@ bool CodeGenerator::Compile_SetLess(const CodeBlockInstruction& cbi)
   }
 
   if (g_settings.UsingPGXPCPUMode() && dest != Reg::zero)
-  {
-    if (cbi.instruction.op == InstructionOp::slti)
-      EmitFunctionCall(nullptr, &PGXP::CPU_SLTI, Value::FromConstantU32(cbi.instruction.bits), lhs);
-    else if (cbi.instruction.op == InstructionOp::sltiu)
-      EmitFunctionCall(nullptr, &PGXP::CPU_SLTIU, Value::FromConstantU32(cbi.instruction.bits), lhs);
-    else if (cbi.instruction.r.funct == InstructionFunct::slt)
-      EmitFunctionCall(nullptr, &PGXP::CPU_SLT, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
-    else // if (cbi.instruction.r.funct == InstructionFunct::sltu)
-      EmitFunctionCall(nullptr, &PGXP::CPU_SLTU, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
-  }
+    EmitPGXPSetInteger(static_cast<uint32_t>(dest));
 
   Value result = m_register_cache.AllocateScratch(RegSize_32);
   EmitCmp(lhs.host_reg, rhs);
@@ -3035,7 +3180,7 @@ bool CodeGenerator::Compile_lui(const CodeBlockInstruction& cbi)
   if (g_settings.UsingPGXPCPUMode())
   {
     if (cbi.instruction.i.rt != Reg::zero)
-      EmitFunctionCall(nullptr, &PGXP::CPU_LUI, Value::FromConstantU32(cbi.instruction.bits));
+      EmitPGXPSetInteger(static_cast<uint32_t>(cbi.instruction.i.rt.GetValue()));
   }
   else
   {
@@ -3521,14 +3666,12 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
       m_delayed_cycles_add += 1;
       DoGTERegisterWrite(reg, value);
 
-      if (g_settings.gpu_pgxp_enable)
-        EmitFunctionCall(nullptr, PGXP::CPU_LWC2, Value::FromConstantU32(cbi.instruction.bits), value, address);
+      EmitPGXPWriteGTE(cbi, &address, value);
     }
     else
     {
       Value value = DoGTERegisterRead(reg);
-      if (g_settings.gpu_pgxp_enable)
-        EmitFunctionCall(nullptr, PGXP::CPU_SWC2, Value::FromConstantU32(cbi.instruction.bits), value, address);
+      EmitPGXPStoreWord(cbi, address, value);
       EmitStoreGuestMemory(cbi, address, spec_address, RegSize_32, value);
 
       if (spec_address)
@@ -3556,12 +3699,7 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
         Value value = DoGTERegisterRead(reg);
 
         // PGXP done first here before ownership is transferred.
-        if (g_settings.gpu_pgxp_enable && cbi.instruction.r.rt != Reg::zero)
-        {
-          EmitFunctionCall(nullptr, PGXP::CPU_LoadDelayAndUpdate, Value::FromConstantU32(cbi.instruction.bits), value,
-                           Value::FromConstantU32(0));
-          m_pgxp_load_delay_updated = true;
-        }
+        EmitPGXPLoad(cbi, Value::FromConstantU32(0), value);
 
         m_register_cache.WriteGuestRegisterDelayed(cbi.instruction.r.rt, std::move(value));
         SpeculativeWriteReg(cbi.instruction.r.rt, std::nullopt);
@@ -3583,12 +3721,7 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
         Value value = m_register_cache.ReadGuestRegister(cbi.instruction.r.rt);
         DoGTERegisterWrite(reg, value);
 
-        if (g_settings.gpu_pgxp_enable)
-        {
-          EmitFunctionCall(
-            nullptr, (cbi.instruction.cop.CommonOp() == CopCommonInstruction::ctcn) ? PGXP::CPU_CTC2 : PGXP::CPU_MTC2,
-            Value::FromConstantU32(cbi.instruction.bits), value, value);
-        }
+        EmitPGXPWriteGTE(cbi, nullptr, value);
 
         InstructionEpilogue(cbi);
         return true;

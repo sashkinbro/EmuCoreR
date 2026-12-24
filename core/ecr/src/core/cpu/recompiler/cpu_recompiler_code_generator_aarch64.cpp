@@ -6,6 +6,8 @@
 #include "core/system/debug_stats.h"
 #include "core/system/settings.h"
 #include "core/system/timing_event.h"
+#include <algorithm>
+#include <initializer_list>
 #include <limits>
 
 namespace a64 = vixl::aarch64;
@@ -141,6 +143,15 @@ LabelType* CodeGenerator::AddFarCodeLabel()
   FarCodeLabel& label = m_far_code_labels.emplace_back();
   label.target = GetCurrentFarCodePointer();
   return &label.label;
+}
+
+void CodeGenerator::MoveFarCodeLabelHere(LabelType* label)
+{
+  for (FarCodeLabel& far_label : m_far_code_labels)
+  {
+    if (&far_label.label == label)
+      far_label.target = GetCurrentFarCodePointer();
+  }
 }
 
 void CodeGenerator::EmitFarCodeLabels()
@@ -2162,25 +2173,558 @@ a64::MemOperand CodeGenerator::GetGlobalOperand(const void* ptr, RegSize size)
   return a64::MemOperand(GetHostReg64(RSCRATCH));
 }
 
+// Where something of PGXP is, with its page in RSCRATCH.
+static a64::MemOperand GetPGXPOperand(const void* ptr, uint32_t offset = 0)
+{
+  return a64::MemOperand(GetHostReg64(RSCRATCH), (reinterpret_cast<uintptr_t>(ptr) & 0xFFFu) + offset);
+}
+
+// EmitCmp() takes RSCRATCH for a long constant, and the page is there. These two take RARG4.
+static a64::Register GetPGXPWord(a64::MacroAssembler* emit, const Value& value)
+{
+  if (value.IsInHostRegister())
+    return GetHostReg32(value);
+
+  emit->Mov(GetHostReg32(RARG4), static_cast<uint32_t>(value.constant_value));
+  return GetHostReg32(RARG4);
+}
+
+static void EmitPGXPCompare(a64::MacroAssembler* emit, const a64::Register& reg, const Value& value)
+{
+  emit->Cmp(reg, GetPGXPWord(emit, value));
+}
+
+// Leaves the usual way unless the value is an integer or nothing is known of it.
+static void EmitPGXPIntegerCheck(a64::MacroAssembler* emit, const a64::Register& flags, LabelType* precise)
+{
+  emit->Tst(flags, ~PGXP::INTEGER_FLAG);
+  emit->B(precise, a64::ne);
+}
+
+static bool HasPreciseMemory(VirtualMemoryAddress address)
+{
+  return (address & PHYSICAL_MEMORY_ADDRESS_MASK) < Bus::RAM_MIRROR_END ||
+         (address & DCACHE_LOCATION_MASK) == DCACHE_LOCATION;
+}
+
+// The far code of an instruction, which goes on after what there is of it in the near code.
+void CodeGenerator::EmitPGXPFarCode(LabelType* label, const PGXPCall& call)
+{
+  SwitchToFarCode();
+  MoveFarCodeLabelHere(label);
+  call();
+  EmitBranch(GetCurrentNearCodePointer(), false);
+  SwitchToNearCode();
+}
+
 void CodeGenerator::EmitPGXPCommitLoadDelay(Reg reg)
 {
-  Value low = m_register_cache.AllocateScratch(RegSize_32);
-  Value none = m_register_cache.AllocateScratch(RegSize_32);
+  const a64::Register temp = GetHostReg32(RARG1);
+  const a64::Register none = GetHostReg32(RARG2);
+  uint8_t* const pending = reinterpret_cast<uint8_t*>(PGXP::CPU_GetLoadDelayRegister());
+  const void* const source = pending + PGXP::LOAD_DELAY_VALUE_OFFSET;
+  const void* const target = PGXP::CPU_GetRegister(static_cast<uint32_t>(reg));
+  LabelType* const precise = AddFarCodeLabel();
   a64::Label cancelled;
 
-  EmitLoadGlobalAddress(RSCRATCH, PGXP::CPU_GetLoadDelayRegister());
-  const a64::XRegister base = GetHostReg64(RSCRATCH);
-  m_emit->Ldr(GetHostReg32(low), a64::MemOperand(base));
-  m_emit->Cmp(GetHostReg32(low), static_cast<uint32_t>(reg));
+  EmitLoadGlobalPage(RSCRATCH, pending);
+  m_emit->Ldr(temp, GetPGXPOperand(pending));
+  m_emit->Cmp(temp, static_cast<uint32_t>(reg));
   m_emit->B(&cancelled, a64::ne);
-  m_emit->Mov(GetHostReg32(none), static_cast<uint32_t>(Reg::count));
-  m_emit->Ldr(a64::q16, a64::MemOperand(base, PGXP::LOAD_DELAY_VALUE_OFFSET));
-  m_emit->Ldr(GetHostReg32(low), a64::MemOperand(base, PGXP::LOAD_DELAY_VALUE_OFFSET + 16));
-  m_emit->Str(GetHostReg32(none), a64::MemOperand(base));
-  EmitLoadGlobalAddress(RSCRATCH, PGXP::CPU_GetRegister(static_cast<uint32_t>(reg)));
-  m_emit->Str(a64::q16, a64::MemOperand(base));
-  m_emit->Str(GetHostReg32(low), a64::MemOperand(base, 16));
+  m_emit->Ldr(temp, GetPGXPOperand(source, PGXP::FLAGS_OFFSET));
+  m_emit->Mov(none, static_cast<uint32_t>(Reg::count));
+  m_emit->Str(none, GetPGXPOperand(pending));
+  EmitPGXPIntegerCheck(m_emit, temp, precise);
+  m_emit->Str(temp, GetPGXPOperand(target, PGXP::FLAGS_OFFSET));
   m_emit->Bind(&cancelled);
+
+  EmitPGXPFarCode(precise, [&]() {
+    m_emit->Ldr(a64::q16, GetPGXPOperand(source));
+    m_emit->Ldr(temp, GetPGXPOperand(source, PGXP::VALUE_OFFSET));
+    m_emit->Str(a64::q16, GetPGXPOperand(target));
+    m_emit->Str(temp, GetPGXPOperand(target, PGXP::VALUE_OFFSET));
+  });
+}
+
+void CodeGenerator::EmitPGXPSetInteger(uint32_t reg)
+{
+  void* const flags = PGXP::CPU_GetRegisterFlags(reg);
+  EmitLoadGlobalPage(RSCRATCH, flags);
+  m_emit->Mov(GetHostReg32(RARG1), PGXP::INTEGER_FLAG);
+  m_emit->Str(GetHostReg32(RARG1), GetPGXPOperand(flags));
+}
+
+// An operation on integers makes an integer. If it loses some of the bits in lost_bits of the word, it is one for the
+// function as well. With keep_unknown, nothing is known of the result if nothing is of any operand, and of two operands
+// both become integers if one is.
+void CodeGenerator::EmitPGXPOperation(std::initializer_list<uint32_t> targets, uint32_t rs, uint32_t rt,
+                                      bool keep_unknown, const Value* word, uint32_t lost_bits, const PGXPCall& call)
+{
+  if (word && word->IsConstant())
+  {
+    if ((static_cast<uint32_t>(word->constant_value) & lost_bits) != 0)
+    {
+      call();
+      return;
+    }
+    lost_bits = 0;
+  }
+
+  const a64::Register flags = GetHostReg32(RARG1);
+  const a64::Register temp = GetHostReg32(RARG2);
+  LabelType* precise = nullptr;
+  EmitLoadGlobalPage(RSCRATCH, PGXP::CPU_GetRegister(0));
+  if (rs != 0 || rt != 0)
+  {
+    precise = AddFarCodeLabel();
+    m_emit->Ldr(flags, GetPGXPOperand(PGXP::CPU_GetRegisterFlags((rs != 0) ? rs : rt)));
+    if (rs != 0 && rt != 0 && rs != rt)
+    {
+      m_emit->Ldr(temp, GetPGXPOperand(PGXP::CPU_GetRegisterFlags(rt)));
+      m_emit->Orr(flags, flags, temp);
+    }
+    EmitPGXPIntegerCheck(m_emit, flags, precise);
+    if (lost_bits != 0)
+    {
+      m_emit->Tst(GetHostReg32(*word), lost_bits);
+      m_emit->B(precise, a64::ne);
+    }
+  }
+  if (!keep_unknown || rs == 0 || rt == 0)
+    m_emit->Mov(flags, PGXP::INTEGER_FLAG);
+  if (keep_unknown && rs != rt)
+  {
+    for (const uint32_t reg : {rs, rt})
+    {
+      if (reg != 0 && std::find(targets.begin(), targets.end(), reg) == targets.end())
+        m_emit->Str(flags, GetPGXPOperand(PGXP::CPU_GetRegisterFlags(reg)));
+    }
+  }
+  for (const uint32_t target : targets)
+    m_emit->Str(flags, GetPGXPOperand(PGXP::CPU_GetRegister(target), PGXP::FLAGS_OFFSET));
+  if (precise)
+    EmitPGXPFarCode(precise, call);
+}
+
+void CodeGenerator::EmitPGXPMove(uint32_t target, uint32_t source, const Value& value)
+{
+  if (target == source)
+    return;
+  if (source == 0)
+  {
+    EmitPGXPSetInteger(target);
+    return;
+  }
+
+  const a64::Register temp = GetHostReg32(RARG1);
+  const void* const from = PGXP::CPU_GetRegister(source);
+  const void* const to = PGXP::CPU_GetRegister(target);
+  LabelType* const precise = AddFarCodeLabel();
+  EmitLoadGlobalPage(RSCRATCH, from);
+  m_emit->Ldr(temp, GetPGXPOperand(from, PGXP::FLAGS_OFFSET));
+  EmitPGXPIntegerCheck(m_emit, temp, precise);
+  m_emit->Str(temp, GetPGXPOperand(to, PGXP::FLAGS_OFFSET));
+
+  EmitPGXPFarCode(precise, [&]() {
+    a64::Label changed, done;
+    m_emit->Ldr(temp, GetPGXPOperand(from, PGXP::VALUE_OFFSET));
+    EmitPGXPCompare(m_emit, temp, value);
+    m_emit->B(&changed, a64::ne);
+    m_emit->Ldr(a64::q16, GetPGXPOperand(from));
+    m_emit->Str(temp, GetPGXPOperand(to, PGXP::VALUE_OFFSET));
+    m_emit->Str(a64::q16, GetPGXPOperand(to));
+    m_emit->B(&done);
+    m_emit->Bind(&changed);
+    m_emit->Str(a64::wzr, GetPGXPOperand(from, PGXP::FLAGS_OFFSET));
+    m_emit->Str(a64::wzr, GetPGXPOperand(to, PGXP::FLAGS_OFFSET));
+    m_emit->Bind(&done);
+  });
+}
+
+// The address of the precise value of a word in memory goes to RARG1. RARG2 is lost. Returns where the near code goes on
+// from there.
+const void* CodeGenerator::EmitPGXPMemoryPointer(const Value& address, LabelType* not_ram)
+{
+  const a64::XRegister pointer = GetHostReg64(RARG1);
+  const a64::XRegister memory = GetHostReg64(RARG2);
+  if (address.IsConstant())
+  {
+    const uint32_t constant = static_cast<uint32_t>(address.constant_value);
+    const uint32_t offset = ((constant & DCACHE_LOCATION_MASK) == DCACHE_LOCATION) ?
+                              (Bus::g_ram_size + (constant & DCACHE_OFFSET_MASK)) : (constant & Bus::g_ram_mask);
+    m_emit->Ldr(memory, GetPGXPOperand(PGXP::GetMemoryPointer()));
+    m_emit->Add(pointer, memory, (offset / sizeof(uint32_t)) * PGXP::REGISTER_SIZE);
+    return nullptr;
+  }
+
+  static_assert(PGXP::REGISTER_SIZE == (1 + 4) * 4);
+  m_emit->Tst(GetHostReg32(address), PHYSICAL_MEMORY_ADDRESS_MASK & ~(Bus::RAM_MIRROR_END - 1u));
+  m_emit->B(not_ram, a64::ne);
+  m_emit->Ubfx(GetHostReg32(RARG1), GetHostReg32(address), 2, __builtin_ctz(Bus::g_ram_mask + 1u) - 2);
+  m_emit->Ldr(memory, GetPGXPOperand(PGXP::GetMemoryPointer()));
+  m_emit->Add(pointer, pointer, a64::Operand(pointer, a64::LSL, 2));
+  m_emit->Add(pointer, memory, a64::Operand(pointer, a64::LSL, 2));
+  return GetCurrentNearCodePointer();
+}
+
+// The far code for an address outside of the RAM: the scratchpad has precise values, too, and the function does the rest.
+void CodeGenerator::EmitPGXPNotRAM(const Value& address, LabelType* not_ram, const void* have_pointer,
+                                   const PGXPCall& call)
+{
+  if (!not_ram)
+    return;
+
+  const a64::XRegister pointer = GetHostReg64(RARG1);
+  const a64::XRegister memory = GetHostReg64(RARG2);
+  EmitPGXPFarCode(not_ram, [&]() {
+    a64::Label not_scratchpad;
+    static_assert(DCACHE_LOCATION_MASK == ~(DCACHE_SIZE - 1u) && DCACHE_SIZE == (1u << 10));
+    m_emit->Lsr(GetHostReg32(RARG1), GetHostReg32(address), 10);
+    m_emit->Cmp(GetHostReg32(RARG1), DCACHE_LOCATION >> 10);
+    m_emit->B(&not_scratchpad, a64::ne);
+    m_emit->Ubfx(GetHostReg32(RARG1), GetHostReg32(address), 2, 8);
+    m_emit->Add(GetHostReg32(RARG1), GetHostReg32(RARG1), Bus::g_ram_size / sizeof(uint32_t));
+    m_emit->Ldr(memory, GetPGXPOperand(PGXP::GetMemoryPointer()));
+    m_emit->Add(pointer, pointer, a64::Operand(pointer, a64::LSL, 2));
+    m_emit->Add(pointer, memory, a64::Operand(pointer, a64::LSL, 2));
+    EmitBranch(have_pointer, false);
+    m_emit->Bind(&not_scratchpad);
+    call();
+  });
+}
+
+// What a load brings goes to the register at once or waits there for the next instruction.
+void CodeGenerator::EmitPGXPLoadedFlags(uint32_t rt, const a64::Register& flags, bool now)
+{
+  uint8_t* const pending = reinterpret_cast<uint8_t*>(PGXP::CPU_GetLoadDelayRegister());
+  if (now)
+  {
+    m_emit->Str(flags, GetPGXPOperand(PGXP::CPU_GetRegisterFlags(rt)));
+    return;
+  }
+
+  m_emit->Str(flags, GetPGXPOperand(pending, PGXP::LOAD_DELAY_VALUE_OFFSET + PGXP::FLAGS_OFFSET));
+  m_emit->Mov(GetHostReg32(RARG4), rt);
+  m_emit->Str(GetHostReg32(RARG4), GetPGXPOperand(pending));
+}
+
+// Copies the whole value at source, with its word in temp.
+void CodeGenerator::EmitPGXPLoadedValue(uint32_t rt, const a64::MemOperand& source, const a64::Register& temp, bool now)
+{
+  uint8_t* const pending = reinterpret_cast<uint8_t*>(PGXP::CPU_GetLoadDelayRegister());
+  const void* const target = now ? PGXP::CPU_GetRegister(rt) : (pending + PGXP::LOAD_DELAY_VALUE_OFFSET);
+  m_emit->Ldr(a64::q16, source);
+  m_emit->Str(temp, GetPGXPOperand(target, PGXP::VALUE_OFFSET));
+  m_emit->Str(a64::q16, GetPGXPOperand(target));
+  if (now)
+    return;
+
+  m_emit->Mov(temp, rt);
+  m_emit->Str(temp, GetPGXPOperand(pending));
+}
+
+void CodeGenerator::EmitPGXPLoadByte(uint32_t rt, bool now)
+{
+  EmitLoadGlobalPage(RSCRATCH, PGXP::CPU_GetRegister(rt));
+  EmitPGXPLoadedFlags(rt, a64::wzr, now);
+}
+
+void CodeGenerator::EmitPGXPLoadHalfWord(uint32_t rt, const Value& address, bool now, const PGXPCall& call)
+{
+  if (address.IsConstant() && !HasPreciseMemory(static_cast<uint32_t>(address.constant_value)))
+  {
+    call();
+    return;
+  }
+
+  const a64::Register temp = GetHostReg32(RARG2);
+  LabelType* const not_ram = address.IsConstant() ? nullptr : AddFarCodeLabel();
+  LabelType* const precise = AddFarCodeLabel();
+  EmitLoadGlobalPage(RSCRATCH, PGXP::GetMemoryPointer());
+  const void* const have_pointer = EmitPGXPMemoryPointer(address, not_ram);
+  m_emit->Ldr(temp, a64::MemOperand(GetHostReg64(RARG1), PGXP::FLAGS_OFFSET));
+  EmitPGXPIntegerCheck(m_emit, temp, precise);
+  m_emit->Mov(temp, PGXP::INTEGER_FLAG);
+  EmitPGXPLoadedFlags(rt, temp, now);
+
+  EmitPGXPNotRAM(address, not_ram, have_pointer, call);
+  EmitPGXPFarCode(precise, call);
+}
+
+void CodeGenerator::EmitPGXPLoadWord(uint32_t rt, const Value& address, const Value& value, bool now,
+                                     const PGXPCall& call)
+{
+  if (address.IsConstant() && !HasPreciseMemory(static_cast<uint32_t>(address.constant_value)))
+  {
+    call();
+    return;
+  }
+
+  const a64::XRegister pointer = GetHostReg64(RARG1);
+  const a64::Register temp = GetHostReg32(RARG2);
+  const a64::Register flags = GetHostReg32(RARG3);
+  const a64::MemOperand memory_flags(pointer, PGXP::FLAGS_OFFSET);
+  LabelType* const not_ram = address.IsConstant() ? nullptr : AddFarCodeLabel();
+  LabelType* const precise = AddFarCodeLabel();
+  EmitLoadGlobalPage(RSCRATCH, PGXP::GetMemoryPointer());
+  const void* const have_pointer = EmitPGXPMemoryPointer(address, not_ram);
+  if (g_settings.UsingPGXPCPUMode())
+  {
+    m_emit->Ldp(flags, temp, memory_flags);
+    EmitPGXPIntegerCheck(m_emit, flags, precise);
+    EmitPGXPCompare(m_emit, temp, value);
+    m_emit->Csel(flags, flags, a64::wzr, a64::eq);
+    EmitPGXPLoadedFlags(rt, flags, now);
+  }
+  else
+  {
+    // Most of the memory holds nothing precise, and hardly anything is known to be an integer.
+    m_emit->Ldr(flags, memory_flags);
+    m_emit->Cbnz(flags, precise);
+    EmitPGXPLoadedFlags(rt, a64::wzr, now);
+  }
+
+  EmitPGXPNotRAM(address, not_ram, have_pointer, call);
+  EmitPGXPFarCode(precise, [&]() {
+    a64::Label changed, done;
+    m_emit->Ldr(temp, a64::MemOperand(pointer, PGXP::VALUE_OFFSET));
+    EmitPGXPCompare(m_emit, temp, value);
+    m_emit->B(&changed, a64::ne);
+    EmitPGXPLoadedValue(rt, a64::MemOperand(pointer), temp, now);
+    m_emit->B(&done);
+
+    // Something else has been written there since.
+    m_emit->Bind(&changed);
+    m_emit->Cmp(flags, PGXP::INTEGER_FLAG);
+    m_emit->Csel(flags, flags, a64::wzr, a64::eq);
+    m_emit->Str(flags, memory_flags);
+    EmitPGXPLoadedFlags(rt, a64::wzr, now);
+    m_emit->Bind(&done);
+  });
+}
+
+// From a register of the GTE, or nullptr if what it gives is always an integer.
+void CodeGenerator::EmitPGXPLoadGTE(uint32_t rt, const void* source, const Value& value, bool now)
+{
+  const a64::Register flags = GetHostReg32(RARG1);
+  const a64::Register temp = GetHostReg32(RARG2);
+  EmitLoadGlobalPage(RSCRATCH, PGXP::GetMemoryPointer());
+  if (!source)
+  {
+    m_emit->Mov(flags, PGXP::INTEGER_FLAG);
+    EmitPGXPLoadedFlags(rt, flags, now);
+    return;
+  }
+
+  LabelType* const precise = AddFarCodeLabel();
+  m_emit->Ldr(flags, GetPGXPOperand(source, PGXP::FLAGS_OFFSET));
+  m_emit->Ldr(temp, GetPGXPOperand(source, PGXP::VALUE_OFFSET));
+  EmitPGXPCompare(m_emit, temp, value);
+  m_emit->Csel(flags, flags, a64::wzr, a64::eq);
+  m_emit->Str(flags, GetPGXPOperand(source, PGXP::FLAGS_OFFSET));
+  EmitPGXPIntegerCheck(m_emit, flags, precise);
+  EmitPGXPLoadedFlags(rt, flags, now);
+
+  // The flags are the last ones that were written there, so they are not read back together with the rest.
+  EmitPGXPFarCode(precise, [&]() {
+    uint8_t* const pending = reinterpret_cast<uint8_t*>(PGXP::CPU_GetLoadDelayRegister());
+    const void* const target = now ? PGXP::CPU_GetRegister(rt) : (pending + PGXP::LOAD_DELAY_VALUE_OFFSET);
+    m_emit->Ldr(a64::d16, GetPGXPOperand(source));
+    m_emit->Str(temp, GetPGXPOperand(target, PGXP::VALUE_OFFSET));
+    m_emit->Ldr(temp, GetPGXPOperand(source, 8));
+    m_emit->Ins(a64::v16.V4S(), 2, temp);
+    m_emit->Ins(a64::v16.V4S(), 3, flags);
+    m_emit->Str(a64::q16, GetPGXPOperand(target));
+    if (now)
+      return;
+    m_emit->Mov(temp, rt);
+    m_emit->Str(temp, GetPGXPOperand(pending));
+  });
+}
+
+// To registers of the GTE. The value comes from a CPU register, or from the memory if there is an address.
+void CodeGenerator::EmitPGXPStoreGTE(std::initializer_list<void*> targets, GTEHalfWord half, uint32_t source,
+                                     const Value* address, const Value& value, const PGXPCall& call)
+{
+  if (address && address->IsConstant() && !HasPreciseMemory(static_cast<uint32_t>(address->constant_value)))
+  {
+    call();
+    return;
+  }
+
+  const a64::Register flags = GetHostReg32(RARG3);
+  const a64::Register temp = GetHostReg32(RARG2);
+  LabelType* const precise = (address || source != 0) ? AddFarCodeLabel() : nullptr;
+  LabelType* const not_ram = (address && !address->IsConstant()) ? AddFarCodeLabel() : nullptr;
+  const void* have_pointer = nullptr;
+  EmitLoadGlobalPage(RSCRATCH, PGXP::GetMemoryPointer());
+  if (address)
+  {
+    have_pointer = EmitPGXPMemoryPointer(*address, not_ram);
+    m_emit->Ldp(flags, temp, a64::MemOperand(GetHostReg64(RARG1), PGXP::FLAGS_OFFSET));
+    EmitPGXPIntegerCheck(m_emit, flags, precise);
+    if (half == GTEHalfWord::None)
+    {
+      EmitPGXPCompare(m_emit, temp, value);
+      m_emit->Csel(flags, flags, a64::wzr, a64::eq);
+    }
+  }
+  else if (source != 0)
+  {
+    m_emit->Ldr(flags, GetPGXPOperand(PGXP::CPU_GetRegisterFlags(source)));
+    EmitPGXPIntegerCheck(m_emit, flags, precise);
+  }
+
+  a64::Register word = GetPGXPWord(m_emit, value);
+  if (half != GTEHalfWord::None)
+  {
+    if (half == GTEHalfWord::Signed)
+      m_emit->Sxth(temp, word);
+    else
+      m_emit->Uxth(temp, word);
+    word = temp;
+  }
+  if (half != GTEHalfWord::None || (!address && source == 0))
+    m_emit->Mov(flags, PGXP::INTEGER_FLAG);
+  for (void* const target : targets)
+  {
+    m_emit->Str(flags, GetPGXPOperand(target, PGXP::FLAGS_OFFSET));
+    m_emit->Str(word, GetPGXPOperand(target, PGXP::VALUE_OFFSET));
+  }
+
+  if (address)
+    EmitPGXPNotRAM(*address, not_ram, have_pointer, call);
+  if (precise)
+    EmitPGXPFarCode(precise, call);
+}
+
+// A part of a word. An integer stays one with another integer in it.
+void CodeGenerator::EmitPGXPStorePart(uint32_t rt, const Value& address, const Value& value, RegSize size,
+                                      const PGXPCall& call)
+{
+  if (address.IsConstant() && !HasPreciseMemory(static_cast<uint32_t>(address.constant_value)))
+  {
+    call();
+    return;
+  }
+
+  const a64::XRegister pointer = GetHostReg64(RARG1);
+  const a64::Register temp = GetHostReg32(RARG2);
+  const a64::Register flags = GetHostReg32(RARG3);
+  const a64::MemOperand memory_flags(pointer, PGXP::FLAGS_OFFSET);
+  LabelType* const not_ram = address.IsConstant() ? nullptr : AddFarCodeLabel();
+  LabelType* const precise = AddFarCodeLabel();
+  const uint32_t part_mask = (size == RegSize_8) ? 3u : 2u;
+  EmitLoadGlobalPage(RSCRATCH, PGXP::GetMemoryPointer());
+  const void* const have_pointer = EmitPGXPMemoryPointer(address, not_ram);
+  if (size == RegSize_16)
+  {
+    if (rt != 0)
+    {
+      m_emit->Ldr(temp, GetPGXPOperand(PGXP::CPU_GetRegisterFlags(rt)));
+      EmitPGXPIntegerCheck(m_emit, temp, precise);
+    }
+
+    // Where nothing is known, the function finds out what the other half is.
+    m_emit->Ldr(flags, memory_flags);
+    m_emit->Cmp(flags, PGXP::INTEGER_FLAG);
+    m_emit->B(precise, a64::ne);
+  }
+  else
+  {
+    m_emit->Ldr(flags, memory_flags);
+    EmitPGXPIntegerCheck(m_emit, flags, precise);
+  }
+
+  uint32_t offset = PGXP::VALUE_OFFSET;
+  if (address.IsConstant())
+  {
+    offset += static_cast<uint32_t>(address.constant_value) & part_mask;
+  }
+  else
+  {
+    m_emit->And(temp, GetHostReg32(address), part_mask);
+    m_emit->Add(pointer, pointer, GetHostReg64(RARG2));
+  }
+  const a64::Register word = GetPGXPWord(m_emit, value);
+  if (size == RegSize_8)
+    m_emit->Strb(word, a64::MemOperand(pointer, offset));
+  else
+    m_emit->Strh(word, a64::MemOperand(pointer, offset));
+
+  EmitPGXPNotRAM(address, not_ram, have_pointer, call);
+  EmitPGXPFarCode(precise, call);
+}
+
+// From a CPU register, or from one of the GTE. A pending write to the GPU needs no reset here: only a store to the GPU
+// makes one, and it takes it at once.
+void CodeGenerator::EmitPGXPStoreWord(uint32_t rt, void* gte_source, const Value& address, const Value& value,
+                                      const PGXPCall& call)
+{
+  if (address.IsConstant() && !HasPreciseMemory(static_cast<uint32_t>(address.constant_value)))
+  {
+    call();
+    return;
+  }
+
+  const a64::XRegister pointer = GetHostReg64(RARG1);
+  const a64::Register temp = GetHostReg32(RARG2);
+  const a64::Register flags = GetHostReg32(RARG3);
+  const a64::MemOperand memory_flags(pointer, PGXP::FLAGS_OFFSET);
+  void* const source = gte_source ? gte_source : PGXP::CPU_GetRegister(rt);
+  LabelType* const not_ram = address.IsConstant() ? nullptr : AddFarCodeLabel();
+  EmitLoadGlobalPage(RSCRATCH, PGXP::GetMemoryPointer());
+  const void* const have_pointer = EmitPGXPMemoryPointer(address, not_ram);
+
+  if (!gte_source && rt == 0)
+  {
+    m_emit->Mov(temp, PGXP::INTEGER_FLAG);
+    m_emit->Stp(temp, a64::wzr, memory_flags);
+    EmitPGXPNotRAM(address, not_ram, have_pointer, call);
+    return;
+  }
+
+  LabelType* const precise = AddFarCodeLabel();
+  m_emit->Ldr(flags, GetPGXPOperand(source, PGXP::FLAGS_OFFSET));
+  if (!gte_source && g_settings.UsingPGXPCPUMode())
+  {
+    m_emit->Cmp(flags, PGXP::INTEGER_FLAG);
+    m_emit->B(precise, a64::ne);
+    m_emit->Stp(flags, GetPGXPWord(m_emit, value), memory_flags);
+  }
+  else
+  {
+    m_emit->Ldr(temp, memory_flags);
+    m_emit->Orr(temp, temp, flags);
+    m_emit->Cbnz(temp, precise);
+  }
+
+  EmitPGXPNotRAM(address, not_ram, have_pointer, call);
+  EmitPGXPFarCode(precise, [&]() {
+    a64::Label unknown, done;
+    m_emit->Cbz(flags, &unknown);
+    if (!gte_source && !g_settings.UsingPGXPCPUMode())
+    {
+      a64::Label coordinates;
+      m_emit->Cmp(flags, PGXP::INTEGER_FLAG);
+      m_emit->B(&coordinates, a64::ne);
+      m_emit->Stp(flags, GetPGXPWord(m_emit, value), memory_flags);
+      m_emit->B(&done);
+      m_emit->Bind(&coordinates);
+    }
+    m_emit->Ldr(temp, GetPGXPOperand(source, PGXP::VALUE_OFFSET));
+    m_emit->Ldr(a64::q16, GetPGXPOperand(source));
+    EmitPGXPCompare(m_emit, temp, value);
+    m_emit->Csel(flags, flags, a64::wzr, a64::eq);
+    m_emit->Ins(a64::v16.V4S(), 3, flags);
+    m_emit->Str(flags, GetPGXPOperand(source, PGXP::FLAGS_OFFSET));
+    m_emit->Str(a64::q16, a64::MemOperand(pointer));
+    m_emit->Str(temp, a64::MemOperand(pointer, PGXP::VALUE_OFFSET));
+    m_emit->B(&done);
+    m_emit->Bind(&unknown);
+    m_emit->Str(a64::wzr, memory_flags);
+    m_emit->Bind(&done);
+  });
 }
 
 void CodeGenerator::EmitLoadGlobal(HostReg host_reg, RegSize size, const void* ptr)

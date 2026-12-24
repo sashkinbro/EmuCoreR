@@ -1,6 +1,8 @@
 #pragma once
 #include <array>
 #include <deque>
+#include <functional>
+#include <initializer_list>
 #include <utility>
 #include <vector>
 
@@ -221,6 +223,7 @@ private:
   /// A label that leads to the far code from here on. The far code is out of reach of a conditional branch, so the
   /// label is at the end of the block, with a branch that goes on from there. The usual way has no branch to take then.
   LabelType* AddFarCodeLabel();
+  void MoveFarCodeLabelHere(LabelType* label); // the far code of it starts only now
   void EmitFarCodeLabels();
 
   /// tbnz reaches only 32 KB, which a long block may exceed.
@@ -239,6 +242,41 @@ private:
   void EmitPGXPRegisterInvalidation(Reg reg);
   void EmitPGXPUpdateLoadDelay(const CodeBlockInstruction& cbi);
   void EmitPGXPCommitLoadDelay(Reg reg);
+  void EmitPGXPFinishLoadDelay(Reg replaced_reg);
+  bool CanFinishPGXPLoadNow(const CodeBlockInstruction& cbi) const;
+  void EmitPGXPLoad(const CodeBlockInstruction& cbi, const Value& address, const Value& value);
+  void EmitPGXPStoreWord(const CodeBlockInstruction& cbi, const Value& address, const Value& value);
+  void EmitPGXPShift(const CodeBlockInstruction& cbi, const Value& rt, const Value& shamt);
+  void EmitPGXPMultiplyDivide(const CodeBlockInstruction& cbi, void (*function)(uint32_t, uint32_t, uint32_t),
+                              const Value& rs, const Value& rt);
+
+  /// Emits the call of the function that does the whole of an instruction for PGXP.
+  using PGXPCall = std::function<void()>;
+  enum class GTEHalfWord
+  {
+    None,
+    Signed,
+    Unsigned
+  };
+  void EmitPGXPFarCode(LabelType* label, const PGXPCall& call);
+  void EmitPGXPSetInteger(uint32_t reg);
+  void EmitPGXPOperation(std::initializer_list<uint32_t> targets, uint32_t rs, uint32_t rt, bool keep_unknown,
+                         const Value* word, uint32_t lost_bits, const PGXPCall& call);
+  void EmitPGXPMove(uint32_t target, uint32_t source, const Value& value);
+  const void* EmitPGXPMemoryPointer(const Value& address, LabelType* not_ram);
+  void EmitPGXPNotRAM(const Value& address, LabelType* not_ram, const void* have_pointer, const PGXPCall& call);
+  void EmitPGXPLoadedFlags(uint32_t rt, const vixl::aarch64::Register& flags, bool now);
+  void EmitPGXPLoadedValue(uint32_t rt, const vixl::aarch64::MemOperand& source, const vixl::aarch64::Register& temp,
+                           bool now);
+  void EmitPGXPLoadByte(uint32_t rt, bool now);
+  void EmitPGXPLoadHalfWord(uint32_t rt, const Value& address, bool now, const PGXPCall& call);
+  void EmitPGXPLoadWord(uint32_t rt, const Value& address, const Value& value, bool now, const PGXPCall& call);
+  void EmitPGXPLoadGTE(uint32_t rt, const void* source, const Value& value, bool now);
+  void EmitPGXPStoreGTE(std::initializer_list<void*> targets, GTEHalfWord half, uint32_t source, const Value* address,
+                        const Value& value, const PGXPCall& call);
+  void EmitPGXPWriteGTE(const CodeBlockInstruction& cbi, const Value* address, const Value& value);
+  void EmitPGXPStorePart(uint32_t rt, const Value& address, const Value& value, RegSize size, const PGXPCall& call);
+  void EmitPGXPStoreWord(uint32_t rt, void* gte_source, const Value& address, const Value& value, const PGXPCall& call);
   void TruncateBlockAtCurrentInstruction();
   void AddPendingCycles(bool commit);
   void AddGTETicks(TickCount ticks);
@@ -320,6 +358,8 @@ private:
   bool m_load_delay_dirty = false;
   bool m_next_load_delay_dirty = false;
   bool m_pgxp_load_delay_updated = false;
+  bool m_pgxp_load_finished = false;      // the load before this instruction has its precise value already
+  bool m_pgxp_next_load_finished = false; // this one has
   bool m_gte_busy_cycles_dirty = false;
 
   bool m_cop2_enabled_checked = false;

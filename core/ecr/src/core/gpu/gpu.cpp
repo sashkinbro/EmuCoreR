@@ -542,9 +542,14 @@ void GPU::DMAWrite(const uint32_t* words, uint32_t address, uint32_t increment, 
   if (contiguous > 0)
   {
     uint32_t* fifo_ptr = reinterpret_cast<uint32_t*>(m_fifo.GetWritePointer());
-    const bool pgxp = g_settings.gpu_pgxp_enable;
     uint32_t i = 0;
-    if (!pgxp)
+    if (g_settings.gpu_pgxp_enable)
+    {
+      PGXP::CaptureGPUVertices(m_fifo.GetWritePointer(), words, address, increment, contiguous);
+      address = (address + increment * contiguous) & mask;
+      i = contiguous;
+    }
+    else
     {
       static constexpr uint32_t s_steps[4] = {0, 1, 2, 3};
       const uint32x4_t steps = vmulq_n_u32(vld1q_u32(s_steps), increment);
@@ -559,7 +564,7 @@ void GPU::DMAWrite(const uint32_t* words, uint32_t address, uint32_t increment, 
     for (; i < contiguous; i++)
     {
       *(fifo_ptr++) = words[i];
-      *(fifo_ptr++) = pgxp ? PGXP::CaptureGPUVertex(address, words[i]) : address;
+      *(fifo_ptr++) = address;
       address = (address + increment) & mask;
     }
 
