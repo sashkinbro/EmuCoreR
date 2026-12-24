@@ -20,6 +20,7 @@ enum class Counter : uint32_t
   VRAMRenderPasses,
   VRAMRenderPassPercent,
   VRAMRenderPassesWithDepth,
+  VRAMRenderPassesWithoutLoad,
   MaskDepthUpdates,
   OwnTexelCopies,
   VideoBlocksDecoded,

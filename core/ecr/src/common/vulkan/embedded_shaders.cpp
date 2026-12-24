@@ -32,17 +32,29 @@ namespace Vulkan::EmbeddedShaders {
 #include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_sample_persp_dual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_sample_persp_nodual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_centroid_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_centroid_persp_dual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_centroid_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_centroid_persp_nodual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_none_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_none_persp_dual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_none_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_none_persp_nodual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_sample_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_sample_persp_dual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_sample_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_sample_persp_nodual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_centroid_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_centroid_persp_dual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_centroid_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_centroid_persp_nodual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_none_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_none_persp_dual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_none_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_none_persp_nodual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_sample_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_sample_persp_dual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_sample_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_sample_persp_nodual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_centroid_persp_dual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_centroid_persp_nodual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_none_persp_dual.inc"
@@ -50,11 +62,17 @@ namespace Vulkan::EmbeddedShaders {
 #include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_sample_persp_dual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_sample_persp_nodual.inc"
 #include "common/vulkan/embedded_spirv/batch_untextured_fs_centroid_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_untextured_fs_centroid_persp_dual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_untextured_fs_centroid_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_untextured_fs_centroid_persp_nodual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_untextured_fs_none_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_untextured_fs_none_persp_dual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_untextured_fs_none_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_untextured_fs_none_persp_nodual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_untextured_fs_sample_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_untextured_fs_sample_persp_dual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_untextured_fs_sample_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_untextured_fs_sample_persp_nodual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_vs_textured_centroid_persp.inc"
 #include "common/vulkan/embedded_spirv/batch_vs_textured_none_persp.inc"
 #include "common/vulkan/embedded_spirv/batch_vs_textured_sample_persp.inc"
@@ -121,26 +139,33 @@ const EmbeddedShaderBlob& GetBatchVertexShaderBlob(bool textured,
 //   interp = per_sample_shading ? 2 : (msaa ? 1 : 0)   (0..2)
 //   dual   = dual_source ? 1 : 0                       (0..1)
 //
-//   index  = interp * 2 + dual                         (0..5)
+//   index  = interp * 2 + dual + no_depth * 6          (0..11)
 #define BLOB(name) { k_##name, k_##name##_size_bytes }
-const EmbeddedShaderBlob k_batch_untextured_fs_blobs[6] = {
+const EmbeddedShaderBlob k_batch_untextured_fs_blobs[12] = {
   BLOB(batch_untextured_fs_none_persp_nodual), // [0]
   BLOB(batch_untextured_fs_none_persp_dual), // [1]
   BLOB(batch_untextured_fs_centroid_persp_nodual), // [2]
   BLOB(batch_untextured_fs_centroid_persp_dual), // [3]
   BLOB(batch_untextured_fs_sample_persp_nodual), // [4]
   BLOB(batch_untextured_fs_sample_persp_dual), // [5]
+  BLOB(batch_untextured_fs_none_persp_nodual_nodepth), // [6]
+  BLOB(batch_untextured_fs_none_persp_dual_nodepth), // [7]
+  BLOB(batch_untextured_fs_centroid_persp_nodual_nodepth), // [8]
+  BLOB(batch_untextured_fs_centroid_persp_dual_nodepth), // [9]
+  BLOB(batch_untextured_fs_sample_persp_nodual_nodepth), // [10]
+  BLOB(batch_untextured_fs_sample_persp_dual_nodepth), // [11]
 };
 #undef BLOB
 
 const EmbeddedShaderBlob& GetBatchUntexturedFragmentShaderBlob(bool msaa,
                                                                bool per_sample_shading,
-                                                               bool dual_source)
+                                                               bool dual_source,
+                                                               bool no_depth)
 {
   const unsigned interp = per_sample_shading ? 2u : (msaa ? 1u : 0u);
   const unsigned dual   = dual_source ? 1u : 0u;
   const unsigned index  = interp * 2u + dual;
-  return k_batch_untextured_fs_blobs[index];
+  return k_batch_untextured_fs_blobs[index + (no_depth ? 6u : 0u)];
 }
 
 
@@ -150,54 +175,68 @@ const EmbeddedShaderBlob& GetBatchUntexturedFragmentShaderBlob(bool msaa,
 //   interp = per_sample_shading ? 2 : (msaa ? 1 : 0)        (0..2)
 //   dual   = dual_source ? 1 : 0                            (0..1)
 //
-//   index  = interp*2 + dual                            (0..5)
+//   index  = interp*2 + dual + no_depth*6               (0..11)
 //
 // UV_LIMITS was a fifth axis (24 blobs prior) - collapsed to the
 // u_uv_limits cbuffer scalar so the Nearest FS source has a single
 // shape and runtime-branches on the cbuffer value. Brings the Nearest
 // cube into parity shape with the Bilinear / JINC2 / xBR families.
 #define BLOB(name) { k_##name, k_##name##_size_bytes }
-const EmbeddedShaderBlob k_batch_textured_nearest_fs_blobs[6] = {
+const EmbeddedShaderBlob k_batch_textured_nearest_fs_blobs[12] = {
   BLOB(batch_textured_nearest_fs_none_persp_nodual), // [0]
   BLOB(batch_textured_nearest_fs_none_persp_dual), // [1]
   BLOB(batch_textured_nearest_fs_centroid_persp_nodual), // [2]
   BLOB(batch_textured_nearest_fs_centroid_persp_dual), // [3]
   BLOB(batch_textured_nearest_fs_sample_persp_nodual), // [4]
   BLOB(batch_textured_nearest_fs_sample_persp_dual), // [5]
+  BLOB(batch_textured_nearest_fs_none_persp_nodual_nodepth), // [6]
+  BLOB(batch_textured_nearest_fs_none_persp_dual_nodepth), // [7]
+  BLOB(batch_textured_nearest_fs_centroid_persp_nodual_nodepth), // [8]
+  BLOB(batch_textured_nearest_fs_centroid_persp_dual_nodepth), // [9]
+  BLOB(batch_textured_nearest_fs_sample_persp_nodual_nodepth), // [10]
+  BLOB(batch_textured_nearest_fs_sample_persp_dual_nodepth), // [11]
 };
 #undef BLOB
 
 const EmbeddedShaderBlob& GetBatchTexturedNearestFragmentShaderBlob(bool msaa,
                                                                bool per_sample_shading,
-                                                               bool dual_source)
+                                                               bool dual_source,
+                                                               bool no_depth)
 {
   const unsigned interp = per_sample_shading ? 2u : (msaa ? 1u : 0u);
   const unsigned dual   = dual_source ? 1u : 0u;
   const unsigned index  = interp * 2u + dual;
-  return k_batch_textured_nearest_fs_blobs[index];
+  return k_batch_textured_nearest_fs_blobs[index + (no_depth ? 6u : 0u)];
 }
 
 // Hardware texture page cache variant of the textured-Nearest slice. Same
 // index encoding as the VRAM path.
 #define BLOB(name) { k_##name, k_##name##_size_bytes }
-const EmbeddedShaderBlob k_batch_textured_nearest_cached_fs_blobs[6] = {
+const EmbeddedShaderBlob k_batch_textured_nearest_cached_fs_blobs[12] = {
   BLOB(batch_textured_nearest_fs_cached_none_persp_nodual), // [0]
   BLOB(batch_textured_nearest_fs_cached_none_persp_dual), // [1]
   BLOB(batch_textured_nearest_fs_cached_centroid_persp_nodual), // [2]
   BLOB(batch_textured_nearest_fs_cached_centroid_persp_dual), // [3]
   BLOB(batch_textured_nearest_fs_cached_sample_persp_nodual), // [4]
   BLOB(batch_textured_nearest_fs_cached_sample_persp_dual), // [5]
+  BLOB(batch_textured_nearest_fs_cached_none_persp_nodual_nodepth), // [6]
+  BLOB(batch_textured_nearest_fs_cached_none_persp_dual_nodepth), // [7]
+  BLOB(batch_textured_nearest_fs_cached_centroid_persp_nodual_nodepth), // [8]
+  BLOB(batch_textured_nearest_fs_cached_centroid_persp_dual_nodepth), // [9]
+  BLOB(batch_textured_nearest_fs_cached_sample_persp_nodual_nodepth), // [10]
+  BLOB(batch_textured_nearest_fs_cached_sample_persp_dual_nodepth), // [11]
 };
 #undef BLOB
 
 const EmbeddedShaderBlob& GetBatchTexturedNearestCachedFragmentShaderBlob(bool msaa,
                                                                           bool per_sample_shading,
-                                                                          bool dual_source)
+                                                                          bool dual_source,
+                                                                          bool no_depth)
 {
   const unsigned interp = per_sample_shading ? 2u : (msaa ? 1u : 0u);
   const unsigned dual   = dual_source ? 1u : 0u;
   const unsigned index  = interp * 2u + dual;
-  return k_batch_textured_nearest_cached_fs_blobs[index];
+  return k_batch_textured_nearest_cached_fs_blobs[index + (no_depth ? 6u : 0u)];
 }
 
 // Batch FS textured-Bilinear / BilinearBinAlpha blob table. Index

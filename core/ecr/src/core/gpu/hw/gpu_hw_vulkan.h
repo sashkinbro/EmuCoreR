@@ -15,6 +15,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 #include <ecr_api.h>
 
 #define HAVE_VULKAN
@@ -151,10 +152,26 @@ private:
   }
   void BeginRenderPass(VkRenderPass render_pass, VkFramebuffer framebuffer, uint32_t x, uint32_t y, uint32_t width, uint32_t height,
                        const VkClearValue* clear_value = nullptr);
-  /// Keeps the open pass if it covers the area, which is in pixels of the VRAM texture.
-  void BeginVRAMRenderPass(const Common::Rectangle<uint32_t>& area);
-  void EndVRAMRenderAreaFrame();
+  /// Goes on with the open pass if there is one. The area is in pixels of the VRAM texture. overwrites_area: the first draw
+  /// writes every pixel of it, colour and depth, so a new pass doesn't have to load them.
+  void BeginVRAMRenderPass(const Common::Rectangle<uint32_t>& area, bool overwrites_area = false);
+  void EndVRAMRenderPass();
   void EndRenderPass();
+
+  // While a pass over the VRAM is open these are kept until it ends, see VRAMPass. Everything drawn in one has to go
+  // through them.
+  void BindPipeline(VkPipeline pipeline);
+  void BindDescriptorSet(VkPipelineLayout layout, VkDescriptorSet set, const uint32_t* offset = nullptr);
+  void PushFragmentConstants(VkPipelineLayout layout, const void* data, uint32_t size);
+  void SetViewport(int32_t x, int32_t y, uint32_t width, uint32_t height);
+  void SetScissor(int32_t x, int32_t y, uint32_t width, uint32_t height);
+  void SetViewportAndScissor(int32_t x, int32_t y, uint32_t width, uint32_t height)
+  {
+    SetViewport(x, y, width, height);
+    SetScissor(x, y, width, height);
+  }
+  void Draw(uint32_t num_vertices, uint32_t first_vertex);
+  void DrawWithPipeline(VkPipeline pipeline);
   void ExecuteCommandBuffer(bool wait_for_completion, bool restore_state);
 
   bool CreatePipelineLayouts();
@@ -214,7 +231,7 @@ private:
   // are reentrant under the same tuple - the
   // slot publish under m_batch_shader_mutex handles the race winner.
   VkShaderModule GetBatchFragmentShader(GPUTextureFilter filter, uint8_t render_mode, uint8_t texture_mode,
-                                        bool dithering, bool interlacing, bool cached_pages);
+                                        bool dithering, bool interlacing, bool cached_pages, bool no_depth);
 
   enum class BatchPipelineUse
   {
@@ -222,6 +239,14 @@ private:
     Draw,      // needed now, so don't wait for the background thread
     CacheOnly, // only put it into the pipeline cache; returns null
   };
+  // depth_test: 0 writes the depth, 1 also checks the mask bits with it, 2 is for the depth of PGXP. The depth buffer isn't
+  // touched at all with this one, for the time in which nothing needs it.
+  static constexpr uint8_t BATCH_WITHOUT_DEPTH = 3;
+  static bool HasBatchPipelineWithoutDepth(GPUTextureFilter filter, uint8_t texture_mode)
+  {
+    // The other filters take much longer than the depth does.
+    return filter == GPUTextureFilter::Nearest || texture_mode == static_cast<uint8_t>(GPUTextureMode::Disabled);
+  }
   VkPipeline GetBatchPipeline(BatchPipelineUse use, GPUTextureFilter filter, bool true_color, bool scaled_dithering,
                               uint8_t depth_test, uint8_t render_mode, uint8_t texture_mode, uint8_t transparency_mode,
                               bool dithering, bool interlacing, bool cached_pages);
@@ -338,8 +363,8 @@ private:
   // Cached-page batch pipelines, same dimension order as m_batch_pipelines.
   // Only the Nearest filter with the three plain texture formats is ever
   // filled; the remaining slots stay empty.
-  DimensionalArray<std::atomic<VkPipeline>, 2, 2, 5, 9, 4, 3, 2, 2, 7> m_batch_cached_pipelines{};
-  DimensionalArray<std::atomic<VkShaderModule>, 2, 2, 9, 4, 7> m_batch_cached_fragment_shaders{};
+  DimensionalArray<std::atomic<VkPipeline>, 2, 2, 5, 9, 4, 4, 2, 2, 7> m_batch_cached_pipelines{};
+  DimensionalArray<std::atomic<VkShaderModule>, 2, 2, 9, 4, 7, 2> m_batch_cached_fragment_shaders{};
 
   // Composited texture page (texpage-*) GPU resources. Keyed by the manager's
   // replacement id, which is stable per page/mode/palette; `revision` detects
@@ -362,16 +387,68 @@ private:
 
   VkRenderPass m_current_render_pass = VK_NULL_HANDLE;
 
-  // Tiled GPUs load and store all of the render area for every pass, so it only has the columns that are drawn to. A pass
-  // can't grow once it has begun, and breaking it costs more than a larger area saves: the areas of the last two frames
-  // (games with two frame buffers take turns) tell what to expect, and the area always has the full height.
-  Common::Rectangle<uint32_t> m_vram_render_area;
-  Common::Rectangle<uint32_t> m_vram_frame_area;
-  std::array<Common::Rectangle<uint32_t>, 2> m_vram_last_frame_areas;
-  uint32_t m_vram_render_area_granularity = 1;
+  struct VRAMPassCommand
+  {
+    enum class Type : uint32_t
+    {
+      BindPipeline,
+      BindDescriptorSet,
+      PushConstants,
+      SetViewport,
+      SetScissor,
+      Draw
+    };
 
-  VkRenderPass m_vram_render_pass = VK_NULL_HANDLE;
-  VkRenderPass m_vram_no_depth_render_pass = VK_NULL_HANDLE;
+    Type type;
+    union
+    {
+      VkPipeline pipeline;
+      struct
+      {
+        VkPipelineLayout layout;
+        VkDescriptorSet set;
+        uint32_t offset;
+        bool has_offset;
+      } set;
+      struct
+      {
+        VkPipelineLayout layout;
+        uint32_t size;
+        uint32_t index;
+      } constants;
+      VkViewport viewport;
+      VkRect2D scissor;
+      struct
+      {
+        uint32_t num_vertices;
+        uint32_t first_vertex;
+      } draw;
+    };
+  };
+
+  // Tiled GPUs load and store all of the render area for every pass. It has to be told when the pass begins, and only at
+  // the end is it known what has been drawn to: so a pass is kept here, and goes to the command buffer when it ends.
+  struct VRAMPass
+  {
+    std::vector<VRAMPassCommand> commands;
+    std::vector<uint32_t> constants;
+    Common::Rectangle<uint32_t> area;
+    Common::Rectangle<uint32_t> overwritten_area; // by the first draw
+    bool open = false;
+    bool with_depth = false;
+
+    VRAMPassCommand& Add(VRAMPassCommand::Type type)
+    {
+      VRAMPassCommand& command = commands.emplace_back();
+      command.type = type;
+      return command;
+    }
+  };
+  VRAMPass m_vram_pass;
+  VkExtent2D m_vram_render_area_granularity = {1, 1};
+
+  std::array<std::array<VkRenderPass, 2>, 2> m_vram_render_passes{}; // [with depth][everything is overwritten]
+  VkRenderPass m_vram_render_pass = VK_NULL_HANDLE;                   // the one with depth that loads
   VkRenderPass m_vram_clear_render_pass = VK_NULL_HANDLE;
   VkRenderPass m_vram_update_depth_render_pass = VK_NULL_HANDLE;
   VkRenderPass m_display_load_render_pass = VK_NULL_HANDLE;
@@ -482,7 +559,7 @@ private:
   // by the precompile worker or by an earlier main-thread fault-in
   // - is a single memory_order_acquire load with no kernel calls
   // and no serialisation against the worker.
-  DimensionalArray<std::atomic<VkPipeline>, 2, 2, 5, 9, 4, 3, 2, 2, 7> m_batch_pipelines{};
+  DimensionalArray<std::atomic<VkPipeline>, 2, 2, 5, 9, 4, 4, 2, 2, 7> m_batch_pipelines{};
 
   // Persistent vertex / fragment shader modules and shadergen for
   // the lazy and background-thread compile paths. These used to be
@@ -518,7 +595,7 @@ private:
   bool m_pipeline_cache_save_requested = false;
 
   DimensionalArray<std::atomic<VkShaderModule>, 2> m_batch_vertex_shaders{};              // [textured]
-  DimensionalArray<std::atomic<VkShaderModule>, 2, 2, 9, 4, 7> m_batch_fragment_shaders{};   // [filter][render][texture][dither][interlace]
+  DimensionalArray<std::atomic<VkShaderModule>, 2, 2, 9, 4, 7, 2> m_batch_fragment_shaders{};   // [no depth][filter][render][texture][dither][interlace]
 
   // Shared vertex shaders used by all non-batch pipelines. Cached
   // here so the lazy non-batch helpers don't run glslang +

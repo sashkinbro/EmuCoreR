@@ -1063,7 +1063,8 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
 #if API_OPENGL || API_OPENGL_ES
   float affine_scale = 1.0 / v_col0.a;
   float color_scale = ((u_pgxp_interpolation & 2u) != 0u) ? 1.0 : affine_scale;
-  uint3 vertcol = uint3((v_col0.rgb * color_scale) * float3(255.0, 255.0, 255.0));
+  // As in the Vulkan shaders: the division leaves whole numbers a bit above or below what they are.
+  uint3 vertcol = uint3((v_col0.rgb * color_scale) * float3(255.0, 255.0, 255.0) + (1.0 / 128.0));
 #else
   uint3 vertcol = uint3(v_col0.rgb * float3(255.0, 255.0, 255.0));
 #endif

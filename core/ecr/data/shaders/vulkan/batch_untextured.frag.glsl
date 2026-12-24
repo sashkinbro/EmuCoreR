@@ -18,11 +18,17 @@
 //     output declaration count is structural - the pipeline blend
 //     state references location-0-index-1 or it does not. (2 variants.)
 //
-// Total untextured structural blobs: 3 x 2 = 6.
+//   - With or without the depth (NO_DEPTH). (2 variants.)
+//
+// Total untextured structural blobs: 3 x 2 x 2 = 12.
+//
+// NO_DEPTH: for the time in which nothing needs the depth buffer, so
+// most games all the time. A shader that writes the depth can't be
+// drawn as early and in as few steps by tiled GPUs.
 //
 // PGXP_DEPTH used to be an axis (writes gl_FragDepth or omits
 // it) but has been collapsed to a runtime branch on the u_pgxp_depth
-// cbuffer scalar - gl_FragDepth is always written now, with the
+// cbuffer scalar - without NO_DEPTH gl_FragDepth is always written, with the
 // expression chosen at runtime. Brings the untextured cube into
 // parity with the other 4 FS templates after their parallel
 // collapses.
@@ -106,33 +112,39 @@ layout(location = 0, index = 1) out vec4 o_col1;
 // between v_pos.z pass-through (PGXP mode) and oalpha * v_pos.z (mask-
 // bit encoding for legacy non-PGXP depth use).
 
-// ---- Dithering matrix (CONSTANT in shadergen) ----------------------
-// Same 4x4 Bayer values as DITHER_MATRIX in core/types.h.
-const int s_dither_values[16] = int[16](
-  -4,  0, -3,  1,
-   2, -2,  3, -1,
-  -3,  1, -4,  0,
-   3, -1,  2, -2
-);
-
-uvec3 ApplyDithering(uvec2 coord, uvec3 icol)
+// ---- Dithering ------------------------------------------------------
+// The console's 4x4 matrix, the same as DITHER_MATRIX in core/types.h: the bits of x ^ y and y, interleaved.
+//   -4  0 -3  1
+//    2 -2  3 -1
+//   -3  1 -4  0
+//    3 -1  2 -2
+// Colours are whole numbers in floats up to the end: they stay exact, and mobile GPUs are faster with them.
+float GetDitherOffset()
 {
-  uvec2 fc = DITHERING_SCALED
-             ? (coord                     & uvec2(3u, 3u))
-             : ((coord / RESOLUTION_SCALE) & uvec2(3u, 3u));
-  int offset = s_dither_values[fc.y * 4u + fc.x];
-
-  if (TRUE_COLOR)
-    return uvec3(clamp(ivec3(icol) + ivec3(offset, offset, offset), 0, 255));
-  else
-    return uvec3(clamp((ivec3(icol) + ivec3(offset, offset, offset)) >> 3, 0, 31));
+  uvec2 at = uvec2(gl_FragCoord.xy);
+  if (!DITHERING_SCALED)
+    at /= RESOLUTION_SCALE;
+  uint t = at.x ^ at.y;
+  return float(((t & 1u) << 2) | ((at.y & 1u) << 1) | ((t >> 1) & 1u)) - 4.0;
 }
+
+// 8 bits a channel to what is written: 5 or 8 bits.
+vec3 FinishColor(vec3 color)
+{
+  if (DITHERING)
+    color += GetDitherOffset();
+  return TRUE_COLOR ? clamp(color, 0.0, 255.0) : clamp(floor(color * 0.125), 0.0, 31.0);
+}
+
+// The colour of a vertex is a whole number after the interpolation too, but the division leaves it a bit above or
+// below, and each driver differently. Without this a colour could come out one less than it is.
+const float COLOR_ROUNDING = 1.0 / 128.0;
 
 void main()
 {
   float affine_scale = 1.0 / v_col0.a;
   float color_scale = ((u_pgxp_interpolation & 2u) != 0u) ? 1.0 : affine_scale;
-  uvec3 vertcol = uvec3((v_col0.rgb * color_scale) * vec3(255.0, 255.0, 255.0));
+  vec3 vertcol = trunc((v_col0.rgb * color_scale) * 255.0 + COLOR_ROUNDING);
 
   // INTERLACING discard (untextured can still hit a field-strobed draw).
   // fixYCoord on Vulkan is the identity function so we use gl_FragCoord.y
@@ -143,31 +155,23 @@ void main()
       discard;
   }
 
-  // Untextured fragment: all pixels are semitransparent by convention,
-  // colour comes from the interpolated vertex colour, ialpha is unity.
-  uvec3 icolor = vertcol;
-  float ialpha = 1.0;
-
-  if (DITHERING)
-  {
-    icolor = ApplyDithering(uvec2(gl_FragCoord.xy), icolor);
-  }
-  else
-  {
-    if (!TRUE_COLOR)
-      icolor >>= 3;
-  }
+  // Untextured fragment: all pixels are semitransparent by convention, and the colour is that of the vertices.
+  vec3 color = FinishColor(vertcol);
 
   // Mask bit: untextured polygons clear the mask bit unless the
   // 'set mask while drawing' command bit is set.
   float oalpha = float(u_set_mask_while_drawing);
 
   // Premultiply alpha so the colour output can carry the mask in alpha.
-  float premultiply_alpha = (u_render_mode != 0u) ? (ialpha * u_src_alpha_factor) : ialpha;
-
-  vec3 color = TRUE_COLOR
-               ? ((vec3(icolor) * premultiply_alpha) / vec3(255.0, 255.0, 255.0))
-               : (floor(vec3(icolor) * premultiply_alpha) /  vec3(31.0,  31.0,  31.0));
+  float dst_alpha_factor = 0.0;
+  if (u_render_mode != 0u)
+  {
+    color *= u_src_alpha_factor;
+    if (!TRUE_COLOR)
+      color = floor(color);
+    dst_alpha_factor = u_dst_alpha_factor;
+  }
+  color /= TRUE_COLOR ? 255.0 : 31.0;
 
   // Output. With dual-source blending o_col1 carries the destination
   // alpha factor; without, only o_col0 is written. The matching
@@ -175,10 +179,7 @@ void main()
   // GetBatchPipeline on the C++ side.
   o_col0 = vec4(color, oalpha);
 #if defined(DUAL_SOURCE)
-  if ((u_render_mode != 0u))
-    o_col1 = vec4(0.0, 0.0, 0.0, u_dst_alpha_factor / ialpha);
-  else
-    o_col1 = vec4(0.0, 0.0, 0.0, 1.0 - ialpha);
+  o_col1 = vec4(0.0, 0.0, 0.0, dst_alpha_factor);
 #endif
 
   // Untextured + transparency-only-opaque should never produce
@@ -188,6 +189,7 @@ void main()
   // geometry only when untextured"), but the original code did not
   // assert this so we mirror its silence rather than redirect.
 
+#if !defined(NO_DEPTH)
   // gl_FragDepth: always written (PGXP_DEPTH was a compile-time
   // axis pre-routing). u_pgxp_depth != 0 picks gl_FragCoord.z
   // pass-through (the rasterizer-interpolated VS depth IS the
@@ -195,4 +197,5 @@ void main()
   // oalpha * gl_FragCoord.z to encode the PSX mask bit into the
   // depth buffer for the legacy non-PGXP path.
   gl_FragDepth = (u_pgxp_depth != 0u) ? gl_FragCoord.z : (oalpha * gl_FragCoord.z);
+#endif
 }

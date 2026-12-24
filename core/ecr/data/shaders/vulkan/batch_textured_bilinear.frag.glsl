@@ -260,11 +260,15 @@ void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
 
 // --------------------------------------------------------------------
 
+// The colour of a vertex is a whole number after the interpolation too, but the division leaves it a bit above or
+// below, and each driver differently. Without this a colour could come out one less than it is.
+const float COLOR_ROUNDING = 1.0 / 128.0;
+
 void main()
 {
   float affine_scale = 1.0 / v_col0.a;
   float color_scale = ((u_pgxp_interpolation & 2u) != 0u) ? 1.0 : affine_scale;
-  uvec3 vertcol = uvec3((v_col0.rgb * color_scale) * vec3(255.0, 255.0, 255.0));
+  uvec3 vertcol = uvec3((v_col0.rgb * color_scale) * 255.0 + COLOR_ROUNDING);
 
   if (INTERLACING)
   {

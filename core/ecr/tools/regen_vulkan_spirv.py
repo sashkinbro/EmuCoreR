@@ -84,10 +84,12 @@ def _batch_fs_untextured_variants():
     # PGXP_DEPTH used to be an axis (gating gl_FragDepth
     # declaration) - collapsed to a runtime branch on the u_pgxp_depth
     # cbuffer scalar so the FS body unconditionally writes
-    # gl_FragDepth with a ternary on u_pgxp_depth.
-    for i_name, i_defs in interp_axes:
-        for d_name, d_defs in dual_axes:
-            out.append((f"{i_name}_persp_{d_name}", i_defs + d_defs))
+    # gl_FragDepth with a ternary on u_pgxp_depth. NO_DEPTH leaves it out,
+    # for the time in which nothing needs the depth buffer.
+    for z_name, z_defs in (("", []), ("_nodepth", ["NO_DEPTH"])):
+        for i_name, i_defs in interp_axes:
+            for d_name, d_defs in dual_axes:
+                out.append((f"{i_name}_persp_{d_name}{z_name}", i_defs + d_defs + z_defs))
     return out
 
 
@@ -106,12 +108,13 @@ def _batch_fs_textured_nearest_variants():
     # Both have been collapsed to runtime branches on the
     # u_uv_limits / u_pgxp_depth cbuffer scalars - v_uv_limits is
     # always declared (the batch VS always emits it when textured)
-    # and gl_FragDepth is always written. Brings the Nearest FS cube
-    # into parity shape with the Bilinear / JINC2 / xBR families.
-    for c_name, c_defs in cache_axes:
-        for i_name, i_defs in interp_axes:
-            for d_name, d_defs in dual_axes:
-                out.append((f"{c_name}{i_name}_persp_{d_name}", c_defs + i_defs + d_defs))
+    # and gl_FragDepth is always written, except with NO_DEPTH: for the
+    # time in which nothing needs the depth buffer.
+    for z_name, z_defs in (("", []), ("_nodepth", ["NO_DEPTH"])):
+        for c_name, c_defs in cache_axes:
+            for i_name, i_defs in interp_axes:
+                for d_name, d_defs in dual_axes:
+                    out.append((f"{c_name}{i_name}_persp_{d_name}{z_name}", c_defs + i_defs + d_defs + z_defs))
     return out
 
 
@@ -238,7 +241,7 @@ def emit_inc(identifier, glsl_name, words, out_path):
     lines.append(f"}};\n"
                  f"const size_t k_{identifier}_size_bytes = "
                  f"sizeof(k_{identifier});\n")
-    out_path.write_text("".join(lines))
+    out_path.write_text("".join(lines), newline="\n")
 
 
 def main():

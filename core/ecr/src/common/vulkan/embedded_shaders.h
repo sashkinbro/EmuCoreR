@@ -206,8 +206,9 @@ const EmbeddedShaderBlob& GetBatchVertexShaderBlob(bool textured,
 //     is bound with): none / centroid / sample. 3 variants.
 //   - Dual-source colour output: 1 location-0 output, or 2 outputs at
 //     (location 0 index 0) and (location 0 index 1). 2 variants.
+//   - With or without the depth as an output. 2 variants.
 //
-// 3 x 2 = 6 blobs. PGXP_DEPTH used to be an axis (gating
+// 3 x 2 x 2 = 12 blobs. PGXP_DEPTH used to be an axis (gating
 // gl_FragDepth declaration) - collapsed to a runtime branch on
 // u_pgxp_depth in the FS body. All per-call knobs (TRANSPARENCY tri-
 // state, DITHERING, INTERLACING) and the remaining per-session knobs
@@ -216,14 +217,16 @@ const EmbeddedShaderBlob& GetBatchVertexShaderBlob(bool textured,
 //
 // Textured FS slices (one per texture filter) will land in subsequent
 // patches with their own k_batch_textured_*_fs_blobs arrays.
-extern const EmbeddedShaderBlob k_batch_untextured_fs_blobs[6];
+extern const EmbeddedShaderBlob k_batch_untextured_fs_blobs[12];
 
-// Pick the right untextured batch FS blob. dual_source is derived per-
+// Pick the right untextured batch FS blob. no_depth: nothing needs the
+// depth buffer, and the pipeline doesn't touch it. dual_source is derived per-
 // call from m_supports_dual_source_blend AND render_mode (specifically
 // TransparentAndOpaque or OnlyTransparent); the rest are per-session.
 const EmbeddedShaderBlob& GetBatchUntexturedFragmentShaderBlob(bool msaa,
                                                                bool per_sample_shading,
-                                                               bool dual_source);
+                                                               bool dual_source,
+                                                               bool no_depth);
 
 // Batch FS, textured-with-Nearest-filter slice. Two SPIR-V-structural
 // axes (m_texture_filter == GPUTextureFilter::Nearest sessions only;
@@ -232,8 +235,9 @@ const EmbeddedShaderBlob& GetBatchUntexturedFragmentShaderBlob(bool msaa,
 //
 //   - Input interpolation qualifier (none / centroid / sample). 3.
 //   - Dual-source output (1 vs 2 outputs). 2.
+//   - With or without the depth as an output. 2.
 //
-// 3 x 2 = 6 blobs. New per-call specialisation constants
+// 3 x 2 x 2 = 12 blobs. New per-call specialisation constants
 // relative to the untextured slice:
 //
 //   id = 107 PALETTE_4_BIT  (bool, actual_texture_mode == 0)
@@ -246,24 +250,26 @@ const EmbeddedShaderBlob& GetBatchUntexturedFragmentShaderBlob(bool msaa,
 // an axis - collapsed to the u_pgxp_depth cbuffer scalar.
 // Brings the Nearest cube into full parity with the Bilinear / JINC2
 // / xBR families.
-extern const EmbeddedShaderBlob k_batch_textured_nearest_fs_blobs[6];
+extern const EmbeddedShaderBlob k_batch_textured_nearest_fs_blobs[12];
 
 // Pick the right textured-Nearest blob. Neither uv_limits nor
 // pgxp_depth is an axis any more (both lifted to cbuffer scalars);
 // the rest mirror the untextured helper.
 const EmbeddedShaderBlob& GetBatchTexturedNearestFragmentShaderBlob(bool msaa,
                                                                     bool per_sample_shading,
-                                                                    bool dual_source);
+                                                                    bool dual_source,
+                                                                    bool no_depth);
 
 // Hardware texture page cache variant of the textured-Nearest slice. Same
-// structural cube as the VRAM path (3 x 2 = 6 blobs); CACHED_PAGES makes
+// structural cube as the VRAM path (12 blobs); CACHED_PAGES makes
 // the fragment shader sample the decoded 256x256 page texture bound at
 // set 0 binding 1 instead of the VRAM atlas.
-extern const EmbeddedShaderBlob k_batch_textured_nearest_cached_fs_blobs[6];
+extern const EmbeddedShaderBlob k_batch_textured_nearest_cached_fs_blobs[12];
 
 const EmbeddedShaderBlob& GetBatchTexturedNearestCachedFragmentShaderBlob(bool msaa,
                                                                           bool per_sample_shading,
-                                                                          bool dual_source);
+                                                                          bool dual_source,
+                                                                          bool no_depth);
 
 // Batch FS, textured-with-Bilinear / BilinearBinAlpha-filter slice.
 // Two structural axes (UV_LIMITS is implicit - all non-Nearest filter

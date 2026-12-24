@@ -11,8 +11,14 @@
 //
 //   - Input interpolation qualifier (none / centroid / sample). 3.
 //   - Dual-source output (1 vs 2 outputs). 2.
+//   - Decoded page or VRAM as the texture (CACHED_PAGES). 2.
+//   - With or without the depth (NO_DEPTH). 2.
 //
-// 3 x 2 = 6 blobs.
+// 3 x 2 x 2 x 2 = 24 blobs.
+//
+// NO_DEPTH: for the time in which nothing needs the depth buffer, so
+// most games all the time. A shader that writes the depth can't be
+// drawn as early and in as few steps by tiled GPUs.
 //
 // UV_LIMITS used to be an axis (without / with v_uv_limits flat
 // input) but has been collapsed to a runtime branch on the
@@ -21,8 +27,8 @@
 // collapse) and consumed iff u_uv_limits != 0 at runtime.
 // PGXP_DEPTH used to be an axis (writes gl_FragDepth or omits
 // it) but has also been collapsed to a runtime branch on the
-// u_pgxp_depth cbuffer scalar - gl_FragDepth is always written, with
-// the expression chosen at runtime.
+// u_pgxp_depth cbuffer scalar - without NO_DEPTH gl_FragDepth is
+// always written, with the expression chosen at runtime.
 //
 // Per-call specialisation constants (collapse onto each blob):
 //
@@ -122,24 +128,28 @@ layout(location = 0, index = 0) out vec4 o_col0;
 layout(location = 0, index = 1) out vec4 o_col1;
 #endif
 
-// ---- Dithering matrix ----------------------------------------------
-const int s_dither_values[16] = int[16](
-  -4,  0, -3,  1,
-   2, -2,  3, -1,
-  -3,  1, -4,  0,
-   3, -1,  2, -2
-);
-
-uvec3 ApplyDithering(uvec2 coord, uvec3 icol)
+// ---- Dithering ------------------------------------------------------
+// The console's 4x4 matrix, the same as DITHER_MATRIX in core/types.h: the bits of x ^ y and y, interleaved.
+//   -4  0 -3  1
+//    2 -2  3 -1
+//   -3  1 -4  0
+//    3 -1  2 -2
+// Colours are whole numbers in floats up to the end: they stay exact, and mobile GPUs are faster with them.
+float GetDitherOffset()
 {
-  uvec2 fc = DITHERING_SCALED
-             ? (coord                      & uvec2(3u, 3u))
-             : ((coord / RESOLUTION_SCALE) & uvec2(3u, 3u));
-  int offset = s_dither_values[fc.y * 4u + fc.x];
-  if (TRUE_COLOR)
-    return uvec3(clamp(ivec3(icol) + ivec3(offset, offset, offset), 0, 255));
-  else
-    return uvec3(clamp((ivec3(icol) + ivec3(offset, offset, offset)) >> 3, 0, 31));
+  uvec2 at = uvec2(gl_FragCoord.xy);
+  if (!DITHERING_SCALED)
+    at /= RESOLUTION_SCALE;
+  uint t = at.x ^ at.y;
+  return float(((t & 1u) << 2) | ((at.y & 1u) << 1) | ((t >> 1) & 1u)) - 4.0;
+}
+
+// 8 bits a channel, more where a texel was brightened, to what is written: 5 or 8 bits.
+vec3 FinishColor(vec3 color)
+{
+  if (DITHERING)
+    color += GetDitherOffset();
+  return TRUE_COLOR ? clamp(color, 0.0, 255.0) : clamp(floor(color * 0.125), 0.0, 31.0);
 }
 
 // ---- Texture-window helpers ----------------------------------------
@@ -198,8 +208,6 @@ vec4 LoadVRAMTexel(uvec2 icoord)
 
 vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
 {
-  const vec2  rcp_vram_size = vec2(1.0) / vec2(uvec2(1024u, 512u) * RESOLUTION_SCALE);
-
   bool palette = PALETTE_4_BIT || PALETTE_8_BIT;
 
 #if defined(CACHED_PAGES)
@@ -214,14 +222,7 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
   else
     icoord = ApplyTextureWindow(FloatToIntegerCoords(coords) / RESOLUTION_SCALE);
 
-  vec4 page_texel = texture(samp0, (vec2(icoord & 0xFFu) + vec2(0.5, 0.5)) / vec2(256.0, 256.0));
-  if (CACHED_PAGE_RGB5A1)
-  {
-    uvec3 rgb5 = uvec3(roundEven(page_texel.rgb * 31.0));
-    uvec3 rgb8 = (rgb5 << 3) | (rgb5 >> 2);
-    return vec4(vec3(rgb8) / 255.0, page_texel.a >= 0.5 ? 1.0 : 0.0);
-  }
-  return page_texel;
+  return texelFetch(samp0, ivec2(icoord & 0xFFu), 0);
 #else
   // Texture replacement: when enabled, binding 1 holds a pre-composited RGBA
   // page (256x256 expanded texels for every mode, possibly upscaled) instead of
@@ -285,13 +286,27 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
 #endif
 }
 
+// 0 to 255 in each channel.
+vec3 GetTexelColor(vec4 texel)
+{
+#if defined(CACHED_PAGES)
+  if (CACHED_PAGE_RGB5A1)
+    return floor(roundEven(texel.rgb * 31.0) * 8.25); // c << 3 | c >> 2
+#endif
+  return trunc(texel.rgb * 255.0);
+}
+
 // --------------------------------------------------------------------
+
+// The colour of a vertex is a whole number after the interpolation too, but the division leaves it a bit above or
+// below, and each driver differently. Without this a colour could come out one less than it is.
+const float COLOR_ROUNDING = 1.0 / 128.0;
 
 void main()
 {
   float affine_scale = 1.0 / v_col0.a;
   float color_scale = ((u_pgxp_interpolation & 2u) != 0u) ? 1.0 : affine_scale;
-  uvec3 vertcol = uvec3((v_col0.rgb * color_scale) * vec3(255.0, 255.0, 255.0));
+  vec3 vertcol = trunc((v_col0.rgb * color_scale) * 255.0 + COLOR_ROUNDING);
 
   // INTERLACING field discard (fixYCoord is identity on Vulkan).
   if (INTERLACING)
@@ -337,88 +352,47 @@ void main()
   // Transparent-texel discard: VRAM rgba 0000h is the "no draw" sentinel.
   if (all(equal(texcol, vec4(0.0, 0.0, 0.0, 0.0))))
     discard;
-  float ialpha = 1.0;
 
   bool semitransparent = (texcol.a >= 0.5);
 
-  uvec3 icolor;
+  // The passes for one kind of texels only.
+  if (u_render_mode == (semitransparent ? 2u : 3u))
+    discard;
+
+  // 1.0 is 128 in the vertex colour. 5 bits of the texel make 8 bits less one for the output with 5 bits.
+  vec3 color = GetTexelColor(texcol);
   if (!TRUE_COLOR)
-  {
-    icolor = uvec3(texcol.rgb * vec3(255.0, 255.0, 255.0)) >> 3;
-    if (!RAW_TEXTURE)
-    {
-      icolor = (icolor * vertcol) >> 4;
-      if (DITHERING)
-        icolor = ApplyDithering(uvec2(gl_FragCoord.xy), icolor);
-      else
-        icolor = min(icolor >> 3, uvec3(31u, 31u, 31u));
-    }
-  }
-  else
-  {
-    icolor = uvec3(texcol.rgb * vec3(255.0, 255.0, 255.0));
-    if (!RAW_TEXTURE)
-    {
-      icolor = (icolor * vertcol) >> 7;
-      if (DITHERING)
-        icolor = ApplyDithering(uvec2(gl_FragCoord.xy), icolor);
-      else
-        icolor = min(icolor, uvec3(255u, 255u, 255u));
-    }
-  }
+    color = floor(color * 0.125);
+  if (!RAW_TEXTURE)
+    color = FinishColor(floor((color * vertcol) * (TRUE_COLOR ? 1.0 / 128.0 : 1.0 / 16.0)));
 
   // Mask bit: textured polygons mask if either u_set_mask_while_drawing
   // is set or the texel was semitransparent.
   float oalpha = u_set_mask_while_drawing ? 1.0 : (semitransparent ? 1.0 : 0.0);
 
-  // Premultiplied colour.
-  float premultiply_alpha = (u_render_mode != 0u)
-                            ? (ialpha * (semitransparent ? u_src_alpha_factor : 1.0))
-                            : ialpha;
-
-  vec3 color = TRUE_COLOR
-               ? ((vec3(icolor) * premultiply_alpha) / vec3(255.0, 255.0, 255.0))
-               : (floor(vec3(icolor) * premultiply_alpha) /  vec3(31.0,  31.0,  31.0));
-
-  // Output. Textured path differs from untextured in that the
-  // (u_render_mode != 0u) branch is the "TEXTURED && (u_render_mode != 0u)" branch in
-  // the shadergen, which also drives the per-texel discard logic for
-  // (u_render_mode == 2u) / (u_render_mode == 3u).
-  if ((u_render_mode != 0u))
+  // Premultiplied colour, and the factor of the background.
+  float dst_alpha_factor = 0.0;
+  if (u_render_mode != 0u && semitransparent)
   {
-    if (semitransparent)
-    {
+    color *= u_src_alpha_factor;
+    if (!TRUE_COLOR)
+      color = floor(color);
+    dst_alpha_factor = u_dst_alpha_factor;
+  }
+  color /= TRUE_COLOR ? 255.0 : 31.0;
+
 #if defined(DUAL_SOURCE)
-      o_col0 = vec4(color, oalpha);
-      o_col1 = vec4(0.0, 0.0, 0.0, u_dst_alpha_factor / ialpha);
+  o_col0 = vec4(color, oalpha);
+  o_col1 = vec4(0.0, 0.0, 0.0, dst_alpha_factor);
 #else
-      // With both kinds of texels in one draw the alpha is also the factor of the background, see
-      // GPU_HW::BlendsWithMaskBit(). A half is stored as 128, and everything but 0 is a mask bit that is set.
-      o_col0 = vec4(color, (u_render_mode == 1u && u_dst_alpha_factor < 1.0) ? 0.5005 : oalpha);
+  // With both kinds of texels in one draw the alpha is also the factor of the background, see
+  // GPU_HW::BlendsWithMaskBit(). A half is stored as 128, and everything but 0 is a mask bit that is set.
+  bool half_background = u_render_mode == 1u && semitransparent && dst_alpha_factor < 1.0;
+  o_col0 = vec4(color, half_background ? 0.5005 : oalpha);
 #endif
-      if ((u_render_mode == 2u))
-        discard;
-    }
-    else
-    {
-      o_col0 = vec4(color, oalpha);
-#if defined(DUAL_SOURCE)
-      o_col1 = vec4(0.0, 0.0, 0.0, 1.0 - ialpha);
-#endif
-      if ((u_render_mode == 3u))
-        discard;
-    }
-  }
-  else
-  {
-    o_col0 = vec4(color, oalpha);
-#if defined(DUAL_SOURCE)
-    o_col1 = vec4(0.0, 0.0, 0.0, 1.0 - ialpha);
-#endif
-  }
 
-  // gl_FragDepth: always written now. See untextured FS comment for
-  // the routing notes - same shape across all 5 FS templates after
-  // the PGXP_DEPTH collapse.
+#if !defined(NO_DEPTH)
+  // See the untextured shader for the two uses.
   gl_FragDepth = (u_pgxp_depth != 0u) ? gl_FragCoord.z : (oalpha * gl_FragCoord.z);
+#endif
 }
