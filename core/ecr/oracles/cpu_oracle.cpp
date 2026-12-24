@@ -2907,6 +2907,59 @@ std::vector<SyntheticTest> BuildSuite() {
     b.Sw(V0, 8, S6);
     EmitDoneMagic(b, kMagicBase + 18u);
   }});
+  // Code changed through every address the RAM has: before anything else used that mirror, after data beside the code went
+  // through it, and once more after the page was compiled again. The addresses come out of memory, so the recompiler
+  // doesn't know them, and every store is an instruction of its own.
+  tests.push_back({"code_through_mirrors", 6, kMagicBase + 25u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    constexpr uint32_t kCode = 0x21000u, kOther = 0x24000u, kPointers = 0x80022000u;
+    static const uint32_t kViews[] = {0x80600000u, 0x00000000u, 0x00200000u, 0xA0400000u, 0x80000000u, 0x80200000u,
+                                      0x00600000u, 0xA0000000u, 0x80400000u, 0xA0600000u, 0x00400000u, 0xA0200000u};
+    b.SwImm32(0x80000000u + kCode, BiosBuilder::I(0x09u, A0, V0, 0));
+    b.SwImm32(0x80000000u + kCode + 4, BiosBuilder::R(RA, 0u, 0u, 0u, 0x08u));
+    b.SwImm32(0x80000000u + kCode + 8, 0u);
+    for (uint32_t i = 0; i < std::size(kViews); i++)
+      b.SwImm32(kPointers + i * 4u, kViews[i] + kCode);
+    b.Li32(S0, 0xA0000000u + kCode);  // uncached, so that the interpreter sees the changes at once as well
+    b.Li32(S1, 0u);
+    b.Li32(S2, kPointers);
+    b.Li32(A0, 0x1000u);
+    b.Jalr(RA, S0);
+    b.Nop();
+
+    uint32_t number = 1;
+    const auto check = [&b] {
+      b.Jalr(RA, S0);
+      b.Nop();
+      b.Sll(T7, S1, 3);
+      b.Addu(S1, S1, T7);
+      b.Xor(S1, S1, V0);
+    };
+    const auto change = [&](uint32_t view) {
+      b.Lw(T2, static_cast<int16_t>(view * 4u), S2);
+      b.Li32(T0, BiosBuilder::I(0x09u, A0, V0, static_cast<uint16_t>(number++ * 0x25u)));
+      b.Sw(T0, 0, T2);
+      check();
+    };
+    for (uint32_t round = 0; round < 3u; round++) {
+      for (uint32_t i = 0; i < std::size(kViews); i++) {
+        if (round != 0u || (i & 1u)) {
+          // Data in the page of the code and in another one.
+          b.Lw(T2, static_cast<int16_t>(i * 4u), S2);
+          b.Li32(T0, 0x01010101u * (i + 1u + round * 16u));
+          b.Sw(T0, static_cast<int16_t>(kOther - kCode + i * 4u), T2);
+          b.Sb(T0, static_cast<int16_t>(0x200u + i), T2);
+          b.Lw(T1, static_cast<int16_t>(kOther - kCode + ((i * 7u) % 12u) * 4u), T2);
+          b.Lhu(T3, 0x200, T2);
+          b.Addu(S1, S1, T1);
+          b.Addu(S1, S1, T3);
+        }
+        change(i);
+      }
+      b.Sw(S1, static_cast<int16_t>(4u + round * 4u), S6);
+    }
+    EmitDoneMagic(b, kMagicBase + 25u);
+  }});
   tests.push_back({"idle_wait_loops", 6, kMagicBase + 17u, false, true, [](BiosBuilder& b) { BuildIdleLoopProgram(b, kMagicBase + 17u); }});
 
   for (uint32_t seed = 0; seed < 4; seed++) {

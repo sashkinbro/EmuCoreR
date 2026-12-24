@@ -827,7 +827,7 @@ void InvalidateCode(uint32_t ram_address, uint32_t word_count, bool allow_frame_
   {
     const uint32_t page = word / WORDS_PER_PAGE;
     const uint32_t count = std::min(word_count, WORDS_PER_PAGE - (word % WORDS_PER_PAGE));
-    if (Bus::m_ram_code_bits[page] && IsCode(word * sizeof(uint32_t), count))
+    if (Bus::m_ram_code_pages[page] && IsCode(word * sizeof(uint32_t), count))
     {
       // The blocks beside the written words stay.
       std::vector<CodeBlock*>& blocks = m_ram_block_map[page];
@@ -1034,6 +1034,10 @@ Common::PageFaultHandler::HandlerResult MMapPageFaultHandler(void* exception_pc,
 
   const PhysicalMemoryAddress fastmem_address =
     static_cast<PhysicalMemoryAddress>(static_cast<ptrdiff_t>(static_cast<uint8_t*>(fault_address) - g_state.fastmem_base));
+
+  // Some games keep their stack in a mirror and use it all the time.
+  if (Bus::MapFastmemMirror(fastmem_address))
+    return Common::PageFaultHandler::HandlerResult::ContinueExecution;
 
   // use upper_bound to find the next block after the pc
   HostCodeMap::iterator upper_iter =

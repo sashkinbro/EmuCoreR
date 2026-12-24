@@ -1585,16 +1585,47 @@ void CodeGenerator::EmitLoadGuestRAMFastmem(const Value& address, RegSize size, 
   }
 }
 
+static void EmitLoadStore(a64::MacroAssembler* emit, const a64::Register& value, const a64::MemOperand& location,
+                          RegSize size, bool store, bool sign_extend)
+{
+  switch (size)
+  {
+    case RegSize_8:
+      if (store)
+        emit->Strb(value, location);
+      else if (sign_extend)
+        emit->Ldrsb(value, location);
+      else
+        emit->Ldrb(value, location);
+      break;
+
+    case RegSize_16:
+      if (store)
+        emit->Strh(value, location);
+      else if (sign_extend)
+        emit->Ldrsh(value, location);
+      else
+        emit->Ldrh(value, location);
+      break;
+
+    default:
+      if (store)
+        emit->Str(value, location);
+      else
+        emit->Ldr(value, location);
+      break;
+  }
+}
+
 void CodeGenerator::EmitScratchpadAccess(HostReg address_reg, HostReg value_reg, RegSize size, bool store,
-                                         bool sign_extend, LabelType* not_scratchpad)
+                                         bool sign_extend, LabelType* not_scratchpad, LabelType* isolated)
 {
   const a64::Register scratch = GetHostReg32(RSCRATCH);
-  const a64::Register value = GetHostReg32(value_reg);
   if (store)
   {
     // Goes to the instruction cache while the data cache is isolated.
     m_emit->ldr(scratch, a64::MemOperand(GetCPUPtrReg(), offsetof(State, cop0_regs.sr.bits)));
-    m_emit->tbnz(scratch, 16, not_scratchpad);
+    m_emit->tbnz(scratch, 16, isolated);
   }
 
   // Only the usual address in KUSEG. The one in KSEG0 takes the slow path.
@@ -1602,64 +1633,73 @@ void CodeGenerator::EmitScratchpadAccess(HostReg address_reg, HostReg value_reg,
   m_emit->cmp(scratch, DCACHE_SIZE);
   m_emit->b(not_scratchpad, a64::hs);
   m_emit->add(GetHostReg64(RSCRATCH), GetCPUPtrReg(), GetHostReg64(RSCRATCH));
-
-  const a64::MemOperand location(GetHostReg64(RSCRATCH), static_cast<int64_t>(offsetof(State, dcache)));
-  switch (size)
-  {
-    case RegSize_8:
-      if (store)
-        m_emit->Strb(value, location);
-      else if (sign_extend)
-        m_emit->Ldrsb(value, location);
-      else
-        m_emit->Ldrb(value, location);
-      break;
-
-    case RegSize_16:
-      if (store)
-        m_emit->Strh(value, location);
-      else if (sign_extend)
-        m_emit->Ldrsh(value, location);
-      else
-        m_emit->Ldrh(value, location);
-      break;
-
-    default:
-      if (store)
-        m_emit->Str(value, location);
-      else
-        m_emit->Ldr(value, location);
-      break;
-  }
+  EmitLoadStore(m_emit, GetHostReg32(value_reg),
+                a64::MemOperand(GetHostReg64(RSCRATCH), static_cast<int64_t>(offsetof(State, dcache))), size, store,
+                sign_extend);
 }
 
-void CodeGenerator::EmitScratchpadAccessInFarCode(HostReg address_reg, HostReg value_reg, RegSize size, bool store,
-                                                  bool sign_extend)
+// The usual RAM in KUSEG and KSEG0, without the mirrors. The cache must not be isolated for a store. The argument
+// registers are free here, as the slow path is a call.
+void CodeGenerator::EmitRAMAccessInFarCode(HostReg address_reg, HostReg value_reg, RegSize size, bool store,
+                                           bool sign_extend, bool add_ticks, LabelType* not_ram)
+{
+  if (g_settings.cpu_fastmem_mode != CPUFastmemMode::MMap)
+    return;
+
+  // Nothing is mapped after the end for an unaligned access.
+  const uint32_t access_size = (size == RegSize_8) ? 1u : ((size == RegSize_16) ? 2u : 4u);
+  const a64::Register offset = GetHostReg32(RARG1);
+  m_emit->and_(offset, GetHostReg32(address_reg), UINT32_C(0x7FFFFFFF));
+  m_emit->Cmp(offset, Bus::g_ram_size - (access_size - 1u));
+  m_emit->b(not_ram, a64::hs);
+  if (store)
+  {
+    static_assert(sizeof(Bus::m_ram_code_pages[0]) == 1);
+    m_emit->lsr(GetHostReg32(RARG2), offset, __builtin_ctz(HOST_PAGE_SIZE));
+    EmitLoadGlobalAddress(RARG3, Bus::m_ram_code_pages.data());
+    m_emit->ldrb(GetHostReg32(RARG2), a64::MemOperand(GetHostReg64(RARG3), GetHostReg64(RARG2)));
+    m_emit->cbnz(GetHostReg32(RARG2), not_ram);
+  }
+  EmitLoadStore(m_emit, GetHostReg32(value_reg), a64::MemOperand(GetFastmemBasePtrReg(), offset, a64::UXTW), size, store,
+                sign_extend);
+  if (add_ticks)
+    EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantS32(Bus::RAM_READ_TICKS));
+  EmitBranch(GetCurrentNearCodePointer(), false);
+}
+
+void CodeGenerator::EmitMemoryAccessInFarCode(HostReg address_reg, HostReg value_reg, RegSize size, bool store,
+                                              bool sign_extend)
 {
   // Fastmem can't map the scratchpad, which is smaller than a page, so its accesses end up in the slow path. Some games
   // make thousands of them per frame.
-  a64::Label not_scratchpad;
-  EmitScratchpadAccess(address_reg, value_reg, size, store, sign_extend, &not_scratchpad);
+  a64::Label not_scratchpad, slow;
+  EmitScratchpadAccess(address_reg, value_reg, size, store, sign_extend, &not_scratchpad, &slow);
 
   // The block counts the ticks of a RAM read, and this one takes none.
   if (!store)
     EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantS32(-Bus::RAM_READ_TICKS));
   EmitBranch(GetCurrentNearCodePointer(), false);
   m_emit->Bind(&not_scratchpad);
+
+  // An access that has faulted once stays here for good, but the same code may well work with the RAM most of the time.
+  EmitRAMAccessInFarCode(address_reg, value_reg, size, store, sign_extend, false, &slow);
+  m_emit->Bind(&slow);
 }
 
 void CodeGenerator::EmitLoadGuestMemoryScratchpad(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
                                                   Value& result, bool sign_extend)
 {
-  a64::Label not_scratchpad, done;
+  a64::Label not_scratchpad, done, slow;
   m_register_cache.InhibitAllocation();
-  EmitScratchpadAccess(address.host_reg, result.host_reg, size, false, sign_extend, &not_scratchpad);
+  EmitScratchpadAccess(address.host_reg, result.host_reg, size, false, sign_extend, &not_scratchpad, &not_scratchpad);
   m_emit->b(&done);
   m_emit->Bind(&not_scratchpad);
   EmitBranch(GetCurrentFarCodePointer());
   m_emit->Bind(&done);
 
   SwitchToFarCode();
+  EmitRAMAccessInFarCode(address.host_reg, result.host_reg, size, false, sign_extend, true, &slow);
+  m_emit->Bind(&slow);
   EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantS32(m_delayed_cycles_add));
   EmitLoadGuestMemorySlowmem(cbi, address, size, result, true, sign_extend);
   EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantS32(-m_delayed_cycles_add));
@@ -1674,7 +1714,7 @@ void CodeGenerator::EmitStoreGuestMemoryScratchpad(const CodeBlockInstruction& c
   const Value value_in_hr = GetValueInHostRegister(value);
   a64::Label not_scratchpad, done;
   m_register_cache.InhibitAllocation();
-  EmitScratchpadAccess(address.host_reg, value_in_hr.host_reg, size, true, false, &not_scratchpad);
+  EmitScratchpadAccess(address.host_reg, value_in_hr.host_reg, size, true, false, &not_scratchpad, &not_scratchpad);
   m_emit->b(&done);
   m_emit->Bind(&not_scratchpad);
   EmitBranch(GetCurrentFarCodePointer());
@@ -1780,7 +1820,7 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
   bpi.host_slowmem_pc = GetCurrentFarCodePointer();
   SwitchToFarCode();
   if (!address.IsConstant() && !g_settings.cpu_recompiler_memory_exceptions)
-    EmitScratchpadAccessInFarCode(address_reg, result.host_reg, size, false, sign_extend);
+    EmitMemoryAccessInFarCode(address_reg, result.host_reg, size, false, sign_extend);
 
   // we add the ticks *after* the add here, since we counted incorrectly, then correct for it below
   EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantU32(static_cast<uint32_t>(m_delayed_cycles_add)));
@@ -1957,7 +1997,7 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   bpi.host_slowmem_pc = GetCurrentFarCodePointer();
   SwitchToFarCode();
   if (!address.IsConstant() && !g_settings.cpu_recompiler_memory_exceptions)
-    EmitScratchpadAccessInFarCode(address_reg, value_in_hr.host_reg, size, true, false);
+    EmitMemoryAccessInFarCode(address_reg, value_in_hr.host_reg, size, true, false);
 
   EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantU32(static_cast<uint32_t>(m_delayed_cycles_add)));
 

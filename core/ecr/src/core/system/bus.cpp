@@ -70,7 +70,7 @@ union MEMCTRL
   };
 };
 
-std::bitset<RAM_8MB_CODE_PAGE_COUNT> m_ram_code_bits{};
+std::array<bool, RAM_8MB_CODE_PAGE_COUNT> m_ram_code_pages{};
 uint8_t* g_ram = nullptr; // 2MB RAM
 uint32_t g_ram_size = 0;
 uint32_t g_ram_mask = 0;
@@ -98,6 +98,11 @@ static uint8_t** m_fastmem_lut = nullptr;
 
 // KUSEG, KSEG0, KSEG1
 static constexpr auto m_fastmem_segments = make_array(0x00000000u, 0x80000000u, 0xA0000000u);
+
+// Where the RAM is mapped in the fastmem region: the segments, then the mirrors that the software has used. Every view
+// more is one more to protect when code is compiled, and most games need none.
+static std::array<uint32_t, std::size(m_fastmem_segments) * (RAM_MIRROR_END / RAM_2MB_SIZE)> m_fastmem_views;
+static uint32_t m_fastmem_view_count = 0;
 
 static std::tuple<TickCount, TickCount, TickCount> CalculateMemoryTiming(MEMDELAY mem_delay, COMDELAY common_delay);
 static void RecalculateMemoryTimings();
@@ -152,7 +157,7 @@ void Reset()
   m_MEMCTRL.exp2_delay_size.bits = 0x00070777;
   m_MEMCTRL.common_delay.bits = 0x00031125;
   m_ram_size_reg = UINT32_C(0x00000B88);
-  m_ram_code_bits = {};
+  m_ram_code_pages = {};
   RecalculateMemoryTimings();
 }
 
@@ -163,7 +168,7 @@ static void LoadMemoryKeepingCode(StateWrapper& sw)
   for (uint32_t i = 0; i < g_ram_size / HOST_PAGE_SIZE; i++)
   {
     uint8_t* const ram = g_ram + i * HOST_PAGE_SIZE;
-    if (!m_ram_code_bits[i])
+    if (!m_ram_code_pages[i])
     {
       sw.DoBytes(ram, HOST_PAGE_SIZE);
       continue;
@@ -392,7 +397,7 @@ static bool MapFastmemArena()
       return false;
   }
 
-  // Mirrors are not mapped, so there are fewer pages to protect when code is compiled.
+  m_fastmem_view_count = 0;
   for (uint32_t segment : m_fastmem_segments)
   {
     uint8_t* const view = m_fastmem_base + segment;
@@ -406,9 +411,43 @@ static bool MapFastmemArena()
     {
       return false;
     }
+    m_fastmem_views[m_fastmem_view_count++] = segment;
   }
 
   return true;
+}
+
+bool MapFastmemMirror(VirtualMemoryAddress address)
+{
+  // Nothing is written to the RAM while the cache is isolated, whatever the address.
+  if (m_fastmem_mode != CPUFastmemMode::MMap || CPU::g_state.cop0_regs.sr.Isc)
+    return false;
+
+  for (uint32_t segment : m_fastmem_segments)
+  {
+    if (address - segment >= RAM_MIRROR_END)
+      continue;
+
+    const uint32_t view = address & ~g_ram_mask;
+    for (uint32_t i = 0; i < m_fastmem_view_count; i++)
+    {
+      if (m_fastmem_views[i] == view)
+        return false;
+    }
+
+    if (!m_memory_arena.CreateViewPtr(MEMORY_ARENA_RAM_OFFSET, g_ram_size, true, false, m_fastmem_base + view))
+      return false;
+
+    m_fastmem_views[m_fastmem_view_count++] = view;
+    for (uint32_t i = 0; i < (g_ram_size / HOST_PAGE_SIZE); i++)
+    {
+      if (m_ram_code_pages[i])
+        m_memory_arena.SetPageProtection(m_fastmem_base + view + i * HOST_PAGE_SIZE, HOST_PAGE_SIZE, true, false, false);
+    }
+    return true;
+  }
+
+  return false;
 }
 
 void UpdateFastmemViews(CPUFastmemMode mode)
@@ -449,8 +488,8 @@ void UpdateFastmemViews(CPUFastmemMode mode)
   // Pages with code are not writable.
   for (uint32_t i = 0; i < (g_ram_size / HOST_PAGE_SIZE); i++)
   {
-    if (mode == CPUFastmemMode::LUT || m_ram_code_bits[i])
-      SetCodePageFastmemProtection(i, !m_ram_code_bits[i]);
+    if (mode == CPUFastmemMode::LUT || m_ram_code_pages[i])
+      SetCodePageFastmemProtection(i, !m_ram_code_pages[i]);
   }
 }
 
@@ -462,8 +501,7 @@ bool CanUseFastmemForAddress(VirtualMemoryAddress address)
 
   switch (m_fastmem_mode)
   {
-    // Currently since we don't map the mirrors, don't use fastmem for them.
-    // This is because the swapping of page code bits for SMC is too expensive.
+    // Mirrors get mapped at the first access.
     case CPUFastmemMode::MMap:
       return (paddr < RAM_MIRROR_END);
 
@@ -480,26 +518,26 @@ bool CanUseFastmemForAddress(VirtualMemoryAddress address)
 
 bool IsRAMCodePage(uint32_t index)
 {
-  return m_ram_code_bits[index];
+  return m_ram_code_pages[index];
 }
 
 void SetRAMCodePage(uint32_t index)
 {
-  if (m_ram_code_bits[index])
+  if (m_ram_code_pages[index])
     return;
 
   // protect fastmem pages
-  m_ram_code_bits[index] = true;
+  m_ram_code_pages[index] = true;
   SetCodePageFastmemProtection(index, false);
 }
 
 void ClearRAMCodePage(uint32_t index)
 {
-  if (!m_ram_code_bits[index])
+  if (!m_ram_code_pages[index])
     return;
 
   // unprotect fastmem pages
-  m_ram_code_bits[index] = false;
+  m_ram_code_pages[index] = false;
   SetCodePageFastmemProtection(index, true);
 }
 
@@ -512,8 +550,11 @@ void SetCodePageFastmemProtection(uint32_t page_index, bool writable)
 
   if (m_fastmem_mode == CPUFastmemMode::MMap)
   {
-    for (uint32_t segment : m_fastmem_segments)
-      m_memory_arena.SetPageProtection(m_fastmem_base + segment + ram_address, HOST_PAGE_SIZE, true, writable, false);
+    for (uint32_t i = 0; i < m_fastmem_view_count; i++)
+    {
+      m_memory_arena.SetPageProtection(m_fastmem_base + m_fastmem_views[i] + ram_address, HOST_PAGE_SIZE, true, writable,
+                                       false);
+    }
 
     return;
   }
@@ -524,12 +565,12 @@ void SetCodePageFastmemProtection(uint32_t page_index, bool writable)
 
 void ClearRAMCodePageFlags()
 {
-  m_ram_code_bits.reset();
+  m_ram_code_pages.fill(false);
 
   if (m_fastmem_mode == CPUFastmemMode::MMap)
   {
-    for (uint32_t segment : m_fastmem_segments)
-      m_memory_arena.SetPageProtection(m_fastmem_base + segment, g_ram_size, true, true, false);
+    for (uint32_t i = 0; i < m_fastmem_view_count; i++)
+      m_memory_arena.SetPageProtection(m_fastmem_base + m_fastmem_views[i], g_ram_size, true, true, false);
   }
 
   if (m_fastmem_mode == CPUFastmemMode::LUT)
@@ -576,7 +617,7 @@ ALWAYS_INLINE static TickCount DoRAMAccess(uint32_t offset, uint32_t& value)
   else
   {
     const uint32_t word_offset = offset & ~UINT32_C(3);
-    const bool is_code_page = m_ram_code_bits[offset / HOST_PAGE_SIZE];
+    const bool is_code_page = m_ram_code_pages[offset / HOST_PAGE_SIZE];
     uint32_t old_word = 0;
     if (is_code_page)
       std::memcpy(&old_word, &g_ram[word_offset], sizeof(old_word));

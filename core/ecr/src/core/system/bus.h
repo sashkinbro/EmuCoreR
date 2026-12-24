@@ -2,7 +2,7 @@
 #include "common/memory/memory_arena.h"
 #include "common/util/bitfield.h"
 #include "core/types.h"
-#include <bitset>
+#include <array>
 
 class StateWrapper;
 
@@ -66,9 +66,14 @@ const TickCount* GetBIOSReadTicksPointer(uint32_t address, MemoryAccessSize size
 void UpdateFastmemViews(CPUFastmemMode mode);
 bool CanUseFastmemForAddress(VirtualMemoryAddress address);
 
+/// Maps the mirror of the RAM that has this address into the fastmem region. False if it isn't in one, or in one that is
+/// mapped already. Called for faults.
+bool MapFastmemMirror(VirtualMemoryAddress address);
+
 void SetBIOS(const uint8_t *image, size_t image_size);
 
-extern std::bitset<RAM_8MB_CODE_PAGE_COUNT> m_ram_code_bits;
+// Bytes, as generated code looks at them too.
+extern std::array<bool, RAM_8MB_CODE_PAGE_COUNT> m_ram_code_pages;
 extern uint8_t* g_ram;            // 2MB-8MB RAM
 extern uint32_t g_ram_size;       // Active size of RAM.
 extern uint32_t g_ram_mask;       // Active address bits for RAM.

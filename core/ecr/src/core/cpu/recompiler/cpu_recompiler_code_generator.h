@@ -102,9 +102,10 @@ public:
   void EmitLoadGuestRAMFastmem(const Value& address, RegSize size, Value& result, bool sign_extend = false);
   bool CanEmitScratchpadAccess(const Value& address, const SpeculativeValue& address_spec) const;
   void EmitScratchpadAccess(HostReg address_reg, HostReg value_reg, RegSize size, bool store, bool sign_extend,
-                            LabelType* not_scratchpad);
-  void EmitScratchpadAccessInFarCode(HostReg address_reg, HostReg value_reg, RegSize size, bool store,
-                                     bool sign_extend);
+                            LabelType* not_scratchpad, LabelType* isolated);
+  void EmitRAMAccessInFarCode(HostReg address_reg, HostReg value_reg, RegSize size, bool store, bool sign_extend,
+                              bool add_ticks, LabelType* not_ram);
+  void EmitMemoryAccessInFarCode(HostReg address_reg, HostReg value_reg, RegSize size, bool store, bool sign_extend);
   void EmitLoadGuestMemoryScratchpad(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
                                      Value& result, bool sign_extend);
   void EmitStoreGuestMemoryScratchpad(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
