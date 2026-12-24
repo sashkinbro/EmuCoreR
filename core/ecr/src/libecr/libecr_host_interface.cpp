@@ -1220,6 +1220,7 @@ void HostInterface::ShowFrame()
   if (System::IsShutdown())
     return;
 
+  g_ecr_skip_video_this_frame = false;
   if (HasCoreVariablesChanged() || controller_dirty)
   {
     controller_dirty = false;

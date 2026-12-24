@@ -475,13 +475,14 @@ bool LibecrVulkanHostDisplay::Render()
     return true;
   }
 
-  // The frontend presents from this display texture on the GPU queue. Wait
-  // for it to finish consuming the previous frame before this frame's display
-  // pass (or a texture resize) touches the texture, so the next frame's CPU
-  // work overlaps the previous frame's GPU present instead of serializing
-  // behind it.
-  if (m_ri != nullptr && m_ri->wait_sync_index != nullptr)
-    m_ri->wait_sync_index(m_ri->handle);
+  if (g_ecr_skip_video_this_frame)
+  {
+    g_vulkan_context->ExecuteCommandBuffer(false);
+    return true;
+  }
+
+  // The frontend shows this texture with commands on the same queue, so the barriers of the next frame already come
+  // after them, and what a resize replaces is destroyed after them. Nothing here has to wait for the screen.
 
   const uint32_t resolution_scale = g_host_interface_storage.GetResolutionScale();
   uint32_t display_width    = static_cast<uint32_t>(m_display_width) * resolution_scale;

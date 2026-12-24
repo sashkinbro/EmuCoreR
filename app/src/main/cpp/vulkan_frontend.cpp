@@ -1202,11 +1202,6 @@ uint32_t GetSyncIndexMask(void*) {
 
 void SetCommandBuffers(void*, uint32_t, const VkCommandBuffer*) {}
 
-void WaitSyncIndex(void*) {
-    if (g_vk.device == VK_NULL_HANDLE || g_vk.frame_fence == VK_NULL_HANDLE) return;
-    vkWaitForFences(g_vk.device, 1, &g_vk.frame_fence, VK_TRUE, kFenceWaitTimeoutNs);
-}
-
 void LockQueue(void*) {
     g_queue_mutex.lock();
 }
@@ -1232,7 +1227,6 @@ void FillInterface() {
     g_vk.interface.get_sync_index = &GetSyncIndex;
     g_vk.interface.get_sync_index_mask = &GetSyncIndexMask;
     g_vk.interface.set_command_buffers = &SetCommandBuffers;
-    g_vk.interface.wait_sync_index = &WaitSyncIndex;
     g_vk.interface.lock_queue = &LockQueue;
     g_vk.interface.unlock_queue = &UnlockQueue;
     g_vk.interface.set_signal_semaphore = &SetSignalSemaphore;
@@ -2019,10 +2013,6 @@ bool Present(uint32_t source_width, uint32_t source_height, double display_aspec
         VK_LOGW("vkQueuePresentKHR failed (0x%x)", result);
         return false;
     }
-    // The core owns a single display texture and presents through it. It waits
-    // for this frame's fence before overwriting that texture on the next frame
-    // (see WaitSyncIndex), so the emulation thread can start the next frame
-    // immediately and run while the GPU finishes this one.
     return true;
 }
 

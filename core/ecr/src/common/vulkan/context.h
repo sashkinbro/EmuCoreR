@@ -18,7 +18,7 @@ namespace Vulkan {
 class Context
 {
 public:
-  static constexpr uint32_t NUM_COMMAND_BUFFERS = 2;
+  static constexpr uint32_t NUM_COMMAND_BUFFERS = 3; // one is filled while the GPU has two
 
   ~Context();
 

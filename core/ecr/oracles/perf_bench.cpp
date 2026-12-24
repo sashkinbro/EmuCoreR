@@ -7,8 +7,9 @@
 //   - Software / OpenGL ES 3.0 / Vulkan 1.0 (1x and 2x internal resolution)
 // Reports: Avg ms/frame, P95 ms/frame, Wall FPS, Emulation % (vs 59.94 fps NTSC), Speedup.
 //
-//   --in-flight <N>       frames the GPU may be behind, 1 by default as in the app; the same for GL and Vulkan.
+//   --in-flight <N>       shown frames the GPU may be behind, 1 by default as in the app; the same for GL and Vulkan.
 //                         With 0 each frame waits for the GPU, so that its work counts in full.
+//   --show-every <N>      only every Nth frame is shown, as in the app when it runs faster than the screen.
 //   --present <W>x<H>     also draws each hardware frame into an image of that size, as the app does for the screen
 //   --set <key>=<value>   gives the core an option
 //   --only <text>         only configurations with this in their name
@@ -48,6 +49,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <dlfcn.h>
 #include <filesystem>
 #include <functional>
@@ -84,6 +86,7 @@ struct RgbCapture {
 
 struct BenchOptions {
   uint32_t in_flight = 1;
+  uint32_t show_every = 1;  // faster than the screen, the app shows only some of the frames
   uint32_t present_width = 0, present_height = 0;
   bool state = false;
   std::string only;
@@ -765,7 +768,8 @@ bool EnvironmentCallback(unsigned command, void* data) {
       *static_cast<bool*>(data) = true;
       return true;
     case ECR_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
-      *static_cast<int*>(data) = 3;
+      *static_cast<int*>(data) = ECR_AV_ENABLE_AUDIO |
+                                 ((g_progress.load(std::memory_order_relaxed) % g_options.show_every == 0u) ? ECR_AV_ENABLE_VIDEO : 0);
       return true;
     case ECR_ENVIRONMENT_SET_PIXEL_FORMAT:
       g_env->pixel_format = *static_cast<const ecr_pixel_format*>(data);
@@ -937,11 +941,18 @@ struct BenchStats {
   double avg_ms = 0.0;
   double p95_ms = 0.0;
   double fps = 0.0;
+  double thread_cpu_ms = 0.0, process_cpu_ms = 0.0;  // of a frame; what is left of the first one is waiting
   double save_ms = 0.0, load_ms = 0.0;
   uint64_t state_hash = 0;
   SlowFrames slow, slow_first;
   RgbCapture last_frame;
 };
+
+double CpuMs(clockid_t clock) {
+  timespec t{};
+  clock_gettime(clock, &t);
+  return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_nsec) * 1e-6;
+}
 
 BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::string& bios_name,
                         const std::string& game_path, const BenchConfig& cfg,
@@ -1042,6 +1053,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
 
   std::vector<double> frame_ms;
   frame_ms.reserve(measure_frames);
+  const double thread_cpu = CpuMs(CLOCK_THREAD_CPUTIME_ID), process_cpu = CpuMs(CLOCK_PROCESS_CPUTIME_ID);
   const auto t0 = std::chrono::steady_clock::now();
   for (uint32_t f = 0; f < measure_frames; f++) {
     const bool for_sheet = sheet_count != 0u && (f + 1u) % g_options.sheet_every == 0u;
@@ -1074,6 +1086,8 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   if (is_gl) glFinish();
   else if (is_vk && env.vk_ctx.queue != VK_NULL_HANDLE) vkQueueWaitIdle(env.vk_ctx.queue);
   const auto t1 = std::chrono::steady_clock::now();
+  st.thread_cpu_ms = (CpuMs(CLOCK_THREAD_CPUTIME_ID) - thread_cpu) / measure_frames;
+  st.process_cpu_ms = (CpuMs(CLOCK_PROCESS_CPUTIME_ID) - process_cpu) / measure_frames;
 
   if (sheet_rows != 0u) WriteRgbPng(g_options.sheet, SHEET_COLUMNS * SHEET_WIDTH, sheet_rows * SHEET_HEIGHT, sheet.data());
   if (!g_options.from.empty() || !g_options.to.empty()) {
@@ -1148,6 +1162,8 @@ void PrintRow(const char* workload, const BenchConfig& cfg, uint32_t frames,
   const double speedup = (base_fps > 0.0) ? (st.fps / base_fps) : 1.0;
   std::printf("BENCH %-21s %-28s %4u fr | %6.2f ms (p95 %6.2f) | %7.1f FPS (%6.0f%%) | %5.2fx\n",
               workload, cfg.label, frames, st.avg_ms, st.p95_ms, st.fps, pct, speedup);
+  std::printf("CPU %-22s %-28s frame thread %5.2f ms, waits %5.2f ms | whole process %5.2f ms\n", workload, cfg.label,
+              st.thread_cpu_ms, st.avg_ms - st.thread_cpu_ms, st.process_cpu_ms);
   for (const auto& [name, slow] : {std::pair("", &st.slow), std::pair(" first", &st.slow_first)}) {
     if (!slow->valid) continue;
     std::printf("SLOW %-21s %-28s slowest 1%% %6.2f ms | longest %6.2f ms at %4u | %u over 16.7 ms | %u over twice the median%s\n",
@@ -1255,7 +1271,7 @@ int main(int argc, char** argv) {
 
   if (argc < 2) {
     std::fprintf(stderr, "Usage: %s <libecr_android.so> [--bios <path>] [--game <name=cue>]... [--game-frames <N>] [--warmup <N>] [--dump-dir <dir>] [--skip-interp] [--games-only]\n"
-                         "  [--in-flight <N>] [--present <W>x<H>] [--set <key>=<value>]... [--only <text>] [--state]\n"
+                         "  [--in-flight <N>] [--show-every <N>] [--present <W>x<H>] [--set <key>=<value>]... [--only <text>] [--state]\n"
                          "  [--from <state>] [--to <state>] [--script <buttons:frames ...>] [--sheet <png> <N>] [--hash-every <N>] [--stuck-after <seconds>]\n", argv[0]);
     return 2;
   }
@@ -1299,6 +1315,8 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--only") == 0 && i + 1 < argc) g_options.only = argv[++i];
     else if (std::strcmp(argv[i], "--in-flight") == 0 && i + 1 < argc)
       g_options.in_flight = std::min<uint32_t>(static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10)), MAX_IN_FLIGHT);
+    else if (std::strcmp(argv[i], "--show-every") == 0 && i + 1 < argc)
+      g_options.show_every = std::max<uint32_t>(static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10)), 1u);
     else if (std::strcmp(argv[i], "--present") == 0 && i + 1 < argc &&
              std::sscanf(argv[i + 1], "%ux%u", &g_options.present_width, &g_options.present_height) == 2) i++;
     else if (std::strcmp(argv[i], "--set") == 0 && i + 1 < argc && std::strchr(argv[i + 1], '=')) {

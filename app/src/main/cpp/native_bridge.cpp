@@ -1224,6 +1224,27 @@ bool HandleHardwareRender(void* data) {
     return true;
 }
 
+// The core asks before each frame, so that it doesn't draw a picture that nobody will see.
+bool WantsNextFrameShown() {
+    // The user's frame skip: that many are left out after each one shown.
+    static int frames_to_skip = 0;  // only the frame thread asks
+    if (frames_to_skip > 0) {
+        frames_to_skip--;
+        return false;
+    }
+    frames_to_skip = g_frontend.frame_skip.load(std::memory_order_relaxed);
+
+    // Showing a frame waits for the screen when others are still queued for it, which would limit the speed to the
+    // refresh rate. Without a frame limit only as many are shown as any screen takes.
+    if (g_frontend.window_frame_rate.load(std::memory_order_relaxed) == 0.0f) {
+        static std::chrono::steady_clock::time_point last_shown;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last_shown < std::chrono::milliseconds(17)) return false;
+        last_shown = now;
+    }
+    return true;
+}
+
 // Memory-card images the core flushed to disk after the guest wrote to them.
 // The Kotlin layer drains this queue and shows the equivalent app-side message,
 // so in-game saves are confirmed even though the core draws no OSD text.
@@ -1355,8 +1376,7 @@ bool EnvironmentCallback(unsigned cmd, void* data) {
 
         case ECR_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: {
             if (data == nullptr) return false;
-            // bit0 = video, bit1 = audio.
-            *static_cast<int*>(data) = 3;
+            *static_cast<int*>(data) = ECR_AV_ENABLE_AUDIO | (WantsNextFrameShown() ? ECR_AV_ENABLE_VIDEO : 0);
             return true;
         }
 
@@ -1506,29 +1526,6 @@ void PresentSoftwareFrame(const void* data, unsigned width, unsigned height, siz
 }
 
 void EcrVideoRefresh(const void* data, unsigned width, unsigned height, size_t pitch) {
-    // Optional frontend frame skip: after presenting one frame, drop the next
-    // N refresh callbacks so the host does less presentation work per second.
-    const int frame_skip = g_frontend.redrawing ? 0 : g_frontend.frame_skip.load(std::memory_order_relaxed);
-    if (frame_skip > 0)
-    {
-        static thread_local int skip_counter = 0;
-        if (skip_counter > 0)
-        {
-            skip_counter--;
-            return;
-        }
-        skip_counter = frame_skip;
-    }
-
-    // Showing a frame waits for the screen when others are still queued for it, which would limit the speed to the
-    // refresh rate. Without a frame limit only as many are shown as any screen takes.
-    if (!g_frontend.redrawing && g_frontend.window_frame_rate.load(std::memory_order_relaxed) == 0.0f) {
-        static std::chrono::steady_clock::time_point last_shown;  // only this thread presents
-        const auto now = std::chrono::steady_clock::now();
-        if (now - last_shown < std::chrono::milliseconds(17)) return;
-        last_shown = now;
-    }
-
     // The same frame as before. It is on the screen already, and a swap would show an older one.
     if (data == nullptr) return;
     g_frontend.redrawn = g_frontend.redrawing;

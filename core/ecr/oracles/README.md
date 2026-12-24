@@ -130,6 +130,7 @@ Reads a disc out of a ZIP, 7z or RAR (`app/src/main/cpp/archive_disc.cpp`) from 
 Benchmarks synthetic CPU ALU/Mem, GTE 3D PGXP, real PS1 BIOS boot, and real PS1 games across Interpreter/Cached/JIT and Software/OpenGL/Vulkan (`1x` and `2x`).
 
 - `--in-flight <N>`: how many frames the GPU may be behind. The default is 1, as in the app; with 0 every frame waits for the GPU. The tables below were measured with a full wait for Vulkan only, which made it look slower than it is.
+- `--show-every <N>`: only every Nth frame is shown, as in the app when it runs faster than the screen. The `CPU` line tells how much of a frame the thread worked and how much it waited.
 - `--present <W>x<H>`: also draws each hardware frame into an image of the screen's size.
 - `--set <key>=<value>`: a core option, for example `--set ecr_GPU_ResolutionScale=4`.
 - `--only <text>`: only configurations with this in their name. `--games-only`, `--warmup <N>`, `--state` (time of saving and loading a state).

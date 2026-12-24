@@ -477,6 +477,9 @@ void LibecrOpenGLHostDisplay::RenderSoftwareCursor(int32_t left, int32_t bottom,
 
 bool LibecrOpenGLHostDisplay::Render()
 {
+  if (g_ecr_skip_video_this_frame)
+    return true;
+
   // No display texture this frame -> send the ECR frame-dupe
   // signal (NULL frame), matching the software-renderer code path in
   // LibecrHostDisplay::Render(). Previously the HW renderers all
