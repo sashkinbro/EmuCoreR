@@ -23,12 +23,13 @@ class ShaderChainInstrumentedTest {
         for (renderer in listOf(RendererDefaults.CORE_VULKAN, RendererDefaults.CORE_OPENGL,
                                 RendererDefaults.CORE_SOFTWARE)) {
             withScene(renderer, sourceShader, partialUpload = true, runaheadFrames = 2) { bridge, session, reader, _ ->
+                var blue = -1
                 repeat(9) { index ->
                     bridge.setPadButtons(session, 0, if (index < 3 || index % 2 == 0) 0xffff else 0xbfff)
                     bridge.runFrame(session)
-                    var blue = -1
-                    // The picture comes from another thread, which compiles the shaders for the first ones.
-                    val deadline = System.nanoTime() + 3_000_000_000
+                    // The picture comes from another thread, which compiles the shaders for the first ones. A frame that
+                    // is the same as the one before it isn't shown again, so the one on the screen counts then.
+                    val deadline = System.nanoTime() + if (blue < 0) 3_000_000_000 else 300_000_000
                     while (System.nanoTime() < deadline) {
                         val frame = reader.acquireLatestImage() ?: continue
                         frame.use {

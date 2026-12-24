@@ -16,9 +16,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -112,16 +112,16 @@ class RuntimeSessionLifecycleInstrumentedTest {
                             val paused = state.readBytes()
                             Thread.sleep(100)
                             assertTrue(CoreRuntime.saveState(check.absolutePath))
-                            assertArrayEquals("guest advanced while paused", paused, check.readBytes())
+                            assertSameState("guest advanced while paused", paused, check.readBytes())
                             if (index == 0) repeat(3) {
                                 assertTrue(CoreRuntime.restartWithRenderer(renderer))
                                 assertTrue(CoreRuntime.saveState(check.absolutePath))
-                                assertArrayEquals("paused renderer restart advanced the guest", paused, check.readBytes())
+                                assertSameState("paused renderer restart advanced the guest", paused, check.readBytes())
                             }
                             check.writeBytes(byteArrayOf(0, 1, 2))
                             assertFalse(CoreRuntime.loadState(check.absolutePath))
                             assertTrue(CoreRuntime.saveState(check.absolutePath))
-                            assertArrayEquals("rejected load changed the paused state", paused, check.readBytes())
+                            assertSameState("rejected load changed the paused state", paused, check.readBytes())
                             onUi { CoreRuntime.detachSurface() }
                             assertTrue(CoreRuntime.loadState(state.absolutePath))
                         } finally {
@@ -191,5 +191,19 @@ class RuntimeSessionLifecycleInstrumentedTest {
             state.delete()
             check.delete()
         }
+    }
+
+    // Names the part of the state that differs.
+    private fun assertSameState(message: String, expected: ByteArray, actual: ByteArray) {
+        if (expected.contentEquals(actual)) return
+        val at = expected.indices.firstOrNull { it >= actual.size || expected[it] != actual[it] } ?: expected.size
+        val sections = listOf("System", "CPU", "Bus", "DMA", "InterruptController", "GPU", "GPU-VRAM", "CDROM", "Pad",
+            "Timers", "SPU", "MDEC", "SIO", "Events", "Overclock")
+        val text = String(expected, 0, at, Charsets.ISO_8859_1)
+        val section = sections.maxByOrNull { text.lastIndexOf("${it.length.toChar()}\u0000\u0000\u0000$it") }!!
+        fun near(bytes: ByteArray) = (maxOf(0, at - 48) until minOf(bytes.size, at + 16))
+            .joinToString("") { "%02x".format(bytes[it]) }
+        fail("$message: sizes ${expected.size}/${actual.size}, first at $at after the marker of $section, " +
+            "expected ${near(expected)}, actual ${near(actual)}")
     }
 }
