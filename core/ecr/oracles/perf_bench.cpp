@@ -34,7 +34,7 @@
 //   --script <text>       what to press, e.g. "x:30 r+x:120 -:10": buttons and for how many frames, from the start again
 //                         when it ends. u d l r, x o s t, l1 l2 r1 r2, st, sel. The first digital pad.
 //   --to <file>           writes the state at the end
-//   --sheet <file> <N>    a picture with every Nth frame, for the software renderer
+//   --sheet <file> <N>    a picture with every Nth frame, and the hash of each, to compare what two cores draw
 //   --hash-every <N>      the state's hash after every Nth frame, to find where two cores part
 // Two more rows show what a player would feel: SLOW has the slowest 1 % of the frames, the slowest one and where it is,
 // and how many took longer than the console's. The one named "first" is from the first time, with everything still to
@@ -1221,6 +1221,9 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
       }
     }
     if (for_sheet && !env.capture.rgb.empty()) {
+      uint64_t hash = 0xCBF29CE484222325ULL;
+      for (const uint8_t byte : env.capture.rgb) hash = (hash ^ byte) * 0x100000001B3ULL;
+      std::printf("PICTURE %u %ux%u %016llX\n", f + 1u, env.capture.width, env.capture.height, static_cast<unsigned long long>(hash));
       const uint32_t index = (f + 1u) / g_options.sheet_every - 1u;
       uint8_t* out = sheet.data() + (static_cast<size_t>(index / SHEET_COLUMNS) * SHEET_HEIGHT * SHEET_COLUMNS + index % SHEET_COLUMNS) * SHEET_WIDTH * 3u;
       for (uint32_t y = 0; y < SHEET_HEIGHT; y++) {
