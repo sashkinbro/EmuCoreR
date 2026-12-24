@@ -2191,6 +2191,34 @@ std::vector<GpuScene> BuildScenes() {
     scenes.push_back(std::move(without));
   }
 
+  // The mask bits that half transparent textures leave, with and without setting them for every texel. A check shows them.
+  scenes.push_back({"transparent_texels_mask_bits", 1, false, 30.0, 97.0, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x506050u);
+    EmitUploadGradient(b, 640, 0, 64, 64, 7, true);
+    for (uint16_t mode = 0; mode < 4; mode++) {
+      const auto y = static_cast<int16_t>(4 + mode * 58);
+      Gp0(b, 0xE1000400u | PackTexpage(10u, 0u, 2u, mode));
+      for (uint32_t set_mask = 0; set_mask < 2; set_mask++) {
+        Gp0(b, 0xE6000000u | set_mask);
+        for (int16_t i = 0; i < 4; i++) {
+          Gp0(b, 0x66000000u | (0x605040u + static_cast<uint32_t>(i) * 0x040810u));
+          Gp0(b, PackXY(static_cast<int16_t>(8 + set_mask * 156 + static_cast<uint32_t>(i) * 26), static_cast<int16_t>(y + i * 3)));
+          Gp0(b, PackUVPal(static_cast<uint8_t>(i * 3), 2, 0)); Gp0(b, PackXY(40, 40));
+        }
+      }
+      Gp0(b, 0xE6000002u);
+      Gp0(b, 0x60F0C040u); Gp0(b, PackXY(0, static_cast<int16_t>(y + 20))); Gp0(b, PackXY(320, 14));
+    }
+    Gp0(b, 0xE6000000u);
+    b.HaltLoop();
+  }});
+  {
+    GpuScene without = scenes.back();
+    without.name = "transparent_mask_bits_no_dual";
+    without.no_dual_source = true;
+    scenes.push_back(std::move(without));
+  }
+
   // The triangles of a leaning net only touch each other, so all of it can be one batch.
   scenes.push_back({"transparent_net_in_two_passes", 1, false, 30.0, 97.0, [](BiosBuilder& b) {
     EmitScenePrologue(b, 0x506050u);

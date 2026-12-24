@@ -957,7 +957,7 @@ void GPU_HW_OpenGL::UpdateSettings()
 
       const uint32_t batch_progress_units =
         (g_settings.gpu_shader_precompile_mode != GPUShaderPrecompileMode::Disabled)
-          ? CountReachableBatchShaders(m_supports_dual_source_blend)
+          ? CountReachableBatchShaders()
           : 0u;
       ShaderCompileProgressTracker progress("Compiling Programs", batch_progress_units);
       (void)PrecompileBatchPrograms(progress);
@@ -1316,13 +1316,12 @@ bool GPU_HW_OpenGL::CompilePrograms()
   // them, unlike the worker-thread backends).
   //
   // Structurally unreachable cells (reserved texture modes, two-pass
-  // fallback modes for untextured polys, single-pass dual-source on
-  // hardware that lacks it) are skipped via IsBatchShaderReachable.
+  // fallback modes for untextured polys) are skipped via IsBatchShaderReachable.
   // batch_progress_units is sized to the same reachable count so the
   // progress bar lands at 100%.
   const uint32_t batch_progress_units =
     (g_settings.gpu_shader_precompile_mode != GPUShaderPrecompileMode::Disabled)
-      ? CountReachableBatchShaders(m_supports_dual_source_blend)
+      ? CountReachableBatchShaders()
       : 0u;
 
   ShaderCompileProgressTracker progress("Compiling Programs",
@@ -1581,8 +1580,7 @@ bool GPU_HW_OpenGL::PrecompileBatchPrograms(ShaderCompileProgressTracker& progre
   // m_texture_filter from shadergen state.
   //
   // Structurally unreachable cells (reserved texture modes, two-
-  // pass fallback modes for untextured polys, single-pass dual-
-  // source on hardware that lacks it) are skipped via
+  // pass fallback modes for untextured polys) are skipped via
   // IsBatchShaderReachable. Progress is ticked once per reachable
   // cell so the bar lands at batch_progress_units =
   // CountReachableBatchShaders(dual_source).
@@ -1590,13 +1588,12 @@ bool GPU_HW_OpenGL::PrecompileBatchPrograms(ShaderCompileProgressTracker& progre
   if (precompile_mode == GPUShaderPrecompileMode::Disabled)
     return true;
 
-  const bool dual_source = m_supports_dual_source_blend;
   const GPUTextureFilter cur_filter = m_texture_filtering;
   for (uint8_t render_mode = 0; render_mode < 4; render_mode++)
   {
     for (uint8_t texture_mode = 0; texture_mode < 9; texture_mode++)
     {
-      if (!IsBatchShaderReachable(static_cast<BatchRenderMode>(render_mode), texture_mode, dual_source))
+      if (!IsBatchShaderReachable(static_cast<BatchRenderMode>(render_mode), texture_mode))
         continue;
 
       for (uint8_t dithering = 0; dithering < 2; dithering++)
@@ -1921,9 +1918,12 @@ void GPU_HW_OpenGL::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
     return;
   prog->Bind();
 
-  if (m_current_transparency_mode != m_batch.transparency_mode || m_current_render_mode != render_mode)
+  const bool blend_with_mask_bit = BlendsWithMaskBit();
+  if (m_current_transparency_mode != m_batch.transparency_mode || m_current_render_mode != render_mode ||
+      m_current_blend_with_mask_bit != blend_with_mask_bit)
   {
     m_current_transparency_mode = m_batch.transparency_mode;
+    m_current_blend_with_mask_bit = blend_with_mask_bit;
     m_current_render_mode = render_mode;
     SetBlendMode();
   }
@@ -1962,7 +1962,11 @@ void GPU_HW_OpenGL::SetBlendMode()
                             GL_FUNC_ADD);
     if (m_supports_dual_source_blend)
     {
-      glBlendFuncSeparate(GL_ONE, m_supports_dual_source_blend ? GL_SRC1_ALPHA : GL_SRC_ALPHA, GL_ONE, GL_ZERO);
+      glBlendFuncSeparate(GL_ONE, GL_SRC1_ALPHA, GL_ONE, GL_ZERO);
+    }
+    else if (m_current_blend_with_mask_bit)
+    {
+      glBlendFuncSeparate(GL_ONE, GL_SRC_ALPHA, GL_ONE, GL_ZERO);
     }
     else
     {

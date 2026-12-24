@@ -2034,7 +2034,7 @@ bool GPU_HW_Vulkan::CompilePipelines()
   const bool precompile_sync = (precompile_mode == GPUShaderPrecompileMode::Enabled);
   const std::vector<uint32_t> reachable_cells = precompile_sync ? GetReachableBatchCells() : std::vector<uint32_t>();
   const uint32_t batch_shader_progress_units =
-    precompile_sync ? CountReachableBatchShaders(m_supports_dual_source_blend) : 0u;
+    precompile_sync ? CountReachableBatchShaders() : 0u;
   const uint32_t batch_pipeline_progress_units = static_cast<uint32_t>(reachable_cells.size());
   // Non-batch units only counted when we build them upfront. The
   // fullscreen-quad VS (1), VRAM fill (4), VRAM copy (2), VRAM
@@ -2107,16 +2107,14 @@ bool GPU_HW_Vulkan::CompilePipelines()
   // canonical slot.
   //
   // Structurally unreachable cells (reserved texture modes, two-pass
-  // fallback render modes with no texture, single-pass dual-source
-  // on hardware that lacks it) are skipped via IsBatchShaderReachable.
+  // fallback render modes with no texture) are skipped via IsBatchShaderReachable.
   if (precompile_sync)
   {
-    const bool dual_source = m_supports_dual_source_blend;
     for (uint8_t render_mode = 0; render_mode < 4; render_mode++)
     {
       for (uint8_t texture_mode = 0; texture_mode < 9; texture_mode++)
       {
-        if (!IsBatchShaderReachable(static_cast<BatchRenderMode>(render_mode), texture_mode, dual_source))
+        if (!IsBatchShaderReachable(static_cast<BatchRenderMode>(render_mode), texture_mode))
           continue;
 
         for (uint8_t dithering = 0; dithering < 2; dithering++)
@@ -2764,12 +2762,16 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, GPUTextureFilte
     }
     else
     {
+      // Both kinds of texels in one draw, see BlendsWithMaskBit().
+      const bool blend_with_mask_bit =
+        textured && static_cast<BatchRenderMode>(render_mode) == BatchRenderMode::TransparentAndOpaque;
       const float factor =
         (static_cast<GPUTransparencyMode>(transparency_mode) == GPUTransparencyMode::HalfBackgroundPlusHalfForeground) ?
           0.5f :
           1.0f;
       gpbuilder.SetBlendAttachment(
-        0, true, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_CONSTANT_ALPHA,
+        0, true, VK_BLEND_FACTOR_ONE,
+        blend_with_mask_bit ? VK_BLEND_FACTOR_SRC_ALPHA : VK_BLEND_FACTOR_CONSTANT_ALPHA,
         (static_cast<GPUTransparencyMode>(transparency_mode) == GPUTransparencyMode::BackgroundMinusForeground &&
          static_cast<BatchRenderMode>(render_mode) != BatchRenderMode::TransparencyDisabled &&
          static_cast<BatchRenderMode>(render_mode) != BatchRenderMode::OnlyOpaque) ?

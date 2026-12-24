@@ -112,7 +112,7 @@ struct GPU_Threaded::CallCommand : StateCommand
 
 // A draw command is done quickly, so the thread is woken for a few hundred of them at once.
 GPU_Threaded::GPU_Threaded(std::unique_ptr<GPU> renderer)
-  : GPUCommandThread(16 * 1024, 50), m_renderer(std::move(renderer))
+  : GPUCommandThread(32 * 1024, 15), m_renderer(std::move(renderer))
 {
   m_renderer->m_is_renderer = true;
   m_vram_ptr = m_vram.data();

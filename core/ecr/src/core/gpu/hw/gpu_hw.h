@@ -464,17 +464,36 @@ protected:
   }
 
   /// We need two-pass rendering when using BG-FG blending and texturing, as the transparency can be enabled
-  /// on a per-pixel basis, and the opaque pixels shouldn't be blended at all.
+  /// on a per-pixel basis, and the opaque pixels shouldn't be blended at all. Without dual source blending this goes for
+  /// the other modes too, but see BlendsWithMaskBit().
   ALWAYS_INLINE static bool NeedsTwoPassRendering(GPUTextureMode texture_mode, GPUTransparencyMode transparency_mode,
-                                                  bool supports_dual_source_blend)
+                                                  bool set_mask_while_drawing, bool supports_dual_source_blend)
   {
     return (texture_mode != GPUTextureMode::Disabled &&
             (transparency_mode == GPUTransparencyMode::BackgroundMinusForeground ||
-             (!supports_dual_source_blend && transparency_mode != GPUTransparencyMode::Disabled)));
+             (!supports_dual_source_blend && transparency_mode != GPUTransparencyMode::Disabled &&
+              !BlendsWithMaskBit(texture_mode, transparency_mode, set_mask_while_drawing, supports_dual_source_blend))));
   }
   ALWAYS_INLINE bool NeedsTwoPassRendering() const
   {
-    return NeedsTwoPassRendering(m_batch.texture_mode, m_batch.transparency_mode, m_supports_dual_source_blend);
+    return NeedsTwoPassRendering(m_batch.texture_mode, m_batch.transparency_mode, m_batch.set_mask_while_drawing,
+                                 m_supports_dual_source_blend);
+  }
+
+  /// Without dual source blending there is only the alpha of the texel to say how much of the background stays. It is the
+  /// mask bit, 1 for the transparent texels and 0 for the opaque ones. That is right for the modes that add to the whole
+  /// background, unless the mask bit gets set for all of them.
+  ALWAYS_INLINE static bool BlendsWithMaskBit(GPUTextureMode texture_mode, GPUTransparencyMode transparency_mode,
+                                              bool set_mask_while_drawing, bool supports_dual_source_blend)
+  {
+    return (!supports_dual_source_blend && !set_mask_while_drawing && texture_mode != GPUTextureMode::Disabled &&
+            (transparency_mode == GPUTransparencyMode::BackgroundPlusForeground ||
+             transparency_mode == GPUTransparencyMode::BackgroundPlusQuarterForeground));
+  }
+  ALWAYS_INLINE bool BlendsWithMaskBit() const
+  {
+    return BlendsWithMaskBit(m_batch.texture_mode, m_batch.transparency_mode, m_batch.set_mask_while_drawing,
+                             m_supports_dual_source_blend);
   }
 
   /// Returns true if a given (render_mode, texture_mode) batch shader slot can
@@ -483,7 +502,7 @@ protected:
   /// would never bind, so we don't burn compile time on shaders
   /// that can't ever be used.
   ///
-  /// Three classes of cell are structurally unreachable:
+  /// Two classes of cell are structurally unreachable:
   ///
   ///   - texture_mode 3 (Reserved_Direct16Bit) and 7 (Reserved_RawDirect16Bit)
   ///     dedupe to canonical modes 2 and 6 inside GetBatchPixelShader /
@@ -493,16 +512,7 @@ protected:
   ///   - OnlyOpaque / OnlyTransparent with texture_mode == Disabled.
   ///     NeedsTwoPassRendering short-circuits on (texture_mode != Disabled),
   ///     so untextured polys never go through the two-pass fallback path.
-  ///
-  ///   - TransparentAndOpaque with texture_mode != Disabled on hardware
-  ///     WITHOUT dual-source blend support. NeedsTwoPassRendering returns
-  ///     true for textured transparent draws on this hardware, so the
-  ///     single-pass dual-source path is never selected. (Untextured
-  ///     transparent draws on the same hardware still use
-  ///     TransparentAndOpaque - NeedsTwoPassRendering returns false for
-  ///     them - so this skip is texture_mode-dependent.)
-  ALWAYS_INLINE static bool IsBatchShaderReachable(BatchRenderMode render_mode, uint8_t texture_mode,
-                                                   bool supports_dual_source_blend)
+  ALWAYS_INLINE static bool IsBatchShaderReachable(BatchRenderMode render_mode, uint8_t texture_mode)
   {
     if (texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_Direct16Bit) ||
         texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_RawDirect16Bit))
@@ -510,10 +520,6 @@ protected:
 
     if ((render_mode == BatchRenderMode::OnlyOpaque || render_mode == BatchRenderMode::OnlyTransparent) &&
         texture_mode == static_cast<uint8_t>(GPUTextureMode::Disabled))
-      return false;
-
-    if (!supports_dual_source_blend && render_mode == BatchRenderMode::TransparentAndOpaque &&
-        texture_mode != static_cast<uint8_t>(GPUTextureMode::Disabled))
       return false;
 
     return true;
@@ -525,23 +531,32 @@ protected:
                                        GPUTransparencyMode transparency_mode, bool supports_dual_source_blend,
                                        bool pgxp_depth_buffer)
   {
-    if (!IsBatchShaderReachable(render_mode, texture_mode, supports_dual_source_blend) ||
+    if (!IsBatchShaderReachable(render_mode, texture_mode) ||
         (depth_test == 2 && !pgxp_depth_buffer))
     {
       return false;
     }
 
-    if (NeedsTwoPassRendering(static_cast<GPUTextureMode>(texture_mode), transparency_mode, supports_dual_source_blend))
-      return (render_mode == BatchRenderMode::OnlyOpaque || render_mode == BatchRenderMode::OnlyTransparent);
-
     BatchConfig config;
     config.transparency_mode = transparency_mode;
-    return (render_mode == config.GetRenderMode());
+    const bool only_one_kind = (render_mode == BatchRenderMode::OnlyOpaque || render_mode == BatchRenderMode::OnlyTransparent);
+    if (!only_one_kind && render_mode != config.GetRenderMode())
+      return false;
+
+    for (const bool set_mask_while_drawing : {false, true})
+    {
+      if (NeedsTwoPassRendering(static_cast<GPUTextureMode>(texture_mode), transparency_mode, set_mask_while_drawing,
+                                supports_dual_source_blend) == only_one_kind)
+      {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Total reachable cell count in the batch shader matrix, for sizing the
   /// progress tracker upfront in Enabled mode.
-  static uint32_t CountReachableBatchShaders(bool supports_dual_source_blend)
+  static uint32_t CountReachableBatchShaders()
   {
     uint32_t count = 0;
     for (uint8_t rm = 0; rm < 4; rm++)
@@ -554,7 +569,7 @@ protected:
           {
             (void)d;
             (void)i;
-            if (IsBatchShaderReachable(static_cast<BatchRenderMode>(rm), tm, supports_dual_source_blend))
+            if (IsBatchShaderReachable(static_cast<BatchRenderMode>(rm), tm))
               count++;
           }
         }

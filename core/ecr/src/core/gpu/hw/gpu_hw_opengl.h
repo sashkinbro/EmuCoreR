@@ -340,6 +340,7 @@ private:
   GLenum m_current_depth_test = 0;
   GPUTransparencyMode m_current_transparency_mode = GPUTransparencyMode::Disabled;
   BatchRenderMode m_current_render_mode = BatchRenderMode::TransparencyDisabled;
+  bool m_current_blend_with_mask_bit = false;
   int m_current_scissor_x = 0;
   int m_current_scissor_y = 0;
   int m_current_scissor_width = 0;
