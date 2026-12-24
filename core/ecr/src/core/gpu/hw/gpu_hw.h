@@ -620,10 +620,8 @@ protected:
   void DrawLine(float x0, float y0, uint32_t col0, float x1, float y1, uint32_t col1, float depth);
 
   /// Handles quads with flipped texture coordinate directions.
-  static void HandleFlippedQuadTextureCoordinates(BatchVertex* vertices);
-
-  /// Computes polygon U/V boundaries.
-  static void ComputePolygonUVLimits(BatchVertex* vertices, uint32_t num_vertices);
+  /// Returns what has to be added to the texcoords of all vertices, U in the lower and V in the upper half.
+  static uint32_t GetFlippedQuadTexcoordOffset(const BatchVertex* vertices, const uint16_t* texcoords);
 
   /// Sets the depth test flag for PGXP depth buffering.
   void SetBatchDepthBuffer(bool enabled);

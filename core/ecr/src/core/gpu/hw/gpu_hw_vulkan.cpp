@@ -2794,7 +2794,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, GPUTextureFilte
     // BatchVertex uv_limits field is always populated by every
     // BatchVertex::Set call site (gpu_hw.h:47), so the binding always
     // points at a valid 4-byte slot regardless of whether
-    // ComputePolygonUVLimits ran on the vertex.
+    // they have been worked out for the vertex.
     gpbuilder.AddVertexAttribute(4, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(BatchVertex, uv_limits));
   }
 

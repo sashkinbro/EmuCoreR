@@ -7,6 +7,7 @@
 #include "core/system/debug_stats.h"
 #include "core/system/settings.h"
 #include "core/system/system.h"
+#include <arm_neon.h>
 #include <cmath>
 #include <cstring>
 #include <tuple>
@@ -463,7 +464,7 @@ GPUDownsampleMode GPU_HW::GetDownsampleMode(uint32_t resolution_scale) const
 }
 
 
-void GPU_HW::HandleFlippedQuadTextureCoordinates(BatchVertex* vertices)
+uint32_t GPU_HW::GetFlippedQuadTexcoordOffset(const BatchVertex* vertices, const uint16_t* texcoords)
 {
   // Taken from beetle-psx gpu_polygon.cpp
   // For X/Y flipped 2D sprites, PSX games rely on a very specific rasterization behavior. If U or V is decreasing in X
@@ -479,6 +480,8 @@ void GPU_HW::HandleFlippedQuadTextureCoordinates(BatchVertex* vertices)
 
   // It might be faster to do more direct checking here, but the code below handles primitives in any order and
   // orientation, and is far more SIMD-friendly if needed.
+  const int32_t u[3] = {texcoords[0] & 0xFF, texcoords[1] & 0xFF, texcoords[2] & 0xFF};
+  const int32_t v[3] = {texcoords[0] >> 8, texcoords[1] >> 8, texcoords[2] >> 8};
   const float abx = vertices[1].x - vertices[0].x;
   const float aby = vertices[1].y - vertices[0].y;
   const float bcx = vertices[2].x - vertices[1].x;
@@ -488,26 +491,26 @@ void GPU_HW::HandleFlippedQuadTextureCoordinates(BatchVertex* vertices)
 
   // Compute static derivatives, just assume W is uniform across the primitive and that the plane equation remains the
   // same across the quad. (which it is, there is no Z.. yet).
-  const float dudx = -aby * static_cast<float>(vertices[2].u) - bcy * static_cast<float>(vertices[0].u) -
-                     cay * static_cast<float>(vertices[1].u);
-  const float dvdx = -aby * static_cast<float>(vertices[2].v) - bcy * static_cast<float>(vertices[0].v) -
-                     cay * static_cast<float>(vertices[1].v);
-  const float dudy = +abx * static_cast<float>(vertices[2].u) + bcx * static_cast<float>(vertices[0].u) +
-                     cax * static_cast<float>(vertices[1].u);
-  const float dvdy = +abx * static_cast<float>(vertices[2].v) + bcx * static_cast<float>(vertices[0].v) +
-                     cax * static_cast<float>(vertices[1].v);
+  const float dudx = -aby * static_cast<float>(u[2]) - bcy * static_cast<float>(u[0]) -
+                     cay * static_cast<float>(u[1]);
+  const float dvdx = -aby * static_cast<float>(v[2]) - bcy * static_cast<float>(v[0]) -
+                     cay * static_cast<float>(v[1]);
+  const float dudy = +abx * static_cast<float>(u[2]) + bcx * static_cast<float>(u[0]) +
+                     cax * static_cast<float>(u[1]);
+  const float dvdy = +abx * static_cast<float>(v[2]) + bcx * static_cast<float>(v[0]) +
+                     cax * static_cast<float>(v[1]);
   const float area = bcx * cay - bcy * cax;
 
   // Detect and reject any triangles with 0 size texture area
-  const int32_t texArea = (vertices[1].u - vertices[0].u) * (vertices[2].v - vertices[0].v) -
-                      (vertices[2].u - vertices[0].u) * (vertices[1].v - vertices[0].v);
+  const int32_t texArea = (u[1] - u[0]) * (v[2] - v[0]) -
+                      (u[2] - u[0]) * (v[1] - v[0]);
 
   // Leverage PGXP to further avoid 3D polygons that just happen to align this way after projection
   const bool is_3d = (vertices[0].w != vertices[1].w || vertices[0].w != vertices[2].w);
 
   // Shouldn't matter as degenerate primitives will be culled anyways.
   if (area == 0.0f || texArea == 0 || is_3d)
-    return;
+    return 0;
 
   // Use floats here as it'll be faster than integer divides.
   const float rcp_area = 1.0f / area;
@@ -536,41 +539,12 @@ void GPU_HW::HandleFlippedQuadTextureCoordinates(BatchVertex* vertices)
   // Case 2: U is decreasing in Y, but no change in X.
   // Case 3: V is decreasing in X, but no change in Y.
   // Case 4: V is decreasing in Y, but no change in X.
+  uint32_t offset = 0;
   if ((neg_dudx && zero_dudy) || (neg_dudy && zero_dudx))
-  {
-    vertices[0].u++;
-    vertices[1].u++;
-    vertices[2].u++;
-    vertices[3].u++;
-  }
-
+    offset |= UINT32_C(1);
   if ((neg_dvdx && zero_dvdy) || (neg_dvdy && zero_dvdx))
-  {
-    vertices[0].v++;
-    vertices[1].v++;
-    vertices[2].v++;
-    vertices[3].v++;
-  }
-}
-
-void GPU_HW::ComputePolygonUVLimits(BatchVertex* vertices, uint32_t num_vertices)
-{
-  uint16_t min_u = vertices[0].u, max_u = vertices[0].u, min_v = vertices[0].v, max_v = vertices[0].v;
-  for (uint32_t i = 1; i < num_vertices; i++)
-  {
-    min_u = std::min<uint16_t>(min_u, vertices[i].u);
-    max_u = std::max<uint16_t>(max_u, vertices[i].u);
-    min_v = std::min<uint16_t>(min_v, vertices[i].v);
-    max_v = std::max<uint16_t>(max_v, vertices[i].v);
-  }
-
-  if (min_u != max_u)
-    max_u--;
-  if (min_v != max_v)
-    max_v--;
-
-  for (uint32_t i = 0; i < num_vertices; i++)
-    vertices[i].uv_limits = BatchVertex::PackUVLimits(min_u, max_u, min_v, max_v);
+    offset |= UINT32_C(1) << 16;
+  return offset;
 }
 
 void GPU_HW::SetBatchDepthBuffer(bool enabled)
@@ -843,20 +817,26 @@ void GPU_HW::LoadVertices()
   {
     case GPUPrimitive::Polygon:
     {
+      // The vertices are copied in halves of 16 bytes, so they are written in these as well. The CPU has to wait when it
+      // reads something that it has just written in smaller pieces.
       uint16_t native_texcoords[4];
-      const uint32_t first_color = rc.color_for_first_vertex;
+      uint32_t colors[4];
       const bool shaded = rc.shading_enable;
       const bool textured = rc.texture_enable;
       const bool pgxp = (m_draw_precise_vertices != nullptr);
 
       const uint32_t num_vertices = rc.quad_polygon ? 4 : 3;
+      const float32x2_t depth_and_one = vset_lane_f32(1.0f, vdup_n_f32(depth), 1);
       std::array<BatchVertex, 4> vertices;
       std::array<std::array<int32_t, 2>, 4> native_vertex_positions;
+      uint64_t all_texcoords = 0;
       bool valid_geometry_depth = true;
       bool out_of_range = false;
+      colors[0] = rc.color_for_first_vertex;
       for (uint32_t i = 0; i < num_vertices; i++)
       {
-        const uint32_t color = (shaded && i > 0) ? (*(words++) & UINT32_C(0x00FFFFFF)) : first_color;
+        if (i > 0)
+          colors[i] = shaded ? (*(words++) & UINT32_C(0x00FFFFFF)) : colors[0];
         const GPUVertexPosition vp{*(words++)};
         const uint16_t texcoord = textured ? static_cast<uint16_t>(*(words++)) : 0;
         const int32_t native_x = m_drawing_offset.x + vp.x;
@@ -865,16 +845,19 @@ void GPU_HW::LoadVertices()
         native_vertex_positions[i][1] = native_y;
         out_of_range |= native_x != TruncateGPUVertexPosition(native_x) || native_y != TruncateGPUVertexPosition(native_y);
         native_texcoords[i] = texcoord;
-        vertices[i].Set(static_cast<float>(native_x), static_cast<float>(native_y), depth, 1.0f, color, texpage,
-                        texcoord, 0xFFFF0000u);
+        all_texcoords |= static_cast<uint64_t>(texcoord) << (i * 16);
 
         if (pgxp)
         {
           const PreciseVertex& precise = m_draw_precise_vertices[i];
-          vertices[i].x = precise.x;
-          vertices[i].y = precise.y;
-          vertices[i].w = precise.w;
+          const float32x4_t position = vld1q_f32(&precise.x); // and w, has_depth
+          vst1q_f32(&vertices[i].x, vsetq_lane_f32(depth, vcopyq_laneq_f32(position, 3, position, 2), 2));
           valid_geometry_depth &= (precise.has_depth != 0);
+        }
+        else
+        {
+          const int32x2_t native = vset_lane_s32(native_y, vdup_n_s32(native_x), 1);
+          vst1q_f32(&vertices[i].x, vcombine_f32(vcvt_f32_s32(native), depth_and_one));
         }
       }
       if (pgxp)
@@ -890,47 +873,65 @@ void GPU_HW::LoadVertices()
         const bool disable_2d = !valid_geometry_depth && g_settings.gpu_pgxp_disable_2d;
         const bool keep_w = valid_geometry_depth &&
                             (g_settings.gpu_pgxp_texture_correction || g_settings.gpu_pgxp_color_correction);
-        for (uint32_t i = 0; i < num_vertices; i++)
+        if (disable_2d || m_pgxp_depth_buffer || !keep_w)
         {
-          BatchVertex& v = vertices[i];
-          if (disable_2d)
+          for (uint32_t i = 0; i < num_vertices; i++)
           {
-            v.x = static_cast<float>(native_vertex_positions[i][0]);
-            v.y = static_cast<float>(native_vertex_positions[i][1]);
-          }
+            float32x4_t position = vld1q_f32(&vertices[i].x);
+            if (disable_2d)
+            {
+              position = vsetq_lane_f32(static_cast<float>(native_vertex_positions[i][0]), position, 0);
+              position = vsetq_lane_f32(static_cast<float>(native_vertex_positions[i][1]), position, 1);
+            }
 
-          // Depth and interpolation are independent: an affine-textured
-          // polygon can still occlude another polygon using its tracked Z.
-          if (m_pgxp_depth_buffer)
-            v.z = valid_geometry_depth ? std::min(v.w, 1.f) : 1.f;
-          if (!keep_w)
-            v.w = 1.f;
+            // Depth and interpolation are independent: an affine-textured
+            // polygon can still occlude another polygon using its tracked Z.
+            if (m_pgxp_depth_buffer)
+              position = vsetq_lane_f32(valid_geometry_depth ? std::min(vgetq_lane_f32(position, 3), 1.f) : 1.f, position, 2);
+            if (!keep_w)
+              position = vsetq_lane_f32(1.f, position, 3);
+            vst1q_f32(&vertices[i].x, position);
+          }
         }
       }
 
       if (out_of_range)
         WrapPolygonVertices(vertices.data(), native_vertex_positions.data(), num_vertices);
 
-      if (rc.quad_polygon && (m_resolution_scale > 1 || IsUsingMultisampling()))
-        HandleFlippedQuadTextureCoordinates(vertices.data());
+      const uint32_t texcoord_offset = (rc.quad_polygon && (m_resolution_scale > 1 || IsUsingMultisampling())) ?
+                                         GetFlippedQuadTexcoordOffset(vertices.data(), native_texcoords) :
+                                         0;
 
+      // the fourth one of a triangle is the first again
+      if (!rc.quad_polygon)
+        all_texcoords |= all_texcoords << 48;
+      const uint8x8_t texcoord_bytes = vcreate_u8(all_texcoords);
+      const uint8x8_t all_u = vuzp1_u8(texcoord_bytes, texcoord_bytes);
+      const uint8x8_t all_v = vuzp2_u8(texcoord_bytes, texcoord_bytes);
+      const uint32_t min_u = vminv_u8(all_u), max_u = vmaxv_u8(all_u);
+      const uint32_t min_v = vminv_u8(all_v), max_v = vmaxv_u8(all_v);
+
+      uint32_t uv_limits = 0xFFFF0000u;
       if (m_using_uv_limits && textured)
-        ComputePolygonUVLimits(vertices.data(), num_vertices);
+      {
+        const uint32_t offset_u = texcoord_offset & 0xFFFFu, offset_v = texcoord_offset >> 16;
+        uv_limits = BatchVertex::PackUVLimits(min_u + offset_u, max_u + offset_u - static_cast<uint32_t>(min_u != max_u),
+                                              min_v + offset_v, max_v + offset_v - static_cast<uint32_t>(min_v != max_v));
+      }
+
+      for (uint32_t i = 0; i < num_vertices; i++)
+      {
+        const uint32_t texcoord =
+          ((native_texcoords[i] & 0xFFu) | (static_cast<uint32_t>(native_texcoords[i] >> 8) << 16)) + texcoord_offset;
+        vst1q_u32(&vertices[i].color, vcombine_u32(vcreate_u32(colors[i] | (static_cast<uint64_t>(texpage) << 32)),
+                                                   vcreate_u32(texcoord | (static_cast<uint64_t>(uv_limits) << 32))));
+      }
 
       if (!IsDrawingAreaIsValid())
         return;
 
       if (textured)
       {
-        uint32_t min_u = 255, max_u = 0, min_v = 255, max_v = 0;
-        for (uint32_t i = 0; i < num_vertices; i++)
-        {
-          const auto [u, v] = UnpackTexcoord(native_texcoords[i]);
-          min_u = std::min<uint32_t>(min_u, u);
-          max_u = std::max<uint32_t>(max_u, u);
-          min_v = std::min<uint32_t>(min_v, v);
-          max_v = std::max<uint32_t>(max_v, v);
-        }
         // the last ones belong to the edges that are not drawn
         CheckTexelsOverwritten(min_u, std::max(max_u, min_u + 1u) - 1u, min_v, std::max(max_v, min_v + 1u) - 1u);
       }
@@ -1006,7 +1007,7 @@ void GPU_HW::LoadVertices()
           vert->x = native_vertex_positions[i][0];
           vert->y = native_vertex_positions[i][1];
           vert->texcoord = native_texcoords[i];
-          vert->color = vertices[i].color;
+          vert->color = colors[i];
         }
 
         m_sw_renderer->PushCommand(cmd);

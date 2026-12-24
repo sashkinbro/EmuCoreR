@@ -134,7 +134,7 @@ std::string GPU_HW_ShaderGen::GenerateBatchVertexShader(bool textured)
   // carries the uv_limits field regardless of m_using_uv_limits
   // (see gpu_hw.h:47), so the input layout always points at a
   // valid 4-byte slot - the value is 0 in vertex paths that don't
-  // call ComputePolygonUVLimits, and the FS gates whether to read
+  // work them out, and the FS gates whether to read
   // it via u_uv_limits. Toggling m_using_uv_limits is now a single
   // 4-byte cbuffer write; the VS / FS sources are invariant. Vulkan
   // has its own pre-baked SPIR-V path, see
