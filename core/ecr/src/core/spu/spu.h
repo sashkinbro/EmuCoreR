@@ -380,10 +380,39 @@ private:
 
   void UpdateNoise();
 
+  /// The rest of the work for frames that MixVoices() has made. Returns false, and changes nothing, when the reverb goes
+  /// out of its work area: it may meet the capture buffers then, so the frames have to come one by one.
+  bool FinishMix(const VoiceMix& mix, uint32_t num_frames, int16_t* output);
+
+  /// What the reverb reads and writes in one step, for the left side and then for the right one. Every place moves on by
+  /// one sample with each step. The names are those of the registers.
+  struct ReverbPlaces
+  {
+    enum : uint32_t
+    {
+      ACC_A, ACC_B, ACC_C, ACC_D, FB_A, FB_B, // always read
+      NUM_READ,
+      SRC_A = NUM_READ * 2, SRC_B, LAST_A, LAST_B, DEST_A, DEST_B, MIX_A, MIX_B, // only while the reverb may write
+      COUNT = SRC_A + (MIX_B + 1 - SRC_A) * 2,
+    };
+    static constexpr uint32_t Read(uint32_t side, uint32_t place) { return side * NUM_READ + place; }
+    static constexpr uint32_t Write(uint32_t side, uint32_t place) { return side * (MIX_B + 1 - SRC_A) + place; }
+
+    std::array<uint32_t, COUNT> offsets; // in samples, from the current address
+    bool known = false;                  // false after a change of the registers
+    bool reads_inside, all_inside;       // nothing leaves the work area
+    bool independent;                    // four steps can be taken at once
+  };
+  using ReverbPointers = std::array<int16_t*, ReverbPlaces::COUNT>;
+
+  const ReverbPlaces& GetReverbPlaces();
   uint32_t ReverbMemoryAddress(uint32_t address) const;
-  int16_t ReverbRead(uint32_t address, int32_t offset = 0);
-  void ReverbWrite(uint32_t address, int16_t data);
+  void ReverbStep(const ReverbPointers& places, uint32_t step, const int16_t (&in)[2], int16_t (&out)[2]) const;
+  void ReverbFourSteps(const ReverbPointers& places, uint32_t step, const int16_t* const (&in)[2], int16_t* const (&out)[2]) const;
+  void ReverbSteps(uint32_t num_steps, const int16_t* const (&in)[2], int16_t* const (&out)[2]);
+  void AdvanceReverb(uint32_t num_steps);
   void ProcessReverb(int16_t left_in, int16_t right_in, int32_t* left_out, int32_t* right_out);
+  void ProcessReverb(uint32_t num_frames, const int16_t* const (&in)[2], int16_t* const (&out)[2]);
 
   void Execute(TickCount ticks);
   void ExecutePendingFrames();
@@ -446,6 +475,7 @@ private:
   uint32_t m_reverb_base_address = 0;
   uint32_t m_reverb_current_address = 0;
   ReverbRegisters m_reverb_registers{};
+  ReverbPlaces m_reverb_places; // from the registers, not in the states
   std::array<std::array<int16_t, 128>, 2> m_reverb_downsample_buffer;
   std::array<std::array<int16_t, 64>, 2> m_reverb_upsample_buffer;
   int32_t m_reverb_resample_buffer_position = 0;

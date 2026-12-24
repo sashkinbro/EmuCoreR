@@ -1632,13 +1632,23 @@ std::vector<SpuStep> PlayRandomVoices(uint32_t seed, bool every_frame) {
         }
       };
       if (step == 0) {
-        // With one seed in three the reverb goes past its work area, which starts again from another place then.
-        const uint32_t reverb_size = seed % 3 == 0 ? 0x10000 : 0x2000;
+        // With one seed in three the reverb goes past its work area, which starts again from another place then. With
+        // the next one it stays inside, as in games. With the last one it is inside a short area, where everything is
+        // so close that a write often meets a read, or another write, of the steps around it.
+        const uint32_t kind = seed % 3;
+        const uint32_t reverb_size = kind == 0 ? 0x10000 : kind == 1 ? 0x2000 : 8;
         for (uint32_t reg = 0x1C0; reg < 0x200; reg += 2)
           spu(reg, random((reg >= 0x1D4 && reg < 0x1FC) ? reverb_size : 0x10000));
+        if (kind != 0) {
+          const uint32_t back = reverb_size / 4;
+          for (const uint32_t reg : {0x1C0u, 0x1C2u}) spu(reg, random(back));                       // back from the mix
+          for (uint32_t reg = 0x1F4; reg < 0x1FC; reg += 2) spu(reg, back + random(reverb_size - back));
+          for (const uint32_t reg : {0x1D4u, 0x1D6u, 0x1E4u, 0x1E6u}) spu(reg, 1 + random(reverb_size - 1));
+        }
+        if (random(4) == 0) spu(0x1C4, 0x8000);  // the factor of the filter that is a case of its own
         spu(0x180, 0x3FFF);
         spu(0x182, 0x3FFF);
-        spu(0x1A2, 0xE000);  // the reverb has the last 64K
+        spu(0x1A2, kind == 2 ? 0xFFE0 : 0xE000);  // the reverb has the last 64K, or 256 bytes
         spu(0x184, 0x4000);
         spu(0x186, 0x4000);
       }

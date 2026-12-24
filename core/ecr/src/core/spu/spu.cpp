@@ -8,9 +8,12 @@
 #include "core/system/interrupt_controller.h"
 #include "core/system/system.h"
 #include "libecr/libecr_audio_stream.h"
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <tuple>
 #include <arm_neon.h>
 #define SPU_TriggerRAMIRQ() \
   m_SPUSTAT.irq9_flag = true; \
@@ -97,6 +100,7 @@ void SPU::Reset()
   m_reverb_registers = {};
   m_reverb_registers.mBASE = 0;
   m_reverb_base_address = m_reverb_current_address = static_cast<uint32_t>(m_reverb_registers.mBASE) << 2;
+  m_reverb_places.known = false;
   m_reverb_downsample_buffer = {};
   m_reverb_upsample_buffer = {};
   m_reverb_resample_buffer_position = 0;
@@ -160,6 +164,7 @@ bool SPU::DoState(StateWrapper& sw)
   sw.Do(&m_reverb_registers.vROUT);
   sw.Do(&m_reverb_registers.mBASE);
   sw.DoArray(m_reverb_registers.rev, NUM_REVERB_REGS);
+  m_reverb_places.known = false;
   for (uint32_t i = 0; i < 2; i++)
     sw.DoArray(m_reverb_downsample_buffer.data(), m_reverb_downsample_buffer.size());
   for (uint32_t i = 0; i < 2; i++)
@@ -474,6 +479,7 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
       m_reverb_registers.mBASE = value;
       m_reverb_base_address = static_cast<uint32_t>(value << 2) & 0x3FFFFu;
       m_reverb_current_address = m_reverb_base_address;
+      m_reverb_places.known = false;
       InvalidateRAMIRQPrediction();
     }
     break;
@@ -629,6 +635,7 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
         const uint32_t reg = (offset - (0x1F801DC0 - SPU_BASE)) / 2;
         GeneratePendingSamples();
         m_reverb_registers.rev[reg] = value;
+        m_reverb_places.known = false;
         return;
       }
 
@@ -1797,21 +1804,67 @@ uint32_t SPU::ReverbMemoryAddress(uint32_t address) const
   return (offset & MASK) * 2u;
 }
 
-int16_t SPU::ReverbRead(uint32_t address, int32_t offset)
+const SPU::ReverbPlaces& SPU::GetReverbPlaces()
 {
-  // TODO: This should check interrupts.
-  const uint32_t real_address = ReverbMemoryAddress((address << 2) + offset);
+  using P = ReverbPlaces;
+  P& places = m_reverb_places;
+  if (places.known)
+    return places;
 
-  int16_t data;
-  std::memcpy(&data, &m_ram[real_address], sizeof(data));
-  return data;
-}
+  static constexpr uint32_t SAMPLES = RAM_SIZE / 2;
+  const ReverbRegisters& r = m_reverb_registers;
+  const auto offset = [](uint32_t address, uint32_t add = 0) { return ((address << 2) + add) & (SAMPLES - 1); };
+  for (uint32_t side = 0; side < 2; side++)
+  {
+    uint32_t* const read = &places.offsets[P::Read(side, 0)];
+    read[P::ACC_A] = offset(r.ACC_SRC_A[side]);
+    read[P::ACC_B] = offset(r.ACC_SRC_B[side]);
+    read[P::ACC_C] = offset(r.ACC_SRC_C[side]);
+    read[P::ACC_D] = offset(r.ACC_SRC_D[side]);
+    read[P::FB_A] = offset(uint32_t(r.MIX_DEST_A[side]) - r.FB_SRC_A);
+    read[P::FB_B] = offset(uint32_t(r.MIX_DEST_B[side]) - r.FB_SRC_B);
+    uint32_t* const write = &places.offsets[P::Write(side, 0)];
+    write[P::SRC_A] = offset(r.IIR_SRC_A[side]);
+    write[P::SRC_B] = offset(r.IIR_SRC_B[side ^ 1]);
+    write[P::LAST_A] = offset(r.IIR_DEST_A[side], ~0u);
+    write[P::LAST_B] = offset(r.IIR_DEST_B[side], ~0u);
+    write[P::DEST_A] = offset(r.IIR_DEST_A[side]);
+    write[P::DEST_B] = offset(r.IIR_DEST_B[side]);
+    write[P::MIX_A] = offset(r.MIX_DEST_A[side]);
+    write[P::MIX_B] = offset(r.MIX_DEST_B[side]);
+  }
 
-void SPU::ReverbWrite(uint32_t address, int16_t data)
-{
-  // TODO: This should check interrupts.
-  const uint32_t real_address = ReverbMemoryAddress(address << 2);
-  std::memcpy(&m_ram[real_address], &data, sizeof(data));
+  // The work area goes from its start to the end of the memory. The capture buffers are at the start of the memory.
+  const int32_t size = static_cast<int32_t>(SAMPLES - m_reverb_base_address);
+  const bool clear = m_reverb_base_address >= (CAPTURE_BUFFER_SIZE_PER_CHANNEL * 4) / 2;
+  const auto inside = [&](uint32_t begin, uint32_t end) {
+    return clear && std::all_of(&places.offsets[begin], places.offsets.data() + end,
+                                [&](uint32_t value) { return value <= static_cast<uint32_t>(size); });
+  };
+  places.reads_inside = inside(0, P::SRC_A);
+  places.all_inside = places.reads_inside && inside(P::SRC_A, P::COUNT);
+
+  // Four steps at once read and write in another order. That is the same as long as nothing else comes to a place
+  // within three steps of a write. Only the step before is known to: ReverbFourSteps() hands it on by itself.
+  places.independent = true;
+  for (uint32_t side = 0; side < 2; side++)
+  {
+    for (const uint32_t place : {P::DEST_A, P::DEST_B, P::MIX_A, P::MIX_B})
+    {
+      const uint32_t write = P::Write(side, place);
+      for (uint32_t other = 0; other < P::COUNT; other++)
+      {
+        if (other == write || (place <= P::DEST_B && other == write - (P::DEST_A - P::LAST_A)))
+          continue;
+        const int32_t distance = static_cast<int32_t>(places.offsets[write]) - static_cast<int32_t>(places.offsets[other]);
+        for (const int32_t round : {-size, 0, size})
+          places.independent &= std::abs(distance + round) > 3;
+      }
+    }
+  }
+
+  places.known = true;
+  return places;
 }
 
 // Zeroes optimized out; middle removed too(it's 16384)
@@ -1880,6 +1933,179 @@ ALWAYS_INLINE static int32_t IIASM(const int16_t IIR_ALPHA, const int16_t insamp
   return insamp * (32768 - IIR_ALPHA);
 }
 
+ALWAYS_INLINE void SPU::ReverbStep(const ReverbPointers& places, uint32_t step, const int16_t (&in)[2], int16_t (&out)[2]) const
+{
+  using P = ReverbPlaces;
+  const ReverbRegisters& r = m_reverb_registers;
+  // TODO: This should check interrupts.
+  const auto read = [&](uint32_t place) -> int32_t { return places[place][step]; };
+  const auto write = [&](uint32_t place, int16_t value) { places[place][step] = value; };
+
+  for (uint32_t side = 0; side < 2; side++)
+  {
+    if (m_SPUCNT.reverb_master_enable)
+    {
+      const int32_t input = (in[side] * r.IN_COEF[side]) >> 14;
+      const int16_t IIR_INPUT_A = ReverbSat((((read(P::Write(side, P::SRC_A)) * r.IIR_COEF) >> 14) + input) >> 1);
+      const int16_t IIR_INPUT_B = ReverbSat((((read(P::Write(side, P::SRC_B)) * r.IIR_COEF) >> 14) + input) >> 1);
+      const int16_t LAST_A = static_cast<int16_t>(read(P::Write(side, P::LAST_A)));
+      const int16_t LAST_B = static_cast<int16_t>(read(P::Write(side, P::LAST_B)));
+      const int16_t IIR_A =
+        ReverbSat((((IIR_INPUT_A * r.IIR_ALPHA) >> 14) + (IIASM(r.IIR_ALPHA, LAST_A) >> 14)) >> 1);
+      const int16_t IIR_B =
+        ReverbSat((((IIR_INPUT_B * r.IIR_ALPHA) >> 14) + (IIASM(r.IIR_ALPHA, LAST_B) >> 14)) >> 1);
+      write(P::Write(side, P::DEST_A), IIR_A);
+      write(P::Write(side, P::DEST_B), IIR_B);
+    }
+
+    const int32_t ACC = ((read(P::Read(side, P::ACC_A)) * r.ACC_COEF_A) >> 14) +
+                        ((read(P::Read(side, P::ACC_B)) * r.ACC_COEF_B) >> 14) +
+                        ((read(P::Read(side, P::ACC_C)) * r.ACC_COEF_C) >> 14) +
+                        ((read(P::Read(side, P::ACC_D)) * r.ACC_COEF_D) >> 14);
+
+    const int32_t FB_A = read(P::Read(side, P::FB_A));
+    const int32_t FB_B = read(P::Read(side, P::FB_B));
+    const int16_t MDA = ReverbSat((ACC + ((FB_A * ReverbNeg(r.FB_ALPHA)) >> 14)) >> 1);
+    const int16_t MDB =
+      ReverbSat(FB_A + ((((MDA * r.FB_ALPHA) >> 14) + ((FB_B * ReverbNeg(r.FB_X)) >> 14)) >> 1));
+    out[side] = ReverbSat(FB_B + ((MDB * r.FB_X) >> 15));
+
+    if (m_SPUCNT.reverb_master_enable)
+    {
+      write(P::Write(side, P::MIX_A), MDA);
+      write(P::Write(side, P::MIX_B), MDB);
+    }
+  }
+}
+
+ALWAYS_INLINE void SPU::ReverbFourSteps(const ReverbPointers& places, uint32_t step, const int16_t* const (&in)[2],
+                                        int16_t* const (&out)[2]) const
+{
+  // ReverbStep() for four samples that follow each other.
+  using P = ReverbPlaces;
+  const ReverbRegisters& r = m_reverb_registers;
+  const auto read = [&](uint32_t place) { return vld1_s16(&places[place][step]); };
+  const auto write = [&](uint32_t place, int16x4_t value) { vst1_s16(&places[place][step], value); };
+  const auto multiply = [](int16x4_t value, int16_t coefficient) {
+    return vshrq_n_s32(vmull_n_s16(value, coefficient), 14);
+  };
+
+  if (m_SPUCNT.reverb_master_enable)
+  {
+    int32x4_t filters[4];
+    for (uint32_t side = 0; side < 2; side++)
+    {
+      const int32x4_t input = multiply(vld1_s16(&in[side][step]), r.IN_COEF[side]);
+      for (uint32_t i = 0; i < 2; i++)
+      {
+        const int32x4_t source = multiply(read(P::Write(side, P::SRC_A + i)), r.IIR_COEF);
+        filters[side * 2 + i] = multiply(vqmovn_s32(vhaddq_s32(source, input)), r.IIR_ALPHA);
+      }
+    }
+
+    // Each step of these filters needs the one before, so here the four filters go side by side.
+    const int32x4x2_t low = vtrnq_s32(filters[0], filters[1]);
+    const int32x4x2_t high = vtrnq_s32(filters[2], filters[3]);
+    const int32x4_t steps[4] = {
+      vcombine_s32(vget_low_s32(low.val[0]), vget_low_s32(high.val[0])),
+      vcombine_s32(vget_low_s32(low.val[1]), vget_low_s32(high.val[1])),
+      vcombine_s32(vget_high_s32(low.val[0]), vget_high_s32(high.val[0])),
+      vcombine_s32(vget_high_s32(low.val[1]), vget_high_s32(high.val[1])),
+    };
+    int16x4_t last = vld1_dup_s16(&places[P::Write(0, P::LAST_A)][step]);
+    last = vld1_lane_s16(&places[P::Write(0, P::LAST_B)][step], last, 1);
+    last = vld1_lane_s16(&places[P::Write(1, P::LAST_A)][step], last, 2);
+    last = vld1_lane_s16(&places[P::Write(1, P::LAST_B)][step], last, 3);
+    int16x4_t results[4];
+    const int32_t rest = 32768 - r.IIR_ALPHA;
+    for (uint32_t i = 0; i < 4; i++)
+    {
+      last = vqmovn_s32(vhaddq_s32(steps[i], vshrq_n_s32(vmulq_n_s32(vmovl_s16(last), rest), 14)));
+      results[i] = last;
+    }
+    const int16x4x2_t first = vtrn_s16(results[0], results[1]);
+    const int16x4x2_t second = vtrn_s16(results[2], results[3]);
+    const int32x2x2_t filters_a = vtrn_s32(vreinterpret_s32_s16(first.val[0]), vreinterpret_s32_s16(second.val[0]));
+    const int32x2x2_t filters_b = vtrn_s32(vreinterpret_s32_s16(first.val[1]), vreinterpret_s32_s16(second.val[1]));
+    write(P::Write(0, P::DEST_A), vreinterpret_s16_s32(filters_a.val[0]));
+    write(P::Write(0, P::DEST_B), vreinterpret_s16_s32(filters_b.val[0]));
+    write(P::Write(1, P::DEST_A), vreinterpret_s16_s32(filters_a.val[1]));
+    write(P::Write(1, P::DEST_B), vreinterpret_s16_s32(filters_b.val[1]));
+  }
+
+  for (uint32_t side = 0; side < 2; side++)
+  {
+    const int32x4_t ACC = vaddq_s32(vaddq_s32(multiply(read(P::Read(side, P::ACC_A)), r.ACC_COEF_A),
+                                              multiply(read(P::Read(side, P::ACC_B)), r.ACC_COEF_B)),
+                                    vaddq_s32(multiply(read(P::Read(side, P::ACC_C)), r.ACC_COEF_C),
+                                              multiply(read(P::Read(side, P::ACC_D)), r.ACC_COEF_D)));
+    const int16x4_t FB_A = read(P::Read(side, P::FB_A));
+    const int16x4_t FB_B = read(P::Read(side, P::FB_B));
+    const int16x4_t MDA = vqmovn_s32(vhaddq_s32(ACC, multiply(FB_A, ReverbNeg(r.FB_ALPHA))));
+    const int16x4_t MDB = vqmovn_s32(
+      vaddw_s16(vhaddq_s32(multiply(MDA, r.FB_ALPHA), multiply(FB_B, ReverbNeg(r.FB_X))), FB_A));
+    vst1_s16(&out[side][step], vqmovn_s32(vaddw_s16(vshrq_n_s32(vmull_n_s16(MDB, r.FB_X), 15), FB_B)));
+
+    if (m_SPUCNT.reverb_master_enable)
+    {
+      write(P::Write(side, P::MIX_A), MDA);
+      write(P::Write(side, P::MIX_B), MDB);
+    }
+  }
+}
+
+ALWAYS_INLINE void SPU::AdvanceReverb(uint32_t num_steps)
+{
+  m_reverb_current_address = (m_reverb_current_address + num_steps) & 0x3FFFFu;
+  if (m_reverb_current_address == 0)
+    m_reverb_current_address = m_reverb_base_address;
+}
+
+void SPU::ReverbSteps(uint32_t num_steps, const int16_t* const (&in)[2], int16_t* const (&out)[2])
+{
+  // Only while nothing leaves the work area.
+  static constexpr uint32_t SAMPLES = RAM_SIZE / 2;
+  const ReverbPlaces& places = GetReverbPlaces();
+  const uint32_t num_places = m_SPUCNT.reverb_master_enable ? ReverbPlaces::COUNT : ReverbPlaces::SRC_A;
+  // With this factor alone the product of the filter could be too large.
+  const bool four_steps =
+    !m_SPUCNT.reverb_master_enable || (places.independent && m_reverb_registers.IIR_ALPHA != -32768);
+
+  int16_t* const ram = reinterpret_cast<int16_t*>(m_ram.data());
+  for (uint32_t done = 0; done < num_steps;)
+  {
+    // Up to the first place that comes to the end of the work area and goes back to its start.
+    ReverbPointers pointers;
+    uint32_t run = std::min(num_steps - done, SAMPLES - m_reverb_current_address);
+    for (uint32_t i = 0; i < num_places; i++)
+    {
+      uint32_t position = m_reverb_current_address + places.offsets[i];
+      position -= (position >= SAMPLES) ? (SAMPLES - m_reverb_base_address) : 0;
+      run = std::min(run, SAMPLES - position);
+      pointers[i] = &ram[position];
+    }
+
+    const int16_t* const run_in[2] = {in[0] + done, in[1] + done};
+    int16_t* const run_out[2] = {out[0] + done, out[1] + done};
+    uint32_t step = 0;
+    if (four_steps)
+    {
+      for (; step + 4 <= run; step += 4)
+        ReverbFourSteps(pointers, step, run_in, run_out);
+    }
+    for (; step < run; step++)
+    {
+      int16_t step_out[2];
+      ReverbStep(pointers, step, {run_in[0][step], run_in[1][step]}, step_out);
+      run_out[0][step] = step_out[0];
+      run_out[1][step] = step_out[1];
+    }
+
+    AdvanceReverb(run);
+    done += run;
+  }
+}
+
 void SPU::ProcessReverb(int16_t left_in, int16_t right_in, int32_t* left_out, int32_t* right_out)
 {
   m_reverb_downsample_buffer[0][m_reverb_resample_buffer_position | 0x00] = left_in;
@@ -1890,65 +2116,28 @@ void SPU::ProcessReverb(int16_t left_in, int16_t right_in, int32_t* left_out, in
   int32_t out[2];
   if (m_reverb_resample_buffer_position & 1u)
   {
-    int32_t downsampled[2];
+    int16_t downsampled[2];
     for (unsigned lr = 0; lr < 2; lr++)
-      downsampled[lr] = Reverb4422(&m_reverb_downsample_buffer[lr][(m_reverb_resample_buffer_position - 38) & 0x3F]);
+    {
+      downsampled[lr] = static_cast<int16_t>(
+        Reverb4422(&m_reverb_downsample_buffer[lr][(m_reverb_resample_buffer_position - 38) & 0x3F]));
+    }
+
+    const ReverbPlaces& places = GetReverbPlaces();
+    ReverbPointers pointers;
+    for (uint32_t i = 0; i < ReverbPlaces::COUNT; i++)
+      pointers[i] = reinterpret_cast<int16_t*>(&m_ram[ReverbMemoryAddress(places.offsets[i])]);
+    int16_t step_out[2];
+    ReverbStep(pointers, 0, downsampled, step_out);
+    AdvanceReverb(1);
 
     for (unsigned lr = 0; lr < 2; lr++)
     {
-      if (m_SPUCNT.reverb_master_enable)
-      {
-        const int16_t IIR_INPUT_A =
-          ReverbSat((((ReverbRead(m_reverb_registers.IIR_SRC_A[lr ^ 0]) * m_reverb_registers.IIR_COEF) >> 14) +
-                     ((downsampled[lr] * m_reverb_registers.IN_COEF[lr]) >> 14)) >>
-                    1);
-        const int16_t IIR_INPUT_B =
-          ReverbSat((((ReverbRead(m_reverb_registers.IIR_SRC_B[lr ^ 1]) * m_reverb_registers.IIR_COEF) >> 14) +
-                     ((downsampled[lr] * m_reverb_registers.IN_COEF[lr]) >> 14)) >>
-                    1);
-        const int16_t IIR_A =
-          ReverbSat((((IIR_INPUT_A * m_reverb_registers.IIR_ALPHA) >> 14) +
-                     (IIASM(m_reverb_registers.IIR_ALPHA, ReverbRead(m_reverb_registers.IIR_DEST_A[lr], -1)) >> 14)) >>
-                    1);
-        const int16_t IIR_B =
-          ReverbSat((((IIR_INPUT_B * m_reverb_registers.IIR_ALPHA) >> 14) +
-                     (IIASM(m_reverb_registers.IIR_ALPHA, ReverbRead(m_reverb_registers.IIR_DEST_B[lr], -1)) >> 14)) >>
-                    1);
-
-        ReverbWrite(m_reverb_registers.IIR_DEST_A[lr], IIR_A);
-        ReverbWrite(m_reverb_registers.IIR_DEST_B[lr], IIR_B);
-      }
-
-      const int32_t ACC = ((ReverbRead(m_reverb_registers.ACC_SRC_A[lr]) * m_reverb_registers.ACC_COEF_A) >> 14) +
-                      ((ReverbRead(m_reverb_registers.ACC_SRC_B[lr]) * m_reverb_registers.ACC_COEF_B) >> 14) +
-                      ((ReverbRead(m_reverb_registers.ACC_SRC_C[lr]) * m_reverb_registers.ACC_COEF_C) >> 14) +
-                      ((ReverbRead(m_reverb_registers.ACC_SRC_D[lr]) * m_reverb_registers.ACC_COEF_D) >> 14);
-
-      const int16_t FB_A = ReverbRead(m_reverb_registers.MIX_DEST_A[lr] - m_reverb_registers.FB_SRC_A);
-      const int16_t FB_B = ReverbRead(m_reverb_registers.MIX_DEST_B[lr] - m_reverb_registers.FB_SRC_B);
-      const int16_t MDA = ReverbSat((ACC + ((FB_A * ReverbNeg(m_reverb_registers.FB_ALPHA)) >> 14)) >> 1);
-      const int16_t MDB = ReverbSat(
-        FB_A +
-        ((((MDA * m_reverb_registers.FB_ALPHA) >> 14) + ((FB_B * ReverbNeg(m_reverb_registers.FB_X)) >> 14)) >> 1));
-      const int16_t IVB = ReverbSat(FB_B + ((MDB * m_reverb_registers.FB_X) >> 15));
-
-      if (m_SPUCNT.reverb_master_enable)
-      {
-        ReverbWrite(m_reverb_registers.MIX_DEST_A[lr], MDA);
-        ReverbWrite(m_reverb_registers.MIX_DEST_B[lr], MDB);
-      }
-
       m_reverb_upsample_buffer[lr][(m_reverb_resample_buffer_position >> 1) | 0x20] =
-        m_reverb_upsample_buffer[lr][m_reverb_resample_buffer_position >> 1] = IVB;
-    }
-
-    m_reverb_current_address = (m_reverb_current_address + 1) & 0x3FFFFu;
-    if (m_reverb_current_address == 0)
-      m_reverb_current_address = m_reverb_base_address;
-
-    for (unsigned lr = 0; lr < 2; lr++)
+        m_reverb_upsample_buffer[lr][m_reverb_resample_buffer_position >> 1] = step_out[lr];
       out[lr] =
         Reverb2244<false>(&m_reverb_upsample_buffer[lr][((m_reverb_resample_buffer_position >> 1) - 19) & 0x1F]);
+    }
   }
   else
   {
@@ -1960,6 +2149,136 @@ void SPU::ProcessReverb(int16_t left_in, int16_t right_in, int32_t* left_out, in
 
   *left_out = ApplyVolume(out[0], m_reverb_registers.vLOUT);
   *right_out = ApplyVolume(out[1], m_reverb_registers.vROUT);
+}
+
+void SPU::ProcessReverb(uint32_t num_frames, const int16_t* const (&in)[2], int16_t* const (&out)[2])
+{
+  // The same for many frames: first all of the input goes to 22050 Hz, then the reverb runs, then all of it goes back.
+  // The buffers of both filters are rings; here they are laid out in a line with what was in them in front.
+  static constexpr uint32_t MAX_FRAMES = VoiceMix::MAX_FRAMES;
+  static constexpr uint32_t MAX_STEPS = MAX_FRAMES / 2;
+  const uint32_t position = static_cast<uint32_t>(m_reverb_resample_buffer_position);
+  const uint32_t first_step_frame = (position & 1u) ^ 1u;
+  const uint32_t num_steps = (num_frames + (position & 1u)) / 2;
+
+  int16_t downsampled[2][MAX_STEPS + 1];
+  int16_t upsampled[2][19 + MAX_STEPS + 8];
+  for (uint32_t side = 0; side < 2; side++)
+  {
+    int16_t line[38 + MAX_FRAMES + 2]; // the filter loads a sample more than it uses
+    for (uint32_t i = 0; i < 38; i++)
+      line[i] = m_reverb_downsample_buffer[side][(position + i - 38) & 0x3F];
+    std::memcpy(&line[38], in[side], num_frames * sizeof(int16_t));
+    for (uint32_t i = 0; i < num_steps; i++)
+      downsampled[side][i] = static_cast<int16_t>(Reverb4422(&line[first_step_frame + i * 2]));
+    for (uint32_t i = 0; i < num_frames; i++)
+    {
+      const uint32_t index = (position + i) & 0x3F;
+      m_reverb_downsample_buffer[side][index] = m_reverb_downsample_buffer[side][index | 0x40] = in[side][i];
+    }
+    std::memcpy(upsampled[side], &m_reverb_upsample_buffer[side][((position >> 1) - 19) & 0x1F], 19 * sizeof(int16_t));
+  }
+
+  if (num_steps > 0)
+    ReverbSteps(num_steps, {downsampled[0], downsampled[1]}, {&upsampled[0][19], &upsampled[1][19]});
+
+  for (uint32_t side = 0; side < 2; side++)
+  {
+    for (uint32_t i = 0; i < num_steps; i++)
+    {
+      const uint32_t index = ((position >> 1) + i) & 0x1F;
+      m_reverb_upsample_buffer[side][index] = m_reverb_upsample_buffer[side][index | 0x20] = upsampled[side][19 + i];
+    }
+    for (uint32_t i = first_step_frame, step = 0; i < num_frames; i += 2, step++)
+      out[side][i] = static_cast<int16_t>(Reverb2244<false>(&upsampled[side][step]));
+    for (uint32_t i = first_step_frame ^ 1u, step = first_step_frame ^ 1u; i < num_frames; i += 2, step++)
+      out[side][i] = static_cast<int16_t>(Reverb2244<true>(&upsampled[side][step]));
+  }
+
+  m_reverb_resample_buffer_position = static_cast<int32_t>((position + num_frames) & 0x3F);
+}
+
+bool SPU::FinishMix(const VoiceMix& mix, uint32_t num_frames, int16_t* output)
+{
+  const ReverbPlaces& places = GetReverbPlaces();
+  if (!(m_SPUCNT.reverb_master_enable ? places.all_inside : places.reads_inside))
+    return false;
+
+  // A vector may write a few samples past the last frame.
+  static constexpr uint32_t MAX_FRAMES = VoiceMix::MAX_FRAMES;
+  int16_t cd[2][MAX_FRAMES];
+  for (uint32_t i = 0; i < num_frames; i++)
+    std::tie(cd[0][i], cd[1][i]) = g_cdrom.GetAudioFrame();
+
+  alignas(16) int32_t sums[2][MAX_FRAMES];
+  int16_t reverb_in[2][MAX_FRAMES];
+  const int32_t* const voices[2] = {mix.left.data(), mix.right.data()};
+  const int32_t* const reverb_voices[2] = {mix.reverb_left.data(), mix.reverb_right.data()};
+  const int16_t cd_volumes[2] = {m_cd_audio_volume_left, m_cd_audio_volume_right};
+  const int32x4_t voice_mask = vdupq_n_s32(m_SPUCNT.mute_n ? -1 : 0);
+  const int32x4_t cd_mask = vdupq_n_s32(m_SPUCNT.cd_audio_enable ? -1 : 0);
+  const int32x4_t cd_reverb_mask = vdupq_n_s32((m_SPUCNT.cd_audio_enable && m_SPUCNT.cd_audio_reverb) ? -1 : 0);
+  for (uint32_t side = 0; side < 2; side++)
+  {
+    for (uint32_t i = 0; i < num_frames; i += 4)
+    {
+      const int32x4_t cd_audio = vshrq_n_s32(vmull_n_s16(vld1_s16(&cd[side][i]), cd_volumes[side]), 15);
+      vst1q_s32(&sums[side][i],
+                vaddq_s32(vandq_s32(vld1q_s32(&voices[side][i]), voice_mask), vandq_s32(cd_audio, cd_mask)));
+      vst1_s16(&reverb_in[side][i],
+               vqmovn_s32(vaddq_s32(vld1q_s32(&reverb_voices[side][i]), vandq_s32(cd_audio, cd_reverb_mask))));
+    }
+  }
+
+  int16_t reverb_out[2][MAX_FRAMES];
+  ProcessReverb(num_frames, {reverb_in[0], reverb_in[1]}, {reverb_out[0], reverb_out[1]});
+
+  int16_t sounds[2][MAX_FRAMES];
+  const int16_t reverb_volumes[2] = {m_reverb_registers.vLOUT, m_reverb_registers.vROUT};
+  for (uint32_t side = 0; side < 2; side++)
+  {
+    for (uint32_t i = 0; i < num_frames; i += 4)
+    {
+      const int32x4_t reverb = vshrq_n_s32(vmull_n_s16(vld1_s16(&reverb_out[side][i]), reverb_volumes[side]), 15);
+      vst1_s16(&sounds[side][i], vqmovn_s32(vaddq_s32(vld1q_s32(&sums[side][i]), reverb)));
+    }
+  }
+
+  // A maximum volume should not overflow here because both are 16-bit values.
+  if (!m_main_volume_left.envelope_active && !m_main_volume_right.envelope_active)
+  {
+    const int16_t left_volume = m_main_volume_left.current_level;
+    const int16_t right_volume = m_main_volume_right.current_level;
+    uint32_t i = 0;
+    for (; i + 4 <= num_frames; i += 4)
+    {
+      const int16x4x2_t frames = {vshrn_n_s32(vmull_n_s16(vld1_s16(&sounds[0][i]), left_volume), 15),
+                                  vshrn_n_s32(vmull_n_s16(vld1_s16(&sounds[1][i]), right_volume), 15)};
+      vst2_s16(&output[i * 2], frames);
+    }
+    for (; i < num_frames; i++)
+    {
+      output[i * 2 + 0] = static_cast<int16_t>(ApplyVolume(sounds[0][i], left_volume));
+      output[i * 2 + 1] = static_cast<int16_t>(ApplyVolume(sounds[1][i], right_volume));
+    }
+  }
+  else
+  {
+    for (uint32_t i = 0; i < num_frames; i++)
+    {
+      output[i * 2 + 0] = static_cast<int16_t>(ApplyVolume(sounds[0][i], m_main_volume_left.current_level));
+      output[i * 2 + 1] = static_cast<int16_t>(ApplyVolume(sounds[1][i], m_main_volume_right.current_level));
+      m_main_volume_left.Tick(m_main_volume_left_reg);
+      m_main_volume_right.Tick(m_main_volume_right_reg);
+    }
+  }
+
+  for (uint32_t i = 0; i < num_frames; i++)
+  {
+    WriteToCaptureBuffers(cd[0][i], cd[1][i], static_cast<int16_t>(Clamp16(mix.volumes[1][i])),
+                          static_cast<int16_t>(Clamp16(mix.volumes[3][i])));
+  }
+  return true;
 }
 
 void SPU::Execute(TickCount ticks)
@@ -2014,6 +2333,12 @@ void SPU::Execute(TickCount ticks)
         const uint32_t num_frames = std::min(frames_in_this_batch - i, VoiceMix::MAX_FRAMES);
         mixed = can_mix && !keys_pending && num_frames >= VoiceMix::MIN_FRAMES && MixVoices(num_frames, mix);
         mix_end = i + (keys_pending ? 1 : num_frames);
+        if (mixed && FinishMix(mix, num_frames, output_frame))
+        {
+          output_frame += num_frames * 2;
+          i = mix_end - 1;
+          continue;
+        }
       }
 
 #ifndef NDEBUG
