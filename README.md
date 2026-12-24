@@ -5,34 +5,13 @@
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.com/invite/c5EBeNRpz2)
 [![Support on Patreon](https://img.shields.io/badge/Patreon-Support%20EmuCore-ff424d?logo=patreon&logoColor=white)](https://www.patreon.com/c/emucore/membership)
 
-EmuCoreR is a PlayStation 1 emulator and game library for Android, built around the **ECR (`libecr`)** PlayStation 1 emulation core (derived from [SwanStation](https://github.com/libretro/swanstation)) paired with both a Jetpack Compose frontend and a dedicated native OpenGL ES 3.0 PlayStation 1 BIOS shell for phones, tablets, and handheld consoles.
+EmuCoreR is a PlayStation 1 emulator and game library for Android phones, tablets and handheld consoles.
 
-## Website and Releases
-
-Builds are published on the project website at **[emucorer.web.app](https://emucorer.web.app)**. Every release includes localized release notes in all 18 app languages and per-file download links backed by Cloud Firestore, and updates can be opened directly inside the app.
-
-- Website: https://emucorer.web.app
-- Google Play: https://play.google.com/store/apps/details?id=com.sbro.emucorer
-- Changelogs and downloads: https://emucorer.web.app/#downloads
-- Community: https://discord.com/invite/c5EBeNRpz2
-
-## Highlights
-
-- **ECR (`libecr`) PlayStation 1 core** (derived from [SwanStation](https://github.com/libretro/swanstation)) with ARM64 CPU Recompiler/JIT, Cached Interpreter, and Interpreter modes
-- **Dual 4 KiB & 16 KiB Android page-size native builds** (`libecr_android.so` / `libecr_android_16k.so`) for full Android 15/16 device compatibility
-- **Vulkan, OpenGL ES 3.0, and Threaded Software renderers** with up to 20x internal resolution (as far as the GPU supports it), texture filtering (Nearest, Bilinear, JINC2, xBR), and `librashader` post-processing shader chains
-- **True color rendering, scaled dithering, deinterlacing, and PGXP** geometry precision, perspective-correct texturing, and depth buffer emulation
-- **Rewind and fast-forward loading** (both optional): go back through the last 20 seconds with a quick-action button or Select+L2, and skip the wait while a game reads from the disc
-- **Native PlayStation 1 BIOS Shell (`:native-ui:android`)** rendered in C++17 / OpenGL ES 3.0 with a 2-act PlayStation 1 boot animation, floating 3D BIOS orbs, 5 BIOS themes (*Classic Blue*, *PSone Silver*, *Midnight OLED*, *Net Yaroze Black*, *Crimson Obsidian*), 15-block Memory Card quick-save browser with live CRT previews, and responsive handheld/tablet scaling for both touch and physical gamepads
-- **Broad disc & audio format support**: CUE/BIN, ISO, IMG, CHD, PBP, ECM, MDS, PSF, ZIP/7Z/RAR archives, and multi-disc M3U playlists
-- **Game library & organization**: SAF folder scanning, online/custom cover art, quick saves & save states with thumbnails, per-game graphics/controls/audio/memory-card profiles (with automatic migration of legacy core settings), cheats, and HD texture packs
-- **Memory Card Manager** with slot assignment, per-game/dedicated cards, backup/restore, import, and export
-- **RetroAchievements (`rcheevos`)**, **Discord Social SDK Rich Presence**, and **Hub** with PlayStation news, history, videos, and manuals
-- **Full 18-language localization** across both the Compose UI and the Native PS1 BIOS Shell
+Get it on [Google Play](https://play.google.com/store/apps/details?id=com.sbro.emucorer) or from [emucorer.web.app](https://emucorer.web.app/#downloads), where every version has its release notes.
 
 ## Screenshots
 
-In-game captures running on a Snapdragon 8 Elite Gen 5 device with the Vulkan renderer:
+Vulkan renderer on a Snapdragon 8 Elite Gen 5 device:
 
 | Tekken 3 | Spider-Man |
 | --- | --- |
@@ -46,84 +25,56 @@ In-game captures running on a Snapdragon 8 Elite Gen 5 device with the Vulkan re
 | --- |
 | ![Grand Theft Auto](Screenshot/grand-theft-auto.jpg) |
 
-## What This Repository Contains
+## Features
 
-This repository contains the Android application, its Compose UI, the C++17 OpenGL ES 3.0 Native PS1 BIOS Shell module (`native-ui/android`), settings and data layers, the JNI `libecr` host (`app/src/main/cpp`), and the **ECR** PlayStation 1 emulation core (`core/ecr`, derived from [SwanStation](https://github.com/libretro/swanstation)).
+- **Fast**: an ARM64 recompiler, and Vulkan and OpenGL ES renderers that draw on their own thread. A software renderer is there too
+- **Sharper picture**: up to 20x internal resolution (as far as the GPU supports it), texture filters, true color, widescreen, and PGXP for steady geometry and textures
+- **Shader presets** for CRT and other looks, and HD texture packs
+- **Rewind** through the last 20 seconds, fast forward, and a faster option for loading from the disc
+- **Save states** with thumbnails, a memory card manager with backups, and cheats
+- **Settings for each game**: graphics, controls, audio and memory cards
+- **Touch controls** that you can lay out yourself, and gamepads with buttons that can be reassigned
+- **Game library** with covers, folder scanning and multi-disc games: CUE/BIN, ISO, IMG, CHD, PBP, ECM, MDS, M3U, and ZIP/7Z/RAR archives
+- **Native BIOS shell**: a second interface in the style of the console, with its own themes and memory card browser
+- **RetroAchievements** and Discord Rich Presence
+- **18 languages**
 
-## Tech Stack
+You need your own BIOS dump and your own games. Neither comes with the app.
 
-- **Kotlin + Jetpack Compose** (`app/`) with adaptive phone/tablet/handheld shells
-- **Native OpenGL ES 3.0 / C++17 UI** (`native-ui/android/`) powering the PlayStation 1 BIOS shell
-- **ECR (`libecr`) PlayStation 1 core** (`core/ecr/`, derived from [SwanStation](https://github.com/libretro/swanstation)) with `dep/libecr-common`, `libchdr`, `vixl`, `miniz`, `openbios`, and dual `4K` / `16K` page-size builds
-- **`librashader`** for hardware post-processing Slang shader chains on OpenGL ES and Vulkan
-- **`rcheevos`** (`third_party/rcheevos`) for RetroAchievements tracking, achievement sets, and disc hashing
-- **Android DataStore, Room, WorkManager, and Coil**
-- **Discord Social SDK** (isolated `:discord` process) & **Firebase Hosting / Cloud Firestore**
+## Requirements
 
-## Current App Scope
+- Android 8.0 or newer
+- A 64-bit ARM device (`arm64-v8a`), with 4 KiB or 16 KiB memory pages
 
-EmuCoreR version `0.2.5` (`versionCode 68`) targets Android with:
+How fast and how exact a game runs depends on the device, its GPU driver and the renderer.
 
-- `minSdk 26` / `targetSdk 37` / `compileSdk 37` (minor API level 2)
-- ABI: `arm64-v8a` (both 4 KiB and 16 KiB ELF/fastmem page-size support)
-- package id: `com.sbro.emucorer`
-- version: `0.2.5`
-- toolchain: AGP `9.5.3`, Gradle `9.6.0`, Kotlin `2.5.0`, JDK 17 (`compileOptions`), Compose BOM `2026.12.00` — every dependency version is pinned in `gradle/libs.versions.toml`
+## Building
 
-## Building Locally
-
-### Requirements
-
-- Android Studio with Android SDK, CMake `3.30.5`, and NDK `29.0.14206865`
-- JDK 17+ for AGP `9.5.3` / Gradle `9.6.0` (`compileOptions` targets Java 17)
-- Rust toolchain (only when building with `librashader` sources present)
-- An `arm64-v8a` Android device for on-device runtime & hardware tests
-
-### Debug Build & Unit Tests
+You need JDK 17 or newer, the Android SDK with CMake `3.30.5` and NDK `29.0.14206865`, and a Rust toolchain for the shader presets.
 
 ```powershell
+# debug build with the unit tests
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
-```
 
-### Release Build
-
-```powershell
+# release build
 .\gradlew.bat :app:assembleRelease
 ```
 
-## Project Structure
-
-- `app/` — Android application module, Compose UI, settings/migration, game library, and JNI `libecr` host (`app/src/main/cpp`)
-- `native-ui/android/` — Native C++17 / OpenGL ES 3.0 PlayStation 1 BIOS shell UI and synthesized PS1 audio engine
-- `core/ecr/` — **ECR (`libecr`)** PlayStation 1 emulation core (derived from [SwanStation](https://github.com/libretro/swanstation)) and its in-tree dependencies (`dep/libecr-common`, `libchdr`, `vixl`, `openbios`, etc.)
-- `third_party/rcheevos/` — Vendored [rcheevos](https://github.com/RetroAchievements/rcheevos) client for RetroAchievements
-- `app/src/main/res/` — Resources and localized strings across 18 languages
-- `app/src/main/assets/catalog/` — Bundled game catalog, cover art index, and PS1 serial/title database
-- `tools/`, `tests/`, `testgames/` — Local build/verification/oracle scripts (ignored by git)
-
-## Notes
-
-- BIOS files and commercial game images are not distributed with this project. You must supply your own legally obtained BIOS dumps and game backups.
-- Compatibility, performance, and graphical accuracy vary by device GPU driver and selected renderer (Vulkan, OpenGL ES, or Software).
-- Releases marked as "parallel" use an alternate application ID to allow side-by-side installation.
-
-## Credits
-
-EmuCoreR's **ECR** core builds on the open-source [SwanStation](https://github.com/libretro/swanstation) and [DuckStation](https://github.com/stenzek/duckstation) projects, combined with EmuCoreR core adaptations, the JNI `libecr` host, the native OpenGL ES 3.0 PS1 BIOS shell, game library, runtime controls, and handheld-focused UX maintained by SBRO / Sashkin Apps.
-
-Thanks to the SwanStation and DuckStation developers, the libretro team, the RetroAchievements team for `rcheevos`, the `librashader` project, and everyone who contributes to keeping PlayStation emulation open and alive.
+| Folder | What is in it |
+| --- | --- |
+| `app/` | The Android app: Compose interface, settings, library, and the native host of the core (`app/src/main/cpp`) |
+| `native-ui/android/` | The BIOS shell, in C++17 and OpenGL ES 3.0 |
+| `core/ecr/` | ECR, the emulation core, with its oracles (checks) and dependencies |
+| `third_party/rcheevos/` | The RetroAchievements client |
 
 ## Support
 
-If you want to support ongoing development:
+Questions and bug reports are welcome on [Discord](https://discord.com/invite/c5EBeNRpz2). You can support the development on [Patreon](https://www.patreon.com/c/emucore/membership), or look at [more apps by the author](https://play.google.com/store/apps/dev?id=7136622298887775989).
 
-- Website: https://emucorer.web.app
-- Discord: https://discord.com/invite/c5EBeNRpz2
-- Patreon: https://www.patreon.com/c/emucore/membership
-- More apps by the author: https://play.google.com/store/apps/dev?id=7136622298887775989
+## Credits and License
 
-## License
+The ECR core in `core/ecr` is derived from [SwanStation](https://github.com/libretro/swanstation), which is based on [DuckStation](https://github.com/stenzek/duckstation), and is distributed under the GNU General Public License v3.0 or later (`GPL-3.0-or-later`). Its sources, with all changes made for EmuCoreR, are in this repository: https://github.com/sashkinbro/EmuCoreR.
 
-The bundled **ECR** emulation core derives from [SwanStation](https://github.com/libretro/swanstation), distributed under the GNU General Public License v3.0 or later (`GPL-3.0-or-later`). The core sources in `core/ecr`, including EmuCoreR adaptations, are published with the app at https://github.com/sashkinbro/EmuCoreR.
+The code of the Android app is distributed under its own terms.
 
-The EmuCoreR Android application code is distributed under its own terms.
+Thanks to the developers of SwanStation and DuckStation, the libretro team, the RetroAchievements team for [rcheevos](https://github.com/RetroAchievements/rcheevos), the [librashader](https://github.com/SnowflakePowered/librashader) project, and everyone who keeps PlayStation emulation open and alive.
