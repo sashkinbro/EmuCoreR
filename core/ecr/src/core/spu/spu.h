@@ -221,7 +221,12 @@ private:
     int16_t current_level;
 
     void Reset(VolumeRegister reg);
-    void Tick(VolumeRegister reg);
+    void TickEnvelope(VolumeRegister reg);
+    ALWAYS_INLINE void Tick(VolumeRegister reg)
+    {
+      if (envelope_active) [[unlikely]]
+        TickEnvelope(reg);
+    }
     bool IsValid() const;
   };
 
@@ -268,6 +273,17 @@ private:
 
     // Updates the ADSR volume/phase.
     void TickADSR();
+
+    /// Whether the volume can't change any more until the key goes off.
+    bool IsAtSustainLimit() const
+    {
+      return adsr_phase == ADSRPhase::Sustain && adsr_envelope.rate != VolumeEnvelope::RATE_NEVER &&
+             regs.adsr_volume == (adsr_envelope.decreasing ? ENVELOPE_MIN_VOLUME : ENVELOPE_MAX_VOLUME);
+    }
+
+    /// The same for some frames, with the volume that each of them starts with. Returns how many there were until the
+    /// voice went off.
+    uint32_t TickADSRFrames(uint32_t num_frames, int32_t* levels);
   };
 
   struct ReverbRegisters
@@ -329,6 +345,13 @@ private:
   void WriteToCaptureBuffers(int16_t cd_left, int16_t cd_right, int16_t voice_1, int16_t voice_3);
 
   void ReadADPCMBlock(uint16_t address, ADPCMBlock* block);
+
+  /// Reads and decodes the block at the address of the voice.
+  void StartBlock(Voice& voice);
+
+  /// Goes on to the next block after the last sample of one.
+  void FinishBlock(Voice& voice, uint32_t voice_index, bool noise_enabled);
+
   std::tuple<int32_t, int32_t> SampleVoice(Voice& voice, uint32_t voice_index, bool noise_enabled,
                                            bool pitch_modulation_enabled, bool irq9_enabled,
                                            int32_t previous_voice_last_volume, int16_t noise_level);

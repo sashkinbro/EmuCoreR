@@ -1194,11 +1194,8 @@ void SPU::VolumeSweep::Reset(VolumeRegister reg)
   envelope_active = (envelope.rate != VolumeEnvelope::RATE_NEVER);
 }
 
-void SPU::VolumeSweep::Tick(VolumeRegister reg)
+void SPU::VolumeSweep::TickEnvelope(VolumeRegister reg)
 {
-  if (!envelope_active)
-    return;
-
   static constexpr int16_t LOWEST = std::numeric_limits<int16_t>::min();
   static constexpr int16_t HIGHEST = std::numeric_limits<int16_t>::max();
   const bool inverted = reg.sweep_phase_negative;
@@ -1458,6 +1455,75 @@ void SPU::ReadADPCMBlock(uint16_t address, ADPCMBlock* block)
   }
 }
 
+ALWAYS_INLINE_RELEASE void SPU::StartBlock(Voice& voice)
+{
+  ADPCMBlock block;
+  ReadADPCMBlock(voice.current_address, &block);
+  voice.DecodeBlock(block);
+  voice.has_samples = true;
+
+  if (voice.current_block_flags.loop_start && !voice.ignore_loop_address)
+    voice.regs.adpcm_repeat_address = voice.current_address;
+}
+
+ALWAYS_INLINE_RELEASE void SPU::FinishBlock(Voice& voice, uint32_t voice_index, bool noise_enabled)
+{
+  voice.counter.sample_index -= NUM_SAMPLES_PER_ADPCM_BLOCK;
+  voice.has_samples = false;
+  voice.is_first_block = false;
+  voice.current_address += 2;
+
+  if (voice.current_block_flags.loop_end)
+  {
+    m_endx_register |= (uint32_t(1) << voice_index);
+    voice.current_address = voice.regs.adpcm_repeat_address & ~uint16_t(1);
+
+    // Noise goes on after a block that ends the voice.
+    if (!voice.current_block_flags.loop_repeat && !noise_enabled)
+      voice.ForceOff();
+  }
+}
+
+ALWAYS_INLINE_RELEASE uint32_t SPU::Voice::TickADSRFrames(uint32_t num_frames, int32_t* levels)
+{
+  if (IsAtSustainLimit())
+  {
+    // The steps still come, without an effect.
+    std::fill_n(levels, num_frames, regs.adsr_volume);
+    const uint32_t until_step = static_cast<uint32_t>(std::max(adsr_envelope.counter, 1));
+    if (num_frames < until_step)
+    {
+      adsr_envelope.counter -= static_cast<int32_t>(num_frames);
+    }
+    else
+    {
+      const uint32_t period = static_cast<uint32_t>(adsr_envelope.GetFramesUntilStep(regs.adsr_volume));
+      adsr_envelope.counter = static_cast<int32_t>(period - (num_frames - until_step) % period);
+    }
+    return num_frames;
+  }
+
+  uint32_t frame = 0;
+  while (frame < num_frames && IsOn())
+  {
+    const bool phase_ends =
+      adsr_phase != ADSRPhase::Sustain &&
+      (adsr_envelope.decreasing ? (regs.adsr_volume <= adsr_target) : (regs.adsr_volume >= adsr_target));
+    if (phase_ends || adsr_envelope.counter <= 1)
+    {
+      levels[frame++] = regs.adsr_volume;
+      TickADSR();
+      continue;
+    }
+
+    const uint32_t same = std::min(num_frames - frame, static_cast<uint32_t>(adsr_envelope.counter - 1));
+    std::fill_n(&levels[frame], same, regs.adsr_volume);
+    adsr_envelope.counter -= static_cast<int32_t>(same);
+    frame += same;
+  }
+  return frame;
+}
+
 ALWAYS_INLINE_RELEASE std::tuple<int32_t, int32_t> SPU::SampleVoice(Voice& voice, uint32_t voice_index, bool noise_enabled,
                                                                    bool pitch_modulation_enabled, bool irq9_enabled,
                                                                    int32_t previous_voice_last_volume,
@@ -1470,15 +1536,7 @@ ALWAYS_INLINE_RELEASE std::tuple<int32_t, int32_t> SPU::SampleVoice(Voice& voice
   }
 
   if (!voice.has_samples)
-  {
-    ADPCMBlock block;
-    ReadADPCMBlock(voice.current_address, &block);
-    voice.DecodeBlock(block);
-    voice.has_samples = true;
-
-    if (voice.current_block_flags.loop_start && !voice.ignore_loop_address)
-      voice.regs.adpcm_repeat_address = voice.current_address;
-  }
+    StartBlock(voice);
 
   // skip interpolation when the volume is muted anyway
   int32_t volume;
@@ -1517,24 +1575,7 @@ ALWAYS_INLINE_RELEASE std::tuple<int32_t, int32_t> SPU::SampleVoice(Voice& voice
   voice.counter.bits += step;
 
   if (voice.counter.sample_index >= NUM_SAMPLES_PER_ADPCM_BLOCK)
-  {
-    // next block
-    voice.counter.sample_index -= NUM_SAMPLES_PER_ADPCM_BLOCK;
-    voice.has_samples = false;
-    voice.is_first_block = false;
-    voice.current_address += 2;
-
-    // handle flags
-    if (voice.current_block_flags.loop_end)
-    {
-      m_endx_register |= (uint32_t(1) << voice_index);
-      voice.current_address = voice.regs.adpcm_repeat_address & ~uint16_t(1);
-
-      // Noise goes on after a block that ends the voice.
-      if (!voice.current_block_flags.loop_repeat && !noise_enabled)
-        voice.ForceOff();
-    }
-  }
+    FinishBlock(voice, voice_index, noise_enabled);
 
   // apply per-channel volume
   const int32_t left = ApplyVolume(volume, voice.left_volume.current_level);
@@ -1627,26 +1668,9 @@ bool SPU::MixVoices(uint32_t num_frames, VoiceMix& mix)
         return false;
       }
 
-      // The frames up to the next one where anything but the position in the block changes.
-      uint32_t run = 0;
-      const uint32_t step = std::min<uint32_t>(voice.regs.adpcm_sample_rate, 0x3FFF);
-      if (voice.has_samples && !noise_enabled && !pitch_modulation_enabled && !voice.left_volume.envelope_active &&
-          !voice.right_volume.envelope_active)
-      {
-        const bool phase_ends = voice.adsr_phase != ADSRPhase::Sustain &&
-                                (voice.adsr_envelope.decreasing ? (voice.regs.adsr_volume <= voice.adsr_target) :
-                                                                  (voice.regs.adsr_volume >= voice.adsr_target));
-        static constexpr uint32_t BLOCK_END = NUM_SAMPLES_PER_ADPCM_BLOCK << 12;
-        if (!phase_ends && voice.adsr_envelope.counter > 1 && voice.counter.bits < BLOCK_END)
-        {
-          run = std::min(num_frames - frame, static_cast<uint32_t>(voice.adsr_envelope.counter - 1));
-          if (step != 0)
-            run = std::min(run, (BLOCK_END - 1 - voice.counter.bits) / step);
-          run &= ~3u;
-        }
-      }
-
-      if (run == 0)
+      static constexpr uint32_t BLOCK_END = NUM_SAMPLES_PER_ADPCM_BLOCK << 12;
+      if (noise_enabled || pitch_modulation_enabled || voice.left_volume.envelope_active ||
+          voice.right_volume.envelope_active || voice.counter.bits >= BLOCK_END)
       {
         const auto [left, right] =
           SampleVoice(voice, voice_index, noise_enabled, pitch_modulation_enabled, false,
@@ -1663,7 +1687,28 @@ bool SPU::MixVoices(uint32_t num_frames, VoiceMix& mix)
         continue;
       }
 
-      const int32_t adsr_volume = voice.regs.adsr_volume;
+      if (!voice.has_samples)
+        StartBlock(voice);
+
+      // All frames of this block, up to the one that goes past its end, or to the one that turns the voice off.
+      const uint32_t step = std::min<uint32_t>(voice.regs.adpcm_sample_rate, 0x3FFF);
+      uint32_t run = num_frames - frame;
+      if (step != 0)
+        run = std::min(run, (BLOCK_END - 1 - voice.counter.bits) / step + 1);
+      const bool silent = voice.regs.adsr_volume == 0 && voice.IsAtSustainLimit();
+      alignas(16) std::array<int32_t, VoiceMix::MAX_FRAMES> levels;
+      run = voice.TickADSRFrames(run, levels.data());
+      if (silent)
+      {
+        std::fill_n(&volumes[frame], run, 0);
+        frame += run;
+        voice.last_volume = 0;
+        voice.counter.bits += run * step;
+        if (voice.counter.bits >= BLOCK_END)
+          FinishBlock(voice, voice_index, false);
+        continue;
+      }
+
       const int32_t left_volume = voice.left_volume.current_level;
       const int32_t right_volume = voice.right_volume.current_level;
       const int16_t* const samples = voice.current_block_samples.data();
@@ -1677,7 +1722,8 @@ bool SPU::MixVoices(uint32_t num_frames, VoiceMix& mix)
       };
       const auto add = [](int32_t* sum, int32x4_t value) { vst1q_s32(sum, vaddq_s32(vld1q_s32(sum), value)); };
 
-      for (const uint32_t end = frame + run; frame < end; frame += 4)
+      uint32_t i = 0;
+      for (; i + 4 <= run; i += 4, frame += 4)
       {
         const int32x4_t taps_0 = taps();
         const int32x4_t taps_1 = taps();
@@ -1685,7 +1731,7 @@ bool SPU::MixVoices(uint32_t num_frames, VoiceMix& mix)
         const int32x4_t taps_3 = taps();
         const int32x4_t sample =
           vshrq_n_s32(vpaddq_s32(vpaddq_s32(taps_0, taps_1), vpaddq_s32(taps_2, taps_3)), 15);
-        const int32x4_t volume = vshrq_n_s32(vmulq_n_s32(sample, adsr_volume), 15);
+        const int32x4_t volume = vshrq_n_s32(vmulq_s32(sample, vld1q_s32(&levels[i])), 15);
         const int32x4_t left = vshrq_n_s32(vmulq_n_s32(volume, left_volume), 15);
         const int32x4_t right = vshrq_n_s32(vmulq_n_s32(volume, right_volume), 15);
         vst1q_s32(&volumes[frame], volume);
@@ -1697,10 +1743,25 @@ bool SPU::MixVoices(uint32_t num_frames, VoiceMix& mix)
           add(&mix.reverb_right[frame], right);
         }
       }
+      for (; i < run; i++, frame++)
+      {
+        const int32_t volume = ApplyVolume(vaddvq_s32(taps()) >> 15, static_cast<int16_t>(levels[i]));
+        const int32_t left = ApplyVolume(volume, voice.left_volume.current_level);
+        const int32_t right = ApplyVolume(volume, voice.right_volume.current_level);
+        volumes[frame] = volume;
+        mix.left[frame] += left;
+        mix.right[frame] += right;
+        if (reverb_enabled)
+        {
+          mix.reverb_left[frame] += left;
+          mix.reverb_right[frame] += right;
+        }
+      }
 
-      voice.counter.bits = position;
-      voice.adsr_envelope.counter -= static_cast<int32_t>(run);
       voice.last_volume = volumes[frame - 1];
+      voice.counter.bits = position;
+      if (position >= BLOCK_END)
+        FinishBlock(voice, voice_index, false);
     }
   }
 
