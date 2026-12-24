@@ -1391,6 +1391,73 @@ std::vector<SyntheticTest> BuildSuite() {
     EmitDoneMagic(b, kMagicBase + 20u + isolated);
   }});
 
+  // A block of about a thousand instructions, whose code is longer than the reach of the shorter branches (32 KB), with
+  // accesses that leave the usual way: compiled with the scratchpad in the pointer, then run with RAM, a mirror and the
+  // cache isolated.
+  tests.push_back({"long_block", 6, kMagicBase + 26u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    b.Li32(S3, 0x80010004u);
+    b.Li32(S0, 0u);
+    b.Li32(S2, 0x2468ACE1u);
+    for (uint32_t start : {0x1F800000u, 0x80030000u}) {
+      b.Li32(T0, start);
+      b.Li32(T1, 256u);
+      BiosBuilder::Label fill;
+      b.Bind(fill);
+      b.Sll(T7, S2, 5);
+      b.Addu(S2, S2, T7);
+      b.Addiu(S2, S2, 0x35);
+      b.Sw(S2, 0, T0);
+      b.Addiu(T1, T1, -1);
+      b.Bne(T1, ZERO, fill);
+      b.Addiu(T0, T0, 4);
+    }
+
+    BiosBuilder::Label again, body, picked[4];
+    b.Bind(again);
+    b.Andi(T2, S0, 3u);
+    static const uint32_t kPointers[4] = {0x1F800000u, 0x80030000u, 0x9F800000u, 0xA0030000u};
+    for (int i = 0; i < 4; i++) {
+      b.Addiu(T0, T2, -i);
+      b.Li32(S1, kPointers[i]);
+      b.Beq(T0, ZERO, picked[i]);
+      b.Nop();
+    }
+    for (auto& label : picked) b.Bind(label);
+    b.Mfc0(T3, 12u);
+    b.Andi(T2, S0, 4u);
+    b.Sll(T2, T2, 14);  // isolates the cache in every other four passes
+    b.Or(T3, T3, T2);
+    b.Mtc0(T3, 12u);
+    b.Nop();
+    b.Beq(ZERO, ZERO, body);
+    b.Nop();
+    b.Nop();
+    b.Bind(body);
+    for (int i = 0; i < 160; i++) {
+      const int32_t offset = (i * 4) & 0x3FC;
+      b.Lw(V0, offset, S1);
+      b.Sw(S2, (offset * 3 + 8) & 0x3FC, S1);
+      b.Addu(S2, S2, V0);
+      b.Sb(S2, (offset * 5 + 3) & 0x3FF, S1);
+      b.Lh(V1, (offset * 7 + 2) & 0x3FE, S1);
+      b.Xor(S2, S2, V1);
+    }
+    b.Mfc0(T3, 12u);
+    b.Li32(T2, 0xFFFEFFFFu);
+    b.And(T3, T3, T2);
+    b.Mtc0(T3, 12u);
+    b.Nop();
+    b.Nop();
+    b.Sw(S2, 0, S3);
+    b.Addiu(S3, S3, 4);
+    b.Addiu(S0, S0, 1);
+    b.Li32(T0, 16u);
+    b.Bne(S0, T0, again);
+    b.Nop();
+    EmitDoneMagic(b, kMagicBase + 26u);
+  }});
+
   // 4. load_delay_hazards
   tests.push_back({"load_delay_hazards", 4, kMagicBase + 4u, false, false, [](BiosBuilder& b) {
     EmitCommonPrologue(b);

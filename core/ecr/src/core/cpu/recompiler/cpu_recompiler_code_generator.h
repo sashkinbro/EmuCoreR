@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <deque>
 #include <utility>
 #include <vector>
 
@@ -217,6 +218,14 @@ private:
   void* GetCurrentNearCodePointer() const;
   void* GetCurrentFarCodePointer() const;
 
+  /// A label that leads to the far code from here on. The far code is out of reach of a conditional branch, so the
+  /// label is at the end of the block, with a branch that goes on from there. The usual way has no branch to take then.
+  LabelType* AddFarCodeLabel();
+  void EmitFarCodeLabels();
+
+  /// tbnz reaches only 32 KB, which a long block may exceed.
+  void EmitBranchIfBitSetToFarCode(HostReg reg, uint32_t bit, LabelType* label);
+
   //////////////////////////////////////////////////////////////////////////
   // Code Generation Helpers
   //////////////////////////////////////////////////////////////////////////
@@ -283,6 +292,13 @@ private:
 
   LabelType m_load_delay_entry;
   LabelType m_load_delay_done;
+
+  struct FarCodeLabel
+  {
+    LabelType label;
+    const void* target = nullptr;
+  };
+  std::deque<FarCodeLabel> m_far_code_labels;
 
   uint32_t m_pc = 0;
   bool m_pc_valid = false;

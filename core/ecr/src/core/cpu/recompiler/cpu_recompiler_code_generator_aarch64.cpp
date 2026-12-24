@@ -136,6 +136,36 @@ void* CodeGenerator::GetCurrentFarCodePointer() const
   return static_cast<uint8_t*>(m_code_buffer->GetFreeFarCodePointer()) + m_far_emitter.GetCursorOffset();
 }
 
+LabelType* CodeGenerator::AddFarCodeLabel()
+{
+  FarCodeLabel& label = m_far_code_labels.emplace_back();
+  label.target = GetCurrentFarCodePointer();
+  return &label.label;
+}
+
+void CodeGenerator::EmitFarCodeLabels()
+{
+  for (FarCodeLabel& label : m_far_code_labels)
+  {
+    m_emit->Bind(&label.label);
+    EmitBranch(label.target);
+  }
+  m_far_code_labels.clear();
+}
+
+void CodeGenerator::EmitBranchIfBitSetToFarCode(HostReg reg, uint32_t bit, LabelType* label)
+{
+  static constexpr size_t MAX_INSTRUCTIONS_FOR_TBNZ = 64;
+  if (m_block->instructions.size() <= MAX_INSTRUCTIONS_FOR_TBNZ)
+  {
+    m_emit->tbnz(GetHostReg64(reg), bit, label);
+    return;
+  }
+
+  m_emit->tst(GetHostReg64(reg), UINT64_C(1) << bit);
+  m_emit->b(label, a64::ne);
+}
+
 Value CodeGenerator::GetValueInHostRegister(const Value& value, bool allow_zero_register /* = true */)
 {
   if (value.IsInHostRegister())
@@ -359,10 +389,7 @@ void CodeGenerator::EmitExceptionExitOnBool(const Value& value)
   m_register_cache.PushState();
 
   // TODO: This is... not great.
-  a64::Label skip_branch;
-  m_emit->Cbz(GetHostReg64(value.host_reg), &skip_branch);
-  EmitBranch(GetCurrentFarCodePointer());
-  m_emit->Bind(&skip_branch);
+  m_emit->Cbnz(GetHostReg64(value.host_reg), AddFarCodeLabel());
 
   SwitchToFarCode();
   EmitExceptionExit();
@@ -1012,7 +1039,6 @@ void CodeGenerator::EmitGTECommand(const GTE::Instruction inst, GTE::Instruction
   // registers for arguments are free between instructions.
   const auto gte = [](uint32_t index) { return a64::MemOperand(GetCPUPtrReg(), State::GTERegisterOffset(index)); };
   const a64::XRegister result = GetHostReg64(RSCRATCH);
-  a64::Label usual;
   if (is_nclip)
   {
     // MAC0 = SX0 * (SY1 - SY2) + SX1 * (SY2 - SY0) + SX2 * (SY0 - SY1)
@@ -1032,7 +1058,7 @@ void CodeGenerator::EmitGTECommand(const GTE::Instruction inst, GTE::Instruction
     m_emit->sxth(xy2, xy2);
     m_emit->smaddl(result, xy2, dy, result);
     m_emit->cmp(result, a64::Operand(result.W(), a64::SXTW));
-    m_emit->B(&usual, a64::eq);
+    m_emit->B(AddFarCodeLabel(), a64::ne);
   }
   else
   {
@@ -1050,11 +1076,9 @@ void CodeGenerator::EmitGTECommand(const GTE::Instruction inst, GTE::Instruction
     m_emit->Ldrsh(a64::w1, gte(is_avsz4 ? 62 : 61));
     m_emit->smull(result, a64::w0, a64::w1);
     m_emit->lsr(a64::x0, result, 28);
-    m_emit->Cbz(a64::x0, &usual);
+    m_emit->Cbnz(a64::x0, AddFarCodeLabel());
   }
 
-  EmitBranch(GetCurrentFarCodePointer());
-  m_emit->Bind(&usual);
   m_emit->Str(result.W(), gte(24));
   if (!is_nclip)
   {
@@ -1625,7 +1649,7 @@ void CodeGenerator::EmitScratchpadAccess(HostReg address_reg, HostReg value_reg,
   {
     // Goes to the instruction cache while the data cache is isolated.
     m_emit->ldr(scratch, a64::MemOperand(GetCPUPtrReg(), offsetof(State, cop0_regs.sr.bits)));
-    m_emit->tbnz(scratch, 16, isolated);
+    EmitBranchIfBitSetToFarCode(RSCRATCH, 16, isolated);
   }
 
   // Only the usual address in KUSEG. The one in KSEG0 takes the slow path.
@@ -1689,13 +1713,10 @@ void CodeGenerator::EmitMemoryAccessInFarCode(HostReg address_reg, HostReg value
 void CodeGenerator::EmitLoadGuestMemoryScratchpad(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
                                                   Value& result, bool sign_extend)
 {
-  a64::Label not_scratchpad, done, slow;
+  a64::Label slow;
+  a64::Label* const not_scratchpad = AddFarCodeLabel();
   m_register_cache.InhibitAllocation();
-  EmitScratchpadAccess(address.host_reg, result.host_reg, size, false, sign_extend, &not_scratchpad, &not_scratchpad);
-  m_emit->b(&done);
-  m_emit->Bind(&not_scratchpad);
-  EmitBranch(GetCurrentFarCodePointer());
-  m_emit->Bind(&done);
+  EmitScratchpadAccess(address.host_reg, result.host_reg, size, false, sign_extend, not_scratchpad, not_scratchpad);
 
   SwitchToFarCode();
   EmitRAMAccessInFarCode(address.host_reg, result.host_reg, size, false, sign_extend, true, &slow);
@@ -1712,13 +1733,9 @@ void CodeGenerator::EmitStoreGuestMemoryScratchpad(const CodeBlockInstruction& c
                                                    const Value& value)
 {
   const Value value_in_hr = GetValueInHostRegister(value);
-  a64::Label not_scratchpad, done;
+  a64::Label* const not_scratchpad = AddFarCodeLabel();
   m_register_cache.InhibitAllocation();
-  EmitScratchpadAccess(address.host_reg, value_in_hr.host_reg, size, true, false, &not_scratchpad, &not_scratchpad);
-  m_emit->b(&done);
-  m_emit->Bind(&not_scratchpad);
-  EmitBranch(GetCurrentFarCodePointer());
-  m_emit->Bind(&done);
+  EmitScratchpadAccess(address.host_reg, value_in_hr.host_reg, size, true, false, not_scratchpad, not_scratchpad);
 
   SwitchToFarCode();
   EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantS32(m_delayed_cycles_add));
@@ -1866,11 +1883,13 @@ void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, 
     m_register_cache.PushState();
 
     a64::Label load_okay;
-    m_emit->Tbz(GetHostReg64(result.host_reg), 63, &load_okay);
-    if (!in_far_code)
+    if (in_far_code)
     {
-      EmitBranch(GetCurrentFarCodePointer());
-      m_emit->Bind(&load_okay);
+      m_emit->Tbz(GetHostReg64(result.host_reg), 63, &load_okay);
+    }
+    else
+    {
+      EmitBranchIfBitSetToFarCode(result.host_reg, 63, AddFarCodeLabel());
       SwitchToFarCode();
     }
 
@@ -2044,11 +2063,13 @@ void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi,
     m_register_cache.PushState();
 
     a64::Label store_okay;
-    m_emit->Cbz(GetHostReg64(result.host_reg), &store_okay);
-    if (!in_far_code)
+    if (in_far_code)
     {
-      EmitBranch(GetCurrentFarCodePointer());
-      m_emit->Bind(&store_okay);
+      m_emit->Cbz(GetHostReg64(result.host_reg), &store_okay);
+    }
+    else
+    {
+      m_emit->Cbnz(GetHostReg64(result.host_reg), AddFarCodeLabel());
       SwitchToFarCode();
     }
 

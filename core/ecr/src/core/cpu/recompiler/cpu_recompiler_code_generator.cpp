@@ -71,6 +71,7 @@ bool CodeGenerator::CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* o
   }
 
   EmitLoadDelayEntry();
+  EmitFarCodeLabels();
   FinalizeBlock(out_host_code, out_host_code_size);
 
   m_current_instruction = nullptr;
@@ -965,12 +966,9 @@ void CodeGenerator::GenerateExceptionExit(const CodeBlockInstruction& cbi, Excep
     return;
   }
 
-  LabelType skip_exception;
-  EmitConditionalBranch(condition, true, &skip_exception);
+  EmitConditionalBranch(condition, false, AddFarCodeLabel());
 
   m_register_cache.PushState();
-
-  EmitBranch(GetCurrentFarCodePointer());
 
   SwitchToFarCode();
   m_register_cache.FlushAllGuestRegisters(true, true);
@@ -981,8 +979,6 @@ void CodeGenerator::GenerateExceptionExit(const CodeBlockInstruction& cbi, Excep
   SwitchToNearCode();
 
   m_register_cache.PopState();
-
-  EmitBindLabel(&skip_exception);
 }
 
 // lw v, offset(b); nop; addiu v, v, -1; sw v, offset(b); lw v, offset(b); nop; bne v, limit, second_pc; nop
@@ -2876,24 +2872,21 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
      * misaligned one (jr to a pointer read from unmapped memory, say) makes it read outside the table. */
     if (!branch_target.IsConstant() || (branch_target.constant_value & 0x3) != 0)
     {
-      LabelType branch_okay;
-
       if (branch_target.IsConstant())
       {
         Log_WarningPrintf("Misaligned constant target branch 0x%08X, this is strange",
                           static_cast<uint32_t>(branch_target.constant_value));
+        EmitBranch(GetCurrentFarCodePointer());
       }
       else
       {
         // check the alignment of the target
         EmitTest(branch_target.host_reg, Value::FromConstantU32(0x3));
-        EmitConditionalBranch(Condition::Zero, false, &branch_okay);
+        EmitConditionalBranch(Condition::NotZero, false, AddFarCodeLabel());
       }
 
       // exception exit for misaligned target
       m_register_cache.PushState();
-      EmitBranch(GetCurrentFarCodePointer());
-      EmitBindLabel(&branch_okay);
 
       SwitchToFarCode();
       EmitStoreCPUStructField(offsetof(State, cop0_regs.BadVaddr), branch_target);
