@@ -7,6 +7,7 @@
 #include "xxhash.h"
 
 #include <algorithm>
+#include <arm_neon.h>
 #include <cstring>
 #include <limits>
 
@@ -239,6 +240,50 @@ uint32_t GPUTexturePageCache::VRAM16ToRGBA8(uint16_t pixel)
   return r8 | (g8 << 8) | (b8 << 16) | (a8 << 24);
 }
 
+/// A row of a 4-bit page, whose palette has one table for each byte of a pixel.
+static ALWAYS_INLINE void DecodeRow4Bit(const uint16_t* src, const uint8x16x2_t& palette, uint16_t* dst)
+{
+  for (uint32_t x = 0; x < GPUTexturePageCache::PAGE_TEXELS; x += 32u)
+  {
+    const uint8x16_t packed = vld1q_u8(reinterpret_cast<const uint8_t*>(&src[x / 4u]));
+    const uint8x16_t even = vandq_u8(packed, vdupq_n_u8(0x0F));
+    const uint8x16_t odd = vshrq_n_u8(packed, 4);
+    for (uint32_t half = 0; half < 2u; half++)
+    {
+      const uint8x16_t index = half ? vzip2q_u8(even, odd) : vzip1q_u8(even, odd);
+      const uint8x16x2_t pixels = {{vqtbl1q_u8(palette.val[0], index), vqtbl1q_u8(palette.val[1], index)}};
+      vst2q_u8(reinterpret_cast<uint8_t*>(&dst[x + half * 16u]), pixels);
+    }
+  }
+}
+
+static ALWAYS_INLINE void DecodeRow4Bit(const uint16_t* src, const uint8x16x4_t& palette, uint32_t* dst)
+{
+  for (uint32_t x = 0; x < GPUTexturePageCache::PAGE_TEXELS; x += 32u)
+  {
+    const uint8x16_t packed = vld1q_u8(reinterpret_cast<const uint8_t*>(&src[x / 4u]));
+    const uint8x16_t even = vandq_u8(packed, vdupq_n_u8(0x0F));
+    const uint8x16_t odd = vshrq_n_u8(packed, 4);
+    for (uint32_t half = 0; half < 2u; half++)
+    {
+      const uint8x16_t index = half ? vzip2q_u8(even, odd) : vzip1q_u8(even, odd);
+      const uint8x16x4_t pixels = {{vqtbl1q_u8(palette.val[0], index), vqtbl1q_u8(palette.val[1], index),
+                                    vqtbl1q_u8(palette.val[2], index), vqtbl1q_u8(palette.val[3], index)}};
+      vst4q_u8(reinterpret_cast<uint8_t*>(&dst[x + half * 16u]), pixels);
+    }
+  }
+}
+
+static ALWAYS_INLINE uint8x16x2_t GetPaletteTables(const uint16_t* palette)
+{
+  return vld2q_u8(reinterpret_cast<const uint8_t*>(palette));
+}
+
+static ALWAYS_INLINE uint8x16x4_t GetPaletteTables(const uint32_t* palette)
+{
+  return vld4q_u8(reinterpret_cast<const uint8_t*>(palette));
+}
+
 template<typename OutPixel, typename ConvFn>
 static void DecodePageImpl(const GPUTexturePageCache::SourceKey& key, const uint16_t* vram_ptr, OutPixel* out,
                            ConvFn&& convert)
@@ -324,6 +369,7 @@ static void DecodePageImpl(const GPUTexturePageCache::SourceKey& key, const uint
         palette[i] = convert(pal_row[(key.palette_x + i) % VRAM_WIDTH]);
     }
 
+    const auto tables = GetPaletteTables(palette);
     const bool no_x_wrap = (base_x + (GPUTexturePageCache::PAGE_TEXELS / 4u)) <= VRAM_WIDTH;
     for (uint32_t y = 0; y < GPUTexturePageCache::PAGE_TEXELS; y++)
     {
@@ -331,15 +377,7 @@ static void DecodePageImpl(const GPUTexturePageCache::SourceKey& key, const uint
       OutPixel* dst_row = &out[y * GPUTexturePageCache::PAGE_TEXELS];
       if (no_x_wrap)
       {
-        const uint16_t* row_src = src_row + base_x;
-        for (uint32_t x = 0; x < GPUTexturePageCache::PAGE_TEXELS; x += 4u)
-        {
-          const uint16_t packed = row_src[x >> 2];
-          dst_row[x + 0] = palette[(packed >> 0) & 0x0Fu];
-          dst_row[x + 1] = palette[(packed >> 4) & 0x0Fu];
-          dst_row[x + 2] = palette[(packed >> 8) & 0x0Fu];
-          dst_row[x + 3] = palette[(packed >> 12) & 0x0Fu];
-        }
+        DecodeRow4Bit(src_row + base_x, tables, dst_row);
       }
       else
       {

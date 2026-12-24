@@ -109,6 +109,12 @@ Runs all 22 commands of the GTE 200,000 times each, with random and extreme regi
 
 What the recompiler does without calling the GTE (`NCLIP`, `AVSZ3`, `AVSZ4` and reading `IRGB`) is checked by `cop2_short_commands` in the CPU oracle.
 
+## Texture Oracle (`texture_oracle.cpp`)
+
+Compares the pages that the texture cache decodes with plain code that takes one texel after the other: every mode, pages
+and palettes that wrap around VRAM, both pixel formats. It prints the time for a page too. It doesn't need the core; the
+build line is at the top of the file.
+
 ## XA Oracle (`xa_oracle.cpp`)
 
 Compares the resampling of XA audio with vectors (`core/cdrom/xa_math.h`) with the plain loop over the ring of samples, for every position and phase and with the largest values. `CDXA::DecodeADPCMSector` is compared with a model written from the documentation, with random sectors of every format. It needs neither the core nor a game.
