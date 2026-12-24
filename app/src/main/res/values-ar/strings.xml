@@ -81,6 +81,7 @@
     <string name="emulation_loaded">تم التحميل</string>
     <string name="emulation_load_failed">فشل في تحميل حالة الحفظ.</string>
     <string name="emulation_hardcore_no_load">وضع هاردكور: لا يمكن تحميل الحالات المحفوظة</string>
+    <string name="emulation_rewind_off">الإرجاع للخلف متوقف. فعّل «الإرجاع للخلف» في الإعدادات، قسم «المحاكاة»</string>
     <string name="emulation_hardcore_limits">وضع هاردكور: الغش والإبطاء معطّلان</string>
     <string name="emulation_bios_missing">أضف ملف BIOS أولاً.</string>
     <string name="emulation_patches_title">التصحيحات نشطة</string>
@@ -1388,6 +1389,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">يحمّل صورة القرص إلى RAM قبل بدء المحاكاة. قد يقلل التقطيع إذا كنت تشغّل من مشاركة شبكية، مقابل وقت بدء أطول. سيبدو المحاكي متجمدًا أثناء التحميل المسبق.</string>
     <string name="ecr_core_cdrom_precachechd">تخزين صور CHD مؤقتًا في RAM</string>
     <string name="ecr_core_cdrom_precachechd_desc">يخزّن صور CD-ROM بصيغة CHD مؤقتًا في RAM دون فك ضغطها. بخلاف خيار التحميل المسبق، يدعم ملفات M3U. كما أنه أسرع ويستهلك RAM أقل مقارنة بالتحميل المسبق لأنه لا يفك ضغط CHD.</string>
+    <string name="ecr_core_main_rewind">الإرجاع للخلف</string>
+    <string name="ecr_core_main_rewind_desc">يحتفظ بآخر 20 ثانية من اللعبة في الذاكرة (نحو 250 ميغابايت) لتتمكن من الرجوع بزر من الإجراءات السريعة أو باختصار على يد التحكم. لا يتم إرجاع بطاقة الذاكرة. غير متاح في وضع الهاردكور.</string>
+    <string name="ecr_core_cdrom_fastloading">تسريع التحميل</string>
+    <string name="ecr_core_cdrom_fastloading_desc">بينما تقرأ اللعبة من القرص وتبقى الصورة ثابتة، تعمل اللعبة بأقصى سرعة يسمح بها الجهاز. لا يتغير التوقيت داخل اللعبة، لذلك فهذا أكثر أمانًا من تسريع القراءة. ويتسارع أيضًا الصوت أثناء التحميل.</string>
     <string name="ecr_core_cdrom_readspeedup">تسريع قراءة CD-ROM</string>
     <string name="ecr_core_cdrom_readspeedup_desc">يسرّع قراءات CD-ROM بالمعامل المحدد. ينطبق فقط على القراءة بسرعة مضاعفة ويُتجاهل أثناء تشغيل الصوت. قد يحسّن أوقات التحميل في بعض الألعاب على حساب تعطيل أخرى.</string>
     <string name="ecr_core_choice_none_double_speed">لا شيء (سرعة مضاعفة)</string>
@@ -2523,6 +2528,7 @@
     <string name="game_dock_actions_title">أزرار الإجراءات السريعة</string>
     <string name="game_dock_controls">الأزرار</string>
     <string name="game_dock_fast_forward">تسريع</string>
+    <string name="game_dock_rewind">إرجاع</string>
     <string name="game_menu_edge_handle">مقبض قائمة اللعبة على الحافة</string>
     <string name="game_menu_edge_handle_desc">لسان رفيع على حافة الشاشة: اسحبه لقائمة اللعبة، والمسه للإجراءات السريعة.</string>
     <string name="game_menu_edge_handle_help">يعرض لسانًا صغيرًا شبه شفاف على حافة شاشة اللعبة. اسحبه للداخل أو المسه للوصول إلى قائمة اللعبة أو لوحة الإجراءات السريعة دون إيقاف مؤقت؛ وتحدد أدناه وظيفة كل إيماءة. اسحبه لأعلى أو لأسفل لتحريكه؛ ولا تُعتبر الإيماءات عليه إيماءة الرجوع في النظام. اختر شكله وجانبه وحجمه وعتامته أدناه، أو أوقفه إذا كان يعيق أزرار التحكم على الشاشة.</string>

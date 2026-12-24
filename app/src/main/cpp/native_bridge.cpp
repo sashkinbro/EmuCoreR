@@ -1001,6 +1001,31 @@ bool CreateEglContext(ANativeWindow* window) {
     return true;
 }
 
+// 0 if OpenGL ES doesn't work. For a thread without a context.
+uint32_t GetMaxGlTextureSize() {
+    const EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (display == EGL_NO_DISPLAY || eglInitialize(display, nullptr, nullptr) != EGL_TRUE) return 0;
+
+    const EGLint config_attribs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE};
+    const EGLint context_attribs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+    const EGLint surface_attribs[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+    EGLConfig config = nullptr;
+    EGLint config_count = 0;
+    GLint size = 0;
+    if (eglChooseConfig(display, config_attribs, &config, 1, &config_count) == EGL_TRUE && config_count > 0) {
+        const EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attribs);
+        const EGLSurface surface = eglCreatePbufferSurface(display, config, surface_attribs);
+        if (eglMakeCurrent(display, surface, surface, context) == EGL_TRUE) {
+            glGetIntegerv(GL_MAX_TEXTURE_SIZE, &size);
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        }
+        if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
+        if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
+    }
+    eglTerminate(display);
+    return static_cast<uint32_t>(size);
+}
+
 void ReleaseEglSurface() {
     if (g_gl.surface == EGL_NO_SURFACE) return;
     eglMakeCurrent(g_gl.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -1820,6 +1845,8 @@ extern void EmuCoreRSetTextureReplacementsPathOverride(const char* path);
 // Implemented by the core: reports whether a disc image is mounted.
 extern bool EmuCoreRHasDiscMedia();
 extern int EmuCoreRGetPadAnalogState(int port);
+extern bool EmuCoreRIsLoading();
+extern bool EmuCoreRSetRewinding(bool enabled);
 extern bool EmuCoreRChangeDisc(const char* path);
 
 // Implemented by the core: the memory cards a game has just written to go to their files without the usual delay.
@@ -2144,6 +2171,15 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_reset(JNIEnv*, jobject, jlong handl
 // ---------------------------------------------------------------------------
 // JNI: per-frame execution.
 // ---------------------------------------------------------------------------
+static std::atomic<bool> g_rewinding{false};
+
+JNIEXPORT jboolean JNICALL
+Java_com_sbro_emucorer_core_NativeCoreBridge_setRewinding(JNIEnv*, jobject, jboolean enabled) {
+    const bool possible = EmuCoreRSetRewinding(enabled == JNI_TRUE);
+    g_rewinding.store(enabled == JNI_TRUE && possible, std::memory_order_relaxed);
+    return possible ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_core_NativeCoreBridge_runFrame(JNIEnv*, jobject, jlong handle) {
     if (handle == 0) return;
@@ -2154,8 +2190,13 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_runFrame(JNIEnv*, jobject, jlong ha
     }
     const int64_t beginNs = AdpfMonotonicNs();
     g_frontend.redraw_wanted.store(false, std::memory_order_relaxed);
+    const bool rewinding = g_rewinding.load(std::memory_order_relaxed);
+    static bool was_rewinding = false;
+    // Achievements see a rewound game as one that loaded a state.
+    if (was_rewinding && !rewinding) EmuCoreRAchievementsOnReset();
+    was_rewinding = rewinding;
     ecr_run();
-    EmuCoreRAchievementsOnFrame();
+    if (!rewinding) EmuCoreRAchievementsOnFrame();
     AdpfOnFrameCompleted(beginNs);
 }
 
@@ -2250,6 +2291,11 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_setWindowFrameRate(JNIEnv*, jobject
     std::lock_guard<std::mutex> lock(g_frontend.mutex);
     g_frontend.window_frame_rate = frameRate;
     emucorer::SetWindowFrameRate(g_frontend.window, frameRate);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_sbro_emucorer_core_NativeCoreBridge_getMaxTextureSize(JNIEnv*, jobject, jboolean use_vulkan) {
+    return static_cast<jint>(use_vulkan ? vulkan::GetMaxImageSize() : GetMaxGlTextureSize());
 }
 
 JNIEXPORT jboolean JNICALL
@@ -2559,6 +2605,11 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getFrameRate(JNIEnv*, jobject, jlon
     ecr_system_av_info info{};
     ecr_get_system_av_info(&info);
     return info.timing.fps;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_sbro_emucorer_core_NativeCoreBridge_isLoading(JNIEnv*, jobject, jlong handle) {
+    return handle != 0 && EmuCoreRIsLoading() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jlongArray JNICALL

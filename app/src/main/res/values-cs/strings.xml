@@ -89,6 +89,7 @@
     <string name="emulation_loaded">Načteno</string>
     <string name="emulation_load_failed">Nepodařilo se načíst uložený stav.</string>
     <string name="emulation_hardcore_no_load">Režim hardcore: uložené stavy nelze načíst</string>
+    <string name="emulation_rewind_off">Přetáčení je vypnuté. Zapni „Přetáčení zpět“ v nastavení, sekce „Emulace“</string>
     <string name="emulation_hardcore_limits">Režim hardcore: cheaty a zpomalení jsou vypnuté</string>
     <string name="emulation_bios_missing">Nejprve přidejte soubor BIOS.</string>
     <string name="emulation_patches_title">Aktivní patche</string>
@@ -1403,6 +1404,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">Načte obraz disku do RAM před zahájením emulace. Může omezit zasekávání při práci ze síťového úložiště, ale prodlouží spuštění. Dokud se obraz nenačte, může emulátor vypadat, že zamrzl.</string>
     <string name="ecr_core_cdrom_precachechd">Předběžně ukládat obrazy CHD do RAM</string>
     <string name="ecr_core_cdrom_precachechd_desc">Předběžně ukládá obrazy CD-ROM ve formátu CHD do RAM bez dekomprese. Na rozdíl od volby přednačtení podporuje soubory M3U. Je také rychlejší a spotřebovává méně RAM, protože CHD nerozbaluje.</string>
+    <string name="ecr_core_main_rewind">Přetáčení zpět</string>
+    <string name="ecr_core_main_rewind_desc">Uchovává v paměti posledních 20 sekund hry (asi 250 MB), aby ses mohl vrátit tlačítkem rychlých akcí nebo zkratkou na gamepadu. Paměťová karta se nepřetáčí. V režimu hardcore není k dispozici.</string>
+    <string name="ecr_core_cdrom_fastloading">Rychlé načítání</string>
+    <string name="ecr_core_cdrom_fastloading_desc">Když hra čte z disku a obraz stojí, běží tak rychle, jak zařízení dovolí. Časování uvnitř hry se nemění, takže je to bezpečnější než rychlejší čtení. Zrychlí se i zvuk během načítání.</string>
     <string name="ecr_core_cdrom_readspeedup">Zrychlení čtení CD-ROM</string>
     <string name="ecr_core_cdrom_readspeedup_desc">Zrychlí čtení CD-ROM o zadaný násobek. Platí jen pro dvojnásobné čtení a ignoruje se při přehrávání zvuku. Může zrychlit načítání v některých hrách, ale jiné rozbít.</string>
     <string name="ecr_core_choice_none_double_speed">Žádné (dvojnásobná rychlost)</string>
@@ -2538,6 +2543,7 @@
     <string name="game_dock_actions_title">Tlačítka rychlých akcí</string>
     <string name="game_dock_controls">Tlačítka</string>
     <string name="game_dock_fast_forward">Turbo</string>
+    <string name="game_dock_rewind">Přetočit</string>
     <string name="game_menu_edge_handle">Úchyt herního menu u okraje</string>
     <string name="game_menu_edge_handle_desc">Tenký jazýček u okraje obrazovky: tahem herní menu, klepnutím rychlé akce.</string>
     <string name="game_menu_edge_handle_help">Zobrazí malý poloprůhledný jazýček u okraje herní obrazovky. Tahem dovnitř nebo klepnutím otevřete bez pozastavení herní menu nebo panel rychlých akcí; co které gesto dělá, nastavíte níže. Tažením nahoru či dolů ho přesunete; gesta na jazýčku se neberou jako systémové gesto zpět. Níže zvolte vzhled, stranu, velikost a krytí, nebo ho vypněte, pokud překáží ovládání na obrazovce.</string>

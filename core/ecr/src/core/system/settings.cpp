@@ -48,6 +48,7 @@ void Settings::Load(LibecrSettingsInterface& si)
         .c_str())
       .value_or(DEFAULT_SAVE_STATE_COMPRESSION_MODE);
   runahead_frames = static_cast<uint32_t>(si.GetIntValue("Main", "RunaheadFrameCount", 0));
+  rewind_enable = si.GetBoolValue("Main", "Rewind", false);
 
   audio_fast_hook = si.GetBoolValue("Audio", "FastHook", true);
 
@@ -154,6 +155,7 @@ void Settings::Load(LibecrSettingsInterface& si)
   cdrom_precache_chd = si.GetBoolValue("CDROM", "PreCacheCHD", false);
   cdrom_mute_cd_audio = si.GetBoolValue("CDROM", "MuteCDAudio", false);
   cdrom_auto_disc_change = si.GetBoolValue("CDROM", "AutoDiscChange", false);
+  cdrom_fast_loading = si.GetBoolValue("CDROM", "FastLoading", false);
   cdrom_read_speedup = si.GetIntValue("CDROM", "ReadSpeedup", 1);
   cdrom_seek_speedup = si.GetIntValue("CDROM", "SeekSpeedup", 1);
 

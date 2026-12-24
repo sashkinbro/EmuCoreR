@@ -60,14 +60,15 @@ private fun GraphicsSection(state: SettingsUiState, viewModel: SettingsViewModel
         // duplicated the setting under a different name than the
         // in-game menu / game manager, and persisted a global
         // core-option override that shadowed per-game values.
+        val maxUpscale = EmulatorBridge.getMaxUpscaleMultiplier(state.renderer)
         ChoiceSection(
             title = stringResource(R.string.settings_upscale),
             helpText = stringResource(R.string.help_app_upscale),
             options = buildUpscaleOptions(
                 stringResource(R.string.settings_upscale_native),
-                EmulatorBridge.getMaxUpscaleMultiplier(state.renderer)
+                maxUpscale
             ),
-            selectedValue = upscaleMultiplierKey(state.upscaleMultiplier),
+            selectedValue = upscaleMultiplierKey(state.upscaleMultiplier.coerceAtMost(maxUpscale.toFloat())),
             onSelect = { key ->
                 viewModel.setUpscaleMultiplier(upscaleKeyToMultiplier(key))
             },

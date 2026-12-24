@@ -5,6 +5,7 @@ enum class QuickDockActionId(val key: String, val enabledByDefault: Boolean) {
     SAVE("save", true),
     LOAD("load", true),
     TURBO("turbo", true),
+    REWIND("rewind", false),
     SCREENSHOT("screenshot", true),
     PAUSE("pause", false),
     CONTROLS("controls", false),

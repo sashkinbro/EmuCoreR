@@ -1,13 +1,13 @@
 package com.sbro.emucorer.core
 
 /**
- * Tracks everything currently holding fast-forward (Start long-press per pad, the dedicated
- * fast-forward button per device/key). Callers synchronise externally.
+ * The buttons that hold an action, such as fast-forward, which lasts until the last of them is
+ * released. Callers synchronise externally.
  */
-internal class FastForwardHolders {
+internal class ActionHolders {
     private val holders = mutableSetOf<String>()
 
-    /** Returns the new overall fast-forward state when it changed, otherwise null. */
+    /** Returns whether anything holds the action now if that changed, otherwise null. */
     fun set(id: String, held: Boolean): Boolean? {
         val before = holders.isNotEmpty()
         if (held) holders.add(id) else holders.remove(id)

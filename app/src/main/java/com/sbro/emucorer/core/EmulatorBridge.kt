@@ -30,6 +30,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
+import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 
 object EmulatorBridge {
@@ -278,6 +279,7 @@ object EmulatorBridge {
             NativeApp.initializeOnce(context.applicationContext)
             val emulatorDataPath = AppPreferences(context.applicationContext).getEmulatorDataPathSync()
             NativeApp.reloadDataRoot(emulatorDataPath ?: "")
+            thread(name = "GpuLimits") { NativeApp.prepareMaxUpscale() }
             Log.i(TAG, "initializeOnce completed")
         } catch (error: Exception) {
             Log.e(TAG, "initializeOnce failed", error)

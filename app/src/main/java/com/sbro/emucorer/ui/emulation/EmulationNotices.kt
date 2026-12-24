@@ -192,6 +192,7 @@ internal fun BoxScope.ToastNotice(toastMessage: String?, insets: ScreenInsets) {
             "loaded" -> stringResource(R.string.emulation_loaded)
             "load_failed" -> stringResource(R.string.emulation_load_failed)
             "hardcore_no_load" -> stringResource(R.string.emulation_hardcore_no_load)
+            "rewind_off" -> stringResource(R.string.emulation_rewind_off)
             "hardcore_limits" -> stringResource(R.string.emulation_hardcore_limits)
             "bios_missing" -> stringResource(R.string.emulation_bios_missing)
             "launch_failed" -> stringResource(R.string.emulation_launch_failed)

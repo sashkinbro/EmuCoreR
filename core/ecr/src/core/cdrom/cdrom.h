@@ -40,6 +40,15 @@ public:
 
   void SetReadaheadSectors(uint32_t readahead_sectors);
 
+  /// Reading files, or about to.
+  bool IsReadingFiles() const
+  {
+    return (m_drive_state == DriveState::Reading || (IsSeeking() && m_read_after_seek)) && !IsPlayingAudio();
+  }
+
+  /// Sound from the disc is heard: CD audio or XA.
+  bool IsPlayingAudio() const { return m_drive_state == DriveState::Playing || !m_audio_fifo.IsEmpty(); }
+
   /// Reads a frame from the audio FIFO, used by the SPU.
   ALWAYS_INLINE std::tuple<int16_t, int16_t> GetAudioFrame()
   {

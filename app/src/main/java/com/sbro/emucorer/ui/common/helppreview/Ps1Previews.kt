@@ -20,6 +20,8 @@ internal val ps1Previews: List<Pair<Int, CustomPreview>> by lazy {
         R.string.ecr_core_cdrom_loadimagetoram_desc to preloadPreview(compressed = false),
         R.string.ecr_core_cdrom_precachechd_desc to preloadPreview(compressed = true),
         R.string.ecr_core_cdrom_autodiscchange_desc to autoDiscChangePreview,
+        R.string.ecr_core_main_rewind_desc to rewindPreview,
+        R.string.ecr_core_cdrom_fastloading_desc to fastLoadingPreview,
         R.string.ecr_core_cdrom_readspeedup_desc to readSpeedupPreview,
         R.string.ecr_core_cdrom_seekspeedup_desc to seekSpeedupPreview,
         R.string.ecr_core_cdrom_readaheadsectors_desc to readaheadPreview,

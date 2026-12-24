@@ -30,6 +30,7 @@ struct Settings
   SaveStateCompressionMode save_state_compression = DEFAULT_SAVE_STATE_COMPRESSION_MODE;
 
   uint32_t runahead_frames = 0;
+  bool rewind_enable = false;
 
   GPURenderer gpu_renderer = GPURenderer::Software;
   uint32_t gpu_resolution_scale = 1;
@@ -78,6 +79,7 @@ struct Settings
   bool cdrom_precache_chd = false;
   bool cdrom_mute_cd_audio = false;
   bool cdrom_auto_disc_change = false;
+  bool cdrom_fast_loading = false;
   uint32_t cdrom_read_speedup = 1;
   uint32_t cdrom_seek_speedup = 1;
 

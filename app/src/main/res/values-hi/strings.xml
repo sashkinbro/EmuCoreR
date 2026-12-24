@@ -73,6 +73,7 @@
     <string name="emulation_loaded">लोड हो गया</string>
     <string name="emulation_load_failed">सेव स्थिति लोड करने में विफल।</string>
     <string name="emulation_hardcore_no_load">हार्डकोर मोड: सेव स्टेट लोड नहीं किए जा सकते</string>
+    <string name="emulation_rewind_off">रिवाइंड बंद है। सेटिंग्स के “एमुलेशन” में “रिवाइंड” चालू करें</string>
     <string name="emulation_hardcore_limits">हार्डकोर मोड: चीट और धीमी गति बंद हैं</string>
     <string name="emulation_bios_missing">पहले एक BIOS फ़ाइल जोड़ें।</string>
     <string name="emulation_patches_title">सक्रिय पैच</string>
@@ -1380,6 +1381,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">एमुलेशन शुरू करने से पहले डिस्क इमेज को RAM में लोड करता है। नेटवर्क शेयर से चलाने पर रुकावटें कम कर सकता है, लेकिन शुरू होने का समय बढ़ाता है। इमेज प्रीलोड होने तक एमुलेटर अटका हुआ लगेगा।</string>
     <string name="ecr_core_cdrom_precachechd">CHD इमेज RAM में प्री-कैश करें</string>
     <string name="ecr_core_cdrom_precachechd_desc">CHD CD-ROM इमेज को बिना डिकम्प्रेस किए RAM में प्री-कैश करता है। प्रीलोड विकल्प के विपरीत, यह M3U फ़ाइलों का समर्थन करता है। CHD को डिकम्प्रेस न करने के कारण यह प्रीलोड की तुलना में तेज़ है और कम RAM लेता है।</string>
+    <string name="ecr_core_main_rewind">रिवाइंड</string>
+    <string name="ecr_core_main_rewind_desc">गेम के आखिरी 20 सेकंड मेमोरी में रखता है (लगभग 250 MB), ताकि आप क्विक एक्शन के बटन या गेमपैड शॉर्टकट से पीछे जा सकें। मेमोरी कार्ड रिवाइंड नहीं होता। हार्डकोर मोड में उपलब्ध नहीं।</string>
+    <string name="ecr_core_cdrom_fastloading">लोडिंग तेज़ करें</string>
+    <string name="ecr_core_cdrom_fastloading_desc">जब गेम डिस्क पढ़ रहा हो और तस्वीर न बदल रही हो, तब गेम डिवाइस की अधिकतम गति से चलता है। गेम के अंदर का समय नहीं बदलता, इसलिए यह तेज़ रीडिंग से ज़्यादा सुरक्षित है। लोडिंग के दौरान बजने वाली आवाज़ भी तेज़ हो जाती है।</string>
     <string name="ecr_core_cdrom_readspeedup">CD-ROM पढ़ने की गति बढ़ाएँ</string>
     <string name="ecr_core_cdrom_readspeedup_desc">निर्दिष्ट गुणक से CD-ROM पढ़ना तेज़ करता है। केवल डबल-स्पीड पढ़ने पर लागू होता है और ऑडियो चलने के दौरान अनदेखा किया जाता है। कुछ गेम में लोडिंग तेज़ कर सकता है, पर दूसरों को बिगाड़ सकता है।</string>
     <string name="ecr_core_choice_none_double_speed">कोई नहीं (दोगुनी गति)</string>
@@ -2515,6 +2520,7 @@
     <string name="game_dock_actions_title">त्वरित क्रिया बटन</string>
     <string name="game_dock_controls">बटन</string>
     <string name="game_dock_fast_forward">टर्बो</string>
+    <string name="game_dock_rewind">रिवाइंड</string>
     <string name="game_menu_edge_handle">गेम मेनू का किनारे वाला हैंडल</string>
     <string name="game_menu_edge_handle_desc">स्क्रीन के किनारे पर पतला टैब: गेम मेनू के लिए खींचें, त्वरित क्रियाओं के लिए टैप करें।</string>
     <string name="game_menu_edge_handle_help">गेम स्क्रीन के किनारे पर एक छोटा, अर्ध-पारदर्शी टैब दिखाता है। गेम रोके बिना गेम मेनू या त्वरित क्रियाओं का पैनल खोलने के लिए इसे अंदर की ओर खींचें या टैप करें; कौन-सा जेस्चर क्या करे, यह नीचे चुनें। इसे ऊपर या नीचे खींचकर जगह बदलें; टैब पर जेस्चर सिस्टम का वापस जाने वाला जेस्चर नहीं माने जाते। नीचे इसकी शैली, तरफ़, आकार और अपारदर्शिता चुनें, या ऑन-स्क्रीन कंट्रोल में बाधा हो तो इसे बंद करें।</string>

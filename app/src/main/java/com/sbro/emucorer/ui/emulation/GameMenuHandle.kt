@@ -39,7 +39,8 @@ internal fun GameMenuHandle(
     actions: GameMenuActions,
     secondDisplaySession: SecondaryDisplaySession,
     onSwapScreens: (() -> Unit)?,
-    onFastForward: (Boolean) -> Unit
+    onFastForward: (Boolean) -> Unit,
+    onRewind: (Boolean) -> Unit
 ) {
     val enabled by preferences.gameMenuEdgeHandle.collectAsState(initial = true)
     val style by preferences.gameMenuHandleStyle.collectAsState(initial = AppPreferences.GAME_MENU_HANDLE_STYLE_PILL)
@@ -60,10 +61,10 @@ internal fun GameMenuHandle(
         tapGuard.open = dockOpen
         tapGuard.onClose = { dockOpen = false }
     }
-    // It closes by itself a few seconds after the last touch. While the game is paused it stays, so
-    // the button to go on is right where the player left it.
-    LaunchedEffect(dockOpen, dockTouchedAt, state.isPaused) {
-        if (dockOpen && !state.isPaused) {
+    // It closes by itself a few seconds after the last touch. While the game is paused or
+    // rewound it stays, so the button to go on is right where the player left it.
+    LaunchedEffect(dockOpen, dockTouchedAt, state.isPaused, state.rewinding) {
+        if (dockOpen && !state.isPaused && !state.rewinding) {
             delay(QUICK_DOCK_AUTO_CLOSE_MILLIS)
             dockOpen = false
         }
@@ -128,6 +129,7 @@ internal fun GameMenuHandle(
                             },
                             active = when (id) {
                                 QuickDockActionId.TURBO -> state.fastForwardLatched
+                                QuickDockActionId.REWIND -> state.rewinding
                                 QuickDockActionId.PAUSE -> state.isPaused
                                 QuickDockActionId.CONTROLS -> !state.controlsVisible
                                 QuickDockActionId.SWAP_SCREENS -> secondDisplaySession.requestedDisplayId != null
@@ -144,6 +146,7 @@ internal fun GameMenuHandle(
                                     QuickDockActionId.SAVE -> actions.save()
                                     QuickDockActionId.LOAD -> actions.load()
                                     QuickDockActionId.TURBO -> onFastForward(!state.fastForwardLatched)
+                                    QuickDockActionId.REWIND -> onRewind(!state.rewinding)
                                     QuickDockActionId.SCREENSHOT -> takeScreenshot()
                                     QuickDockActionId.PAUSE -> actions.togglePause()
                                     QuickDockActionId.CONTROLS -> actions.toggleControls()

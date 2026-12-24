@@ -146,6 +146,7 @@ bool GPU::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool upda
     // during reset would write over a restored host framebuffer.
     m_blitter_state = BlitterState::Idle;
     Reset(host_texture == nullptr);
+    m_picture_changed = true;
   }
 
   sw.Do(&m_GPUSTAT.bits);
@@ -284,10 +285,13 @@ bool GPU::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool upda
     m_drawing_area_changed = true;
   }
 
+  // Not for run-ahead: it only goes back by a frame, and the records of an upload it has seen do no harm.
+  if ((!host_texture || m_small_states) && !g_texture_replacements.DoVRAMWriteRecords(sw))
+    return false;
+
   if (!host_texture)
   {
-    // Not for run-ahead: it only goes back by a frame, and the records of an upload it has seen do no harm.
-    if (!g_texture_replacements.DoVRAMWriteRecords(sw) || !sw.DoMarker("GPU-VRAM"))
+    if (!sw.DoMarker("GPU-VRAM"))
       return false;
 
     if (sw.IsReading())
@@ -759,6 +763,8 @@ void GPU::UpdateCRTCConfig()
 
 void GPU::UpdateCRTCDisplayParameters()
 {
+  m_picture_changed = true;
+
   CRTCState& cs = m_crtc_state;
   const DisplayCropMode crop_mode = g_settings.display_crop_mode;
 
@@ -1300,6 +1306,7 @@ void GPU::WriteGP1(uint32_t value)
       if (!m_GPUSTAT.display_disable && disable && m_GPUSTAT.vertical_interlace && !m_force_progressive_scan)
         ClearDisplay();
 
+      m_picture_changed |= (m_GPUSTAT.display_disable != disable);
       m_GPUSTAT.display_disable = disable;
     }
     break;
@@ -1725,6 +1732,24 @@ void GPU::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_
 }
 
 void GPU::DispatchRenderCommand() {}
+
+bool GPU::IsOnDisplay(uint32_t x, uint32_t y, uint32_t width, uint32_t height) const
+{
+  if (IsDisplayDisabled())
+    return false;
+
+  const uint32_t left = m_crtc_state.display_vram_left;
+  const uint32_t top = m_crtc_state.display_vram_top;
+  const uint32_t display_width = m_GPUSTAT.display_area_color_depth_24 ? (m_crtc_state.display_vram_width * 3u + 1u) / 2u :
+                                                                         m_crtc_state.display_vram_width;
+  const uint32_t display_height = m_crtc_state.display_vram_height;
+
+  // Both wrap around at the edges of VRAM.
+  const auto overlaps = [](uint32_t a, uint32_t a_size, uint32_t b, uint32_t b_size, uint32_t size) {
+    return ((b - a) & (size - 1u)) < a_size || ((a - b) & (size - 1u)) < b_size;
+  };
+  return overlaps(x, width, left, display_width, VRAM_WIDTH) && overlaps(y, height, top, display_height, VRAM_HEIGHT);
+}
 
 void GPU::FlushRender() {}
 

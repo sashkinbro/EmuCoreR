@@ -71,7 +71,7 @@ private fun GraphicsProfileSection(
             title = stringResource(R.string.settings_upscale),
             helpText = stringResource(R.string.help_app_upscale),
             options = buildUpscaleOptions(stringResource(R.string.settings_upscale_native), maxUpscaleMultiplier),
-            selectedValue = upscaleMultiplierKey(draft.upscaleMultiplier),
+            selectedValue = upscaleMultiplierKey(draft.upscaleMultiplier.coerceAtMost(maxUpscaleMultiplier.toFloat())),
             onSelected = { key ->
                 onDraftChange(draft.copy(upscaleMultiplier = upscaleKeyToMultiplier(key)))
             },

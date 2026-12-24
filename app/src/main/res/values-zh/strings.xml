@@ -62,6 +62,7 @@
     <string name="emulation_loaded">已加载</string>
     <string name="emulation_load_failed">无法加载实时存档。</string>
     <string name="emulation_hardcore_no_load">硬核模式：无法载入即时存档</string>
+    <string name="emulation_rewind_off">倒带已关闭。请在设置的“模拟”中开启“倒带”</string>
     <string name="emulation_hardcore_limits">硬核模式：作弊和减速已关闭</string>
     <string name="emulation_bios_missing">请先添加 BIOS 文件。</string>
     <string name="emulation_patches_title">补丁已启用</string>
@@ -1381,6 +1382,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">在开始模拟前将光盘镜像加载到 RAM。若从网络共享运行，可减少卡顿，但启动时间会更长。预加载期间模拟器看起来会像卡死。</string>
     <string name="ecr_core_cdrom_precachechd">将 CHD 镜像预缓存到 RAM</string>
     <string name="ecr_core_cdrom_precachechd_desc">将 CHD 格式的 CD-ROM 镜像预缓存到 RAM，而不解压缩。与预加载选项不同，它支持 M3U 文件。由于不解压 CHD，速度更快且占用更少 RAM。</string>
+    <string name="ecr_core_main_rewind">倒带</string>
+    <string name="ecr_core_main_rewind_desc">在内存中保留游戏最近 20 秒的内容（约 250 MB），可通过快捷操作按钮或手柄快捷键倒回。记忆卡不会倒带。硬核模式下不可用。</string>
+    <string name="ecr_core_cdrom_fastloading">快进加载</string>
+    <string name="ecr_core_cdrom_fastloading_desc">当游戏读取光盘且画面静止时，以设备所能达到的最高速度运行。游戏内部的时序不变，因此比加速读取更安全。加载期间播放的声音也会加快。</string>
     <string name="ecr_core_cdrom_readspeedup">CD-ROM 读取加速</string>
     <string name="ecr_core_cdrom_readspeedup_desc">按指定倍率加速 CD-ROM 读取。仅适用于双倍速读取，并且在播放音频时被忽略。可改善部分游戏的加载速度，但会导致其他游戏出问题。</string>
     <string name="ecr_core_choice_none_double_speed">无（双倍速）</string>
@@ -2516,6 +2521,7 @@
     <string name="game_dock_actions_title">快捷操作按钮</string>
     <string name="game_dock_controls">按键</string>
     <string name="game_dock_fast_forward">快进</string>
+    <string name="game_dock_rewind">倒带</string>
     <string name="game_menu_edge_handle">游戏菜单边缘把手</string>
     <string name="game_menu_edge_handle_desc">屏幕边缘的细长把手：拉出打开游戏菜单，轻点打开快捷操作。</string>
     <string name="game_menu_edge_handle_help">在游戏画面边缘显示一个半透明的小把手。向内拉出或轻点，即可在不暂停的情况下打开游戏菜单或快捷操作面板；每个手势的作用可在下方设置。上下拖动可移动位置；在把手上的手势不会被当作系统返回手势。可在下方选择样式、所在边、大小和不透明度；如果它妨碍屏幕按键，也可以关闭。</string>

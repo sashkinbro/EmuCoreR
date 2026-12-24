@@ -98,6 +98,18 @@ extern "C" __attribute__((visibility("default"))) int EmuCoreRGetPadAnalogState(
   return s_pad_analog_state[port].load(std::memory_order_relaxed);
 }
 
+// EmuCoreR Android frontend hook: while the game only loads from the disc, the app doesn't wait between frames.
+extern "C" __attribute__((visibility("default"))) bool EmuCoreRIsLoading()
+{
+  return System::IsValid() && System::IsLoading();
+}
+
+// EmuCoreR Android frontend hook: the game goes back in time for as long as this is on. False if that is switched off.
+extern "C" __attribute__((visibility("default"))) bool EmuCoreRSetRewinding(bool enabled)
+{
+  return System::SetRewinding(enabled);
+}
+
 // EmuCoreR Android frontend hook: lets the app add the thread that draws to its performance hint
 // session. 0 without such a thread.
 extern "C" __attribute__((visibility("default"))) int EmuCoreRGetGpuThreadId()
@@ -1232,7 +1244,7 @@ void HostInterface::ecr_run_frame()
     UpdateGeometry();
   }
 
-  PresentFrame(!s_skip_video_this_frame);
+  PresentFrame(!s_skip_video_this_frame && System::HasPictureToShow());
 
   if (g_settings.audio_fast_hook)
     m_audio_stream->UploadToFrontend();

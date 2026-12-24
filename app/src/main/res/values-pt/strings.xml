@@ -62,6 +62,7 @@
     <string name="emulation_loaded">Carregado</string>
     <string name="emulation_load_failed">Não foi possível carregar o save state.</string>
     <string name="emulation_hardcore_no_load">Modo hardcore: não é possível carregar estados salvos</string>
+    <string name="emulation_rewind_off">O retrocesso está desligado. Ative “Retroceder” nas configurações, seção “Emulação”</string>
     <string name="emulation_hardcore_limits">Modo hardcore: trapaças e câmera lenta desativadas</string>
     <string name="emulation_bios_missing">Adicione um arquivo da BIOS primeiro.</string>
     <string name="emulation_patches_title">Patches ativos</string>
@@ -1382,6 +1383,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">Carrega a imagem de disco na RAM antes de iniciar a emulação. Pode reduzir engasgos se você estiver executando a partir de um compartilhamento de rede, ao custo de um tempo de inicialização maior. O emulador parecerá travado enquanto a imagem é pré-carregada.</string>
     <string name="ecr_core_cdrom_precachechd">Pré-cachear imagens CHD na RAM</string>
     <string name="ecr_core_cdrom_precachechd_desc">Pré-cacheia imagens de CD-ROM CHD na RAM sem descompactá-las. Diferentemente da opção de pré-carregamento, aceita arquivos M3U. Também é mais rápida e exige menos RAM do que o pré-carregamento, pois não descompacta o CHD.</string>
+    <string name="ecr_core_main_rewind">Retroceder</string>
+    <string name="ecr_core_main_rewind_desc">Mantém na memória os últimos 20 segundos do jogo (cerca de 250 MB), para você poder voltar com um botão das ações rápidas ou um atalho do controle. O cartão de memória não é retrocedido. Indisponível no modo hardcore.</string>
+    <string name="ecr_core_cdrom_fastloading">Avanço rápido nos carregamentos</string>
+    <string name="ecr_core_cdrom_fastloading_desc">Enquanto o jogo lê o disco e a imagem não muda, ele roda tão rápido quanto o aparelho permitir. Os tempos dentro do jogo não mudam, por isso é mais seguro do que acelerar a leitura. O som durante o carregamento também é acelerado.</string>
     <string name="ecr_core_cdrom_readspeedup">Aceleração de leitura do CD-ROM</string>
     <string name="ecr_core_cdrom_readspeedup_desc">Acelera as leituras do CD-ROM pelo fator especificado. Aplica-se apenas a leituras em velocidade dupla e é ignorada durante a reprodução de áudio. Pode melhorar os tempos de carregamento em alguns jogos, ao custo de quebrar outros.</string>
     <string name="ecr_core_choice_none_double_speed">Nenhum (velocidade dupla)</string>
@@ -2517,6 +2522,7 @@
     <string name="game_dock_actions_title">Botões de ações rápidas</string>
     <string name="game_dock_controls">Botões</string>
     <string name="game_dock_fast_forward">Turbo</string>
+    <string name="game_dock_rewind">Retroceder</string>
     <string name="game_menu_edge_handle">Alça do menu do jogo</string>
     <string name="game_menu_edge_handle_desc">Uma aba fina na borda da tela: puxe para o menu do jogo, toque para ações rápidas.</string>
     <string name="game_menu_edge_handle_help">Mostra uma pequena aba semitransparente na borda da tela do jogo. Puxe-a para dentro ou toque para abrir sem pausar o menu do jogo ou o painel de ações rápidas; o que cada gesto faz é definido abaixo. Arraste para cima ou para baixo para movê-la; gestos sobre a aba não contam como o gesto de voltar do sistema. Escolha abaixo o estilo, o lado, o tamanho e a opacidade, ou desative se atrapalhar os controles na tela.</string>

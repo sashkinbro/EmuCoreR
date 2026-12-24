@@ -25,6 +25,7 @@ fun gamepadActionLabelRes(actionId: String): Int = when (actionId) {
     GamepadManager.ACTION_QUICK_LOAD -> R.string.emulation_quick_load
     "walk" -> R.string.controls_action_walk
     GamepadManager.ACTION_FAST_FORWARD -> R.string.emulation_transport_fast_forward
+    GamepadManager.ACTION_REWIND -> R.string.ecr_core_main_rewind
     GamepadManager.ACTION_PAUSE -> R.string.emulation_pause
     GamepadManager.ACTION_OPEN_MENU -> R.string.emulation_sidebar_title
     "dpad_up" -> R.string.settings_gamepad_action_dpad_up

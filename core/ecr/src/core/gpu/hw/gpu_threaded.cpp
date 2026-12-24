@@ -649,6 +649,13 @@ void GPU_Threaded::SwapFIFOWithRenderer()
   m_fifo.Swap(m_renderer->m_fifo);
 }
 
+void GPU_Threaded::SetSmallStates(bool enabled)
+{
+  // The renderer only looks at it in DoState(), which this thread waits for.
+  GPU::SetSmallStates(enabled);
+  m_renderer->SetSmallStates(enabled);
+}
+
 bool GPU_Threaded::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display)
 {
   // The renderer writes and reads all of it, so it has the registers for that long.

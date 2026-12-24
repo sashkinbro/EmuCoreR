@@ -292,7 +292,8 @@ fun EmulationScreen(
             actions = actions,
             secondDisplaySession = session,
             onSwapScreens = swapScreens,
-            onFastForward = viewModel.settings::setFastForward
+            onFastForward = viewModel.settings::setFastForward,
+            onRewind = viewModel::setRewinding
         )
         if (!covered) InputAtOnce()
         if (controlsShown) {
@@ -371,6 +372,8 @@ private fun GamepadHotkeys(
                 GamepadManager.ACTION_OPEN_MENU -> viewModel.toggleMenu()
                 GamepadManager.ACTION_FAST_FORWARD -> viewModel.settings.setFastForward(true)
                 GamepadManager.ACTION_FAST_FORWARD_RELEASE -> viewModel.settings.setFastForward(false)
+                GamepadManager.ACTION_REWIND -> viewModel.setRewinding(true)
+                GamepadManager.ACTION_REWIND_RELEASE -> viewModel.setRewinding(false)
             }
         }
     }

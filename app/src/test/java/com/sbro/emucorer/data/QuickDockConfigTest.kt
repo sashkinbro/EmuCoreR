@@ -15,7 +15,8 @@ class QuickDockConfigTest {
 
     @Test
     fun roundTripKeepsOrderAndFlags() {
-        val custom = QuickDockConfig.move(QuickDockConfig.setEnabled(QuickDockConfig.DEFAULT, QuickDockActionId.PAUSE, true), 4, -4)
+        val pause = ids.indexOf(QuickDockActionId.PAUSE)
+        val custom = QuickDockConfig.move(QuickDockConfig.setEnabled(QuickDockConfig.DEFAULT, QuickDockActionId.PAUSE, true), pause, -pause)
         assertEquals(custom, QuickDockConfig.parse(QuickDockConfig.serialize(custom)))
         assertEquals(QuickDockActionId.PAUSE, custom.first().id)
     }

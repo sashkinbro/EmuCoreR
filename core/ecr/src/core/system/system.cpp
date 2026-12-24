@@ -40,6 +40,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <atomic>
 #include <deque>
 #include <memory>
 
@@ -64,8 +65,13 @@ struct MemorySaveState
 
 static bool s_auto_disc_change_pending = false;
 
+// Frames in a row without a change on the display, and since the disc was read last.
+static uint32_t s_still_frames = 0;
+static uint32_t s_frames_since_read = 0;
+static bool s_loading = false;
+
 static bool SaveMemoryState(MemorySaveState* mss);
-static bool LoadMemoryState(const MemorySaveState& mss);
+static bool LoadMemoryState(const MemorySaveState& mss, bool keep_memory_cards = false);
 
 static bool LoadEXE(const char* filename);
 
@@ -82,13 +88,16 @@ static void UpdatePerGameMemoryCards();
 static bool DoLoadState(ByteStream* stream, bool force_software_renderer, bool update_display, bool preserve_code_cache);
 static bool DoSaveState(ByteStream* state, SaveStateCompressionMode compression);
 static bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display, bool is_memory_state,
-                    bool preserve_code_cache = false);
+                    bool preserve_code_cache = false, bool keep_memory_cards = false);
 static void DoRunFrame();
 static void SwitchToNextDisc();
 static bool CreateGPU(GPURenderer renderer);
 
 static void SaveRunaheadState();
 static void DoRunahead();
+
+static void SaveRewindState();
+static void RunRewindFrame();
 
 static bool Initialize(bool force_software_renderer);
 
@@ -114,6 +123,12 @@ static std::unique_ptr<CheatList> s_cheat_list;
 static std::deque<MemorySaveState> s_runahead_states;
 static bool s_runahead_replay_pending = false;
 static uint32_t s_runahead_frames = 0;
+
+// Rewinding goes through states of the last seconds, the newest at the back.
+static std::deque<MemorySaveState> s_rewind_states;
+static std::atomic<bool> s_rewind_wanted{false};
+static bool s_rewinding = false;
+static uint32_t s_rewind_frame = 0;
 
 State GetState()
 {
@@ -774,6 +789,7 @@ void Shutdown()
   const GPU::RendererPause pause;
 
   ClearMemorySaveStates();
+  s_rewind_wanted = false;
 
   g_texture_replacements.Shutdown();
 
@@ -843,7 +859,7 @@ bool CreateGPU(GPURenderer renderer)
 }
 
 bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display, bool is_memory_state,
-             bool preserve_code_cache)
+             bool preserve_code_cache, bool keep_memory_cards)
 {
   if (!sw.DoMarker("System"))
     return false;
@@ -890,7 +906,7 @@ bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_di
   if (!sw.DoMarker("CDROM") || !g_cdrom.DoState(sw))
     return false;
 
-  if (!sw.DoMarker("Pad") || !g_pad.DoState(sw, is_memory_state))
+  if (!sw.DoMarker("Pad") || !g_pad.DoState(sw, is_memory_state && !keep_memory_cards))
     return false;
 
   if (!sw.DoMarker("Timers") || !g_timers.DoState(sw))
@@ -1349,13 +1365,54 @@ void DoRunFrame()
   g_gpu->ResetGraphicsAPIState();
 }
 
+static void UpdateLoading()
+{
+  // Files are often read one by one, with some work in between.
+  static constexpr uint32_t MIN_STILL_FRAMES = 10;
+  static constexpr uint32_t MAX_FRAMES_BETWEEN_READS = 30;
+
+  if (!g_settings.cdrom_fast_loading)
+  {
+    s_still_frames = 0;
+    s_loading = false;
+    return;
+  }
+
+  // A still picture with music or speech from the disc is not loading.
+  const bool changed = g_gpu->TakePictureChanged() || g_cdrom.IsPlayingAudio();
+  s_still_frames = changed ? 0 : std::min(s_still_frames + 1, MIN_STILL_FRAMES);
+  s_frames_since_read = g_cdrom.IsReadingFiles() ? 0 : std::min(s_frames_since_read + 1, MAX_FRAMES_BETWEEN_READS);
+  s_loading = (s_still_frames == MIN_STILL_FRAMES && s_frames_since_read < MAX_FRAMES_BETWEEN_READS);
+}
+
+bool IsLoading()
+{
+  return s_loading;
+}
+
 void RunFrame()
 {
+  const bool rewind = s_rewind_wanted.load(std::memory_order_relaxed);
+  if (rewind != s_rewinding)
+  {
+    s_rewinding = rewind;
+    s_rewind_frame = 0;
+    s_loading = false;
+  }
+  if (rewind)
+  {
+    RunRewindFrame();
+    return;
+  }
+
   if (s_runahead_frames > 0)
     DoRunahead();
 
   DoRunFrame();
   DEBUG_STATS_END_FRAME();
+  UpdateLoading();
+  if (g_settings.rewind_enable)
+    SaveRewindState();
 
   // Deferred so the CDROM command that requested the change has fully
   // completed before the media is swapped.
@@ -2116,6 +2173,8 @@ void SetCheatList(std::unique_ptr<CheatList> cheats)
 void ClearMemorySaveStates()
 {
   s_runahead_states.clear();
+  s_rewind_states.clear();
+  s_rewind_frame = 0;
 }
 
 void UpdateMemorySaveStateSettings()
@@ -2135,13 +2194,13 @@ void UpdateMemorySaveStateSettings()
   }
 }
 
-bool LoadMemoryState(const MemorySaveState& mss)
+bool LoadMemoryState(const MemorySaveState& mss, bool keep_memory_cards)
 {
   mss.state_stream->SeekAbsolute(0);
 
   StateWrapper sw(mss.state_stream.get(), StateWrapper::Mode::Read, SAVE_STATE_VERSION);
   HostDisplayTexture* host_texture = mss.vram_texture.get();
-  if (!DoState(sw, &host_texture, true, true))
+  if (!DoState(sw, &host_texture, true, true, false, keep_memory_cards))
   {
     g_host_interface->ReportError("Failed to load memory save state, resetting.");
     Reset();
@@ -2244,6 +2303,97 @@ void SetRunaheadReplayFlag()
     return;
 
   s_runahead_replay_pending = true;
+}
+
+static uint64_t GetMemorySize(const MemorySaveState& mss)
+{
+  const HostDisplayTexture* const tex = mss.vram_texture.get();
+  return mss.state_stream->GetPosition() +
+         (tex ? (static_cast<uint64_t>(tex->GetWidth()) * tex->GetHeight() * tex->GetSamples() * sizeof(uint32_t)) : 0u);
+}
+
+void SaveRewindState()
+{
+  // About 20 seconds, or less if the states are large.
+  static constexpr uint32_t FRAMES_BETWEEN_STATES = 30;
+  static constexpr size_t MAX_STATES = 40;
+  static constexpr uint64_t MAX_SIZE = 256u * 1024u * 1024u;
+
+  if (++s_rewind_frame < FRAMES_BETWEEN_STATES)
+    return;
+  s_rewind_frame = 0;
+
+  uint64_t size = 0;
+  for (const MemorySaveState& mss : s_rewind_states)
+    size += GetMemorySize(mss);
+
+  // The memory of the oldest one is used again.
+  MemorySaveState mss;
+  while (!s_rewind_states.empty() &&
+         (s_rewind_states.size() >= MAX_STATES || size + size / s_rewind_states.size() > MAX_SIZE))
+  {
+    mss = std::move(s_rewind_states.front());
+    s_rewind_states.pop_front();
+    size -= GetMemorySize(mss);
+  }
+
+  g_gpu->SetSmallStates(true);
+  if (SaveMemoryState(&mss))
+    s_rewind_states.push_back(std::move(mss));
+  g_gpu->SetSmallStates(false);
+}
+
+// While rewinding, a state is loaded every few frames, five times as fast as they were saved. The small states have the
+// picture in the resolution of the console, so the game first draws it again.
+static constexpr uint32_t REWIND_FRAMES_PER_STATE = 6;
+static constexpr uint32_t REWIND_FRAMES_TO_DRAW = 4;
+
+void RunRewindFrame()
+{
+  const uint32_t frame = s_rewind_frame;
+  s_rewind_frame = (frame + 1) % REWIND_FRAMES_PER_STATE;
+  if (s_rewind_states.empty())
+    return;
+
+  if (frame == 0)
+  {
+    s_runahead_states.clear();
+    s_runahead_replay_pending = false;
+
+    // What the game has saved since then stays on the memory card.
+    g_gpu->SetSmallStates(true);
+    const bool loaded = LoadMemoryState(s_rewind_states.back(), true);
+    g_gpu->SetSmallStates(false);
+    if (!loaded)
+    {
+      s_rewind_states.clear();
+      return;
+    }
+
+    // The oldest one is where rewinding ends.
+    if (s_rewind_states.size() > 1)
+      s_rewind_states.pop_back();
+  }
+
+  if (frame < REWIND_FRAMES_TO_DRAW)
+  {
+    LibecrAudioStream* const audio_stream = g_host_interface->GetAudioStream();
+    audio_stream->SetSilentMode(true);
+    DoRunFrame();
+    audio_stream->SetSilentMode(false);
+  }
+}
+
+bool SetRewinding(bool enabled)
+{
+  const bool possible = g_settings.rewind_enable;
+  s_rewind_wanted.store(enabled && possible, std::memory_order_relaxed);
+  return possible;
+}
+
+bool HasPictureToShow()
+{
+  return !s_rewinding || s_rewind_frame == REWIND_FRAMES_TO_DRAW;
 }
 
 } // namespace System

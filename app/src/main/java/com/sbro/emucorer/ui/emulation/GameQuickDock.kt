@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Pause
@@ -88,6 +89,7 @@ internal fun quickDockIcon(id: QuickDockActionId, paused: Boolean = false): Imag
     QuickDockActionId.SAVE -> Icons.Rounded.Save
     QuickDockActionId.LOAD -> Icons.Rounded.Restore
     QuickDockActionId.TURBO -> Icons.Rounded.FastForward
+    QuickDockActionId.REWIND -> Icons.Rounded.FastRewind
     QuickDockActionId.SCREENSHOT -> Icons.Rounded.PhotoCamera
     QuickDockActionId.PAUSE -> if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause
     QuickDockActionId.CONTROLS -> Icons.Rounded.Gamepad
@@ -101,6 +103,7 @@ internal fun quickDockLabel(id: QuickDockActionId, paused: Boolean = false): Str
     QuickDockActionId.SAVE -> stringResource(R.string.emulation_quick_save)
     QuickDockActionId.LOAD -> stringResource(R.string.emulation_quick_load)
     QuickDockActionId.TURBO -> stringResource(R.string.game_dock_fast_forward)
+    QuickDockActionId.REWIND -> stringResource(R.string.game_dock_rewind)
     QuickDockActionId.SCREENSHOT -> stringResource(R.string.game_screenshot)
     QuickDockActionId.PAUSE -> stringResource(if (paused) R.string.emulation_resume else R.string.emulation_pause)
     QuickDockActionId.CONTROLS -> stringResource(R.string.game_dock_controls)

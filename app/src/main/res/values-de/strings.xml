@@ -62,6 +62,7 @@
     <string name="emulation_loaded">Geladen</string>
     <string name="emulation_load_failed">Speicherstand konnte nicht geladen werden.</string>
     <string name="emulation_hardcore_no_load">Hardcore-Modus: Spielstände können nicht geladen werden</string>
+    <string name="emulation_rewind_off">Zurückspulen ist aus. Schalte „Zurückspulen“ in den Einstellungen unter „Emulation“ ein</string>
     <string name="emulation_hardcore_limits">Hardcore-Modus: Cheats und langsame Geschwindigkeiten sind aus</string>
     <string name="emulation_bios_missing">Füge zuerst eine BIOS-Datei hinzu.</string>
     <string name="emulation_patches_title">Aktive Patches</string>
@@ -1382,6 +1383,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">Lädt das Disc-Abbild vor dem Start der Emulation in den RAM. Kann Ruckler bei Netzwerkfreigaben verringern, erhöht aber die Startzeit. Der Emulator wirkt während des Vorladens möglicherweise eingefroren.</string>
     <string name="ecr_core_cdrom_precachechd">CHD-Abbilder in den RAM vorcachen</string>
     <string name="ecr_core_cdrom_precachechd_desc">Cacht CHD-CD-ROM-Abbilder im RAM, ohne sie zu dekomprimieren. Im Gegensatz zur Vorladeoption werden M3U-Dateien unterstützt. Außerdem ist es schneller und benötigt weniger RAM als das Vorladen, da das CHD nicht dekomprimiert wird.</string>
+    <string name="ecr_core_main_rewind">Zurückspulen</string>
+    <string name="ecr_core_main_rewind_desc">Hält die letzten 20 Sekunden des Spiels im Speicher (etwa 250 MB), sodass du mit einer Taste der Schnellaktionen oder einem Gamepad-Kürzel zurückgehen kannst. Die Speicherkarte wird nicht zurückgespult. Im Hardcore-Modus nicht verfügbar.</string>
+    <string name="ecr_core_cdrom_fastloading">Ladezeiten vorspulen</string>
+    <string name="ecr_core_cdrom_fastloading_desc">Solange das Spiel von der Disc liest und das Bild stillsteht, läuft es so schnell, wie das Gerät kann. Der zeitliche Ablauf im Spiel ändert sich nicht, daher ist das sicherer als schnelleres Lesen. Auch Ton während des Ladens wird beschleunigt.</string>
     <string name="ecr_core_cdrom_readspeedup">CD-ROM-Lesegeschwindigkeit erhöhen</string>
     <string name="ecr_core_cdrom_readspeedup_desc">Beschleunigt CD-ROM-Lesevorgänge um den angegebenen Faktor. Gilt nur für Lesen mit doppelter Geschwindigkeit und wird beim Abspielen von Audio ignoriert. Kann in manchen Spielen die Ladezeiten verbessern, dafür andere beschädigen.</string>
     <string name="ecr_core_choice_none_double_speed">Keine (doppelte Geschwindigkeit)</string>
@@ -2517,6 +2522,7 @@
     <string name="game_dock_actions_title">Schnellaktions-Tasten</string>
     <string name="game_dock_controls">Tasten</string>
     <string name="game_dock_fast_forward">Turbo</string>
+    <string name="game_dock_rewind">Zurücksp.</string>
     <string name="game_menu_edge_handle">Spielmenü-Griff am Rand</string>
     <string name="game_menu_edge_handle_desc">Eine schmale Lasche am Bildschirmrand: ziehen für das Spielmenü, tippen für Schnellaktionen.</string>
     <string name="game_menu_edge_handle_help">Zeigt eine kleine, halbtransparente Lasche am Rand des Spielbildschirms. Nach innen ziehen oder tippen öffnet ohne Pause das Spielmenü oder das Schnellaktionen-Panel; welche Geste was tut, legst du unten fest. Nach oben oder unten ziehen verschiebt sie; Gesten auf der Lasche gelten nicht als System-Zurück-Geste. Wähle unten Aussehen, Seite, Größe und Deckkraft oder schalte sie aus, wenn sie die Bildschirmsteuerung stört.</string>

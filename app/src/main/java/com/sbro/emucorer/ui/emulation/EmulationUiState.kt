@@ -3,6 +3,7 @@ package com.sbro.emucorer.ui.emulation
 import com.sbro.emucorer.core.AudioDefaults
 import com.sbro.emucorer.core.RendererDefaults
 import com.sbro.emucorer.core.RuntimeFailure
+import com.sbro.emucorer.core.UPSCALE_DEFAULT
 import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.AppPreferences.Companion.FPS_OVERLAY_MODE_DETAILED
 import com.sbro.emucorer.data.CustomTouchControlLibrary
@@ -91,7 +92,7 @@ data class EmulationUiState(
     val statusMessage: String? = null,
     val currentSlot: Int = 1,
     val renderer: Int = RendererDefaults.defaultForHardware(),
-    val upscale: Float = 1f,
+    val upscale: Float = UPSCALE_DEFAULT,
     val aspectRatio: Int = 1,
     val localMultiplayerMode: Int = AppPreferences.LOCAL_MULTIPLAYER_OFF,
     val displayCrop: DisplayCrop = DisplayCrop.None,
@@ -103,6 +104,8 @@ data class EmulationUiState(
     val frameLimitEnabled: Boolean = true,
     /** Turbo from the quick dock or the Select hotkey: the speed limit is lifted until released. */
     val fastForwardLatched: Boolean = false,
+    /** The game goes back in time until released. */
+    val rewinding: Boolean = false,
     val targetFps: Int = 0,
     val currentGameTitle: String = "",
     val currentGameSubtitle: String = "",

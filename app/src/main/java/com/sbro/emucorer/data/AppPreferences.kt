@@ -1,6 +1,7 @@
 package com.sbro.emucorer.data
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -18,6 +19,7 @@ import com.sbro.emucorer.core.EmulatorBridge
 import com.sbro.emucorer.core.KeyboardMouseBindings
 import com.sbro.emucorer.core.RendererDefaults
 import com.sbro.emucorer.core.TvInterfaceMode
+import com.sbro.emucorer.core.UPSCALE_DEFAULT
 import com.sbro.emucorer.core.normalizeUpscale
 import com.sbro.emucorer.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -64,7 +66,7 @@ data class SettingsSnapshot(
     val languageTag: String? = null,
     val tvInterfaceMode: TvInterfaceMode = TvInterfaceMode.AUTO,
     val renderer: Int = RendererDefaults.defaultForHardware(),
-    val upscaleMultiplier: Float = 1f,
+    val upscaleMultiplier: Float = UPSCALE_DEFAULT,
     val aspectRatio: Int = 1,
     val displayCrop: DisplayCrop = DisplayCrop.None,
     val shaderChainEnabled: Boolean = false,
@@ -177,7 +179,10 @@ data class OverlayControlLayout(
     val secondaryActionId: String? = null
 )
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "settings",
+    produceMigrations = { listOf(AppPreferences.KeepNativeResolution) }
+)
 
 /**
  * Portable emulator/core settings that are safe to keep in a Firestore profile.
@@ -507,14 +512,16 @@ class AppPreferences(private val context: Context) {
         const val HOTKEY_QUICK_SAVE = "quick_save"
         const val HOTKEY_QUICK_LOAD = "quick_load"
         const val HOTKEY_FAST_FORWARD = "fast_forward"
+        const val HOTKEY_REWIND = "rewind"
         const val HOTKEY_OPEN_MENU = "open_menu"
         const val HOTKEY_PAUSE = "pause"
-        val HOTKEY_ACTIONS = listOf(HOTKEY_QUICK_SAVE, HOTKEY_QUICK_LOAD, HOTKEY_FAST_FORWARD, HOTKEY_PAUSE, HOTKEY_OPEN_MENU)
+        val HOTKEY_ACTIONS = listOf(HOTKEY_QUICK_SAVE, HOTKEY_QUICK_LOAD, HOTKEY_FAST_FORWARD, HOTKEY_REWIND, HOTKEY_PAUSE, HOTKEY_OPEN_MENU)
         /** Select + partner defaults; partners are pad keys (see PadKeys). */
         val DEFAULT_HOTKEYS: Map<String, Int> = mapOf(
             HOTKEY_QUICK_SAVE to PadKeys.R1,
             HOTKEY_QUICK_LOAD to PadKeys.L1,
             HOTKEY_FAST_FORWARD to PadKeys.R2,
+            HOTKEY_REWIND to PadKeys.L2,
             HOTKEY_PAUSE to PadKeys.SQUARE,
             HOTKEY_OPEN_MENU to PadKeys.START
         )
@@ -648,6 +655,26 @@ class AppPreferences(private val context: Context) {
         private val RENDERER = intPreferencesKey("renderer")
         private val UPSCALE = floatPreferencesKey("upscale_multiplier_v2")
         private val UPSCALE_LEGACY = intPreferencesKey("upscale_multiplier")
+        private val NATIVE_RESOLUTION_KEPT = booleanPreferencesKey("native_resolution_kept")
+
+        /**
+         * The default resolution was the native one up to version 0.2.4. Who has used the app before and never chosen another
+         * one stays with it. Runs once, a later reset goes to the new default.
+         */
+        internal val KeepNativeResolution = object : DataMigration<Preferences> {
+            override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+                currentData[NATIVE_RESOLUTION_KEPT] != true
+
+            override suspend fun migrate(currentData: Preferences): Preferences =
+                currentData.toMutablePreferences().apply {
+                    if (this[ONBOARDING_COMPLETED] == true && this[UPSCALE] == null && this[UPSCALE_LEGACY] == null) {
+                        this[UPSCALE] = 1f
+                    }
+                    this[NATIVE_RESOLUTION_KEPT] = true
+                }.toPreferences()
+
+            override suspend fun cleanUp() = Unit
+        }
         private val SHADER_CHAIN_ENABLED = booleanPreferencesKey("shader_chain_enabled")
         private val SHADER_CHAIN_PRESET = stringPreferencesKey("shader_chain_preset")
         private val BIOS_PATH = stringPreferencesKey("bios_path")
@@ -664,7 +691,7 @@ class AppPreferences(private val context: Context) {
             "memory_card_slot_1", "memory_card_slot_2", "memory_cards_initialized",
             "age_signals_install_id", "welcome_dialog_shown", "mediatek_settings_notice_shown",
             "in_app_review_qualifying_session_count", "in_app_review_total_active_play_time_ms",
-            "in_app_review_last_attempt_at_ms", "in_app_review_requested", "pro_reminder_last_shown_at_ms"
+            "native_resolution_kept", "in_app_review_last_attempt_at_ms", "in_app_review_requested", "pro_reminder_last_shown_at_ms"
         )
 
         internal fun survivesSettingsReset(key: Preferences.Key<*>): Boolean =
@@ -3891,7 +3918,7 @@ class AppPreferences(private val context: Context) {
     private fun readUpscale(prefs: Preferences): Float {
         return (prefs[UPSCALE]
             ?: prefs[UPSCALE_LEGACY]?.toFloat()
-            ?: 1f).let(::normalizeUpscale)
+            ?: UPSCALE_DEFAULT).let(::normalizeUpscale)
     }
 
     private fun JSONObject.readUpscaleMultiplier(): Float {

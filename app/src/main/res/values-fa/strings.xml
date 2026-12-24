@@ -89,6 +89,7 @@
     <string name="emulation_loaded">بارگذاری شد</string>
     <string name="emulation_load_failed">بارگذاری وضعیت ذخیره شده با شکست مواجه شد.</string>
     <string name="emulation_hardcore_no_load">حالت هاردکور: بارگذاری وضعیت‌های ذخیره‌شده ممکن نیست</string>
+    <string name="emulation_rewind_off">بازگشت به عقب خاموش است. «بازگشت به عقب» را در بخش «شبیه‌سازی» تنظیمات روشن کنید</string>
     <string name="emulation_hardcore_limits">حالت هاردکور: تقلب‌ها و کاهش سرعت خاموش‌اند</string>
     <string name="emulation_bios_missing">ابتدا یک فایل BIOS اضافه کنید.</string>
     <string name="emulation_patches_title">وصله‌های فعال</string>
@@ -1395,6 +1396,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">تصویر دیسک را پیش از شروع شبیه‌سازی در RAM بارگذاری می‌کند. اگر از اشتراک شبکه اجرا می‌کنید ممکن است لگ‌ها را کاهش دهد، اما زمان راه‌اندازی بیشتر می‌شود. شبیه‌ساز هنگام پیش‌بارگذاری قفل‌شده به نظر می‌رسد.</string>
     <string name="ecr_core_cdrom_precachechd">پیش‌کش تصاویر CHD در RAM</string>
     <string name="ecr_core_cdrom_precachechd_desc">تصاویر CD-ROM با فرمت CHD را بدون بازکردن فشرده‌سازی در RAM پیش‌کش می‌کند. برخلاف گزینه پیش‌بارگذاری، از فایل‌های M3U پشتیبانی می‌کند. همچنین سریع‌تر است و در مقایسه با پیش‌بارگذاری RAM کمتری می‌خواهد، چون CHD را باز نمی‌کند.</string>
+    <string name="ecr_core_main_rewind">بازگشت به عقب</string>
+    <string name="ecr_core_main_rewind_desc">۲۰ ثانیهٔ آخر بازی را در حافظه نگه می‌دارد (حدود ۲۵۰ مگابایت) تا بتوانید با دکمهٔ کارهای سریع یا میانبر دسته به عقب برگردید. کارت حافظه به عقب برنمی‌گردد. در حالت هاردکور در دسترس نیست.</string>
+    <string name="ecr_core_cdrom_fastloading">تسریع بارگذاری</string>
+    <string name="ecr_core_cdrom_fastloading_desc">تا وقتی بازی از دیسک می‌خواند و تصویر ثابت است، بازی با بیشترین سرعت دستگاه اجرا می‌شود. زمان‌بندی درون بازی تغییر نمی‌کند، بنابراین از خواندن سریع‌تر امن‌تر است. صدای هنگام بارگذاری هم تند می‌شود.</string>
     <string name="ecr_core_cdrom_readspeedup">تسریع خواندن CD-ROM</string>
     <string name="ecr_core_cdrom_readspeedup_desc">خواندن CD-ROM را با ضریب مشخص سرعت می‌بخشد. فقط برای خواندن دوبرابر اعمال می‌شود و هنگام پخش صدا نادیده گرفته می‌شود. ممکن است زمان بارگذاری برخی بازی‌ها را بهبود دهد اما بازی‌های دیگر را خراب کند.</string>
     <string name="ecr_core_choice_none_double_speed">هیچ‌کدام (سرعت دوبرابر)</string>
@@ -2530,6 +2535,7 @@
     <string name="game_dock_actions_title">دکمه‌های کارهای سریع</string>
     <string name="game_dock_controls">دکمه‌ها</string>
     <string name="game_dock_fast_forward">تسریع</string>
+    <string name="game_dock_rewind">عقب</string>
     <string name="game_menu_edge_handle">دستگیره منوی بازی در لبه</string>
     <string name="game_menu_edge_handle_desc">زبانه‌ای باریک در لبه صفحه: بکشید برای منوی بازی، لمس کنید برای کارهای سریع.</string>
     <string name="game_menu_edge_handle_help">زبانه‌ای کوچک و نیمه‌شفاف در لبه صفحه بازی نشان می‌دهد. آن را به داخل بکشید یا لمس کنید تا بدون توقف، منوی بازی یا پنل کارهای سریع باز شود؛ کار هر حرکت را در پایین تعیین کنید. برای جابه‌جایی آن را بالا یا پایین بکشید؛ حرکات روی زبانه حرکت بازگشت سیستم حساب نمی‌شوند. ظاهر، سمت، اندازه و پررنگی آن را در پایین انتخاب کنید، یا اگر مزاحم کنترل‌های صفحه است خاموشش کنید.</string>

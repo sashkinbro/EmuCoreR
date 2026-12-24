@@ -127,6 +127,9 @@ object GamepadManager {
     /** Lasts while its button is held; [ACTION_FAST_FORWARD_RELEASE] follows once nothing holds it. */
     const val ACTION_FAST_FORWARD = "fast_forward"
     const val ACTION_FAST_FORWARD_RELEASE = "fast_forward_release"
+    /** Held like fast-forward. */
+    const val ACTION_REWIND = "rewind"
+    const val ACTION_REWIND_RELEASE = "rewind_release"
     const val ACTION_PAUSE = "pause"
     const val ACTION_OPEN_MENU = "open_menu"
     private const val TURBO_ACTION_PREFIX = "turbo_"
@@ -362,6 +365,7 @@ object GamepadManager {
         MappableButtonAction(ACTION_QUICK_SAVE, null, emptyList()),
         MappableButtonAction(ACTION_QUICK_LOAD, null, emptyList()),
         MappableButtonAction(ACTION_FAST_FORWARD, null, emptyList()),
+        MappableButtonAction(ACTION_REWIND, null, emptyList()),
         MappableButtonAction(ACTION_PAUSE, null, emptyList()),
         MappableButtonAction(ACTION_OPEN_MENU, null, emptyList()),
         MappableButtonAction("turbo_cross", PadKey.Cross, emptyList()),
@@ -386,7 +390,7 @@ object GamepadManager {
         MappableButtonAction("right_stick_right", PadKey.RightStickRight, emptyList())
     )
     private val actionsById = mappableActions.associateBy { it.id }
-    private val shortcutActionIds = setOf(ACTION_QUICK_SAVE, ACTION_QUICK_LOAD, ACTION_FAST_FORWARD, ACTION_PAUSE, ACTION_OPEN_MENU)
+    private val shortcutActionIds = setOf(ACTION_QUICK_SAVE, ACTION_QUICK_LOAD, ACTION_FAST_FORWARD, ACTION_REWIND, ACTION_PAUSE, ACTION_OPEN_MENU)
     private val _gamepadShortcutActions = MutableSharedFlow<GamepadShortcutAction>(extraBufferCapacity = 8)
     val gamepadShortcutActions: SharedFlow<GamepadShortcutAction> = _gamepadShortcutActions
     private val _connectedGamepadCountState = MutableStateFlow(0)
@@ -557,7 +561,7 @@ object GamepadManager {
     fun mappableButtonActions(): List<MappableButtonAction> = mappableActions
 
     /** Actions that only make sense for a gamepad (hotkeys, turbo); hidden from keyboard/mouse mapping. */
-    val gamepadOnlyActionIds: Set<String> = setOf(ACTION_FAST_FORWARD, ACTION_PAUSE, ACTION_OPEN_MENU) +
+    val gamepadOnlyActionIds: Set<String> = setOf(ACTION_FAST_FORWARD, ACTION_REWIND, ACTION_PAUSE, ACTION_OPEN_MENU) +
         TURBO_BASE_ACTION_IDS.map { TURBO_ACTION_PREFIX + it }
 
     fun isTurboAction(actionId: String): Boolean = actionId.startsWith(TURBO_ACTION_PREFIX)
@@ -821,7 +825,7 @@ object GamepadManager {
                 heldAxisButtons.clear()
                 axisBaselines.clear()
             }
-            removeFastForwardHolders { true }
+            releaseHeldActions { true }
             resetAnalogState()
             stopAllGamepadVibrations()
             EmulatorBridge.resetKeyStatus()
@@ -957,7 +961,7 @@ object GamepadManager {
         val physicalKey = event.deviceId to code
         // Releases are processed before any gating, so a binding change mid-hold cannot strand a button.
         if (event.action == KeyEvent.ACTION_UP) {
-            setFastForwardHolder("ff:${physicalKey.first}:${physicalKey.second}", false)
+            releaseHeldActions { it == holderId(physicalKey) }
             // The partner of a fired Select hotkey never reached the game; swallow its release too.
             if (synchronized(connectionLock) { hotkeyHeldKeys.remove(physicalKey) } != null) return true
         }
@@ -981,13 +985,11 @@ object GamepadManager {
         )
         val shortcutActionId = mapKeyCodeToShortcutActionId(padIndex, code)
         shortcutActionId?.let { actionId ->
-            if (actionId == ACTION_FAST_FORWARD) {
-                when (event.action) {
-                    KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
-                        playGamepadButtonHaptic()
-                        setFastForwardHolder("ff:${physicalKey.first}:${physicalKey.second}", true)
-                    }
-                    KeyEvent.ACTION_UP -> setFastForwardHolder("ff:${physicalKey.first}:${physicalKey.second}", false)
+            if (actionId in heldActions) {
+                // Its release was handled above.
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    playGamepadButtonHaptic()
+                    holdAction(actionId, physicalKey)
                 }
                 return true
             }
@@ -1073,8 +1075,8 @@ object GamepadManager {
         setGamepadButton(padIndex, PadKey.Select, 0, false)
         synchronized(connectionLock) { hotkeyHeldKeys[physicalKey] = action }
         playGamepadButtonHaptic()
-        if (action == ACTION_FAST_FORWARD) {
-            setFastForwardHolder("ff:${physicalKey.first}:${physicalKey.second}", true)
+        if (action in heldActions) {
+            holdAction(action, physicalKey)
         } else {
             _gamepadShortcutActions.tryEmit(GamepadShortcutAction(action))
         }
@@ -1084,19 +1086,29 @@ object GamepadManager {
     private val turboJobs = mutableMapOf<Pair<Int, Int>, Job>()
     private val heldAxisButtons = mutableSetOf<Pair<Int, Int>>()
     private val axisBaselines = mutableMapOf<Pair<Int, Int>, Float>()
-    private val fastForwardHolders = FastForwardHolders()
+    /** Actions that last while a button is held, with what holds them. */
+    private val heldActions = mapOf(ACTION_FAST_FORWARD to ActionHolders(), ACTION_REWIND to ActionHolders())
     private var boundAxisCodesByPad: Map<Int, Set<Int>> = emptyMap()
 
-    private fun setFastForwardHolder(id: String, held: Boolean) {
-        publishFastForward(synchronized(connectionLock) { fastForwardHolders.set(id, held) })
+    private fun holderId(physicalKey: Pair<Int, Int>) = "${physicalKey.first}:${physicalKey.second}"
+
+    private fun holdAction(actionId: String, physicalKey: Pair<Int, Int>) {
+        val holders = heldActions[actionId] ?: return
+        publishHeldAction(actionId, synchronized(connectionLock) { holders.set(holderId(physicalKey), true) })
     }
 
-    private fun removeFastForwardHolders(predicate: (String) -> Boolean) {
-        publishFastForward(synchronized(connectionLock) { fastForwardHolders.removeWhere(predicate) })
+    private fun releaseHeldActions(predicate: (String) -> Boolean) {
+        heldActions.forEach { (actionId, holders) ->
+            publishHeldAction(actionId, synchronized(connectionLock) { holders.removeWhere(predicate) })
+        }
     }
 
-    private fun publishFastForward(changedTo: Boolean?) {
-        val action = if (changedTo ?: return) ACTION_FAST_FORWARD else ACTION_FAST_FORWARD_RELEASE
+    private fun publishHeldAction(actionId: String, changedTo: Boolean?) {
+        val action = when {
+            changedTo ?: return -> actionId
+            actionId == ACTION_REWIND -> ACTION_REWIND_RELEASE
+            else -> ACTION_FAST_FORWARD_RELEASE
+        }
         _gamepadShortcutActions.tryEmit(GamepadShortcutAction(action))
     }
 
@@ -1736,11 +1748,11 @@ object GamepadManager {
             snapshot
         }
 
-        removeFastForwardHolders { id ->
-            id.startsWith("ff:") && id.split(":").getOrNull(1)?.toIntOrNull()?.let { it !in liveDeviceIds } == true
+        releaseHeldActions { id ->
+            id.substringBefore(':').toIntOrNull() !in liveDeviceIds
         }
         releasedAssignments.forEach { (padIndex, deviceId) ->
-            removeFastForwardHolders { it.startsWith("ff:$deviceId:") }
+            releaseHeldActions { it.startsWith("$deviceId:") }
             stopPhysicalGamepadVibrationForDevice(deviceId)
             clearFallbackPadVibration(padIndex)
             if (emulationInputEnabled) {

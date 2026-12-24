@@ -81,6 +81,7 @@
     <string name="emulation_loaded">ロードしました</string>
     <string name="emulation_load_failed">セーブ状態のロードに失敗しました。</string>
     <string name="emulation_hardcore_no_load">ハードコアモード：ステートはロードできません</string>
+    <string name="emulation_rewind_off">巻き戻しはオフです。設定の「エミュレーション」で「巻き戻し」をオンにしてください</string>
     <string name="emulation_hardcore_limits">ハードコアモード：チートと減速は無効です</string>
     <string name="emulation_bios_missing">まずBIOSファイルを追加してください。</string>
     <string name="emulation_patches_title">パッチ有効</string>
@@ -1379,6 +1380,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">エミュレーション開始前にディスクイメージをRAMに読み込みます。ネットワーク共有から実行している場合の引っかかりを減らせますが、起動時間が長くなります。イメージのプリロード中はエミュレーターが固まって見えます。</string>
     <string name="ecr_core_cdrom_precachechd">CHDイメージをRAMにプリキャッシュ</string>
     <string name="ecr_core_cdrom_precachechd_desc">CHD形式のCD-ROMイメージを展開せずにRAMへプリキャッシュします。プリロードオプションと異なりM3Uファイルをサポートします。CHDを展開しないため、プリロードより高速でRAM使用量も少なくなります。</string>
+    <string name="ecr_core_main_rewind">巻き戻し</string>
+    <string name="ecr_core_main_rewind_desc">ゲームの直近20秒をメモリに保持し（約250MB）、クイックアクションのボタンやゲームパッドのショートカットで戻れるようにします。メモリーカードは巻き戻されません。ハードコアモードでは使えません。</string>
+    <string name="ecr_core_cdrom_fastloading">ロードの早送り</string>
+    <string name="ecr_core_cdrom_fastloading_desc">ゲームがディスクを読み込み、画面が止まっている間、端末の最高速度で動作します。ゲーム内のタイミングは変わらないため、読み込みの高速化より安全です。ロード中の音も速くなります。</string>
     <string name="ecr_core_cdrom_readspeedup">CD-ROM読み込み高速化</string>
     <string name="ecr_core_cdrom_readspeedup_desc">指定した倍率でCD-ROMの読み込みを高速化します。2倍速読み込みにのみ適用され、オーディオ再生中は無視されます。一部のゲームでロード時間を改善できますが、他のゲームは壊れます。</string>
     <string name="ecr_core_choice_none_double_speed">なし（2倍速）</string>
@@ -2514,6 +2519,7 @@
     <string name="game_dock_actions_title">クイック操作のボタン</string>
     <string name="game_dock_controls">ボタン</string>
     <string name="game_dock_fast_forward">早送り</string>
+    <string name="game_dock_rewind">巻き戻し</string>
     <string name="game_menu_edge_handle">ゲームメニューの端タブ</string>
     <string name="game_menu_edge_handle_desc">画面の端にある細いタブ。引くとゲームメニュー、タップするとクイック操作。</string>
     <string name="game_menu_edge_handle_help">ゲーム画面の端に小さな半透明のタブを表示します。内側に引くかタップすると、ゲームを止めずにゲームメニューかクイック操作パネルが開きます。どの操作で何が開くかは下で設定できます。上下にドラッグすると位置を移動でき、タブ上の操作はシステムの戻るジェスチャーとして扱われません。下でスタイル、位置する側、サイズ、不透明度を選べます。画面上のボタンの邪魔になる場合はオフにしてください。</string>

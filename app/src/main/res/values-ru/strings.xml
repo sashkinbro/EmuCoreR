@@ -62,6 +62,7 @@
     <string name="emulation_loaded">Загружено</string>
     <string name="emulation_load_failed">Не удалось загрузить сохранение.</string>
     <string name="emulation_hardcore_no_load">Хардкор-режим: загружать сохранённые состояния нельзя</string>
+    <string name="emulation_rewind_off">Перемотка выключена. Включите «Перемотка назад» в настройках, раздел «Эмуляция»</string>
     <string name="emulation_hardcore_limits">Хардкор-режим: читы и замедление отключены</string>
     <string name="emulation_bios_missing">Сначала добавьте файл BIOS.</string>
     <string name="emulation_patches_title">Патчи активны</string>
@@ -1384,6 +1385,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">Загружает образ диска в RAM перед началом эмуляции. Может уменьшить рывки при работе с сетевого хранилища, но увеличивает время запуска. Может казаться, что эмулятор завис, пока образ загружается.</string>
     <string name="ecr_core_cdrom_precachechd">Предкешировать образы CHD в RAM</string>
     <string name="ecr_core_cdrom_precachechd_desc">Предварительно кеширует образы CD-ROM в формате CHD в RAM без распаковки. В отличие от опции предзагрузки, поддерживает файлы M3U. Также работает быстрее и требует меньше RAM, так как не распаковывает CHD.</string>
+    <string name="ecr_core_main_rewind">Перемотка назад</string>
+    <string name="ecr_core_main_rewind_desc">Хранит в памяти последние 20 секунд игры (около 250 МБ), чтобы можно было вернуться назад кнопкой быстрых действий или комбинацией на геймпаде. Карта памяти не перематывается. В хардкор-режиме недоступно.</string>
+    <string name="ecr_core_cdrom_fastloading">Ускорение загрузок с диска</string>
+    <string name="ecr_core_cdrom_fastloading_desc">Пока игра читает с диска, а картинка стоит на месте, игра работает так быстро, как может устройство. Время внутри игры не меняется, поэтому это безопаснее ускоренного чтения. Звук во время загрузки тоже ускоряется.</string>
     <string name="ecr_core_cdrom_readspeedup">Ускорение чтения CD-ROM</string>
     <string name="ecr_core_cdrom_readspeedup_desc">Ускоряет чтение CD-ROM в указанное число раз. Действует только для двухскоростного чтения и игнорируется при воспроизведении звука. Может улучшить скорость загрузки в некоторых играх, но сломать другие.</string>
     <string name="ecr_core_choice_none_double_speed">Нет (двойная скорость)</string>
@@ -2519,6 +2524,7 @@
     <string name="game_dock_actions_title">Кнопки быстрых действий</string>
     <string name="game_dock_controls">Кнопки</string>
     <string name="game_dock_fast_forward">Турбо</string>
+    <string name="game_dock_rewind">Перемот.</string>
     <string name="game_menu_edge_handle">Ручка игрового меню</string>
     <string name="game_menu_edge_handle_desc">Тонкий язычок у края экрана: потяните — игровое меню, нажмите — быстрые действия.</string>
     <string name="game_menu_edge_handle_help">Показывает маленький полупрозрачный язычок у края экрана игры. Потяните его внутрь или нажмите, чтобы без паузы открыть игровое меню или панель быстрых действий; что делает каждый жест, настраивается ниже. Перетащите вверх или вниз, чтобы передвинуть; жесты по язычку не считаются системным жестом «назад». Ниже можно выбрать вид, сторону, размер и непрозрачность или отключить его, если он мешает экранным кнопкам.</string>

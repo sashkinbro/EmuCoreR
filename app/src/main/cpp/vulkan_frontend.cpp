@@ -1679,6 +1679,26 @@ bool Prepare(ANativeWindow* window, uint32_t window_generation) {
     return true;
 }
 
+uint32_t GetMaxImageSize() {
+    // Has an instance of its own, because the other one belongs to the thread that draws.
+    VkInstanceCreateInfo create_info{};
+    create_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    VkInstance instance = VK_NULL_HANDLE;
+    if (vkCreateInstance(&create_info, nullptr, &instance) != VK_SUCCESS) return 0;
+
+    uint32_t size = 0;
+    uint32_t count = 1;
+    VkPhysicalDevice device = VK_NULL_HANDLE;
+    const VkResult result = vkEnumeratePhysicalDevices(instance, &count, &device);
+    if ((result == VK_SUCCESS || result == VK_INCOMPLETE) && count > 0) {
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(device, &properties);
+        size = properties.limits.maxImageDimension2D;
+    }
+    vkDestroyInstance(instance, nullptr);
+    return size;
+}
+
 bool AcceptHardwareRender(ecr_hw_render_callback* callback) {
     if (callback == nullptr || g_given_up) return false;
     g_vk.requested = true;

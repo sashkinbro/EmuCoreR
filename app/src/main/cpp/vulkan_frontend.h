@@ -15,6 +15,9 @@
 
 namespace emucorer::vulkan {
 
+// The largest width and height of an image, 0 if Vulkan doesn't work. Any thread may ask, whether a game runs or not.
+uint32_t GetMaxImageSize();
+
 bool Prepare(ANativeWindow* window, uint32_t window_generation);
 
 bool AcceptHardwareRender(ecr_hw_render_callback* callback);

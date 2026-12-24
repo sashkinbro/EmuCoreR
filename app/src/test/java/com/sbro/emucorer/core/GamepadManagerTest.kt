@@ -372,7 +372,7 @@ class GamepadManagerTest {
 
     @Test
     fun fastForwardHoldersEmitOnlyOnEmptyTransitions() {
-        val holders = FastForwardHolders()
+        val holders = ActionHolders()
         assertEquals(true, holders.set("start:0", true))
         assertNull(holders.set("ff:7:99", true))
         assertNull(holders.set("start:0", false))
@@ -382,7 +382,7 @@ class GamepadManagerTest {
 
     @Test
     fun fastForwardHoldersDropADisconnectedDevice() {
-        val holders = FastForwardHolders()
+        val holders = ActionHolders()
         holders.set("ff:7:99", true)
         holders.set("ff:8:99", true)
         assertNull(holders.removeWhere { it.startsWith("ff:7:") })

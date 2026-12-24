@@ -363,6 +363,45 @@ internal val runaheadPreview = CustomPreview(
     labels = R.string.ecr_core_choice_0_frames_disabled to R.string.ecr_core_choice_2_frames
 )
 
+/** Rewind: off, the game only goes on; on, it runs back over the frames of the last seconds and goes on from there. */
+internal val rewindPreview = CustomPreview(
+    layout = PreviewLayout.SideBySide,
+    drawer = { c, w, h, t, after, _, _ ->
+        val u = h / 100f
+        EmuKit.backdrop(c, w, h)
+        val frames = 7
+        val gap = u * 1.4f
+        val fw = min((w * 0.84f - gap * (frames - 1)) / frames, u * 13f)
+        val l = (w - (frames * fw + gap * (frames - 1))) / 2f
+        val top = h * 0.4f
+        val lt = t % 4f
+        val back = after && lt in 2f..3.2f
+        val at = when {
+            lt < 2f -> lt / 2f * (frames - 1)
+            !after -> (frames - 1).toFloat()
+            back -> (frames - 1) - (lt - 2f) / 1.2f * (frames - 3)
+            else -> 2f + (lt - 3.2f) / 0.8f * 1.6f
+        }
+        for (i in 0 until frames) {
+            val x = l + i * (fw + gap)
+            Ps1Kit.fill.color = when {
+                i > at + 0.5f -> 0x18FFFFFF
+                back -> alpha(AMBER, 0.75f)
+                else -> alpha(BLUE, 0.55f)
+            }
+            EmuKit.rect.set(x, top, x + fw, top + fw * 0.8f)
+            c.drawRoundRect(EmuKit.rect, u, u, Ps1Kit.fill)
+        }
+        val color = if (back) AMBER else GREEN
+        Ps1Kit.fill.color = color
+        val x = l + at * (fw + gap) + fw / 2f
+        EmuKit.rect.set(x - u * 0.8f, top - u * 5f, x + u * 0.8f, top + fw * 0.8f + u * 5f)
+        c.drawRoundRect(EmuKit.rect, u, u, Ps1Kit.fill)
+        EmuKit.label(c, if (back) "\u25C0\u25C0" else "\u25B6", w * 0.5f, h * 0.8f, u * 9f, color)
+    },
+    labels = HELP_OFF_ON
+)
+
 /**
  * Instruction cache: off, the game runs a touch faster but a timing-sensitive scene glitches; on, the small
  * cache inside the CPU is emulated and the scene plays correctly.

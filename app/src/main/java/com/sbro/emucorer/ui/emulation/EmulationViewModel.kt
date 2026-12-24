@@ -574,6 +574,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
             closeMenu()
             return
         }
+        setRewinding(false)
         // The menu first; everything else must not hold up its first frame.
         _uiState.update { it.copy(showMenu = true, isPaused = true) }
         pausedForBackground = false
@@ -592,6 +593,23 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         onPauseChanged(false)
     }
 
+    /** From the quick dock (a toggle) or a gamepad button (while held). */
+    fun setRewinding(on: Boolean) {
+        val state = _uiState.value
+        if (state.rewinding == on || (on && (!state.isRunning || state.isPaused || state.showMenu))) return
+        if (on && hardcore) {
+            showToast("hardcore_no_load", 3_000L)
+            return
+        }
+        if (!NativeApp.setRewinding(on) && on) {
+            showToast("rewind_off", 3_000L)
+            return
+        }
+        // It has a speed of its own.
+        if (on) settings.setFastForward(false)
+        _uiState.update { it.copy(rewinding = on) }
+    }
+
     fun togglePause() {
         val state = _uiState.value
         if (state.showMenu) {
@@ -599,6 +617,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
         pausedForBackground = false
+        setRewinding(false)
         _uiState.update { it.copy(isPaused = !state.isPaused) }
         if (state.isPaused) {
             resumeCore()
@@ -635,6 +654,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         val state = _uiState.value
         if (!state.isRunning || state.isStarting || state.isPaused || state.showMenu || isShuttingDown) return
         resumeJob?.cancel()
+        setRewinding(false)
         EmulatorBridge.pause()
         pausedForBackground = true
         _uiState.update { it.copy(isPaused = true) }
@@ -772,6 +792,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
     fun stopEmulation(onExit: (() -> Unit)? = null) {
         cancelPendingStart = true
         settings.setFastForward(false)
+        setRewinding(false)
         pausedForBackground = false
         resumeJob?.cancel()
         viewModelScope.launch(Dispatchers.IO) {

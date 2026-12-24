@@ -65,6 +65,7 @@ internal object CoreRuntime {
     @Volatile private var paused = false
     // What was asked for last. A game that is being started or loaded is paused for a while without anybody asking.
     @Volatile private var pauseWanted = false
+    @Volatile private var rewinding = false
     private val pauseLock = Any()
     @Volatile private var surface: Surface? = null
     @Volatile private var surfaceWidth = 0
@@ -364,6 +365,7 @@ internal object CoreRuntime {
         paused = true
         renderedFirstFrame = false
         sessionStartedAtNanos = startupStartedAtNanos
+        setRewinding(false)
         var started = false
         try {
             val output = NativeAudioOutput()
@@ -470,7 +472,7 @@ internal object CoreRuntime {
         bridge.nativeSetOption("ecr_GPU_Renderer", rendererOptionName(coreRenderer))
         val upscale = settings["EmuCoreR/Display:Upscale"]?.toFloatOrNull()
         upscale?.let {
-            val scale = Math.round(it).coerceIn(1, 16)
+            val scale = Math.round(it).coerceIn(1, UPSCALE_MAX.toInt())
             bridge.nativeSetOption("ecr_GPU_ResolutionScale", scale.toString())
         }
         settings["EmuCore:EnableFastBoot"]?.toBooleanStrictOrNull()?.let { fastBoot ->
@@ -534,7 +536,7 @@ internal object CoreRuntime {
         // so re-assert it after the persisted core-option store so a legacy
         // ecr_GPU_ResolutionScale entry cannot shadow it.
         upscale?.let { preference ->
-            val scale = Math.round(preference).coerceIn(1, 16)
+            val scale = Math.round(preference).coerceIn(1, UPSCALE_MAX.toInt())
             bridge.nativeSetOption("ecr_GPU_ResolutionScale", scale.toString())
         }
         // Aspect ratio is owned by the app's display setting, so push it last so
@@ -736,6 +738,13 @@ internal object CoreRuntime {
         } finally {
             temporary.delete()
         }
+    }
+
+    /** Goes back in the game for as long as this is on, without waiting for a frame. False if the core keeps no states. */
+    fun setRewinding(enabled: Boolean): Boolean {
+        val possible = bridge.setRewinding(enabled)
+        rewinding = enabled && possible
+        return possible
     }
 
     fun loadState(path: String): Boolean = lifecycleLock.withLock lifecycle@{
@@ -969,7 +978,7 @@ internal object CoreRuntime {
             "EmuCoreR/Audio:enableCddaAudio" ->
                 bool?.let { "ecr_CDROM_MuteCDAudio" to (!it).toString() }
             "EmuCoreR/Display:Upscale" -> value.toFloatOrNull()?.let {
-                "ecr_GPU_ResolutionScale" to Math.round(it).coerceIn(1, 16).toString()
+                "ecr_GPU_ResolutionScale" to Math.round(it).coerceIn(1, UPSCALE_MAX.toInt()).toString()
             }
             "EmuCoreR/Input:multitapMode" -> value.toIntOrNull()?.let {
                 val modes = listOf("Disabled", "Port1Only", "Port2Only", "BothPorts")
@@ -1086,16 +1095,21 @@ internal object CoreRuntime {
                 }
                 // Frame limiting also keeps audio in sync; when the user turns
                 // it off the emulator runs as fast as the host allows.
-                if (frameLimitEnabled) {
+                // Rewinding has a speed of its own, with turbo too: without a limit it would be over at once.
+                if (frameLimitEnabled || rewinding) {
                     val consoleRate = bridge.getFrameRate(session)
                     val frameRate = targetFrameRate(consoleRate)
                     updatePerformanceHint(performanceHintTargetNanos(frameLimitEnabled = true, frameRate = frameRate))
                     updateWindowFrameRate(frameRate)
-                    if (frameRate > 1.0) {
+                    if (bridge.isLoading(session)) {
+                        // The display keeps its rate: loading is over in a moment.
+                        pacer.reset()
+                    } else if (frameRate > 1.0) {
                         waitUntil(pacer.scheduleFrame(
                             System.nanoTime(),
                             periodNanos = (1_000_000_000.0 / frameRate).toLong(),
-                            followAudio = abs(frameRate - consoleRate) < consoleRate * 0.01
+                            // Rewinding is silent.
+                            followAudio = !rewinding && abs(frameRate - consoleRate) < consoleRate * 0.01
                         ))
                     }
                 } else {

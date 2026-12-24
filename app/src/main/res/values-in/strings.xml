@@ -89,6 +89,7 @@
     <string name="emulation_loaded">Dimuat</string>
     <string name="emulation_load_failed">Gagal memuat status simpanan.</string>
     <string name="emulation_hardcore_no_load">Mode hardcore: status tersimpan tidak bisa dimuat</string>
+    <string name="emulation_rewind_off">Putar mundur nonaktif. Aktifkan “Putar mundur” di pengaturan, bagian “Emulasi”</string>
     <string name="emulation_hardcore_limits">Mode hardcore: cheat dan gerak lambat dimatikan</string>
     <string name="emulation_bios_missing">Tambahkan file BIOS terlebih dahulu.</string>
     <string name="emulation_patches_title">Patch aktif</string>
@@ -1394,6 +1395,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">Memuat citra disk ke RAM sebelum memulai emulasi. Dapat mengurangi tersendat jika menjalankan dari berbagi pakai jaringan, tetapi waktu mulai menjadi lebih lama. Emulator akan tampak macet saat citra dimuat.</string>
     <string name="ecr_core_cdrom_precachechd">Pracache citra CHD ke RAM</string>
     <string name="ecr_core_cdrom_precachechd_desc">Pracache citra CD-ROM CHD ke RAM tanpa mendekompresinya. Berbeda dengan opsi pramuat, opsi ini mendukung berkas M3U. Juga lebih cepat dan membutuhkan lebih sedikit RAM dibanding pramuat karena tidak mendekompresi CHD.</string>
+    <string name="ecr_core_main_rewind">Putar mundur</string>
+    <string name="ecr_core_main_rewind_desc">Menyimpan 20 detik terakhir permainan di memori (sekitar 250 MB), sehingga kamu bisa mundur dengan tombol tindakan cepat atau pintasan gamepad. Kartu memori tidak ikut diputar mundur. Tidak tersedia dalam mode hardcore.</string>
+    <string name="ecr_core_cdrom_fastloading">Percepat pemuatan</string>
+    <string name="ecr_core_cdrom_fastloading_desc">Saat game membaca disk dan gambar tidak berubah, game berjalan secepat kemampuan perangkat. Waktu di dalam game tidak berubah, jadi ini lebih aman daripada pembacaan yang dipercepat. Suara selama pemuatan juga ikut dipercepat.</string>
     <string name="ecr_core_cdrom_readspeedup">Percepatan baca CD-ROM</string>
     <string name="ecr_core_cdrom_readspeedup_desc">Mempercepat pembacaan CD-ROM sebanyak faktor yang ditentukan. Hanya berlaku untuk pembacaan kecepatan ganda, dan diabaikan saat audio diputar. Dapat mempercepat pemuatan di sebagian game, tetapi merusak yang lain.</string>
     <string name="ecr_core_choice_none_double_speed">Tidak ada (kecepatan ganda)</string>
@@ -2529,6 +2534,7 @@
     <string name="game_dock_actions_title">Tombol aksi cepat</string>
     <string name="game_dock_controls">Tombol</string>
     <string name="game_dock_fast_forward">Turbo</string>
+    <string name="game_dock_rewind">Mundur</string>
     <string name="game_menu_edge_handle">Gagang menu game di tepi</string>
     <string name="game_menu_edge_handle_desc">Tab tipis di tepi layar: tarik untuk menu game, ketuk untuk aksi cepat.</string>
     <string name="game_menu_edge_handle_help">Menampilkan tab kecil semi-transparan di tepi layar game. Tarik ke dalam atau ketuk untuk membuka menu game atau panel aksi cepat tanpa menjeda; fungsi tiap gestur diatur di bawah. Seret ke atas atau ke bawah untuk memindahkannya; gestur pada tab tidak dianggap gestur kembali sistem. Pilih tampilan, sisi, ukuran, dan opasitasnya di bawah, atau matikan jika mengganggu kontrol layar.</string>

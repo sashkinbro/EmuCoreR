@@ -3,7 +3,20 @@ package com.sbro.emucorer.core
 import kotlin.math.roundToInt
 
 const val UPSCALE_MIN = 1.0f
-const val UPSCALE_MAX = 16.0f
+const val UPSCALE_MAX = 20.0f
+
+/** What new installations start with, and what a reset goes back to. */
+const val UPSCALE_DEFAULT = 2.0f
+
+/** The texture with the console's video memory is this wide at the native resolution. */
+private const val VRAM_WIDTH = 1024
+
+// What the GPUs of the last years can do at least.
+private const val UPSCALE_MAX_UNKNOWN_GPU = 16
+
+/** The highest multiplier for a GPU whose textures can be [maxTextureSize] wide; 0 for an unknown size. */
+internal fun maxUpscaleForTextureSize(maxTextureSize: Int): Int =
+    (if (maxTextureSize <= 0) UPSCALE_MAX_UNKNOWN_GPU else maxTextureSize / VRAM_WIDTH).coerceIn(1, UPSCALE_MAX.toInt())
 
 private const val UPSCALE_STEP = 1.0f
 private const val UPSCALE_NATIVE_MULTIPLIER = 1.0f

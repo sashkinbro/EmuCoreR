@@ -24,6 +24,7 @@ import com.sbro.emucorer.core.ProPurchaseTier
 import com.sbro.emucorer.core.NativeApp
 import com.sbro.emucorer.core.StorageAccess
 import com.sbro.emucorer.core.TvInterfaceMode
+import com.sbro.emucorer.core.UPSCALE_DEFAULT
 import com.sbro.emucorer.core.normalizeUpscale
 import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.DisplayCrop
@@ -127,7 +128,7 @@ data class SettingsUiState(
     val languageTag: String? = null,
     val tvInterfaceMode: TvInterfaceMode = TvInterfaceMode.AUTO,
     val renderer: Int = RendererDefaults.defaultForHardware(),
-    val upscaleMultiplier: Float = 1f,
+    val upscaleMultiplier: Float = UPSCALE_DEFAULT,
     val aspectRatio: Int = 1,
     val displayCrop: DisplayCrop = DisplayCrop.None,
     val audioVolume: Int = AudioDefaults.VOLUME_DEFAULT,

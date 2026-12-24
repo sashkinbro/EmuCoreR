@@ -101,6 +101,10 @@ bool RecreateGPU(GPURenderer renderer, bool update_display = true);
 
 void RunFrame();
 
+/// True while the game does nothing but load: it reads files from the disc and the picture has stood still for a moment.
+/// Only with the setting for it. The frontend may then run frames without waiting; nothing changes for the game itself.
+bool IsLoading();
+
 /// Sets the emulated vertical refresh rate (Hz). This is reported to the
 /// ECR frontend via ecr_system_av_info.timing.fps so it can pace and
 /// resample audio correctly; the core itself does no frame throttling - the
@@ -153,5 +157,12 @@ void SetCheatList(std::unique_ptr<CheatList> cheats);
 void ClearMemorySaveStates();
 void UpdateMemorySaveStateSettings();
 void SetRunaheadReplayFlag();
+
+/// The game goes back in time for as long as this is on, up to where the states begin. From any thread. False if the
+/// states aren't kept.
+bool SetRewinding(bool enabled);
+
+/// False while the frame has nothing new for the screen, or not all of it.
+bool HasPictureToShow();
 
 } // namespace System

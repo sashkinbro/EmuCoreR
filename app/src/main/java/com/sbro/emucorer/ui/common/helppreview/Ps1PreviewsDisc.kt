@@ -286,6 +286,8 @@ internal val readaheadPreview = CustomPreview(
 )
 
 /** The read speed-up reuses the disc loading preview with the speed choices as labels. */
+internal val fastLoadingPreview = fastCdvdPreview.labeled(HELP_OFF_ON)
+
 internal val readSpeedupPreview = fastCdvdPreview.labeled(
     labels = R.string.ecr_core_choice_none_double_speed to R.string.ecr_core_choice_4x_8x_speed
 )

@@ -81,6 +81,7 @@
     <string name="emulation_loaded">불러옴</string>
     <string name="emulation_load_failed">저장 상태를 불러오지 못했습니다.</string>
     <string name="emulation_hardcore_no_load">하드코어 모드: 상태 저장을 불러올 수 없습니다</string>
+    <string name="emulation_rewind_off">되감기가 꺼져 있습니다. 설정의 “에뮬레이션”에서 “되감기”를 켜세요</string>
     <string name="emulation_hardcore_limits">하드코어 모드: 치트와 감속이 꺼져 있습니다</string>
     <string name="emulation_bios_missing">먼저 BIOS 파일을 추가하세요.</string>
     <string name="emulation_patches_title">패치 활성화됨</string>
@@ -1379,6 +1380,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">에뮬레이션 시작 전에 디스크 이미지를 RAM에 로드합니다. 네트워크 공유에서 실행할 때 끊김을 줄일 수 있지만 시작 시간이 길어집니다. 이미지를 미리 로드하는 동안 에뮬레이터가 멈춘 것처럼 보입니다.</string>
     <string name="ecr_core_cdrom_precachechd">CHD 이미지를 RAM에 미리 캐시</string>
     <string name="ecr_core_cdrom_precachechd_desc">CHD CD-ROM 이미지를 압축 해제하지 않고 RAM에 미리 캐시합니다. 미리 로드 옵션과 달리 M3U 파일을 지원합니다. CHD를 압축 해제하지 않아 미리 로드보다 빠르고 RAM도 적게 사용합니다.</string>
+    <string name="ecr_core_main_rewind">되감기</string>
+    <string name="ecr_core_main_rewind_desc">게임의 마지막 20초를 메모리에 보관하여(약 250MB) 빠른 작업 버튼이나 게임패드 단축키로 되돌아갈 수 있습니다. 메모리 카드는 되감기지 않습니다. 하드코어 모드에서는 사용할 수 없습니다.</string>
+    <string name="ecr_core_cdrom_fastloading">로딩 빨리 감기</string>
+    <string name="ecr_core_cdrom_fastloading_desc">게임이 디스크를 읽고 화면이 멈춰 있는 동안 기기가 낼 수 있는 최고 속도로 실행합니다. 게임 내부의 타이밍은 바뀌지 않으므로 읽기 가속보다 안전합니다. 로딩 중 나는 소리도 빨라집니다.</string>
     <string name="ecr_core_cdrom_readspeedup">CD-ROM 읽기 가속</string>
     <string name="ecr_core_cdrom_readspeedup_desc">지정한 배수만큼 CD-ROM 읽기를 가속합니다. 배속 읽기에만 적용되며 오디오 재생 중에는 무시됩니다. 일부 게임에서는 로딩 속도를 개선할 수 있지만 다른 게임은 깨집니다.</string>
     <string name="ecr_core_choice_none_double_speed">없음 (2배속)</string>
@@ -2514,6 +2519,7 @@
     <string name="game_dock_actions_title">빠른 작업 버튼</string>
     <string name="game_dock_controls">버튼</string>
     <string name="game_dock_fast_forward">빨리감기</string>
+    <string name="game_dock_rewind">되감기</string>
     <string name="game_menu_edge_handle">게임 메뉴 가장자리 탭</string>
     <string name="game_menu_edge_handle_desc">화면 가장자리의 얇은 탭: 당기면 게임 메뉴, 탭하면 빠른 작업.</string>
     <string name="game_menu_edge_handle_help">게임 화면 가장자리에 작고 반투명한 탭을 표시합니다. 안쪽으로 당기거나 탭하면 게임을 멈추지 않고 게임 메뉴나 빠른 작업 패널이 열리며, 각 제스처의 동작은 아래에서 정합니다. 위아래로 끌어 위치를 옮길 수 있고, 탭 위의 제스처는 시스템 뒤로 가기 제스처로 처리되지 않습니다. 아래에서 모양, 방향, 크기, 불투명도를 고르거나 화면 컨트롤에 방해가 되면 끄세요.</string>

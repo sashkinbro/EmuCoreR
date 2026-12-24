@@ -81,6 +81,7 @@
     <string name="emulation_loaded">Yüklendi</string>
     <string name="emulation_load_failed">Kayıt durumu yüklenemedi.</string>
     <string name="emulation_hardcore_no_load">Hardcore modu: kayıtlı durumlar yüklenemez</string>
+    <string name="emulation_rewind_off">Geri sarma kapalı. Ayarların “Emülasyon” bölümünde “Geri sarma”yı aç</string>
     <string name="emulation_hardcore_limits">Hardcore modu: hileler ve yavaşlatma kapalı</string>
     <string name="emulation_bios_missing">Önce bir BIOS dosyası ekleyin.</string>
     <string name="emulation_patches_title">Yamalar etkin</string>
@@ -1380,6 +1381,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">Emülasyon başlamadan önce disk görüntüsünü RAM\'e yükler. Ağ paylaşımından çalıştırıyorsanız takılmaları azaltabilir, ancak açılış süresini uzatır. Görüntü önceden yüklenirken emülatör kilitlenmiş gibi görünür.</string>
     <string name="ecr_core_cdrom_precachechd">CHD görüntülerini RAM\'e önceden önbelleğe al</string>
     <string name="ecr_core_cdrom_precachechd_desc">CHD CD-ROM görüntülerini açmadan RAM\'e önceden önbelleğe alır. Ön yükleme seçeneğinden farklı olarak M3U dosyalarını destekler. CHD\'yi açmadığı için ön yüklemeye göre daha hızlıdır ve daha az RAM kullanır.</string>
+    <string name="ecr_core_main_rewind">Geri sarma</string>
+    <string name="ecr_core_main_rewind_desc">Oyunun son 20 saniyesini bellekte tutar (yaklaşık 250 MB); böylece hızlı işlemlerdeki bir düğmeyle veya oyun kolu kısayoluyla geri gidebilirsin. Hafıza kartı geri sarılmaz. Hardcore modunda kullanılamaz.</string>
+    <string name="ecr_core_cdrom_fastloading">Yüklemeleri hızlı geç</string>
+    <string name="ecr_core_cdrom_fastloading_desc">Oyun diskten okurken ve görüntü değişmezken cihazın izin verdiği en yüksek hızda çalışır. Oyunun içindeki zamanlama değişmez, bu yüzden hızlandırılmış okumadan daha güvenlidir. Yükleme sırasındaki ses de hızlanır.</string>
     <string name="ecr_core_cdrom_readspeedup">CD-ROM okuma hızlandırma</string>
     <string name="ecr_core_cdrom_readspeedup_desc">CD-ROM okumalarını belirtilen kat sayısı kadar hızlandırır. Yalnızca çift hızlı okumalar için geçerlidir ve ses çalarken yok sayılır. Bazı oyunlarda yükleme sürelerini iyileştirebilir, ancak diğerlerini bozabilir.</string>
     <string name="ecr_core_choice_none_double_speed">Yok (çift hız)</string>
@@ -2515,6 +2520,7 @@
     <string name="game_dock_actions_title">Hızlı işlem düğmeleri</string>
     <string name="game_dock_controls">Düğmeler</string>
     <string name="game_dock_fast_forward">Turbo</string>
+    <string name="game_dock_rewind">Geri sar</string>
     <string name="game_menu_edge_handle">Oyun menüsü kenar tutamacı</string>
     <string name="game_menu_edge_handle_desc">Ekran kenarında ince bir sekme: oyun menüsü için çekin, hızlı işlemler için dokunun.</string>
     <string name="game_menu_edge_handle_help">Oyun ekranının kenarında küçük, yarı saydam bir sekme gösterir. Oyunu duraklatmadan oyun menüsünü veya hızlı işlemler panelini açmak için içeri çekin ya da dokunun; hangi hareketin ne yaptığını aşağıdan seçin. Taşımak için yukarı veya aşağı sürükleyin; sekme üzerindeki hareketler sistem geri hareketi sayılmaz. Görünümünü, tarafını, boyutunu ve opaklığını aşağıdan seçin ya da ekran kontrollerine engel olursa kapatın.</string>

@@ -243,7 +243,22 @@ object NativeApp {
     // The software renderer is a CPU rasterizer: the only real internal
     // resolution increase is the 2x "enhanced resolution" buffer.
     @JvmStatic fun getMaxUpscaleMultiplier(renderer: Int): Int =
-        if (RendererDefaults.toCoreRenderer(renderer) == RendererDefaults.CORE_SOFTWARE) 1 else UPSCALE_MAX.toInt()
+        when (RendererDefaults.toCoreRenderer(renderer)) {
+            RendererDefaults.CORE_SOFTWARE -> 1
+            RendererDefaults.CORE_VULKAN -> maxVulkanUpscale
+            else -> maxGlUpscale
+        }
+
+    private val maxVulkanUpscale by lazy { queryMaxUpscale(useVulkan = true) }
+    private val maxGlUpscale by lazy { queryMaxUpscale(useVulkan = false) }
+
+    private fun queryMaxUpscale(useVulkan: Boolean): Int =
+        maxUpscaleForTextureSize(runCatching { CoreRuntime.bridge.getMaxTextureSize(useVulkan) }.getOrDefault(0))
+
+    /** Asks the drivers ahead, off the main thread, as they take a while to answer. */
+    @JvmStatic fun prepareMaxUpscale() {
+        Log.i("GpuLimits", "highest resolution: Vulkan ${maxVulkanUpscale}x, OpenGL ${maxGlUpscale}x")
+    }
     @JvmStatic fun setSetting(section: String, key: String, value: String): Boolean =
         CoreRuntime.updateSetting(section, key, value)
     @JvmStatic fun getSetting(section: String, key: String): String? = CoreRuntime.settings["$section:$key"]
@@ -261,6 +276,9 @@ object NativeApp {
         CoreRuntime.updateSetting("EmuCore/GS", "FrameSkip", clamped.toString())
         val _ = runCatching { CoreRuntime.bridge.setFrameSkip(clamped) }
     }
+    /** See [NativeCoreBridge.setRewinding]. */
+    @JvmStatic fun setRewinding(enabled: Boolean): Boolean =
+        runCatching { CoreRuntime.setRewinding(enabled) }.getOrDefault(false)
     @JvmStatic fun setDisplayCrop(crop: com.sbro.emucorer.data.DisplayCrop) {
         val value = crop.sanitized()
         val _ = runCatching {

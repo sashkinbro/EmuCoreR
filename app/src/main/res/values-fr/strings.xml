@@ -62,6 +62,7 @@
     <string name="emulation_loaded">Chargé</string>
     <string name="emulation_load_failed">Impossible de charger la sauvegarde.</string>
     <string name="emulation_hardcore_no_load">Mode hardcore : impossible de charger une sauvegarde d\'état</string>
+    <string name="emulation_rewind_off">Le rembobinage est désactivé. Activez « Rembobinage » dans les réglages, section « Émulation »</string>
     <string name="emulation_hardcore_limits">Mode hardcore : codes et ralenti désactivés</string>
     <string name="emulation_bios_missing">Ajoutez d\'abord un fichier BIOS.</string>
     <string name="emulation_patches_title">Patchs actifs</string>
@@ -1382,6 +1383,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">Charge l\'image disque en RAM avant de démarrer l\'émulation. Peut réduire les saccades si vous jouez depuis un partage réseau, au prix d\'un temps de démarrage plus long. L\'émulateur semblera figé pendant le préchargement de l\'image.</string>
     <string name="ecr_core_cdrom_precachechd">Pré-cacher les images CHD en RAM</string>
     <string name="ecr_core_cdrom_precachechd_desc">Pré-cache les images CD-ROM CHD en RAM sans les décompresser. Contrairement à l\'option de préchargement, elle prend en charge les fichiers M3U. Elle est aussi plus rapide et nécessite moins de RAM, car elle ne décompresse pas le CHD.</string>
+    <string name="ecr_core_main_rewind">Rembobinage</string>
+    <string name="ecr_core_main_rewind_desc">Garde en mémoire les 20 dernières secondes du jeu (environ 250 Mo) pour pouvoir revenir en arrière avec un bouton des actions rapides ou un raccourci de la manette. La carte mémoire n\'est pas rembobinée. Indisponible en mode hardcore.</string>
+    <string name="ecr_core_cdrom_fastloading">Avance rapide des chargements</string>
+    <string name="ecr_core_cdrom_fastloading_desc">Tant que le jeu lit le disque et que l\'image ne bouge pas, il tourne aussi vite que l\'appareil le permet. Les délais internes du jeu ne changent pas : c\'est donc plus sûr qu\'une lecture accélérée. Le son pendant le chargement est aussi accéléré.</string>
     <string name="ecr_core_cdrom_readspeedup">Accélération de lecture du CD-ROM</string>
     <string name="ecr_core_cdrom_readspeedup_desc">Accélère la lecture du CD-ROM du facteur indiqué. Ne s\'applique qu\'aux lectures double vitesse et est ignoré pendant la lecture audio. Peut améliorer les temps de chargement dans certains jeux, au détriment d\'autres.</string>
     <string name="ecr_core_choice_none_double_speed">Aucun (double vitesse)</string>
@@ -2517,6 +2522,7 @@
     <string name="game_dock_actions_title">Boutons des actions rapides</string>
     <string name="game_dock_controls">Boutons</string>
     <string name="game_dock_fast_forward">Turbo</string>
+    <string name="game_dock_rewind">Rembob.</string>
     <string name="game_menu_edge_handle">Poignée du menu de jeu</string>
     <string name="game_menu_edge_handle_desc">Une fine languette au bord de l’écran : tirez pour le menu de jeu, touchez pour les actions rapides.</string>
     <string name="game_menu_edge_handle_help">Affiche une petite languette semi-transparente au bord de l’écran de jeu. Tirez-la vers l’intérieur ou touchez-la pour ouvrir sans pause le menu de jeu ou le panneau d’actions rapides ; le rôle de chaque geste se règle ci-dessous. Faites-la glisser vers le haut ou le bas pour la déplacer ; les gestes sur la languette ne comptent pas comme le geste retour du système. Choisissez ci-dessous son style, son côté, sa taille et son opacité, ou désactivez-la si elle gêne vos commandes à l’écran.</string>

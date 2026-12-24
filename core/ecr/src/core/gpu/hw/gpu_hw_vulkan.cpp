@@ -785,18 +785,32 @@ bool GPU_HW_Vulkan::DoState(StateWrapper& sw, HostDisplayTexture** host_texture,
       FlushRender();
     EndRenderPass();
 
-    const VkImageCopy ic{{VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u},
-                         {0, 0, 0},
-                         {VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u},
-                         {0, 0, 0},
-                         {m_vram_texture.GetWidth(), m_vram_texture.GetHeight(), 1u}};
+    // Several samples can't be scaled.
+    const bool small = m_small_states && m_vram_texture.GetSamples() == VK_SAMPLE_COUNT_1_BIT;
+    const uint32_t width = small ? VRAM_WIDTH : m_vram_texture.GetWidth();
+    const uint32_t height = small ? VRAM_HEIGHT : m_vram_texture.GetHeight();
 
     VkCommandBuffer buf = g_vulkan_context->GetCurrentCommandBuffer();
+    const auto copy = [buf](const Vulkan::Texture& from, const Vulkan::Texture& to) {
+      constexpr VkImageSubresourceLayers layers{VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u};
+      if (from.GetWidth() == to.GetWidth() && from.GetHeight() == to.GetHeight())
+      {
+        const VkImageCopy ic{layers, {0, 0, 0}, layers, {0, 0, 0}, {from.GetWidth(), from.GetHeight(), 1u}};
+        vkCmdCopyImage(buf, from.GetImage(), from.GetLayout(), to.GetImage(), to.GetLayout(), 1, &ic);
+        return;
+      }
+
+      const VkImageBlit ib{layers,
+                           {{0, 0, 0}, {static_cast<int32_t>(from.GetWidth()), static_cast<int32_t>(from.GetHeight()), 1}},
+                           layers,
+                           {{0, 0, 0}, {static_cast<int32_t>(to.GetWidth()), static_cast<int32_t>(to.GetHeight()), 1}}};
+      vkCmdBlitImage(buf, from.GetImage(), from.GetLayout(), to.GetImage(), to.GetLayout(), 1, &ib, VK_FILTER_NEAREST);
+    };
 
     if (sw.IsReading())
     {
       Vulkan::Texture* tex = static_cast<Vulkan::Texture*>((*host_texture)->GetHandle());
-      if (tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
+      if (tex->GetWidth() != width || tex->GetHeight() != height ||
           tex->GetSamples() != m_vram_texture.GetSamples())
         return false;
 
@@ -804,22 +818,21 @@ bool GPU_HW_Vulkan::DoState(StateWrapper& sw, HostDisplayTexture** host_texture,
       const VkImageLayout old_vram_layout = m_vram_texture.GetLayout();
       tex->TransitionToLayout(buf, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
       m_vram_texture.TransitionToLayout(buf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-      vkCmdCopyImage(g_vulkan_context->GetCurrentCommandBuffer(), tex->GetImage(), tex->GetLayout(),
-                     m_vram_texture.GetImage(), m_vram_texture.GetLayout(), 1, &ic);
+      copy(*tex, m_vram_texture);
       m_vram_texture.TransitionToLayout(buf, old_vram_layout);
       tex->TransitionToLayout(buf, old_tex_layout);
     }
     else
     {
       HostDisplayTexture* htex = *host_texture;
-      if (!htex || htex->GetWidth() != m_vram_texture.GetWidth() || htex->GetHeight() != m_vram_texture.GetHeight() ||
+      if (!htex || htex->GetWidth() != width || htex->GetHeight() != height ||
           htex->GetSamples() != static_cast<uint32_t>(m_vram_texture.GetSamples()))
       {
         delete htex;
 
         htex = m_host_display
-                 ->CreateTexture(m_vram_texture.GetWidth(), m_vram_texture.GetHeight(), 1, 1,
-                                 m_vram_texture.GetSamples(), HostDisplayPixelFormat::RGBA8, nullptr, 0, false)
+                 ->CreateTexture(width, height, 1, 1, m_vram_texture.GetSamples(), HostDisplayPixelFormat::RGBA8, nullptr, 0,
+                                 false)
                  .release();
         *host_texture = htex;
         if (!htex)
@@ -827,15 +840,14 @@ bool GPU_HW_Vulkan::DoState(StateWrapper& sw, HostDisplayTexture** host_texture,
       }
 
       Vulkan::Texture* tex = static_cast<Vulkan::Texture*>(htex->GetHandle());
-      if (tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
+      if (tex->GetWidth() != width || tex->GetHeight() != height ||
           tex->GetSamples() != m_vram_texture.GetSamples())
         return false;
 
       const VkImageLayout old_vram_layout = m_vram_texture.GetLayout();
       tex->TransitionToLayout(buf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
       m_vram_texture.TransitionToLayout(buf, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-      vkCmdCopyImage(g_vulkan_context->GetCurrentCommandBuffer(), m_vram_texture.GetImage(), m_vram_texture.GetLayout(),
-                     tex->GetImage(), tex->GetLayout(), 1, &ic);
+      copy(m_vram_texture, *tex);
       m_vram_texture.TransitionToLayout(buf, old_vram_layout);
       tex->TransitionToLayout(buf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }

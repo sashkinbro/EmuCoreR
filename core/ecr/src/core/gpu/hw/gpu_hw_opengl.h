@@ -134,8 +134,9 @@ private:
   void SetCapabilities();
   bool CreateFramebuffer();
   void ClearFramebuffer();
-  void CopyFramebufferForState(GLenum target, GLuint src_texture, uint32_t src_fbo, uint32_t src_x, uint32_t src_y, GLuint dst_texture,
-                               uint32_t dst_fbo, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
+  void CopyFramebufferForState(GLenum target, GLuint src_texture, uint32_t src_fbo, uint32_t src_width,
+                               uint32_t src_height, GLuint dst_texture, uint32_t dst_fbo, uint32_t dst_width,
+                               uint32_t dst_height);
 
   bool CreateVertexBuffer();
   bool CreateUniformBuffer();

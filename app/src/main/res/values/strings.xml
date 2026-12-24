@@ -84,6 +84,7 @@
     <string name="emulation_loaded">Loaded</string>
     <string name="emulation_load_failed">Failed to load save state.</string>
     <string name="emulation_hardcore_no_load">Hardcore mode: saved states can\'t be loaded</string>
+    <string name="emulation_rewind_off">Rewinding is off. Turn on “Rewind” in Settings, Emulation</string>
     <string name="emulation_hardcore_limits">Hardcore mode: cheats and slow speeds are off</string>
     <string name="emulation_bios_missing">Add a BIOS file first.</string>
     <string name="emulation_patches_title">Patches active</string>
@@ -1416,6 +1417,10 @@
     <string name="ecr_core_cdrom_loadimagetoram_desc">Loads the disc image to RAM before starting emulation. May reduce hitching if you are running off a network share, at a cost of a greater startup time. The emulator will appear to lock up while the image is preloaded.</string>
     <string name="ecr_core_cdrom_precachechd">Pre-cache CHD Images To RAM</string>
     <string name="ecr_core_cdrom_precachechd_desc">Pre-caches CHD CD-ROM images to RAM without decompressing them. Unlike the preload option, this option supports M3U files. It is also faster and requires less RAM compared to preloading as it doesn\'t decompress the CHD.</string>
+    <string name="ecr_core_main_rewind">Rewind</string>
+    <string name="ecr_core_main_rewind_desc">Keeps the last 20 seconds of the game in memory (about 250 MB), so that you can go back in it with a button of the quick actions or a gamepad shortcut. The memory card isn\'t rewound. Not available in hardcore mode.</string>
+    <string name="ecr_core_cdrom_fastloading">Fast-Forward Loading</string>
+    <string name="ecr_core_cdrom_fastloading_desc">Runs the game as fast as the device can while it reads from the disc and the picture stands still. The timing inside the game doesn\'t change, so this is safer than faster reads. Sound that plays during loading is sped up too.</string>
     <string name="ecr_core_cdrom_readspeedup">CD-ROM Read Speedup</string>
     <string name="ecr_core_cdrom_readspeedup_desc">Speeds up CD-ROM reads by the specified factor. Only applies to double-speed reads, and is ignored when audio is playing. May improve loading speeds in some games, at the cost of breaking others.</string>
     <string name="ecr_core_choice_none_double_speed">None (Double Speed)</string>
@@ -2547,6 +2552,7 @@
     <string name="game_dock_actions_title">Quick-action buttons</string>
     <string name="game_dock_controls">Buttons</string>
     <string name="game_dock_fast_forward">Turbo</string>
+    <string name="game_dock_rewind">Rewind</string>
     <string name="game_menu_edge_handle">Game menu edge tab</string>
     <string name="game_menu_edge_handle_desc">A slim tab on the screen edge: pull it for the game menu, tap it for quick actions.</string>
     <string name="game_menu_edge_handle_help">Shows a small, semi-transparent tab on the edge of the game screen. Pull it inwards or tap it to reach the game menu or the quick-actions panel without pausing; which gesture does what is set below. Drag it up or down to move it; gestures on the tab are not taken as the system back gesture. Pick its look, side, size and opacity below, or turn it off if it gets in the way of your on-screen controls.</string>

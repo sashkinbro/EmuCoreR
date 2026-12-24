@@ -102,6 +102,8 @@ class NativeCoreBridge {
      * Must be invoked from the frame worker so GL state stays thread-affine.
      */
     external fun ensureHardwareContext(): Boolean
+    /** The largest width of a texture, 0 if the graphics interface doesn't work. Not for the main or the frame thread. */
+    external fun getMaxTextureSize(useVulkan: Boolean): Int
     external fun setSurface(handle: Long, surface: Surface?, renderer: Int): Int
     /** Rate frames are shown at, for the system to pick a refresh rate; 0 for none. Kept for later surfaces. */
     external fun setWindowFrameRate(frameRate: Float)
@@ -136,6 +138,12 @@ class NativeCoreBridge {
     external fun getPresentRect(): FloatArray?
     /** Emulated vertical refresh in Hz, used for audio-synced frame pacing. */
     external fun getFrameRate(handle: Long): Double
+
+    /** The game only loads from the disc, and the user wants that to be fast. */
+    external fun isLoading(handle: Long): Boolean
+
+    /** The game goes back in time for as long as this is on. False if the core keeps no states for that. */
+    external fun setRewinding(enabled: Boolean): Boolean
 
     /** Human-readable core name/version used by statistics and the About screen. */
     fun coreName(): String? = "ECR"

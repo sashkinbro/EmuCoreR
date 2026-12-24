@@ -711,61 +711,62 @@ bool GPU_HW_OpenGL::DoState(StateWrapper& sw, HostDisplayTexture** host_texture,
     if (sw.IsWriting())
       FlushRender();
     HostDisplayTexture* tex = *host_texture;
+    // Several samples can't be scaled.
+    const bool small = m_small_states && m_vram_texture.GetSamples() <= 1;
+    const uint32_t width = small ? VRAM_WIDTH : m_vram_texture.GetWidth();
+    const uint32_t height = small ? VRAM_HEIGHT : m_vram_texture.GetHeight();
+    const bool fits = (tex && tex->GetWidth() == width && tex->GetHeight() == height &&
+                       tex->GetSamples() == m_vram_texture.GetSamples());
     if (sw.IsReading())
     {
-      if (tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
-          tex->GetSamples() != m_vram_texture.GetSamples())
-      {
+      if (!fits)
         return false;
-      }
 
-      CopyFramebufferForState(
-        m_vram_texture.GetGLTarget(), static_cast<GLuint>(reinterpret_cast<uintptr_t>(tex->GetHandle())), 0, 0, 0,
-        m_vram_texture.GetGLId(), m_vram_fbo_id, 0, 0, m_vram_texture.GetWidth(), m_vram_texture.GetHeight());
+      CopyFramebufferForState(m_vram_texture.GetGLTarget(),
+                              static_cast<GLuint>(reinterpret_cast<uintptr_t>(tex->GetHandle())), 0, width, height,
+                              m_vram_texture.GetGLId(), m_vram_fbo_id, m_vram_texture.GetWidth(),
+                              m_vram_texture.GetHeight());
     }
     else
     {
-      if (!tex || tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
-          tex->GetSamples() != m_vram_texture.GetSamples())
+      if (!fits)
       {
         delete tex;
 
         tex = m_host_display
-                ->CreateTexture(m_vram_texture.GetWidth(), m_vram_texture.GetHeight(), 1, 1,
-                                m_vram_texture.GetSamples(), HostDisplayPixelFormat::RGBA8, nullptr, 0, false)
+                ->CreateTexture(width, height, 1, 1, m_vram_texture.GetSamples(), HostDisplayPixelFormat::RGBA8, nullptr,
+                                0, false)
                 .release();
         *host_texture = tex;
         if (!tex)
           return false;
       }
 
-      CopyFramebufferForState(m_vram_texture.GetGLTarget(), m_vram_texture.GetGLId(), m_vram_fbo_id, 0, 0,
-                              static_cast<GLuint>(reinterpret_cast<uintptr_t>(tex->GetHandle())), 0, 0, 0,
-                              m_vram_texture.GetWidth(), m_vram_texture.GetHeight());
+      CopyFramebufferForState(m_vram_texture.GetGLTarget(), m_vram_texture.GetGLId(), m_vram_fbo_id,
+                              m_vram_texture.GetWidth(), m_vram_texture.GetHeight(),
+                              static_cast<GLuint>(reinterpret_cast<uintptr_t>(tex->GetHandle())), 0, width, height);
     }
   }
 
   return GPU_HW::DoState(sw, host_texture, update_display);
 }
 
-void GPU_HW_OpenGL::CopyFramebufferForState(GLenum target, GLuint src_texture, uint32_t src_fbo, uint32_t src_x, uint32_t src_y,
-                                            GLuint dst_texture, uint32_t dst_fbo, uint32_t dst_x, uint32_t dst_y, uint32_t width,
-                                            uint32_t height)
+void GPU_HW_OpenGL::CopyFramebufferForState(GLenum target, GLuint src_texture, uint32_t src_fbo, uint32_t src_width,
+                                            uint32_t src_height, GLuint dst_texture, uint32_t dst_fbo,
+                                            uint32_t dst_width, uint32_t dst_height)
 {
+  // Only textures with one sample come in different sizes.
   if (target != GL_TEXTURE_2D && GLAD_GL_VERSION_4_3)
   {
-    glCopyImageSubData(src_texture, target, 0, src_x, src_y, 0, dst_texture, target, 0, dst_x, dst_y, 0, width, height,
-                       1);
+    glCopyImageSubData(src_texture, target, 0, 0, 0, 0, dst_texture, target, 0, 0, 0, 0, src_width, src_height, 1);
   }
   else if (target != GL_TEXTURE_2D && GLAD_GL_EXT_copy_image)
   {
-    glCopyImageSubDataEXT(src_texture, target, 0, src_x, src_y, 0, dst_texture, target, 0, dst_x, dst_y, 0, width,
-                          height, 1);
+    glCopyImageSubDataEXT(src_texture, target, 0, 0, 0, 0, dst_texture, target, 0, 0, 0, 0, src_width, src_height, 1);
   }
   else if (target != GL_TEXTURE_2D && GLAD_GL_OES_copy_image)
   {
-    glCopyImageSubDataOES(src_texture, target, 0, src_x, src_y, 0, dst_texture, target, 0, dst_x, dst_y, 0, width,
-                          height, 1);
+    glCopyImageSubDataOES(src_texture, target, 0, 0, 0, 0, dst_texture, target, 0, 0, 0, 0, src_width, src_height, 1);
   }
   else
   {
@@ -790,8 +791,7 @@ void GPU_HW_OpenGL::CopyFramebufferForState(GLenum target, GLuint src_texture, u
     }
 
     glDisable(GL_SCISSOR_TEST);
-    glBlitFramebuffer(src_x, src_y, src_x + width, src_y + height, dst_x, dst_y, dst_x + width, dst_y + height,
-                      GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBlitFramebuffer(0, 0, src_width, src_height, 0, 0, dst_width, dst_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glEnable(GL_SCISSOR_TEST);
 
     if (src_fbo == 0)

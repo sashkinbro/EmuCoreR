@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <utility>
 #include <vector>
 
 class StateWrapper;
@@ -63,6 +64,10 @@ public:
   virtual void Reset(bool clear_vram);
   virtual bool DoState(StateWrapper& sw, HostDisplayTexture** save_to_texture, bool update_display);
 
+  /// States with a texture get one in the native resolution from now on, for those that are kept in numbers and go back
+  /// further than a few frames. Has to be the same for saving and loading a state.
+  virtual void SetSmallStates(bool enabled) { m_small_states = enabled; }
+
   // Graphics API state reset/restore - call when drawing the UI etc.
   virtual void ResetGraphicsAPIState();
   virtual void RestoreGraphicsAPIState();
@@ -84,6 +89,9 @@ public:
   // so the data is contiguous.
   void DMAWrite(const uint32_t* words, uint32_t address, uint32_t increment, uint32_t word_count);
   void EndDMAWrite();
+
+  /// True if the game has drawn, or changed what is on the display, since the last call.
+  ALWAYS_INLINE bool TakePictureChanged() { return std::exchange(m_picture_changed, false); }
 
   /// Returns true if no data is being sent from VRAM to the DAC or that no portion of VRAM would be visible on screen.
   ALWAYS_INLINE bool IsDisplayDisabled() const
@@ -108,6 +116,9 @@ public:
 
   /// Returns true if enough ticks have passed for the raster to be on the next line.
   bool IsCRTCScanlinePending() const;
+
+  /// Whether this part of VRAM, or some of it, is what the display shows.
+  bool IsOnDisplay(uint32_t x, uint32_t y, uint32_t width, uint32_t height) const;
 
   /// Returns true if a raster scanline or command execution is pending.
   bool IsCommandCompletionPending() const;
@@ -606,6 +617,9 @@ protected:
   HeapFIFOQueue<uint64_t, MAX_FIFO_SIZE> m_fifo;
   std::vector<uint32_t> m_blit_buffer;
   uint32_t m_blit_remaining_words;
+
+  bool m_small_states = false;
+  bool m_picture_changed = true;
   GPURenderCommand m_render_command{};
 
   ALWAYS_INLINE uint32_t FifoPop() { return static_cast<uint32_t>(m_fifo.Pop()); }

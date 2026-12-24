@@ -9,6 +9,11 @@
 //
 //   --in-flight <N>       shown frames the GPU may be behind, 1 by default as in the app; the same for GL and Vulkan.
 //                         With 0 each frame waits for the GPU, so that its work counts in full.
+//   --loading             where the core says that the game only loads, and that the picture stands still there. With
+//                         --set ecr_CDROM_FastLoading=true and the software renderer.
+//   --rewind              goes back in the game at the end, state by state, then plays on from there with the same input:
+//                         the memory has to be the same in each frame as it was the first time. With
+//                         --set ecr_Main_Rewind=true, and --from.
 //   --show-every <N>      only every Nth frame is shown, as in the app when it runs faster than the screen.
 //   --present <W>x<H>     also draws each hardware frame into an image of that size, as the app does for the screen
 //   --set <key>=<value>   gives the core an option
@@ -95,6 +100,8 @@ struct BenchOptions {
   uint32_t plays = 1;  // with --from: how many times the frames are played before the measured ones
   std::string from, to, sheet, system;
   uint32_t sheet_every = 0;
+  bool loading = false;
+  bool rewind = false;
   uint32_t hash_every = 0;
   uint32_t stuck_after = 30;
   std::vector<std::pair<uint16_t, uint32_t>> script;
@@ -968,7 +975,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   env.bios_file = bios_name;
   env.cfg = cfg;
   env.res_scale_str = std::to_string(cfg.resolution_scale);
-  env.dump_requested = want_dump || g_options.sheet_every != 0u;
+  env.dump_requested = want_dump || g_options.sheet_every != 0u || g_options.loading;
   g_env = &env;
 
   const bool is_gl = (cfg.renderer == "OpenGL");
@@ -1049,6 +1056,25 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   const uint32_t sheet_rows = (sheet_count + SHEET_COLUMNS - 1u) / SHEET_COLUMNS;
   std::vector<uint8_t> sheet(static_cast<size_t>(sheet_rows) * SHEET_HEIGHT * SHEET_COLUMNS * SHEET_WIDTH * 3u);
 
+  const auto is_loading = reinterpret_cast<bool (*)()>(dlsym(api.handle, "EmuCoreRIsLoading"));
+  uint32_t loading_frames = 0, moving_frames = 0, loading_since = 0;
+  std::vector<uint8_t> last_picture;
+
+  const auto get_memory = reinterpret_cast<void* (*)(unsigned)>(dlsym(api.handle, "ecr_get_memory_data"));
+  const auto get_memory_size = reinterpret_cast<size_t (*)(unsigned)>(dlsym(api.handle, "ecr_get_memory_size"));
+  const auto hash_ram = [&]() {
+    const auto* ram = static_cast<const uint8_t*>(get_memory(ECR_MEMORY_SYSTEM_RAM));
+    uint64_t hash = 0;
+    for (size_t i = 0; i < get_memory_size(ECR_MEMORY_SYSTEM_RAM); i += sizeof(uint64_t)) {
+      uint64_t value;
+      std::memcpy(&value, ram + i, sizeof(value));
+      hash = (hash ^ value) * 0x100000001B3ULL;
+      hash ^= hash >> 32;
+    }
+    return hash;
+  };
+  std::vector<uint64_t> ram_hashes;
+
   std::vector<double> frame_ms;
   frame_ms.reserve(measure_frames);
   const double thread_cpu = CpuMs(CLOCK_THREAD_CPUTIME_ID), process_cpu = CpuMs(CLOCK_PROCESS_CPUTIME_ID);
@@ -1056,7 +1082,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   for (uint32_t f = 0; f < measure_frames; f++) {
     const bool for_sheet = sheet_count != 0u && (f + 1u) % g_options.sheet_every == 0u;
     PressForFrame(f);
-    const bool capture = env.dump_requested && ((f + 1u == measure_frames) || for_sheet);
+    const bool capture = env.dump_requested && ((f + 1u == measure_frames) || for_sheet || g_options.loading);
     if (env.capture_last != capture) api.SyncRenderer();
     env.capture_last = capture;
     if (g_options.fps > 0) std::this_thread::sleep_until(t0 + std::chrono::duration<double>(f / g_options.fps));
@@ -1073,6 +1099,23 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
         std::printf("AT %u %016llX\n", f + 1u, static_cast<unsigned long long>(HashState(state)));
       }
     }
+    if (g_options.rewind) ram_hashes.push_back(hash_ram());
+    if (g_options.loading && is_loading) {
+      // A change in the frame that ends the loading is what ends it.
+      const bool loading = is_loading();
+      const bool moved = env.capture.rgb != last_picture;
+      last_picture = env.capture.rgb;
+      if (loading && loading_since == 0u) loading_since = f + 1u;
+      if (loading) loading_frames++;
+      if (loading && moved) {
+        moving_frames++;
+        std::printf("MOVED at %u while loading\n", f + 1u);
+      }
+      if (loading_since != 0u && (!loading || f + 1u == measure_frames)) {
+        std::printf("LOADING %u to %u\n", loading_since, f + (loading ? 1u : 0u));
+        loading_since = 0;
+      }
+    }
     if (for_sheet && !env.capture.rgb.empty()) {
       const uint32_t index = (f + 1u) / g_options.sheet_every - 1u;
       uint8_t* out = sheet.data() + (static_cast<size_t>(index / SHEET_COLUMNS) * SHEET_HEIGHT * SHEET_COLUMNS + index % SHEET_COLUMNS) * SHEET_WIDTH * 3u;
@@ -1082,6 +1125,47 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
           std::memcpy(out + (static_cast<size_t>(y) * SHEET_COLUMNS * SHEET_WIDTH + x) * 3u, env.capture.rgb.data() + src, 3u);
         }
       }
+    }
+  }
+  if (g_options.loading) {
+    std::printf("%s: loading in %u of %u frames, the picture moved in %u of them\n",
+                (is_loading && moving_frames == 0u) ? "PASS" : "FAIL", loading_frames, measure_frames, moving_frames);
+  }
+  if (g_options.rewind) {
+    // As in system.cpp.
+    constexpr uint32_t FRAMES_BETWEEN_STATES = 30, FRAMES_PER_STATE = 6, FRAMES_TO_DRAW = 4;
+    const auto set_rewinding = reinterpret_cast<void (*)(bool)>(dlsym(api.handle, "EmuCoreRSetRewinding"));
+    uint32_t checked = 0, wrong = 0, steps = 0;
+    const auto run = [&](uint32_t f) {
+      PressForFrame(f);
+      api.ecr_run();
+      if (f < measure_frames) {
+        checked++;
+        if (hash_ram() != ram_hashes[f] && wrong++ < 5u) std::printf("frame %u differs after %u states\n", f + 1u, steps);
+      }
+    };
+    uint32_t at = measure_frames / FRAMES_BETWEEN_STATES * FRAMES_BETWEEN_STATES;
+    if (set_rewinding) {
+      set_rewinding(true);
+      double worst = 0.0;
+      while (at >= FRAMES_BETWEEN_STATES * 2u && steps < 8u) {
+        if (steps != 0u) at -= FRAMES_BETWEEN_STATES;
+        steps++;
+        const auto s0 = std::chrono::steady_clock::now();
+        for (uint32_t i = 0; i < FRAMES_TO_DRAW; i++) run(at + i);
+        worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count());
+        for (uint32_t i = FRAMES_TO_DRAW; i < FRAMES_PER_STATE; i++) api.ecr_run();
+      }
+      set_rewinding(false);
+      for (uint32_t f = at + FRAMES_TO_DRAW; f < measure_frames; f++) run(f);
+      // In a game that runs, the memory is another one in nearly every frame.
+      std::vector<uint64_t> different = ram_hashes;
+      std::sort(different.begin(), different.end());
+      different.erase(std::unique(different.begin(), different.end()), different.end());
+      std::printf("%s: %u states back, %u of %u frames differ, up to %.2f ms for a state with its frames\n",
+                  (steps > 1u && checked > 0u && wrong == 0u && different.size() > ram_hashes.size() / 2u) ? "PASS" : "FAIL", steps, wrong, checked, worst);
+    } else {
+      std::printf("FAIL: the core has no EmuCoreRSetRewinding\n");
     }
   }
   api.PauseRenderer();
@@ -1271,7 +1355,7 @@ int main(int argc, char** argv) {
 
   if (argc < 2) {
     std::fprintf(stderr, "Usage: %s <libecr_android.so> [--bios <path>] [--game <name=cue>]... [--game-frames <N>] [--warmup <N>] [--dump-dir <dir>] [--skip-interp] [--games-only]\n"
-                         "  [--in-flight <N>] [--show-every <N>] [--fps <N>] [--present <W>x<H>] [--set <key>=<value>]... [--only <text>] [--state]\n"
+                         "  [--in-flight <N>] [--show-every <N>] [--fps <N>] [--present <W>x<H>] [--set <key>=<value>]... [--only <text>] [--state] [--loading] [--rewind]\n"
                          "  [--from <state>] [--to <state>] [--script <buttons:frames ...>] [--sheet <png> <N>] [--hash-every <N>] [--stuck-after <seconds>]\n", argv[0]);
     return 2;
   }
@@ -1300,6 +1384,8 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--warmup") == 0 && i + 1 < argc) warmup_frames = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
     else if (std::strcmp(argv[i], "--games-only") == 0) games_only = true;
     else if (std::strcmp(argv[i], "--state") == 0) g_options.state = true;
+    else if (std::strcmp(argv[i], "--loading") == 0) g_options.loading = true;
+    else if (std::strcmp(argv[i], "--rewind") == 0) g_options.rewind = true;
     else if (std::strcmp(argv[i], "--before") == 0 && i + 1 < argc) g_options.before = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
     else if (std::strcmp(argv[i], "--system") == 0 && i + 1 < argc) g_options.system = argv[++i];
     else if (std::strcmp(argv[i], "--from") == 0 && i + 1 < argc) g_options.from = argv[++i];
