@@ -314,47 +314,180 @@ ALWAYS_INLINE int32_t Limit(int32_t value, int32_t min, int32_t max, uint32_t& f
   return limited;
 }
 
-/// RTPT with sf = 1 and lm = 0. scale_x changes the width of the picture.
+/// The division of the GTE for the three vertices of a triangle. A lane of ok has all bits set if it doesn't overflow.
+ALWAYS_INLINE uint32x4_t Divide3(uint32_t lhs, uint32x4_t rhs, uint32x4_t& ok)
+{
+  const uint32x4_t dividend = vdupq_n_u32(lhs);
+  ok = vcgtq_u32(vaddq_u32(rhs, rhs), dividend);
+
+  // With a divisor of zero the result isn't used, but the index still has to be in the table.
+  const int32x4_t shift = vreinterpretq_s32_u32(vsubq_u32(vclzq_u32(rhs), vdupq_n_u32(16)));
+  const uint32x4_t divisor = vorrq_u32(vshlq_u32(rhs, shift), vdupq_n_u32(0x8000));
+  const uint32x4_t index = vsubq_u32(vrshrq_n_u32(divisor, 7), vdupq_n_u32(0x100));
+  const uint64_t index01 = vgetq_lane_u64(vreinterpretq_u64_u32(index), 0);
+  uint8x16_t entries = vdupq_n_u8(0);
+  entries = vld1q_lane_u8(&s_unr_table[static_cast<uint32_t>(index01)], entries, 0);
+  entries = vld1q_lane_u8(&s_unr_table[index01 >> 32], entries, 4);
+  entries = vld1q_lane_u8(&s_unr_table[vgetq_lane_u32(index, 2)], entries, 8);
+
+  const uint32x4_t x = vaddq_u32(vreinterpretq_u32_u8(entries), vdupq_n_u32(0x101));
+  const int32x4_t d = vrshrq_n_s32(vnegq_s32(vreinterpretq_s32_u32(vmulq_u32(divisor, x))), 8);
+  const uint32x4_t recip = vrshrq_n_u32(vmulq_u32(x, vaddq_u32(vdupq_n_u32(0x20000), vreinterpretq_u32_s32(d))), 8);
+  const uint32x4_t shifted = vshlq_u32(dividend, shift);
+  const uint32x4_t result = vrshrn_high_n_u64(vrshrn_n_u64(vmull_u32(vget_low_u32(shifted), vget_low_u32(recip)), 16),
+                                              vmull_high_u32(shifted, recip), 16);
+
+  // See Divide() for the limit. An overflow gives the same value.
+  return vminq_u32(vornq_u32(result, ok), vdupq_n_u32(0x1FFFF));
+}
+
+/// Three rows of a matrix with three vectors, of which each argument has one coordinate.
+/// Gives translation + ((matrix * vectors) >> 12), one coordinate in each result, with anything in the last lanes.
+ALWAYS_INLINE int32x4x3_t Transform3(const int16_t (*matrix)[3], const int32_t* translation, const int16x4x4_t& v)
+{
+  const int16x8_t m = vld1q_s16(&matrix[0][0]);
+  const int16x4_t last = vld1_dup_s16(&matrix[2][2]);
+  int32x4_t x = vmull_laneq_s16(v.val[0], m, 0), y = vmull_laneq_s16(v.val[0], m, 3), z = vmull_laneq_s16(v.val[0], m, 6);
+
+  // Three products of 5555h * 8000h fit in 32 bits.
+  const uint16x8_t size = vmaxq_u16(vreinterpretq_u16_s16(vabsq_s16(m)), vreinterpretq_u16_s16(vabsq_s16(vcombine_s16(last, last))));
+  int32x4x3_t result;
+  if (vmaxvq_u16(size) <= 0x5555)
+  {
+    x = vmlal_laneq_s16(vmlal_laneq_s16(x, v.val[1], m, 1), v.val[2], m, 2);
+    y = vmlal_laneq_s16(vmlal_laneq_s16(y, v.val[1], m, 4), v.val[2], m, 5);
+    z = vmlal_s16(vmlal_laneq_s16(z, v.val[1], m, 7), v.val[2], last);
+    result.val[0] = vsraq_n_s32(vld1q_dup_s32(&translation[0]), x, 12);
+    result.val[1] = vsraq_n_s32(vld1q_dup_s32(&translation[1]), y, 12);
+    result.val[2] = vsraq_n_s32(vld1q_dup_s32(&translation[2]), z, 12);
+    return result;
+  }
+
+  const auto add = [](int32_t offset, int32x4_t a, int32x4_t b, int32x4_t c) {
+    const int64x2_t low = vaddw_s32(vaddl_s32(vget_low_s32(a), vget_low_s32(b)), vget_low_s32(c));
+    const int64x2_t high = vaddw_high_s32(vaddl_high_s32(a, b), c);
+    return vaddq_s32(vdupq_n_s32(offset), vshrn_high_n_s64(vshrn_n_s64(low, 12), high, 12));
+  };
+  result.val[0] = add(translation[0], x, vmull_laneq_s16(v.val[1], m, 1), vmull_laneq_s16(v.val[2], m, 2));
+  result.val[1] = add(translation[1], y, vmull_laneq_s16(v.val[1], m, 4), vmull_laneq_s16(v.val[2], m, 5));
+  result.val[2] = add(translation[2], z, vmull_laneq_s16(v.val[1], m, 7), vmull_s16(v.val[2], last));
+  return result;
+}
+
+/// Limits the values and puts one bit below those of ok: set where the value stays as it is.
+ALWAYS_INLINE int32x4_t LimitLanes(int32x4_t value, int32_t min, int32_t max, uint32x4_t& ok)
+{
+  const int32x4_t limited = vminq_s32(vmaxq_s32(value, vdupq_n_s32(min)), vdupq_n_s32(max));
+  ok = vsliq_n_u32(vceqq_s32(limited, value), ok, 1);
+  return limited;
+}
+
+/// quotients * values + offset, without the lowest 16 bits, which always fits in 32 bits.
+template<typename Scale>
+ALWAYS_INLINE int32x4_t Project(uint32x4_t quotients, int32x4_t values, int32_t offset, bool scaled, const Scale& scale)
+{
+  const int32x4_t q = vreinterpretq_s32_u32(quotients);
+  const int64x2_t offsets = vdupq_n_s64(offset);
+  if (!scaled)
+  {
+    return vshrn_high_n_s64(vshrn_n_s64(vmlal_s32(offsets, vget_low_s32(q), vget_low_s32(values)), 16),
+                            vmlal_high_s32(offsets, q, values), 16);
+  }
+
+  int64x2_t low = vmull_s32(vget_low_s32(q), vget_low_s32(values));
+  low = vcombine_s64(vdup_n_s64(scale(vgetq_lane_s64(low, 0))), vdup_n_s64(scale(vgetq_lane_s64(low, 1))));
+  const int64x2_t high = vdupq_n_s64(scale(static_cast<int64_t>(vgetq_lane_s32(q, 2)) * vgetq_lane_s32(values, 2)));
+  return vshrn_high_n_s64(vshrn_n_s64(vaddq_s64(low, offsets), 16), vaddq_s64(high, offsets), 16);
+}
+
+/// RTPT with sf = 1 and lm = 0. scale_x changes the width of the picture, if scaled is set.
 template<typename ScaleX>
-ALWAYS_INLINE bool ProjectTriangle(Regs& regs, const ScaleX& scale_x)
+ALWAYS_INLINE bool ProjectTriangle(Regs& regs, bool scaled, const ScaleX& scale_x)
+{
+  if (!HaveRoom(Load3(regs.TR)))
+    return false;
+
+  // Each lane has a vertex, and the last one means nothing.
+  const int32x4x3_t mac = Transform3(regs.RT, regs.TR, vld4_s16(regs.V0));
+
+  // One bit for each limit, in the order of FLAG, from the highest one. They are set if the limit was not reached.
+  const int32x4_t ir1 = vmovl_s16(vqmovn_s32(mac.val[0]));
+  const int32x4_t ir2 = vmovl_s16(vqmovn_s32(mac.val[1]));
+  const int32x4_t ir3 = vmovl_s16(vqmovn_s32(mac.val[2]));
+  uint32x4_t ok = vceqq_s32(ir1, mac.val[0]);
+  ok = vsliq_n_u32(vceqq_s32(ir2, mac.val[1]), ok, 1);
+  ok = vsliq_n_u32(vceqq_s32(ir3, mac.val[2]), ok, 1);
+  const int32x4_t sz = vminq_s32(vmaxq_s32(mac.val[2], vdupq_n_s32(0)), vdupq_n_s32(0xFFFF));
+  ok = vsliq_n_u32(vceqq_s32(sz, mac.val[2]), ok, 4);
+  uint32x4_t divide_ok;
+  const uint32x4_t quotients = Divide3(regs.H, vreinterpretq_u32_s32(sz), divide_ok);
+  ok = vsliq_n_u32(divide_ok, ok, 1);
+
+  // MAC0 fits in 32 bits if these fit in 16.
+  const int32x4_t x = Project(quotients, ir1, regs.OFX, scaled, scale_x);
+  const int32x4_t y = Project(quotients, ir2, regs.OFY, false, scale_x);
+  ok = vsliq_n_u32(vcleq_s32(vmaxq_s32(x, y), vdupq_n_s32(0x7FFF)), ok, 1);
+  ok = vsliq_n_u32(vcgeq_s32(vminq_s32(x, y), vdupq_n_s32(-0x8000)), ok, 1);
+  const int32x4_t sx = LimitLanes(x, -1024, 1023, ok);
+  const int32x4_t sy = LimitLanes(y, -1024, 1023, ok);
+  const int32x4_t sxy = vsliq_n_s32(sx, sy, 16);
+
+  const uint32x2_t ok_lanes = vand_u32(vget_low_u32(ok), vdup_laneq_u32(ok, 2));
+  const uint32_t all_ok = vget_lane_u32(ok_lanes, 0) & vget_lane_u32(ok_lanes, 1);
+  uint32_t flags = (~all_ok << 13) & (FLAG_IR1_SATURATED | FLAG_IR2_SATURATED | FLAG_IR3_SATURATED | FLAG_SZ_SATURATED |
+                                      FLAG_DIVIDE_OVERFLOW | FLAG_MAC0_OVERFLOW | FLAG_MAC0_UNDERFLOW |
+                                      FLAG_SX2_SATURATED | FLAG_SY2_SATURATED);
+
+  regs.dr32[16] = regs.dr32[19];
+  Store3(&regs.dr32[12], sxy);
+  Store3(&regs.dr32[17], sz);
+  vst1q_lane_u32(&regs.dr32[25], vreinterpretq_u32_s32(mac.val[0]), 2);
+  vst1q_lane_u32(&regs.dr32[26], vreinterpretq_u32_s32(mac.val[1]), 2);
+  vst1q_lane_u32(&regs.dr32[27], vreinterpretq_u32_s32(mac.val[2]), 2);
+  vst1q_lane_u32(&regs.dr32[9], vreinterpretq_u32_s32(ir1), 2);
+  vst1q_lane_u32(&regs.dr32[10], vreinterpretq_u32_s32(ir2), 2);
+  vst1q_lane_u32(&regs.dr32[11], vreinterpretq_u32_s32(ir3), 2);
+
+  // Depth cueing, of the last vertex only.
+  const int64_t depth = static_cast<int64_t>(vgetq_lane_u32(quotients, 2)) * regs.DQA + regs.DQB;
+  flags |= GetMAC0Flags(depth);
+  regs.dr32[24] = static_cast<uint32_t>(depth);
+  regs.dr32[8] = static_cast<uint32_t>(Limit<FLAG_IR0_SATURATED>(static_cast<int32_t>(depth >> 12), 0, 0x1000, flags));
+
+  regs.FLAG.bits = flags;
+  regs.FLAG.UpdateError();
+  return true;
+}
+
+/// RTPS with sf = 1 and lm = 0. scale_x changes the width of the picture.
+template<typename ScaleX>
+ALWAYS_INLINE bool ProjectVertex(Regs& regs, const ScaleX& scale_x)
 {
   const int32x4_t translation = Load3(regs.TR);
   if (!HaveRoom(translation))
     return false;
 
-  const int16x4x3_t matrix = LoadColumns(regs.RT);
-  const int64_t offset_x = regs.OFX, offset_y = regs.OFY;
-  const uint32_t h = regs.H;
+  const int32x4_t mac = vaddq_s32(Multiply(LoadColumns(regs.RT), LoadVector(regs, 0)), translation);
   uint32x4_t ir_flags = vdupq_n_u32(0);
-  int32x4_t mac, ir;
+  const int32x4_t ir = SaturateIR(mac, false, ir_flags);
   uint32_t flags = 0;
-  uint32_t quotient = 0;
-  uint32_t sxy[3], sz[3];
-  for (uint32_t i = 0; i < 3; i++)
-  {
-    mac = vaddq_s32(Multiply(matrix, LoadVector(regs, i)), translation);
-    ir = SaturateIR(mac, false, ir_flags);
-    sz[i] = static_cast<uint32_t>(Limit<FLAG_SZ_SATURATED>(vgetq_lane_s32(mac, 2), 0, 0xFFFF, flags));
-    quotient = Divide(h, sz[i], flags);
+  const uint32_t sz = static_cast<uint32_t>(Limit<FLAG_SZ_SATURATED>(vgetq_lane_s32(mac, 2), 0, 0xFFFF, flags));
+  const int64_t quotient = Divide(regs.H, sz, flags);
 
-    const int64_t x = scale_x(static_cast<int64_t>(quotient) * vgetq_lane_s32(ir, 0)) + offset_x;
-    const int64_t y = static_cast<int64_t>(quotient) * vgetq_lane_s32(ir, 1) + offset_y;
-    flags |= GetMAC0Flags(x) | GetMAC0Flags(y);
-    const int32_t sx = Limit<FLAG_SX2_SATURATED>(static_cast<int32_t>(x >> 16), -1024, 1023, flags);
-    const int32_t sy = Limit<FLAG_SY2_SATURATED>(static_cast<int32_t>(y >> 16), -1024, 1023, flags);
-    sxy[i] = (static_cast<uint32_t>(sx) & 0xFFFFu) | (static_cast<uint32_t>(sy) << 16);
-  }
+  const int64_t x = scale_x(quotient * vgetq_lane_s32(ir, 0)) + regs.OFX;
+  const int64_t y = quotient * vgetq_lane_s32(ir, 1) + regs.OFY;
+  const int64_t depth = quotient * regs.DQA + regs.DQB;
+  flags |= GetMAC0Flags(x) | GetMAC0Flags(y) | GetMAC0Flags(depth);
+  const int32_t sx = Limit<FLAG_SX2_SATURATED>(static_cast<int32_t>(x >> 16), -1024, 1023, flags);
+  const int32_t sy = Limit<FLAG_SY2_SATURATED>(static_cast<int32_t>(y >> 16), -1024, 1023, flags);
 
-  regs.dr32[16] = regs.dr32[19];
-  for (uint32_t i = 0; i < 3; i++)
-  {
-    regs.dr32[12 + i] = sxy[i];
-    regs.dr32[17 + i] = sz[i];
-  }
-
-  // Depth cueing, of the last vertex only.
-  const int64_t depth = static_cast<int64_t>(quotient) * regs.DQA + regs.DQB;
-  flags |= GetMAC0Flags(depth);
+  regs.dr32[12] = regs.dr32[13];
+  regs.dr32[13] = regs.dr32[14];
+  regs.dr32[14] = (static_cast<uint32_t>(sx) & 0xFFFFu) | (static_cast<uint32_t>(sy) << 16);
+  regs.dr32[16] = regs.dr32[17];
+  regs.dr32[17] = regs.dr32[18];
+  regs.dr32[18] = regs.dr32[19];
+  regs.dr32[19] = sz;
   regs.dr32[24] = static_cast<uint32_t>(depth);
   regs.dr32[8] = static_cast<uint32_t>(Limit<FLAG_IR0_SATURATED>(static_cast<int32_t>(depth >> 12), 0, 0x1000, flags));
 

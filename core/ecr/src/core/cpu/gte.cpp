@@ -721,7 +721,12 @@ static void RTPS(const int16_t V[3], uint8_t shift, bool lm, bool last)
 template<bool pgxp_enable>
 static void Execute_RTPS(Instruction inst)
 {
-  // For one vertex the plain code is as fast.
+  if constexpr (!pgxp_enable)
+  {
+    if (inst.sf && !inst.lm && Math::ProjectVertex(REGS, ScaleProjectedX))
+      return;
+  }
+
   REGS.FLAG.Clear();
   RTPS<pgxp_enable>(REGS.V0, inst.GetShift(), inst.lm, true);
   REGS.FLAG.UpdateError();
@@ -732,7 +737,7 @@ static void Execute_RTPT(Instruction inst)
 {
   if constexpr (!pgxp_enable)
   {
-    if (inst.sf && !inst.lm && Math::ProjectTriangle(REGS, ScaleProjectedX))
+    if (inst.sf && !inst.lm && Math::ProjectTriangle(REGS, !s_default_aspect_ratio, ScaleProjectedX))
       return;
   }
 
