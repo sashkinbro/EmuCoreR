@@ -1131,7 +1131,13 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
       st.slow_first = SlowFrames(first_ms);
       loaded = loaded && load_state(state.data(), state.size());
     }
-    if (!loaded) std::fprintf(stderr, "The state %s does not load\n", g_options.from.c_str());
+    if (!loaded) {
+      // Numbers of something else than the game must not look like those of the game.
+      std::fprintf(stderr, "ERR the state %s does not load\n", g_options.from.c_str());
+      std::error_code ignored;
+      if (g_options.system.empty()) std::filesystem::remove_all(sys_dir, ignored);
+      std::_Exit(1);
+    }
   } else {
     for (uint32_t f = 0; f < warmup_frames; f++) run_frame(f, false);
   }
@@ -1525,6 +1531,17 @@ int main(int argc, char** argv) {
   EcrApi api;
   if (!api.Load(argv[1])) return 2;
   if (g_options.stuck_after != 0) WatchProgress();
+
+  // Without its disc or state a game would silently be the console's menu, which is several times faster.
+  for (const auto& game : games) {
+    if (access(game.path.c_str(), R_OK) == 0) continue;
+    std::fprintf(stderr, "ERR no game %s\n", game.path.c_str());
+    return 1;
+  }
+  if (!g_options.from.empty() && access(g_options.from.c_str(), R_OK) != 0) {
+    std::fprintf(stderr, "ERR no state %s\n", g_options.from.c_str());
+    return 1;
+  }
 
   char tmp_template[] = "/data/local/tmp/ecr-perf-bench-XXXXXX";
   char* tmp_dir = g_options.system.empty() ? mkdtemp(tmp_template) : g_options.system.data();
