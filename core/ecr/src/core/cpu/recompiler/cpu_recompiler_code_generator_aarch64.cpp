@@ -2282,8 +2282,7 @@ void CodeGenerator::EmitPGXPThunks()
   static constexpr uint32_t SCRATCHPAD_BIT = PGXP::MEMORY_STATE_INDEX_BITS - 1;
   static_assert(PGXP::MEMORY_STATE_INDEX_SCRATCHPAD == (1u << SCRATCHPAD_BIT));
   static constexpr int64_t SCRATCHPAD_WORDS = DCACHE_SIZE / sizeof(uint32_t);
-  const int64_t unknown = static_cast<int64_t>(g_settings.UsingPGXPCPUMode() ? PGXP::ValueState::Unknown :
-                                                                              PGXP::ValueState::Integer);
+  static constexpr int64_t unknown = static_cast<int64_t>(PGXP::ValueState::Unknown);
   const int64_t precise = static_cast<int64_t>(PGXP::ValueState::Precise);
   const a64::Register index = a64::w0, word = a64::w1, state = a64::w1;
   const a64::Register position = a64::x3, scratch = GetHostReg32(RSCRATCH), scratch64 = GetHostReg64(RSCRATCH);
@@ -2415,12 +2414,6 @@ void CodeGenerator::EmitPGXPSetInteger(uint32_t reg)
 
 void CodeGenerator::EmitPGXPSetUnknown(uint32_t reg)
 {
-  if (!g_settings.UsingPGXPCPUMode())
-  {
-    EmitPGXPSetInteger(reg);
-    return;
-  }
-
   const a64::XRegister states = GetHostReg64(RPGXPSTATES);
   const uint32_t shift = PGXP::GetRegisterStateShift(reg);
   if (m_pgxp_known[reg] == PGXPKnown::Unknown)
@@ -2646,9 +2639,8 @@ void CodeGenerator::EmitPGXPLoadByte(uint32_t rt, bool now)
   }
 
   const a64::Register state = GetHostReg32(RARG2);
-  if (g_settings.UsingPGXPCPUMode())
-    m_emit->Mov(state, static_cast<uint32_t>(PGXP::ValueState::Unknown));
-  EmitPGXPLoadedState(rt, g_settings.UsingPGXPCPUMode() ? state : a64::Register(a64::wzr), false);
+  m_emit->Mov(state, static_cast<uint32_t>(PGXP::ValueState::Unknown));
+  EmitPGXPLoadedState(rt, state, false);
 }
 
 void CodeGenerator::EmitPGXPLoadHalfWord(uint32_t rt, const Value& address, bool now, const PGXPCall& call)

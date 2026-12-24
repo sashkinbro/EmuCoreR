@@ -8,9 +8,9 @@ namespace PGXP {
 enum class ValueState : uint8_t
 {
   /// Both coordinates are exactly the halves of the word, and there is no depth. The word itself is where it always is.
-  /// Memory mode has this instead of Unknown as well.
   Integer = 0,
-  /// The same for all that is drawn, but a shift doesn't turn the bits it moves out into a fraction.
+  /// The same when it is drawn as it is. But next to a half with a fraction this one isn't a coordinate, and a shift
+  /// doesn't turn the bits it moves out into a fraction.
   Unknown = 1,
   /// There is a PreciseValue.
   Precise = 2

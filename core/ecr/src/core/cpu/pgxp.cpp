@@ -239,12 +239,6 @@ ALWAYS_INLINE_RELEASE static bool IsSameFloat(float a, float b)
   return std::memcmp(&a, &b, sizeof(a)) == 0; // not the same for -0
 }
 
-// Memory mode only follows copies, so it has no use for the difference.
-ALWAYS_INLINE_RELEASE static ValueState GetUnknownState()
-{
-  return g_settings.UsingPGXPCPUMode() ? ValueState::Unknown : ValueState::Integer;
-}
-
 // Writes the coordinates with the flags at once. They are often copied as a whole right after, and a load can't take its
 // data from several stores that are still on their way.
 ALWAYS_INLINE_RELEASE static void StoreValue(PGXP_value& target, const PGXP_value& value)
@@ -262,7 +256,7 @@ ALWAYS_INLINE_RELEASE static void StoreValue(PGXP_value& target, const PGXP_valu
 ALWAYS_INLINE_RELEASE static ValueState GetState(const PGXP_value& value)
 {
   if (value.flags == 0)
-    return GetUnknownState();
+    return ValueState::Unknown;
   if (value.flags == VALID_01 && IsSameFloat(value.x, static_cast<float>(static_cast<int16_t>(value.value))) &&
       IsSameFloat(value.y, static_cast<float>(static_cast<int16_t>(value.value >> 16))))
   {
@@ -274,7 +268,7 @@ ALWAYS_INLINE_RELEASE static ValueState GetState(const PGXP_value& value)
 // The value of something that has none here.
 ALWAYS_INLINE_RELEASE static PGXP_value GetPlainValue(ValueState state, uint32_t raw)
 {
-  if (state == ValueState::Integer && g_settings.UsingPGXPCPUMode())
+  if (state == ValueState::Integer)
     return IntegerValue(raw);
   return {0.f, 0.f, 0.f, {0}, raw};
 }
@@ -286,7 +280,7 @@ ALWAYS_INLINE_RELEASE static PGXP_value ReadValue(ValueState& state, const PGXP_
   {
     if (value.value == raw)
       return value;
-    state = GetUnknownState();
+    state = ValueState::Unknown;
   }
   return GetPlainValue(state, raw);
 }
@@ -327,7 +321,7 @@ ALWAYS_INLINE_RELEASE static PGXP_value ReadRegister(uint32_t reg, uint32_t raw)
   {
     if (CPU_reg[reg].value == raw)
       return CPU_reg[reg];
-    state = GetUnknownState();
+    state = ValueState::Unknown;
     SetRegisterState(reg, state);
   }
   return GetPlainValue(state, raw);
@@ -516,7 +510,7 @@ ALWAYS_INLINE_RELEASE static PGXP_value ReadMemory16(uint32_t addr, uint32_t val
   {
     memory->flags &= ~valid_mask;
     if (memory->flags == 0)
-      GetMemoryState(addr) = GetUnknownState();
+      GetMemoryState(addr) = ValueState::Unknown;
   }
   const float component = shift ? memory->y : memory->x;
   const bool precise = (memory->flags & valid_mask) != 0 && std::isfinite(component);
@@ -543,7 +537,7 @@ ALWAYS_INLINE_RELEASE static void WriteMemory(uint32_t addr, const PGXP_value& v
     if (PGXP_value* const memory = GetPtr(addr))
       StoreValue(*memory, value);
     else
-      state = GetUnknownState();
+      state = ValueState::Unknown;
   }
   GetMemoryState(addr) = state;
 }
@@ -563,7 +557,7 @@ ALWAYS_INLINE_RELEASE static void WriteMemory16(uint32_t addr, const PGXP_value&
 {
   if (!GetPtr(addr))
   {
-    GetMemoryState(addr) = GetUnknownState();
+    GetMemoryState(addr) = ValueState::Unknown;
     return;
   }
 
@@ -605,10 +599,10 @@ static void ClearRegisters()
 {
   s_data.register_states = 0;
   for (uint32_t reg = 1; reg < 32; reg++)
-    SetRegisterState(reg, GetUnknownState());
+    SetRegisterState(reg, ValueState::Unknown);
   std::memset(CP0_reg, 0, sizeof(CP0_reg));
-  std::memset(GTE_data_state, static_cast<int>(GetUnknownState()), sizeof(GTE_data_state));
-  std::memset(GTE_ctrl_state, static_cast<int>(GetUnknownState()), sizeof(GTE_ctrl_state));
+  std::memset(GTE_data_state, static_cast<int>(ValueState::Unknown), sizeof(GTE_data_state));
+  std::memset(GTE_ctrl_state, static_cast<int>(ValueState::Unknown), sizeof(GTE_ctrl_state));
 }
 
 // The states of all addresses, with the RAM's as often as the RAM itself is there.
@@ -621,7 +615,7 @@ static void ClearMemory()
 {
   if (!Mem)
     return;
-  const int state = static_cast<int>(GetUnknownState());
+  const int state = static_cast<int>(ValueState::Unknown);
   std::memset(s_data.memory_states, state, s_mem_scratch_offset);
   std::memset(s_data.memory_states + MEMORY_STATE_INDEX_SCRATCHPAD, state, CPU::DCACHE_SIZE / sizeof(uint32_t));
 }
@@ -684,7 +678,7 @@ void InvalidateMemory(uint32_t ram_address, uint32_t word_count)
 {
   if (!Mem)
     return;
-  const int state = static_cast<int>(GetUnknownState());
+  const int state = static_cast<int>(ValueState::Unknown);
   const uint32_t first = (ram_address & Bus::g_ram_mask) / sizeof(uint32_t);
   const uint32_t count = std::min(word_count, s_mem_scratch_offset - first);
   std::memset(s_data.memory_states + first, state, count);
@@ -816,7 +810,7 @@ static bool DoLoadDelay(StateWrapper& sw)
       for (CPU::Reg reg : {CPU::g_state.load_delay_reg, CPU::g_state.next_load_delay_reg})
       {
         if (static_cast<uint32_t>(reg) < 32)
-          SetRegisterState(static_cast<uint32_t>(reg), GetUnknownState());
+          SetRegisterState(static_cast<uint32_t>(reg), ValueState::Unknown);
       }
     }
     return !sw.HasError();
@@ -1347,7 +1341,7 @@ static void MergeStore(uint32_t instr, uint32_t memVal, uint32_t addr)
 {
   if (!GetPtr(addr))
   {
-    GetMemoryState(addr) = GetUnknownState();
+    GetMemoryState(addr) = ValueState::Unknown;
     return;
   }
   const PGXP_value* const memory = GetPreciseMemory(addr);
@@ -1561,7 +1555,7 @@ void CPU_SB(uint32_t instr, uint8_t rtVal, uint32_t addr)
     return;
   memory->flags &= ~((addr & 2u) ? VALID_1 : VALID_0);
   if ((memory->flags & VALID_01) == 0)
-    GetMemoryState(addr) = GetUnknownState();
+    GetMemoryState(addr) = ValueState::Unknown;
   else
     TaintZ(*memory);
 }
@@ -1578,7 +1572,7 @@ void CPU_SH(uint32_t instr, uint16_t rtVal, uint32_t addr)
     {
       source.flags &= ~VALID_0;
       if (source.flags == 0)
-        SetRegisterState(reg, GetUnknownState());
+        SetRegisterState(reg, ValueState::Unknown);
     }
     precise = (source.flags & VALID_0) != 0 && std::isfinite(source.x);
   }
@@ -1618,7 +1612,8 @@ static void CPU_MOVE(uint32_t rd_and_rs, uint32_t rsVal)
 
 void CPU_InvalidateRegister(uint32_t reg)
 {
-  WriteInteger(reg);
+  // The results of the CPU are only coordinates when it is followed.
+  SetRegisterState(reg, g_settings.UsingPGXPCPUMode() ? ValueState::Integer : ValueState::Unknown);
 }
 
 void CPU_MemoryALU(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
@@ -1632,7 +1627,7 @@ void CPU_MemoryALU(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
     if (raw != expected)
       return false;
     const PGXP_value value = ReadRegister(reg, raw);
-    return (value.flags & VALID_Z) == 0 && // a plain value has no flags at all
+    return (value.flags & VALID_Z) == 0 && // an unknown value has no flags at all
            ((value.flags & VALID_0) == 0 || value.x == float(int16_t(raw))) &&
            ((value.flags & VALID_1) == 0 || value.y == float(int16_t(raw >> 16)));
   };

@@ -1406,8 +1406,14 @@ void CodeGenerator::EmitPGXPMemoryALU(const CodeBlockInstruction& cbi, const Val
 
 void CodeGenerator::EmitPGXPRegisterInvalidation(Reg reg)
 {
-  if (g_settings.gpu_pgxp_enable && reg != Reg::zero && reg != Reg::count)
+  if (!g_settings.gpu_pgxp_enable || reg == Reg::zero || reg == Reg::count)
+    return;
+
+  // like PGXP::CPU_InvalidateRegister()
+  if (g_settings.UsingPGXPCPUMode())
     EmitPGXPSetInteger(static_cast<uint32_t>(reg));
+  else
+    EmitPGXPSetUnknown(static_cast<uint32_t>(reg));
 }
 
 void CodeGenerator::EmitRaiseException(const Value& cause, const Value& epc)
