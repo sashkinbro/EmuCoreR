@@ -5,6 +5,7 @@
 #include "core/cdrom/mdec.h"
 #include "core/cpu/cpu_code_cache.h"
 #include "core/cpu/cpu_core.h"
+#include "core/cpu/pgxp.h"
 #include "core/gpu/gpu.h"
 #include "core/input/pad.h"
 #include "core/spu/spu.h"
@@ -665,6 +666,8 @@ TickCount DMA::TransferDeviceToMemory(Channel channel, uint32_t address, uint32_
     const uint32_t terminator = UINT32_C(0xFFFFFF);
     std::memcpy(&ram_pointer[address], &terminator, sizeof(terminator));
     CPU::CodeCache::InvalidateCode(address, word_count);
+    if (g_settings.gpu_pgxp_enable)
+      PGXP::InvalidateMemory(address, word_count);
     return Bus::GetDMARAMTickCount(word_count);
   }
 
@@ -712,6 +715,8 @@ TickCount DMA::TransferDeviceToMemory(Channel channel, uint32_t address, uint32_
   }
 
   CPU::CodeCache::InvalidateCode(lowest_address, word_count);
+  if (g_settings.gpu_pgxp_enable)
+    PGXP::InvalidateMemory(lowest_address, word_count);
 
   TickCount ticks = Bus::GetDMARAMTickCount(word_count);
   // With the drive speedup active the CD-ROM channel should not spend the full

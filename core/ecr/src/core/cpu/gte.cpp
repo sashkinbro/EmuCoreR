@@ -41,7 +41,7 @@ ALWAYS_INLINE static void SetDataRegister(uint32_t index, uint32_t value)
   if constexpr (pgxp_check)
   {
     if (g_settings.gpu_pgxp_enable)
-      PGXP::GTE_SetDataRegister(index, value);
+      CPU::g_state.pgxp.gte_data_states[index] = PGXP::ValueState::Integer;
   }
 }
 
@@ -50,12 +50,8 @@ ALWAYS_INLINE static void SyncPGXPArithmeticRegisters()
 {
   if (pgxp_known_enabled || g_settings.gpu_pgxp_enable)
   {
-    PGXP::GTE_SetDataRegister(9, REGS.dr32[9]);
-    PGXP::GTE_SetDataRegister(10, REGS.dr32[10]);
-    PGXP::GTE_SetDataRegister(11, REGS.dr32[11]);
-    PGXP::GTE_SetDataRegister(25, REGS.dr32[25]);
-    PGXP::GTE_SetDataRegister(26, REGS.dr32[26]);
-    PGXP::GTE_SetDataRegister(27, REGS.dr32[27]);
+    for (const uint32_t first : {9u, 25u})
+      std::memset(&CPU::g_state.pgxp.gte_data_states[first], static_cast<int>(PGXP::ValueState::Integer), 3);
   }
 }
 
@@ -420,7 +416,7 @@ ALWAYS_INLINE static void PushSZ(int32_t value)
   }
 
   if constexpr (pgxp_enable)
-    PGXP::GTE_PushDataFIFO(16, 4, static_cast<uint32_t>(value));
+    PGXP::GTE_PushDataFIFO(16, 4);
   REGS.dr32[16] = REGS.dr32[17];           // SZ0 <- SZ1
   REGS.dr32[17] = REGS.dr32[18];           // SZ1 <- SZ2
   REGS.dr32[18] = REGS.dr32[19];           // SZ2 <- SZ3
@@ -431,7 +427,7 @@ static void PushRGBFromMAC()
 {
   const uint32_t color = Math::ColorFromMAC(REGS);
   if (g_settings.gpu_pgxp_enable)
-    PGXP::GTE_PushDataFIFO(20, 3, color);
+    PGXP::GTE_PushDataFIFO(20, 3);
   REGS.dr32[20] = REGS.dr32[21];                        // RGB0 <- RGB1
   REGS.dr32[21] = REGS.dr32[22];                        // RGB1 <- RGB2
   REGS.dr32[22] = color;                               // RGB2 <- Value
@@ -792,7 +788,7 @@ static void Execute_NCLIP(Instruction inst)
   // MAC0 =   SX0*SY1 + SX1*SY2 + SX2*SY0 - SX0*SY2 - SX1*SY0 - SX2*SY1
   Math::ClipNormal(REGS);
   if (g_settings.gpu_pgxp_enable)
-    PGXP::GTE_SetDataRegister(24, REGS.dr32[24]);
+    CPU::g_state.pgxp.gte_data_states[24] = PGXP::ValueState::Integer;
 }
 
 static void Execute_NCLIP_PGXP(Instruction inst)

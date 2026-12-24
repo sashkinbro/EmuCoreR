@@ -19,6 +19,7 @@
  ***************************************************************************/
 
 #include "core/cpu/pgxp.h"
+#include "common/memory/memory_arena.h"
 #include "common/io/state_wrapper.h"
 #include "core/cpu/cpu_core.h"
 #include "core/cpu/gte_types.h"
@@ -62,29 +63,11 @@ static uint32_t s_mem_allocated_count = 0;
 #define VALID_Z VALID_2
 #define TAINTED_Z VALID_3
 
-// Most values are plain integers: both coordinates are exactly the halves of the word, and there is no depth. They only
-// have this one flag, and the coordinates are worked out where a precise value meets them. Save states don't have it.
-// A CPU register with it doesn't have its word here either: the real register has it. In memory the word tells whether
-// it is still the same one, and an integer written into a part of an integer leaves an integer.
-#define INTEGER INTEGER_FLAG
-
 // Depth values are normalized to the GTE's 16-bit Z range before reaching the
 // GPU, so the depth buffer and the perspective divide share one scale.
 static constexpr float PGXP_MAX_Z = 65535.0f;
 
-typedef struct PGXP_value_Tag
-{
-  float x;
-  float y;
-  float z;
-  union
-  {
-    unsigned int flags;
-    unsigned char compFlags[4];
-    unsigned short halfFlags[2];
-  };
-  unsigned int value;
-} PGXP_value;
+typedef PreciseValue PGXP_value;
 
 typedef union
 {
@@ -113,83 +96,33 @@ static void PGXP_CacheVertex(int16_t sx, int16_t sy, const PGXP_value& vertex);
 static void MakeValid(PGXP_value* pV, uint32_t psxV);
 static void Validate(PGXP_value* pV, uint32_t psxV);
 
-static double f16Sign(double in);
-static double f16Unsign(double in);
+static float f16Sign(double in);
 static double f16Overflow(double in);
 
-static PGXP_value* GetPtr(uint32_t addr);
-static PGXP_value* ReadMem(uint32_t addr);
 static PGXP_value IntegerValue(uint32_t raw);
 
 static const PGXP_value PGXP_value_invalid = {0.f, 0.f, 0.f, {0}, 0};
 static const PGXP_value PGXP_value_zero = {0.f, 0.f, 0.f, {VALID_01}, 0};
-static const PGXP_value PGXP_integer_zero = {0.f, 0.f, 0.f, {INTEGER}, 0};
-
 static constexpr uint32_t NO_LOAD_DELAY = static_cast<uint32_t>(CPU::Reg::count);
-struct DelayedLoad
-{
-  uint32_t reg = NO_LOAD_DELAY;
-  PGXP_value value = PGXP_value_invalid;
-};
 static DelayedLoad s_next_load_delay;
 
-// What generated code works with, in one page, so that one instruction finds all of it.
-struct alignas(2048) CodeData
-{
-  PGXP_value cpu_reg[34];
-  PGXP_value gte_data_reg[32];
-  PGXP_value gte_ctrl_reg[32];
-  DelayedLoad load_delay;
-  PGXP_value* memory = nullptr;
-};
-static_assert(sizeof(CodeData) == 2048);
-static CodeData s_code_data;
-
-static constexpr PGXP_value (&CPU_reg)[34] = s_code_data.cpu_reg;
+static constexpr Data& s_data = CPU::g_state.pgxp;
+static constexpr PGXP_value (&CPU_reg)[NUM_CPU_REGISTERS] = s_data.cpu_registers;
+static constexpr DelayedLoad& s_load_delay = s_data.load_delay;
+static constexpr PGXP_value*& Mem = s_data.memory;
 static PGXP_value CP0_reg[32];
-static constexpr DelayedLoad& s_load_delay = s_code_data.load_delay;
-static constexpr PGXP_value*& Mem = s_code_data.memory;
+
+// GTE registers
+static constexpr PGXP_value (&GTE_data_reg)[NUM_GTE_REGISTERS] = s_data.gte_data_registers;
+static constexpr PGXP_value (&GTE_ctrl_reg)[NUM_GTE_REGISTERS] = s_data.gte_control_registers;
+static constexpr ValueState (&GTE_data_state)[NUM_GTE_REGISTERS] = s_data.gte_data_states;
+static constexpr ValueState (&GTE_ctrl_state)[NUM_GTE_REGISTERS] = s_data.gte_control_states;
 
 static void ResetLoadDelay()
 {
-  s_load_delay = {};
-  s_next_load_delay = {};
+  s_load_delay = {NO_LOAD_DELAY, ValueState::Integer, PGXP_value_invalid};
+  s_next_load_delay = s_load_delay;
 }
-
-static void DoValues(StateWrapper& sw, PGXP_value* values, uint32_t count);
-
-static bool DoLoadDelay(StateWrapper& sw)
-{
-  if (sw.GetVersion() < 58)
-  {
-    if (sw.IsReading())
-    {
-      ResetLoadDelay();
-      // Older states wrote precision at issue time. Neither the old visible
-      // value nor the pending geometry can be recovered reliably.
-      for (CPU::Reg reg : {CPU::g_state.load_delay_reg, CPU::g_state.next_load_delay_reg})
-      {
-        if (static_cast<uint32_t>(reg) < 32)
-          CPU_reg[static_cast<uint32_t>(reg)].flags = 0;
-      }
-    }
-    return !sw.HasError();
-  }
-  for (DelayedLoad* load : {&s_load_delay, &s_next_load_delay})
-  {
-    sw.Do(&load->reg);
-    DoValues(sw, &load->value, 1);
-    if (sw.HasError() || (load->reg != NO_LOAD_DELAY && (load->reg == 0 || load->reg >= 32)))
-      return false;
-  }
-  return true;
-}
-#define CPU_Hi CPU_reg[32]
-#define CPU_Lo CPU_reg[33]
-
-// GTE registers
-static constexpr PGXP_value (&GTE_data_reg)[32] = s_code_data.gte_data_reg;
-static constexpr PGXP_value (&GTE_ctrl_reg)[32] = s_code_data.gte_ctrl_reg;
 
 static PGXP_value* vertexCache = nullptr;
 
@@ -301,56 +234,123 @@ ALWAYS_INLINE_RELEASE void Validate(PGXP_value* pV, uint32_t psxV)
     pV->flags = 0;
 }
 
-// The value with its coordinates.
-ALWAYS_INLINE_RELEASE static PGXP_value Expand(const PGXP_value& value)
-{
-  return (value.flags == INTEGER) ? IntegerValue(value.value) : value;
-}
-
 ALWAYS_INLINE_RELEASE static bool IsSameFloat(float a, float b)
 {
   return std::memcmp(&a, &b, sizeof(a)) == 0; // not the same for -0
 }
 
-// The other way round, for one that has turned out to be an integer.
-ALWAYS_INLINE_RELEASE static PGXP_value Compact(PGXP_value value)
+// Memory mode only follows copies, so it has no use for the difference.
+ALWAYS_INLINE_RELEASE static ValueState GetUnknownState()
 {
+  return g_settings.UsingPGXPCPUMode() ? ValueState::Unknown : ValueState::Integer;
+}
+
+// Writes the coordinates with the flags at once. They are often copied as a whole right after, and a load can't take its
+// data from several stores that are still on their way.
+ALWAYS_INLINE_RELEASE static void StoreValue(PGXP_value& target, const PGXP_value& value)
+{
+  static_assert(offsetof(PGXP_value, x) == 0 && offsetof(PGXP_value, y) == 4 && offsetof(PGXP_value, z) == 8 &&
+                offsetof(PGXP_value, flags) == 12);
+  float32x4_t coordinates = vdupq_n_f32(value.x);
+  coordinates = vsetq_lane_f32(value.y, coordinates, 1);
+  coordinates = vsetq_lane_f32(value.z, coordinates, 2);
+  vst1q_u32(reinterpret_cast<uint32_t*>(&target), vsetq_lane_u32(value.flags, vreinterpretq_u32_f32(coordinates), 3));
+  target.value = value.value;
+}
+
+// What describes the value best.
+ALWAYS_INLINE_RELEASE static ValueState GetState(const PGXP_value& value)
+{
+  if (value.flags == 0)
+    return GetUnknownState();
   if (value.flags == VALID_01 && IsSameFloat(value.x, static_cast<float>(static_cast<int16_t>(value.value))) &&
       IsSameFloat(value.y, static_cast<float>(static_cast<int16_t>(value.value >> 16))))
   {
-    value.flags = INTEGER;
+    return ValueState::Integer;
   }
-  return value;
+  return ValueState::Precise;
 }
 
-// What a register holds, to be written elsewhere.
-ALWAYS_INLINE_RELEASE static PGXP_value CopyRegister(uint32_t reg, uint32_t raw)
+// The value of something that has none here.
+ALWAYS_INLINE_RELEASE static PGXP_value GetPlainValue(ValueState state, uint32_t raw)
 {
-  if (CPU_reg[reg].flags != INTEGER)
-    Validate(&CPU_reg[reg], raw);
-  PGXP_value value = CPU_reg[reg];
-  value.value = raw;
-  return value;
+  if (state == ValueState::Integer && g_settings.UsingPGXPCPUMode())
+    return IntegerValue(raw);
+  return {0.f, 0.f, 0.f, {0}, raw};
+}
+
+// A value and its state in two places, as the registers of the GTE have them. An old value is forgotten.
+ALWAYS_INLINE_RELEASE static PGXP_value ReadValue(ValueState& state, const PGXP_value& value, uint32_t raw)
+{
+  if (state == ValueState::Precise)
+  {
+    if (value.value == raw)
+      return value;
+    state = GetUnknownState();
+  }
+  return GetPlainValue(state, raw);
+}
+
+ALWAYS_INLINE_RELEASE static void WriteValue(ValueState& state, PGXP_value& value, const PGXP_value& source)
+{
+  state = GetState(source);
+  if (state == ValueState::Precise)
+    StoreValue(value, source);
+}
+
+ALWAYS_INLINE_RELEASE static ValueState GetRegisterState(uint32_t reg)
+{
+  if (reg >= 32)
+    return ((s_data.register_states >> (reg - 32)) & 1u) ? ValueState::Precise : ValueState::Integer;
+  return (reg != 0) ? static_cast<ValueState>((s_data.register_states >> (reg * 2)) & 3u) : ValueState::Integer;
+}
+
+ALWAYS_INLINE_RELEASE static void SetRegisterState(uint32_t reg, ValueState state)
+{
+  if (reg >= 32)
+  {
+    const uint64_t bit = UINT64_C(1) << (reg - 32);
+    s_data.register_states = (s_data.register_states & ~bit) | ((state == ValueState::Precise) ? bit : 0);
+  }
+  else if (reg != 0)
+  {
+    s_data.register_states =
+      (s_data.register_states & ~(UINT64_C(3) << (reg * 2))) | (static_cast<uint64_t>(state) << (reg * 2));
+  }
 }
 
 // The operand of an instruction.
 ALWAYS_INLINE_RELEASE static PGXP_value ReadRegister(uint32_t reg, uint32_t raw)
 {
-  return Expand(CopyRegister(reg, raw));
+  ValueState state = GetRegisterState(reg);
+  if (state == ValueState::Precise)
+  {
+    if (CPU_reg[reg].value == raw)
+      return CPU_reg[reg];
+    state = GetUnknownState();
+    SetRegisterState(reg, state);
+  }
+  return GetPlainValue(state, raw);
 }
 
 // r0 stays the integer it is.
 ALWAYS_INLINE_RELEASE static void WriteRegister(uint32_t reg, const PGXP_value& value)
 {
-  if (reg != 0)
-    CPU_reg[reg] = Compact(value);
+  if (reg == 0)
+    return;
+  const ValueState state = GetState(value);
+  SetRegisterState(reg, state);
+  if (state == ValueState::Precise)
+    StoreValue(CPU_reg[reg], value);
 }
 
 ALWAYS_INLINE_RELEASE static void WriteInteger(uint32_t reg)
 {
-  if (reg != 0)
-    CPU_reg[reg].flags = INTEGER;
+  SetRegisterState(reg, ValueState::Integer);
 }
+
+static constexpr uint32_t REG_HI = static_cast<uint32_t>(CPU::Reg::hi);
+static constexpr uint32_t REG_LO = static_cast<uint32_t>(CPU::Reg::lo);
 
 enum class ZState : uint8_t
 {
@@ -415,25 +415,38 @@ ALWAYS_INLINE_RELEASE void CombineZ(PGXP_value& dst, const PGXP_value& a, const 
   AdoptZ(dst, b);
 }
 
-ALWAYS_INLINE_RELEASE double f16Sign(double in)
+// What is left of a component in 16.16 bits with a sign.
+ALWAYS_INLINE_RELEASE float f16Sign(double in)
 {
-  // Reduce before converting to fixed point: large shifts can exceed int64
-  // after scaling, even though only the low 16 bits of the component survive.
-  if (!std::isfinite(in))
-    return 0.0;
-  if (in > -65536.0 && in < 65536.0)
+  // The conversion ends at 2^47. Only a division or a large shift gets there, and only the low bits survive.
+  if (!(std::fabs(in) < 70368744177664.0))
   {
-    const int64_t scaled = static_cast<int64_t>(in * 65536.0);
-    const uint32_t bits = static_cast<uint32_t>(static_cast<uint64_t>(scaled) & UINT32_C(0xFFFFFFFF));
-    return static_cast<double>(static_cast<int32_t>(bits)) * (1.0 / 65536.0);
+    if (!std::isfinite(in))
+      return 0.f;
+    in = std::fmod(in, 65536.0);
   }
-  const int64_t scaled = static_cast<int64_t>(std::fmod(in, 65536.0) * 65536.0);
-  const uint32_t bits = static_cast<uint32_t>(static_cast<uint64_t>(scaled) & UINT32_C(0xFFFFFFFF));
-  return static_cast<double>(static_cast<int32_t>(bits)) * (1.0 / 65536.0);
+  return vcvts_n_f32_s32(static_cast<int32_t>(vcvtd_n_s64_f64(in, 16)), 16);
 }
-ALWAYS_INLINE_RELEASE double f16Unsign(double in)
+// The functions below take both components at once. They are for sums of two values, which never get near the limits above.
+ALWAYS_INLINE_RELEASE static float32x2_t GetCoordinates(const PGXP_value& v)
 {
-  return (in >= 0) ? in : ((double)in + (double)USHRT_MAX + 1);
+  return vset_lane_f32(v.y, vdup_n_f32(v.x), 1);
+}
+
+ALWAYS_INLINE_RELEASE static float32x2_t MakeLowUnsigned(float32x2_t coordinates)
+{
+  const uint32x2_t range = vcreate_u32(0x47800000u); // 65536.0f and 0
+  return vadd_f32(coordinates, vreinterpret_f32_u32(vand_u32(vcltz_f32(coordinates), range)));
+}
+
+// The high component gets the carry first, which is a whole number.
+ALWAYS_INLINE_RELEASE static void SetSignedSum(PGXP_value& ret, float32x2_t a, float32x2_t b, int32_t carry)
+{
+  const float32x2_t with_carry = vadd_f32(b, vcvt_f32_s32(vset_lane_s32(carry, vdup_n_s32(0), 1)));
+  const int64x2_t sum = vcvtq_n_s64_f64(vcvt_f64_f32(vadd_f32(a, with_carry)), 16);
+  const float32x2_t result = vcvt_n_f32_s32(vmovn_s64(sum), 16);
+  ret.x = vget_lane_f32(result, 0);
+  ret.y = vget_lane_f32(result, 1);
 }
 ALWAYS_INLINE_RELEASE double f16Overflow(double in)
 {
@@ -444,11 +457,16 @@ ALWAYS_INLINE_RELEASE double f16Overflow(double in)
   return std::floor(std::trunc(in) / 65536.0);
 }
 
-ALWAYS_INLINE_RELEASE PGXP_value* GetPtr(uint32_t addr)
+ALWAYS_INLINE_RELEASE static ValueState& GetMemoryState(uint32_t addr)
 {
-  if (!Mem)
-    return nullptr;
+  static_assert(sizeof(ValueState) == 1);
+  return reinterpret_cast<ValueState*>(s_data.memory_states)[(addr >> 2) &
+                                                             ((UINT32_C(1) << MEMORY_STATE_INDEX_BITS) - 1u)];
+}
 
+// Null where there are no precise values.
+ALWAYS_INLINE_RELEASE static PGXP_value* GetPtr(uint32_t addr)
+{
   const uint32_t paddr = (addr & CPU::PHYSICAL_MEMORY_ADDRESS_MASK);
   if (paddr < Bus::RAM_MIRROR_END)
     return &Mem[(paddr & Bus::g_ram_mask) >> 2];
@@ -459,79 +477,10 @@ ALWAYS_INLINE_RELEASE PGXP_value* GetPtr(uint32_t addr)
   return nullptr;
 }
 
-ALWAYS_INLINE_RELEASE PGXP_value* ReadMem(uint32_t addr)
+// The one of the word at addr if it is precise.
+ALWAYS_INLINE_RELEASE static PGXP_value* GetPreciseMemory(uint32_t addr)
 {
-  return GetPtr(addr);
-}
-
-ALWAYS_INLINE_RELEASE void ValidateAndCopyMem(PGXP_value* dest, uint32_t addr, uint32_t value)
-{
-  PGXP_value* pMem = GetPtr(addr);
-  if (pMem && pMem->flags != 0)
-  {
-    if (pMem->value == value)
-    {
-      *dest = *pMem;
-      return;
-    }
-    if (pMem->flags != INTEGER)
-      pMem->flags = 0;
-  }
-
-  *dest = PGXP_value_invalid;
-}
-
-ALWAYS_INLINE_RELEASE static void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value)
-{
-  PGXP_value* memory = GetPtr(addr);
-  if (!memory)
-  {
-    *dest = PGXP_value_invalid;
-    return;
-  }
-  const uint32_t shift = (addr & 2u) * 8u;
-  const uint32_t valid_mask = shift ? VALID_1 : VALID_0;
-  if ((memory->flags & ~INTEGER) == 0)
-  {
-    dest->flags = INTEGER;
-    dest->value = value;
-    return;
-  }
-  if (static_cast<uint16_t>(memory->value >> shift) != static_cast<uint16_t>(value))
-    memory->flags &= ~valid_mask;
-  const float component = shift ? memory->y : memory->x;
-  const bool precise = (memory->flags & valid_mask) != 0 && std::isfinite(component);
-  *dest = *memory;
-  dest->x = precise ? component : static_cast<float>(static_cast<int16_t>(value));
-  // Sign/zero extension is an integer CPU operation. Fractional coordinates
-  // can cross zero while their native halfword retains a different sign.
-  dest->y = static_cast<float>(static_cast<int16_t>(value >> 16));
-  dest->value = value;
-  dest->flags |= VALID_01;
-  if (precise)
-    TaintZ(*dest);
-  else
-    ClearZ(*dest);
-  *dest = Compact(*dest);
-}
-
-ALWAYS_INLINE_RELEASE void WriteMem(const PGXP_value* value, uint32_t addr)
-{
-  if ((addr & CPU::PHYSICAL_MEMORY_ADDRESS_MASK) == 0x1f801810u)
-  {
-    const uint32_t segment = addr >> 29;
-    if (segment == 5 || ((segment == 0 || segment == 4) && !CPU::g_state.cop0_regs.sr.Isc))
-      s_gpu_write = *value;
-    return;
-  }
-  PGXP_value* pMem = GetPtr(addr);
-
-  if (pMem)
-  {
-    if ((value->flags | pMem->flags) == 0)
-      return;
-    *pMem = *value;
-  }
+  return (GetMemoryState(addr) == ValueState::Precise) ? GetPtr(addr) : nullptr;
 }
 
 // The word that is really in the memory.
@@ -546,59 +495,105 @@ static uint32_t ReadRealWord(uint32_t addr)
   return value;
 }
 
-// A half of a word, which has its own word already if something is known of it.
-ALWAYS_INLINE_RELEASE static void WriteMemInteger(PGXP_value* memory, uint32_t addr, uint32_t mask, uint32_t value)
+ALWAYS_INLINE_RELEASE static PGXP_value ReadMemory(uint32_t addr, uint32_t value)
 {
-  if (memory->flags == 0)
-    memory->value = ReadRealWord(addr);
-  memory->flags = INTEGER;
-  memory->value = (memory->value & ~mask) | (value & mask);
+  ValueState& state = GetMemoryState(addr);
+  const PGXP_value* const memory = GetPreciseMemory(addr);
+  if (!memory)
+    return GetPlainValue(state, value);
+  return ReadValue(state, *memory, value);
 }
 
-ALWAYS_INLINE_RELEASE static void WriteMem16(const PGXP_value* src, uint32_t addr)
+ALWAYS_INLINE_RELEASE static PGXP_value ReadMemory16(uint32_t addr, uint32_t value)
 {
-  PGXP_value* memory = GetPtr(addr);
+  PGXP_value* const memory = GetPreciseMemory(addr);
+  if (!memory)
+    return IntegerValue(value);
 
-  if (memory)
+  const uint32_t shift = (addr & 2u) * 8u;
+  const uint32_t valid_mask = shift ? VALID_1 : VALID_0;
+  if (static_cast<uint16_t>(memory->value >> shift) != static_cast<uint16_t>(value))
   {
-    PGXP_value value = Expand(*memory);
-    if (value.flags == 0)
-      value.value = ReadRealWord(addr);
-    PGXP_value* const dest = &value;
-    const uint32_t other_valid = (addr & 2u) ? VALID_0 : VALID_1;
-    const bool conflicting_depth = (dest->flags & other_valid) != 0 &&
-      (dest->flags & src->flags & VALID_Z) != 0 && dest->z != src->z;
-    /* determine if high or low word. Writing the half through explicit shift/
-     * mask on dest->value rather than aliasing it as a psx_value* (a union of
-     * a different type) avoids the strict-aliasing violation; the result is
-     * identical to the little-endian w.l / w.h union writes on all supported
-     * targets and endianness-independent besides. */
-    const uint16_t half = static_cast<uint16_t>(src->value);
-    if ((addr % 4) == 2)
-    {
-      dest->y = src->x;
-      dest->compFlags[1] = src->compFlags[0];
-      dest->value = (dest->value & UINT32_C(0x0000FFFF)) | (static_cast<uint32_t>(half) << 16);
-    }
-    else
-    {
-      dest->x = src->x;
-      dest->compFlags[0] = src->compFlags[0];
-      dest->value = (dest->value & UINT32_C(0xFFFF0000)) | static_cast<uint32_t>(half);
-    }
-
-    if (conflicting_depth)
-      ClearZ(*dest);
-    else if ((src->flags & VALID_Z) != 0)
-      CopyZState(*dest, *src);
-    TaintZ(*dest);
-    *memory = Compact(value);
+    memory->flags &= ~valid_mask;
+    if (memory->flags == 0)
+      GetMemoryState(addr) = GetUnknownState();
   }
+  const float component = shift ? memory->y : memory->x;
+  const bool precise = (memory->flags & valid_mask) != 0 && std::isfinite(component);
+  PGXP_value dest = *memory;
+  dest.x = precise ? component : static_cast<float>(static_cast<int16_t>(value));
+  // Sign/zero extension is an integer CPU operation. Fractional coordinates
+  // can cross zero while their native halfword retains a different sign.
+  dest.y = static_cast<float>(static_cast<int16_t>(value >> 16));
+  dest.value = value;
+  dest.flags |= VALID_01;
+  if (precise)
+    TaintZ(dest);
+  else
+    ClearZ(dest);
+  return dest;
 }
 
-// Size the precision mirror from the RAM the bus actually booted with. The
-// buffer is reallocated when the 2MB/8MB configuration changes.
-// Returns true if the mirror is new, which leaves it empty.
+// The state is kept for every address, as generated code doesn't look at it. Precise values are not.
+ALWAYS_INLINE_RELEASE static void WriteMemory(uint32_t addr, const PGXP_value& value)
+{
+  ValueState state = GetState(value);
+  if (state == ValueState::Precise)
+  {
+    if (PGXP_value* const memory = GetPtr(addr))
+      StoreValue(*memory, value);
+    else
+      state = GetUnknownState();
+  }
+  GetMemoryState(addr) = state;
+}
+
+ALWAYS_INLINE_RELEASE static void WriteWord(uint32_t addr, const PGXP_value& value)
+{
+  if ((addr & CPU::PHYSICAL_MEMORY_ADDRESS_MASK) == 0x1f801810u)
+  {
+    const uint32_t segment = addr >> 29;
+    if (segment == 5 || ((segment == 0 || segment == 4) && !CPU::g_state.cop0_regs.sr.Isc))
+      s_gpu_write = value;
+  }
+  WriteMemory(addr, value);
+}
+
+ALWAYS_INLINE_RELEASE static void WriteMemory16(uint32_t addr, const PGXP_value& src)
+{
+  if (!GetPtr(addr))
+  {
+    GetMemoryState(addr) = GetUnknownState();
+    return;
+  }
+
+  const PGXP_value* const memory = GetPreciseMemory(addr);
+  PGXP_value dest = memory ? *memory : GetPlainValue(GetMemoryState(addr), ReadRealWord(addr));
+  const uint32_t other_valid = (addr & 2u) ? VALID_0 : VALID_1;
+  const bool conflicting_depth =
+    (dest.flags & other_valid) != 0 && (dest.flags & src.flags & VALID_Z) != 0 && dest.z != src.z;
+  const uint16_t half = static_cast<uint16_t>(src.value);
+  if ((addr & 2u) != 0)
+  {
+    dest.y = src.x;
+    dest.compFlags[1] = src.compFlags[0];
+    dest.value = (dest.value & UINT32_C(0x0000FFFF)) | (static_cast<uint32_t>(half) << 16);
+  }
+  else
+  {
+    dest.x = src.x;
+    dest.compFlags[0] = src.compFlags[0];
+    dest.value = (dest.value & UINT32_C(0xFFFF0000)) | static_cast<uint32_t>(half);
+  }
+
+  if (conflicting_depth)
+    ClearZ(dest);
+  else if ((src.flags & VALID_Z) != 0)
+    CopyZState(dest, src);
+  TaintZ(dest);
+  WriteMemory(addr, dest);
+}
+
 // The pages come zeroed again when they are next used, which few of them are.
 static void ClearVertexCache()
 {
@@ -608,38 +603,92 @@ static void ClearVertexCache()
 
 static void ClearRegisters()
 {
-  std::memset(CPU_reg, 0, sizeof(CPU_reg));
+  s_data.register_states = 0;
+  for (uint32_t reg = 1; reg < 32; reg++)
+    SetRegisterState(reg, GetUnknownState());
   std::memset(CP0_reg, 0, sizeof(CP0_reg));
-  std::memset(GTE_data_reg, 0, sizeof(GTE_data_reg));
-  std::memset(GTE_ctrl_reg, 0, sizeof(GTE_ctrl_reg));
-  CPU_reg[0] = PGXP_integer_zero;
+  std::memset(GTE_data_state, static_cast<int>(GetUnknownState()), sizeof(GTE_data_state));
+  std::memset(GTE_ctrl_state, static_cast<int>(GetUnknownState()), sizeof(GTE_ctrl_state));
 }
 
-static bool EnsureMemory()
+// The states of all addresses, with the RAM's as often as the RAM itself is there.
+static constexpr size_t MEMORY_STATES_SIZE = size_t(1) << MEMORY_STATE_INDEX_BITS;
+static constexpr size_t MEMORY_STATES_RAM_SIZE = Bus::RAM_MIRROR_END / sizeof(uint32_t);
+static_assert(MEMORY_STATES_RAM_SIZE == MEMORY_STATE_INDEX_SCRATCHPAD);
+static Common::MemoryArena s_memory_states_arena;
+
+static void ClearMemory()
+{
+  if (!Mem)
+    return;
+  const int state = static_cast<int>(GetUnknownState());
+  std::memset(s_data.memory_states, state, s_mem_scratch_offset);
+  std::memset(s_data.memory_states + MEMORY_STATE_INDEX_SCRATCHPAD, state, CPU::DCACHE_SIZE / sizeof(uint32_t));
+}
+
+static void FreeMemory()
+{
+  std::free(Mem);
+  Mem = nullptr;
+  if (s_data.memory_states)
+    Common::MemoryArena::ReleaseReservation(s_data.memory_states, MEMORY_STATES_SIZE);
+  s_data.memory_states = nullptr;
+  s_memory_states_arena.Destroy();
+  s_mem_allocated_count = 0;
+}
+
+static bool AllocateMemoryStates(size_t ram_states)
+{
+  uint8_t* const states = static_cast<uint8_t*>(Common::MemoryArena::Reserve(MEMORY_STATES_SIZE));
+  if (!states)
+    return false;
+  s_data.memory_states = states;
+  if (!s_memory_states_arena.Create(ram_states, true, false) ||
+      !Common::MemoryArena::SetPageProtection(states + MEMORY_STATE_INDEX_SCRATCHPAD,
+                                              MEMORY_STATES_SIZE - MEMORY_STATE_INDEX_SCRATCHPAD, true, true, false))
+  {
+    return false;
+  }
+  for (size_t offset = 0; offset < MEMORY_STATES_RAM_SIZE; offset += ram_states)
+  {
+    if (!s_memory_states_arena.CreateViewPtr(0, ram_states, true, false, states + offset))
+      return false;
+  }
+  return true;
+}
+
+// Sizes the precise values by the RAM the bus actually booted with, which can be 2 or 8 MB.
+static void EnsureMemory()
 {
   const uint32_t ram_size = (Bus::g_ram_size != 0) ? Bus::g_ram_size : Bus::RAM_8MB_SIZE;
   s_mem_scratch_offset = ram_size / 4;
+  s_data.memory_ram_mask = s_mem_scratch_offset - 1u;
   s_mem_value_count = s_mem_scratch_offset + (CPU::DCACHE_SIZE / 4);
 
   if (Mem && s_mem_allocated_count != s_mem_value_count)
-  {
-    std::free(Mem);
-    Mem = nullptr;
-    s_mem_allocated_count = 0;
-  }
+    FreeMemory();
+  if (Mem)
+    return;
 
-  if (!Mem)
+  Mem = static_cast<PGXP_value*>(std::calloc(s_mem_value_count, sizeof(PGXP_value)));
+  if (!Mem || !AllocateMemoryStates(s_mem_scratch_offset))
   {
-    Mem = static_cast<PGXP_value*>(std::calloc(s_mem_value_count, sizeof(PGXP_value)));
-    if (!Mem)
-    {
-      std::fprintf(stderr, "Failed to allocate PGXP memory\n");
-      std::abort();
-    }
-    s_mem_allocated_count = s_mem_value_count;
-    return true;
+    std::fprintf(stderr, "Failed to allocate PGXP memory\n");
+    std::abort();
   }
-  return false;
+  s_mem_allocated_count = s_mem_value_count;
+  ClearMemory();
+}
+
+void InvalidateMemory(uint32_t ram_address, uint32_t word_count)
+{
+  if (!Mem)
+    return;
+  const int state = static_cast<int>(GetUnknownState());
+  const uint32_t first = (ram_address & Bus::g_ram_mask) / sizeof(uint32_t);
+  const uint32_t count = std::min(word_count, s_mem_scratch_offset - first);
+  std::memset(s_data.memory_states + first, state, count);
+  std::memset(s_data.memory_states, state, std::min(word_count - count, first)); // after the end of the RAM
 }
 
 void Initialize(bool gpu_restarts)
@@ -648,8 +697,8 @@ void Initialize(bool gpu_restarts)
   ResetGPUVertices();
   ClearRegisters();
 
-  if (!EnsureMemory())
-    std::memset(Mem, 0, sizeof(PGXP_value) * s_mem_value_count);
+  EnsureMemory();
+  ClearMemory();
 
   if (gpu_restarts)
     s_gpu_vertex_sequence = 0;
@@ -675,9 +724,7 @@ void Reset()
   ResetGPUVertices();
   ClearRegisters();
 
-  if (Mem)
-    std::memset(Mem, 0, sizeof(PGXP_value) * s_mem_value_count);
-
+  ClearMemory();
   ClearVertexCache();
 }
 
@@ -690,13 +737,7 @@ void Shutdown()
     munmap(vertexCache, sizeof(PGXP_value) * VERTEX_CACHE_SIZE);
     vertexCache = nullptr;
   }
-  if (Mem)
-  {
-    std::free(Mem);
-    Mem = nullptr;
-    s_mem_allocated_count = 0;
-  }
-
+  FreeMemory();
   ClearRegisters();
 }
 
@@ -708,39 +749,87 @@ void OnStateWithoutPGXPLoaded()
   Reset();
 }
 
-// Gives the integers in the registers their words.
-static void CompleteRegisters()
+// Save states hold every value with its coordinates, in an order that has grown. There the ones nothing is known of have no
+// flags. raw is the word it has now, for one that has none of its own.
+static void DoValue(StateWrapper& sw, ValueState& state, PGXP_value& value, uint32_t raw)
 {
-  for (uint32_t i = 0; i < std::size(CPU_reg); i++)
-  {
-    if (CPU_reg[i].flags == INTEGER)
-      CPU_reg[i].value = CPU::g_state.regs.r[i];
-  }
-  if (s_load_delay.value.flags == INTEGER)
-    s_load_delay.value.value = CPU::g_state.load_delay_value;
-  if (s_next_load_delay.value.flags == INTEGER)
-    s_next_load_delay.value.value = CPU::g_state.next_load_delay_value;
+  PGXP_value whole = (state == ValueState::Precise) ? value : GetPlainValue(state, raw);
+  sw.DoBytes(&whole, sizeof(whole));
+  if (sw.IsReading())
+    WriteValue(state, value, whole);
 }
 
-// A save state holds the coordinates of the integers as well.
-static void DoValues(StateWrapper& sw, PGXP_value* values, uint32_t count)
+static void DoRegisters(StateWrapper& sw)
 {
-  if (sw.IsReading())
+  for (uint32_t reg = 0; reg < NUM_CPU_REGISTERS; reg++)
   {
-    sw.DoBytes(values, sizeof(PGXP_value) * count);
-    for (uint32_t i = 0; i < count; i++)
-      values[i] = Compact(values[i]);
-    return;
+    ValueState state = GetRegisterState(reg);
+    DoValue(sw, state, CPU_reg[reg], CPU::g_state.regs.r[reg]);
+    if (sw.IsReading())
+      SetRegisterState(reg, state);
   }
+  sw.DoBytes(CP0_reg, sizeof(CP0_reg));
+  for (uint32_t reg = 0; reg < NUM_GTE_REGISTERS; reg++)
+  {
+    const uint32_t source = (reg == 15) ? 14 : reg;
+    DoValue(sw, GTE_data_state[source], GTE_data_reg[source], CPU::g_state.gte_regs.r32[source]);
+  }
+  for (uint32_t reg = 0; reg < NUM_GTE_REGISTERS; reg++)
+    DoValue(sw, GTE_ctrl_state[reg], GTE_ctrl_reg[reg], CPU::g_state.gte_regs.r32[32 + reg]);
+}
 
-  std::array<PGXP_value, 256> expanded;
-  for (uint32_t i = 0; i < count; i += static_cast<uint32_t>(expanded.size()))
+static void DoMemoryValues(StateWrapper& sw)
+{
+  std::array<PGXP_value, 256> values;
+  static_assert(CPU::DCACHE_SIZE / sizeof(uint32_t) == values.size());
+  for (uint32_t base = 0; base < s_mem_value_count; base += static_cast<uint32_t>(values.size()))
   {
-    const uint32_t num = std::min(count - i, static_cast<uint32_t>(expanded.size()));
-    for (uint32_t j = 0; j < num; j++)
-      expanded[j] = Expand(Compact(values[i + j]));
-    sw.DoBytes(expanded.data(), sizeof(PGXP_value) * num);
+    const bool ram = base < s_mem_scratch_offset;
+    ValueState* const states = reinterpret_cast<ValueState*>(s_data.memory_states) +
+                               (ram ? base : (MEMORY_STATE_INDEX_SCRATCHPAD + base - s_mem_scratch_offset));
+    if (sw.IsWriting())
+    {
+      std::array<uint32_t, 256> words;
+      static_assert(sizeof(words) == CPU::DCACHE_SIZE);
+      std::memcpy(words.data(), ram ? &Bus::g_ram[base * sizeof(uint32_t)] : CPU::g_state.dcache.data(), sizeof(words));
+      for (uint32_t i = 0; i < values.size(); i++)
+        values[i] = (states[i] == ValueState::Precise) ? Mem[base + i] : GetPlainValue(states[i], words[i]);
+    }
+    sw.DoBytes(values.data(), sizeof(values));
+    if (sw.IsReading())
+    {
+      for (uint32_t i = 0; i < values.size(); i++)
+        WriteValue(states[i], Mem[base + i], values[i]);
+    }
   }
+}
+
+static bool DoLoadDelay(StateWrapper& sw)
+{
+  if (sw.GetVersion() < 58)
+  {
+    if (sw.IsReading())
+    {
+      ResetLoadDelay();
+      // Older states wrote precision at issue time. Neither the old visible
+      // value nor the pending geometry can be recovered reliably.
+      for (CPU::Reg reg : {CPU::g_state.load_delay_reg, CPU::g_state.next_load_delay_reg})
+      {
+        if (static_cast<uint32_t>(reg) < 32)
+          SetRegisterState(static_cast<uint32_t>(reg), GetUnknownState());
+      }
+    }
+    return !sw.HasError();
+  }
+  for (DelayedLoad* load : {&s_load_delay, &s_next_load_delay})
+  {
+    sw.Do(&load->reg);
+    DoValue(sw, load->state, load->value,
+            (load == &s_load_delay) ? CPU::g_state.load_delay_value : CPU::g_state.next_load_delay_value);
+    if (sw.HasError() || (load->reg != NO_LOAD_DELAY && (load->reg == 0 || load->reg >= 32)))
+      return false;
+  }
+  return true;
 }
 
 bool DoState(StateWrapper& sw)
@@ -757,16 +846,8 @@ bool DoState(StateWrapper& sw)
   }
 
   EnsureMemory();
-
-  if (sw.IsWriting())
-    CompleteRegisters();
-  DoValues(sw, CPU_reg, std::size(CPU_reg));
-  DoValues(sw, CP0_reg, std::size(CP0_reg));
-  DoValues(sw, GTE_data_reg, std::size(GTE_data_reg));
-  DoValues(sw, GTE_ctrl_reg, std::size(GTE_ctrl_reg));
-  DoValues(sw, Mem, s_mem_value_count);
-  if (sw.IsReading())
-    CPU_reg[0] = PGXP_integer_zero;
+  DoRegisters(sw);
+  DoMemoryValues(sw);
 
   // The vertex cache is a derived lookup table; let it rebuild instead of
   // serializing another cache-sized buffer into every state.
@@ -790,53 +871,26 @@ bool DoMemoryState(StateWrapper& sw)
   EnsureMemory();
   if (sw.IsReading())
     Reset();
-  sw.DoBytes(CPU_reg, sizeof(CPU_reg));
-  sw.DoBytes(CP0_reg, sizeof(CP0_reg));
-  sw.DoBytes(GTE_data_reg, sizeof(GTE_data_reg));
-  sw.DoBytes(GTE_ctrl_reg, sizeof(GTE_ctrl_reg));
+  DoRegisters(sw);
 
-  // Each 64-word page carries a bitmap and only the entries with tracked
-  // components. Empty RAM needs eight bytes per page instead of 1280, while
-  // fully tracked RAM adds only a bitmap to the existing precision payload.
-  constexpr uint32_t page_size = 64;
-  std::array<PGXP_value, page_size> values;
-  for (uint32_t base = 0; base < s_mem_value_count; base += page_size)
-  {
-    const uint32_t count = std::min(page_size, s_mem_value_count - base);
-    uint64_t mask = 0;
-    uint32_t tracked = 0;
-    if (sw.IsWriting())
+  // The states of the whole memory, and then only the values that are precise.
+  sw.DoBytes(s_data.memory_states, s_mem_scratch_offset);
+  sw.DoBytes(s_data.memory_states + MEMORY_STATE_INDEX_SCRATCHPAD, CPU::DCACHE_SIZE / sizeof(uint32_t));
+  if (sw.HasError())
+    return false;
+  const auto do_values = [&sw](const uint8_t* states, PGXP_value* values, uint32_t count) {
+    constexpr uint64_t PRECISE = UINT64_C(0x0101010101010101) * static_cast<uint8_t>(ValueState::Precise);
+    for (uint32_t base = 0; base < count; base += sizeof(uint64_t))
     {
-      for (uint32_t offset = 0; offset < count; offset++)
-      {
-        if (Mem[base + offset].flags != 0)
-        {
-          mask |= uint64_t(1) << offset;
-          values[tracked++] = Mem[base + offset];
-        }
-      }
+      uint64_t eight;
+      std::memcpy(&eight, &states[base], sizeof(eight));
+      for (eight &= PRECISE; eight != 0; eight &= eight - 1)
+        sw.DoBytes(&values[base + static_cast<uint32_t>(__builtin_ctzll(eight)) / 8u], sizeof(PGXP_value));
     }
-    sw.Do(&mask);
-    if (sw.HasError() || (count < page_size && (mask >> count) != 0))
-      return false;
-    if (sw.IsReading())
-    {
-      for (uint32_t offset = 0; offset < count; offset++)
-        tracked += static_cast<uint32_t>((mask >> offset) & 1u);
-    }
-    sw.DoBytes(values.data(), sizeof(PGXP_value) * tracked);
-    if (sw.HasError())
-      return false;
-    if (sw.IsReading())
-    {
-      uint32_t entry = 0;
-      for (uint32_t offset = 0; offset < count; offset++)
-      {
-        if ((mask & (uint64_t(1) << offset)) != 0)
-          Mem[base + offset] = values[entry++];
-      }
-    }
-  }
+  };
+  do_values(s_data.memory_states, Mem, s_mem_scratch_offset);
+  do_values(s_data.memory_states + MEMORY_STATE_INDEX_SCRATCHPAD, Mem + s_mem_scratch_offset,
+            CPU::DCACHE_SIZE / sizeof(uint32_t));
   return DoGPUVertices(sw) && DoLoadDelay(sw);
 }
 
@@ -859,60 +913,58 @@ bool DoMemoryState(StateWrapper& sw)
 #define SXY0 (GTE_data_reg[12])
 #define SXY1 (GTE_data_reg[13])
 #define SXY2 (GTE_data_reg[14])
-#define SXYP (GTE_data_reg[15])
 
-void GTE_SetDataRegister(uint32_t index, uint32_t value)
-{
-  GTE_data_reg[index].flags = INTEGER;
-  GTE_data_reg[index].value = value;
-}
-
-void GTE_PushDataFIFO(uint32_t first, uint32_t count, uint32_t value)
+void GTE_PushDataFIFO(uint32_t first, uint32_t count)
 {
   // Called before the native FIFO moves, so each source can be validated
   // against its current bits before its precision follows it to the left.
   for (uint32_t offset = 1; offset < count; offset++)
   {
     const uint32_t source = first + offset;
-    Validate(&GTE_data_reg[source], CPU::g_state.gte_regs.dr32[source]);
-    GTE_data_reg[source - 1] = GTE_data_reg[source];
+    if (GTE_data_state[source] == ValueState::Precise)
+      GTE_data_reg[source - 1] = ReadValue(GTE_data_state[source], GTE_data_reg[source], CPU::g_state.gte_regs.dr32[source]);
+    GTE_data_state[source - 1] = GTE_data_state[source];
   }
-  GTE_SetDataRegister(first + count - 1, value);
+  GTE_data_state[first + count - 1] = ValueState::Integer;
 }
 
 void GTE_FinishProjection(uint32_t vertices)
 {
-  for (uint32_t index = 16; index < 20u - vertices; index++)
+  // SZ0 to SZ3 have moved on already.
+  for (uint32_t index = 16; index < 20; index++)
   {
-    GTE_data_reg[index] = GTE_data_reg[index + vertices];
-    Validate(&GTE_data_reg[index], CPU::g_state.gte_regs.dr32[index]);
+    const uint32_t source = index + vertices;
+    GTE_data_state[index] = (source < 20) ? GTE_data_state[source] : ValueState::Integer;
+    if (GTE_data_state[index] == ValueState::Precise)
+    {
+      GTE_data_reg[index] = GTE_data_reg[source];
+      ReadValue(GTE_data_state[index], GTE_data_reg[index], CPU::g_state.gte_regs.dr32[index]);
+    }
   }
-  for (uint32_t index = 20u - vertices; index < 20u; index++)
-    GTE_SetDataRegister(index, CPU::g_state.gte_regs.dr32[index]);
-  for (const uint32_t index : {8u, 9u, 10u, 11u, 24u, 25u, 26u, 27u})
-    GTE_SetDataRegister(index, CPU::g_state.gte_regs.dr32[index]);
+  // IR0 to IR3 and MAC0 to MAC3
+  for (const uint32_t index : {8u, 24u})
+    std::memset(&GTE_data_state[index], static_cast<int>(ValueState::Integer), 4);
+}
+
+static void PushSXY()
+{
+  SXY0 = SXY1;
+  SXY1 = SXY2;
+  GTE_data_state[12] = GTE_data_state[13];
+  GTE_data_state[13] = GTE_data_state[14];
 }
 
 void GTE_PushSXYZ2f(float x, float y, float z, uint32_t v)
 {
   // push values down FIFO
-  SXY0 = SXY1;
-  SXY1 = SXY2;
+  PushSXY();
 
   uint32_t flags = (std::isfinite(x) && std::isfinite(y)) ? VALID_01 : 0;
   if (std::isfinite(z) && z > 0.f)
     flags |= VALID_Z;
-  // One store for the four of them: they are copied as a whole right after, and a load can't take its data from several
-  // stores that are still on their way.
   const PGXP_value vertex = {x, y, z, {flags}, v};
-  const float32x4_t coordinates = vsetq_lane_f32(y, vsetq_lane_f32(z, vdupq_n_f32(x), 2), 1);
-  vst1q_u32(reinterpret_cast<uint32_t*>(&SXY2), vsetq_lane_u32(flags, vreinterpretq_u32_f32(coordinates), 3));
-  SXY2.value = v;
-
-  // Register 15 (SXYP) is a mirror of SXY2 on hardware; keep the mirror in
-  // sync so MFC2/SWC2 reads of reg 15 see the vertex that was just pushed.
-  vst1q_u32(reinterpret_cast<uint32_t*>(&SXYP), vsetq_lane_u32(flags, vreinterpretq_u32_f32(coordinates), 3));
-  SXYP.value = v;
+  StoreValue(SXY2, vertex);
+  GTE_data_state[14] = ValueState::Precise;
 
   if (g_settings.gpu_pgxp_vertex_cache)
     PGXP_CacheVertex(static_cast<int16_t>(static_cast<uint16_t>(v)), static_cast<int16_t>(static_cast<uint16_t>(v >> 16)), vertex);
@@ -924,9 +976,11 @@ void GTE_PushSXYZ2f(float x, float y, float z, uint32_t v)
 
 int GTE_NCLIP_valid(uint32_t sxy0, uint32_t sxy1, uint32_t sxy2)
 {
-  Validate(&SXY0, sxy0);
-  Validate(&SXY1, sxy1);
-  Validate(&SXY2, sxy2);
+  if (GTE_data_state[12] != ValueState::Precise || GTE_data_state[13] != ValueState::Precise ||
+      GTE_data_state[14] != ValueState::Precise || SXY0.value != sxy0 || SXY1.value != sxy1 || SXY2.value != sxy2)
+  {
+    return 0;
+  }
   // Only use the precise NCLIP when all three vertices carry a tracked Z.
   // Screen-space coordinates pushed by the game itself have no Z, and
   // feeding them through the precise path makes culling drift from the
@@ -977,7 +1031,6 @@ static PGXP_value NormalizeHalfRegister(PGXP_value value, bool sign)
 
 static void PGXP_MTC2_int(PGXP_value value, uint32_t reg)
 {
-  value = Expand(value);
   switch (reg)
   {
     case 1: case 3: case 5: case 8: case 9: case 10: case 11:
@@ -988,37 +1041,42 @@ static void PGXP_MTC2_int(PGXP_value value, uint32_t reg)
       break;
     case 15:
       // push FIFO
-      SXY0 = SXY1;
-      SXY1 = SXY2;
-      SXY2 = Compact(value);
-      SXYP = SXY2;
-      return;
+      PushSXY();
+      reg = 14;
+      break;
 
     case 28:
       // Packed color writes expand into three integer IR channels. They do
       // not preserve geometry formerly stored in those arithmetic registers.
-      for (uint32_t channel = 0; channel < 3; channel++)
-        GTE_SetDataRegister(9 + channel, ((value.value >> (channel * 5)) & 31u) << 7);
-      GTE_SetDataRegister(28, value.value & 0x7fffu);
+      for (const uint32_t index : {9u, 10u, 11u, 28u})
+        GTE_data_state[index] = ValueState::Integer;
       return;
     case 29:
     case 31:
       return;
   }
 
-  GTE_data_reg[reg] = Compact(value);
-  if (reg == 14)
-    SXYP = SXY2;
+  WriteValue(GTE_data_state[reg], GTE_data_reg[reg], value);
 }
 
 ////////////////////////////////////
 // Data transfer tracking
 ////////////////////////////////////
 
+// 28, 29 and 31 are worked out from others, and 15 is another name of 14.
+static PGXP_value ReadGTEDataRegister(uint32_t reg, uint32_t value)
+{
+  if (reg == 28 || reg == 29 || reg == 31)
+    return IntegerValue(value);
+  if (reg == 15)
+    reg = 14;
+  return ReadValue(GTE_data_state[reg], GTE_data_reg[reg], value);
+}
+
 void CPU_MTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
 {
   // GTE_D[Rd] = CPU[Rt]
-  PGXP_MTC2_int(CopyRegister(rt(instr), rtVal), rd(instr));
+  PGXP_MTC2_int(ReadRegister(rt(instr), rtVal), rd(instr));
 }
 
 void CPU_CTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
@@ -1038,7 +1096,7 @@ void CPU_CTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
     }
     break;
   }
-  GTE_ctrl_reg[rd(instr)] = Compact(value);
+  WriteValue(GTE_ctrl_state[rd(instr)], GTE_ctrl_reg[rd(instr)], value);
 }
 
 ////////////////////////////////////
@@ -1047,24 +1105,14 @@ void CPU_CTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
 void CPU_LWC2(uint32_t instr, uint32_t rtVal, uint32_t addr)
 {
   // GTE_D[Rt] = Mem[addr]
-  PGXP_value val;
-  ValidateAndCopyMem(&val, addr, rtVal);
-  val.value = rtVal;
-  PGXP_MTC2_int(val, rt(instr));
+  PGXP_MTC2_int(ReadMemory(addr, rtVal), rt(instr));
 }
 
 void CPU_SWC2(uint32_t instr, uint32_t rtVal, uint32_t addr)
 {
   s_gpu_write = PGXP_value_invalid;
   //  Mem[addr] = GTE_D[Rt]
-  if (rt(instr) == 28 || rt(instr) == 29 || rt(instr) == 31)
-  {
-    const PGXP_value value = IntegerValue(rtVal);
-    WriteMem(&value, addr);
-    return;
-  }
-  Validate(&GTE_data_reg[rt(instr)], rtVal);
-  WriteMem(&GTE_data_reg[rt(instr)], addr);
+  WriteWord(addr, ReadGTEDataRegister(rt(instr), rtVal));
 }
 
 ALWAYS_INLINE_RELEASE void PGXP_CacheVertex(int16_t sx, int16_t sy, const PGXP_value& vertex)
@@ -1110,7 +1158,7 @@ static ALWAYS_INLINE_RELEASE bool IsWithinTolerance(float precise_x, float preci
 
 static uint32_t CaptureGPUValue(const PGXP_value* source, uint32_t raw)
 {
-  if (!source || source->value != raw || (source->flags & VALID_01) != VALID_01 ||
+  if (source->value != raw || (source->flags & VALID_01) != VALID_01 ||
       !std::isfinite(source->x) || !std::isfinite(source->y))
     return INVALID_GPU_VERTEX_TOKEN;
   if ((source->flags & VALID_Z) == 0 && source->x == float(int16_t(raw)) && source->y == float(int16_t(raw >> 16)))
@@ -1126,7 +1174,8 @@ static uint32_t CaptureGPUValue(const PGXP_value* source, uint32_t raw)
 
 uint32_t CaptureGPUVertex(uint32_t address, uint32_t value)
 {
-  return CaptureGPUValue(ReadMem(address), value);
+  const PGXP_value* const source = GetPreciseMemory(address);
+  return source ? CaptureGPUValue(source, value) : INVALID_GPU_VERTEX_TOKEN;
 }
 
 void CaptureGPUVertices(uint64_t* out, const uint32_t* words, uint32_t address, uint32_t increment, uint32_t count)
@@ -1134,9 +1183,9 @@ void CaptureGPUVertices(uint64_t* out, const uint32_t* words, uint32_t address, 
   for (uint32_t i = 0; i < count; i++)
   {
     // Most of the words are commands, colours and textures.
-    const PGXP_value& source = Mem[(address & Bus::g_ram_mask) >> 2];
-    const uint32_t token = ((source.flags & VALID_01) == VALID_01) ? CaptureGPUValue(&source, words[i]) :
-                                                                    INVALID_GPU_VERTEX_TOKEN;
+    const uint32_t index = (address & Bus::g_ram_mask) >> 2;
+    const bool precise = s_data.memory_states[index] == static_cast<uint8_t>(ValueState::Precise);
+    const uint32_t token = precise ? CaptureGPUValue(&Mem[index], words[i]) : INVALID_GPU_VERTEX_TOKEN;
     out[i] = (static_cast<uint64_t>(token) << 32) | words[i];
     address += increment;
   }
@@ -1160,13 +1209,11 @@ bool GetPreciseVertex(uint32_t addr, uint32_t value, int x, int y, int xOffs, in
   *out_y = static_cast<float>(y);
   *out_w = 1.f;
 
+  // also not true for NaN
+  const auto fits_integer = [](float f) { return f >= -2147483648.0f && f < 2147483648.0f; };
   auto use_vertex = [&](const PGXP_value* v, bool allow_depth) {
     if (!v || (v->flags & VALID_01) != VALID_01 || v->value != value ||
-        !std::isfinite(v->x) || !std::isfinite(v->y) ||
-        double(v->x) < double(std::numeric_limits<int32_t>::min()) ||
-        double(v->x) > double(std::numeric_limits<int32_t>::max()) ||
-        double(v->y) < double(std::numeric_limits<int32_t>::min()) ||
-        double(v->y) > double(std::numeric_limits<int32_t>::max()))
+        !fits_integer(v->x) || !fits_integer(v->y))
       return false;
 
     const float px = TruncateVertexPosition(v->x) + static_cast<float>(xOffs);
@@ -1181,23 +1228,12 @@ bool GetPreciseVertex(uint32_t addr, uint32_t value, int x, int y, int xOffs, in
     return true;
   };
 
-  const bool snapshot = (addr & 0xff000000u) == GPU_VERTEX_TOKEN_BASE;
   const PGXP_value* vert = nullptr;
-  if (snapshot)
+  if ((addr & 0xff000000u) == GPU_VERTEX_TOKEN_BASE)
   {
     const auto& entry = s_gpu_vertices[addr & (GPU_VERTEX_SNAPSHOT_COUNT - 1u)];
     if (entry.token == addr)
       vert = &entry.value;
-  }
-  else
-  {
-    vert = ReadMem(addr);
-  }
-  PGXP_value integer;
-  if (vert && vert->flags == INTEGER)
-  {
-    integer = Expand(*vert);
-    vert = &integer;
   }
   if (use_vertex(vert, true))
     return (vert->flags & VALID_Z) != 0 && std::isfinite(vert->z) && vert->z > 0.f;
@@ -1236,18 +1272,22 @@ bool GetPreciseVertex(uint32_t addr, uint32_t value, int x, int y, int xOffs, in
 // LWL/LWR merge bytes of an aligned memory word into a register. Keep the
 // tracked halves that are fully overwritten by memory so the common
 // lwl+lwr unaligned load pattern keeps its precision.
-static void MergeLoad(uint32_t instr, uint32_t rtVal, uint32_t addr)
+static PGXP_value MergeLoad(uint32_t instr, uint32_t rtVal, uint32_t addr, ValueState old_state,
+                            const PGXP_value& old_value)
 {
   const uint32_t off = addr & UINT32_C(3);
   const bool left = (op(instr) == 0x22u);
   const uint32_t first = left ? (3u - off) : 0u; // first register byte from memory
   const uint32_t last = left ? 3u : (3u - off);  // last register byte from memory
 
-  PGXP_value ret = CPU_reg[rt(instr)];
-  if (ret.flags == INTEGER)
-    ret = IntegerValue(rtVal); // the bytes that stay are in it
-  const PGXP_value* mem = GetPtr(addr & ~UINT32_C(3));
-  PGXP_value loaded = mem ? Expand(*mem) : PGXP_value_invalid;
+  // The bytes of an integer that stay are in the new value.
+  PGXP_value ret = (old_state == ValueState::Precise) ? old_value : GetPlainValue(old_state, rtVal);
+  PGXP_value loaded = PGXP_value_invalid;
+  if (GetPtr(addr))
+  {
+    const PGXP_value* const memory = GetPreciseMemory(addr);
+    loaded = memory ? *memory : GetPlainValue(GetMemoryState(addr), ReadRealWord(addr));
+  }
   const uint32_t shift = (left ? 3u - off : off) * 8u;
   const uint32_t memory_mask = left ? (UINT32_MAX >> shift) : (UINT32_MAX << shift);
   const uint32_t memory_bits = left ? (rtVal >> shift) : (rtVal << shift);
@@ -1299,16 +1339,19 @@ static void MergeLoad(uint32_t instr, uint32_t rtVal, uint32_t addr)
     AdoptZ(ret, loaded);
 
   ret.value = rtVal;
-  WriteRegister(rt(instr), ret);
+  return ret;
 }
 
 // SWL/SWR merge bytes of a register into an aligned memory word.
 static void MergeStore(uint32_t instr, uint32_t memVal, uint32_t addr)
 {
-  PGXP_value* const memory = GetPtr(addr & ~UINT32_C(3));
-  if (!memory)
+  if (!GetPtr(addr))
+  {
+    GetMemoryState(addr) = GetUnknownState();
     return;
-  PGXP_value value = Expand(*memory);
+  }
+  const PGXP_value* const memory = GetPreciseMemory(addr);
+  PGXP_value value = memory ? *memory : GetPlainValue(GetMemoryState(addr), ReadRealWord(addr));
   PGXP_value* const mem = &value;
 
   const uint32_t off = addr & UINT32_C(3);
@@ -1316,13 +1359,12 @@ static void MergeStore(uint32_t instr, uint32_t memVal, uint32_t addr)
   const uint32_t first = left ? 0u : off; // first memory byte from the register
   const uint32_t last = left ? off : 3u;  // last memory byte from the register
 
-  PGXP_value src = CPU_reg[rt(instr)];
   const uint32_t shift = (left ? 3u - off : off) * 8u;
   const uint32_t source_mask = left ? (UINT32_MAX << shift) : (UINT32_MAX >> shift);
   const uint32_t source_bits = left ? (memVal << shift) : (memVal >> shift);
-  if (src.flags == INTEGER)
-    src = IntegerValue(source_bits);
-  else if ((src.value & source_mask) != (source_bits & source_mask))
+  const ValueState src_state = GetRegisterState(rt(instr));
+  PGXP_value src = (src_state == ValueState::Precise) ? CPU_reg[rt(instr)] : GetPlainValue(src_state, source_bits);
+  if ((src.value & source_mask) != (source_bits & source_mask))
     src.flags = 0;
   const uint32_t memory_mask = left ? (UINT32_MAX >> shift) : (UINT32_MAX << shift);
   if ((mem->value & ~memory_mask) != (memVal & ~memory_mask))
@@ -1367,74 +1409,51 @@ static void MergeStore(uint32_t instr, uint32_t memVal, uint32_t addr)
     AdoptZ(*mem, src);
 
   mem->value = memVal;
-  *memory = Compact(value);
+  WriteMemory(addr, value);
 }
 
-static ALWAYS_INLINE_RELEASE void StageLoadDelaySlot(DelayedLoad& dst, uint32_t instr, uint32_t value, uint32_t addr,
-                                                     uint32_t target, uint32_t opcode)
+static ALWAYS_INLINE_RELEASE PGXP_value GetLoadedValue(uint32_t instr, uint32_t value, uint32_t addr)
 {
-  dst.reg = target;
-  switch (opcode)
+  switch (op(instr))
   {
-    case 0x20u:
-    case 0x24u:
-      dst.value = PGXP_value_invalid;
-      break;
     case 0x21u:
     case 0x25u:
-      ValidateAndCopyMem16(&dst.value, addr, value);
-      break;
+      return ReadMemory16(addr, value);
     case 0x23u:
-      ValidateAndCopyMem(&dst.value, addr, value);
-      break;
+      return ReadMemory(addr, value);
     case 0x10u:
-      if (g_settings.UsingPGXPCPUMode())
-      {
-        const uint32_t src = rd(instr);
-        Validate(&CP0_reg[src], value);
-        dst.value = CP0_reg[src];
-        dst.value.value = value;
-      }
-      else
-      {
-        dst.value = PGXP_value_invalid;
-      }
-      break;
+    {
+      if (!g_settings.UsingPGXPCPUMode())
+        return PGXP_value_invalid;
+      const uint32_t src = rd(instr);
+      Validate(&CP0_reg[src], value);
+      PGXP_value result = CP0_reg[src];
+      result.value = value;
+      return result;
+    }
     case 0x12u:
     {
       const uint32_t src = rd(instr);
-      if (rs(instr) == 2u)
-      {
-        if (src == 31u)
-        {
-          dst.value = IntegerValue(value);
-        }
-        else
-        {
-          Validate(&GTE_ctrl_reg[src], value);
-          dst.value = GTE_ctrl_reg[src];
-          dst.value.value = value;
-        }
-      }
-      else
-      {
-        if (src == 28u || src == 29u || src == 31u)
-        {
-          dst.value = IntegerValue(value);
-        }
-        else
-        {
-          Validate(&GTE_data_reg[src], value);
-          dst.value = GTE_data_reg[src];
-          dst.value.value = value;
-        }
-      }
-      break;
+      if (rs(instr) != 2u)
+        return ReadGTEDataRegister(src, value);
+      return (src == 31u) ? IntegerValue(value) : ReadValue(GTE_ctrl_state[src], GTE_ctrl_reg[src], value);
     }
     default:
-      dst.value = PGXP_value_invalid;
-      break;
+      return PGXP_value_invalid;
   }
+}
+
+static void StageLoad(DelayedLoad& load, uint32_t target, const PGXP_value& value)
+{
+  load.reg = target;
+  WriteValue(load.state, load.value, value);
+}
+
+static void FinishLoad(const DelayedLoad& load)
+{
+  SetRegisterState(load.reg, load.state);
+  if (load.state == ValueState::Precise)
+    CPU_reg[load.reg] = load.value;
 }
 
 void CPU_LoadDelay(uint32_t instr, uint32_t value, uint32_t addr)
@@ -1447,17 +1466,14 @@ void CPU_LoadDelay(uint32_t instr, uint32_t value, uint32_t addr)
   // still see the old register until the following instruction finishes.
   if (opcode == 0x22u || opcode == 0x26u)
   {
-    const PGXP_value visible = CPU_reg[target];
-    if (s_load_delay.reg == target)
-      CPU_reg[target] = s_load_delay.value;
-    MergeLoad(instr, value, addr);
-    s_next_load_delay.reg = target;
-    s_next_load_delay.value = CPU_reg[target];
-    CPU_reg[target] = visible;
+    const bool pending = (s_load_delay.reg == target);
+    StageLoad(s_next_load_delay, target,
+              MergeLoad(instr, value, addr, pending ? s_load_delay.state : GetRegisterState(target),
+                        pending ? s_load_delay.value : CPU_reg[target]));
     return;
   }
 
-  StageLoadDelaySlot(s_next_load_delay, instr, value, addr, target, opcode);
+  StageLoad(s_next_load_delay, target, GetLoadedValue(instr, value, addr));
 }
 
 void CPU_LoadDelayAndUpdate(uint32_t instr, uint32_t value, uint32_t addr)
@@ -1476,9 +1492,8 @@ void CPU_LoadDelayAndUpdate(uint32_t instr, uint32_t value, uint32_t addr)
     return;
   }
 
-  const uint32_t commit_reg = s_load_delay.reg;
-  if (commit_reg < 32 && commit_reg != target)
-    CPU_reg[commit_reg] = s_load_delay.value;
+  if (s_load_delay.reg < 32 && s_load_delay.reg != target)
+    FinishLoad(s_load_delay);
 
   s_next_load_delay.reg = NO_LOAD_DELAY;
   if (target == 0)
@@ -1487,27 +1502,22 @@ void CPU_LoadDelayAndUpdate(uint32_t instr, uint32_t value, uint32_t addr)
     return;
   }
 
-  StageLoadDelaySlot(s_load_delay, instr, value, addr, target, opcode);
+  StageLoad(s_load_delay, target, GetLoadedValue(instr, value, addr));
 }
 
 void CPU_CommitLoadDelay()
 {
-  const uint32_t reg = s_load_delay.reg;
-  if (reg < 32)
-    CPU_reg[reg] = s_load_delay.value;
+  if (s_load_delay.reg < 32)
+    FinishLoad(s_load_delay);
   s_load_delay.reg = NO_LOAD_DELAY;
 }
 
 void CPU_UpdateLoadDelay()
 {
-  const uint32_t commit_reg = s_load_delay.reg;
-  if (commit_reg < 32)
-    CPU_reg[commit_reg] = s_load_delay.value;
-  const uint32_t next_reg = s_next_load_delay.reg;
-  s_load_delay.reg = next_reg;
-  if (next_reg < 32)
+  CPU_CommitLoadDelay();
+  if (s_next_load_delay.reg < 32)
   {
-    s_load_delay.value = s_next_load_delay.value;
+    s_load_delay = s_next_load_delay;
     s_next_load_delay.reg = NO_LOAD_DELAY;
   }
 }
@@ -1526,10 +1536,7 @@ void CPU_CancelLoadDelay(uint32_t reg)
 
 void CPU_LoadNow(uint32_t instr, uint32_t value, uint32_t addr)
 {
-  const uint32_t target = rt(instr);
-  DelayedLoad load;
-  StageLoadDelaySlot(load, instr, value, addr, target, op(instr));
-  CPU_reg[target] = load.value;
+  WriteRegister(rt(instr), GetLoadedValue(instr, value, addr));
 }
 
 void CPU_FinishLoadDelay(uint32_t replaced_reg)
@@ -1540,50 +1547,21 @@ void CPU_FinishLoadDelay(uint32_t replaced_reg)
     CPU_CommitLoadDelay();
 }
 
-uint32_t* CPU_GetLoadDelayRegister()
-{
-  return &s_load_delay.reg;
-}
-
-static_assert(offsetof(DelayedLoad, value) == LOAD_DELAY_VALUE_OFFSET && sizeof(PGXP_value) == REGISTER_SIZE &&
-              offsetof(PGXP_value, flags) == FLAGS_OFFSET && offsetof(PGXP_value, value) == VALUE_OFFSET &&
-              NO_LOAD_DELAY == static_cast<uint32_t>(CPU::Reg::count));
-
-void* CPU_GetRegister(uint32_t reg)
-{
-  return &CPU_reg[reg];
-}
-
-void* GTE_GetDataRegister(uint32_t reg)
-{
-  return &GTE_data_reg[reg];
-}
-
-void* GTE_GetControlRegister(uint32_t reg)
-{
-  return &GTE_ctrl_reg[reg];
-}
-
-void* GetMemoryPointer()
-{
-  return &s_code_data.memory;
-}
-
 void CPU_SB(uint32_t instr, uint8_t rtVal, uint32_t addr)
 {
   s_gpu_write = PGXP_value_invalid;
-  PGXP_value* memory = GetPtr(addr);
+  PGXP_value* const memory = GetPreciseMemory(addr);
   if (!memory)
     return;
   const uint32_t shift = (addr & 3u) * 8u;
   const uint32_t mask = 0xffu << shift;
   const bool same = (memory->value & mask) == (uint32_t(rtVal) << shift);
   memory->value = (memory->value & ~mask) | (uint32_t(rtVal) << shift);
-  if (same || (memory->flags & ~INTEGER) == 0)
+  if (same)
     return;
   memory->flags &= ~((addr & 2u) ? VALID_1 : VALID_0);
   if ((memory->flags & VALID_01) == 0)
-    ClearZ(*memory);
+    GetMemoryState(addr) = GetUnknownState();
   else
     TaintZ(*memory);
 }
@@ -1591,30 +1569,28 @@ void CPU_SB(uint32_t instr, uint8_t rtVal, uint32_t addr)
 void CPU_SH(uint32_t instr, uint16_t rtVal, uint32_t addr)
 {
   s_gpu_write = PGXP_value_invalid;
-  PGXP_value source = CPU_reg[rt(instr)];
-  bool integer = (source.flags & ~INTEGER) == 0;
-  if (!integer)
+  const uint32_t reg = rt(instr);
+  bool precise = (GetRegisterState(reg) == ValueState::Precise);
+  if (precise)
   {
+    PGXP_value& source = CPU_reg[reg];
     if (static_cast<uint16_t>(source.value) != rtVal)
     {
       source.flags &= ~VALID_0;
-      CPU_reg[rt(instr)] = source;
+      if (source.flags == 0)
+        SetRegisterState(reg, GetUnknownState());
     }
-    integer = (source.flags & VALID_0) == 0 || !std::isfinite(source.x);
+    precise = (source.flags & VALID_0) != 0 && std::isfinite(source.x);
   }
-  if (integer)
+  if (!precise && !GetPreciseMemory(addr))
   {
-    PGXP_value* memory = GetPtr(addr);
-    if (memory && (memory->flags & ~INTEGER) == 0)
-    {
-      const uint32_t shift = (addr & 2u) * 8u;
-      WriteMemInteger(memory, addr, 0xffffu << shift, uint32_t(rtVal) << shift);
-      return;
-    }
-    source = IntegerValue(rtVal);
+    // Another half doesn't make more of the word than it was, but it is one from the CPU.
+    GetMemoryState(addr) = ValueState::Integer;
+    return;
   }
+  PGXP_value source = precise ? CPU_reg[reg] : IntegerValue(rtVal);
   source.value = rtVal;
-  WriteMem16(&source, addr);
+  WriteMemory16(addr, source);
 }
 
 void CPU_SW(uint32_t instr, uint32_t rtVal, uint32_t addr)
@@ -1628,29 +1604,21 @@ void CPU_SW(uint32_t instr, uint32_t rtVal, uint32_t addr)
     return;
   }
 
-  const PGXP_value value = CopyRegister(rt(instr), rtVal);
-  WriteMem(&value, addr);
+  WriteWord(addr, ReadRegister(rt(instr), rtVal));
 }
 
-void CPU_MOVE(uint32_t rd_and_rs, uint32_t rsVal)
+static void CPU_MOVE(uint32_t rd_and_rs, uint32_t rsVal)
 {
   const uint32_t Rs = (rd_and_rs & 0xFFu);
   const uint32_t Rd = (rd_and_rs >> 8);
-  const PGXP_value value = CopyRegister(Rs, rsVal);
+  const PGXP_value value = ReadRegister(Rs, rsVal);
   if (Rd != Rs)
-    CPU_reg[Rd] = value;
-}
-
-uint32_t* CPU_GetRegisterFlags(uint32_t reg)
-{
-  assert(reg < 32);
-  return &CPU_reg[reg].flags;
+    WriteRegister(Rd, value);
 }
 
 void CPU_InvalidateRegister(uint32_t reg)
 {
-  if (reg != 0)
-    *CPU_GetRegisterFlags(reg) = 0;
+  WriteInteger(reg);
 }
 
 void CPU_MemoryALU(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
@@ -1663,8 +1631,8 @@ void CPU_MemoryALU(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
   auto integer_operand = [&](uint32_t reg, uint32_t raw, uint32_t expected) {
     if (raw != expected)
       return false;
-    const PGXP_value value = CopyRegister(reg, raw);
-    return (value.flags & VALID_Z) == 0 && // an integer has none of these flags
+    const PGXP_value value = ReadRegister(reg, raw);
+    return (value.flags & VALID_Z) == 0 && // a plain value has no flags at all
            ((value.flags & VALID_0) == 0 || value.x == float(int16_t(raw))) &&
            ((value.flags & VALID_1) == 0 || value.y == float(int16_t(raw >> 16)));
   };
@@ -1756,7 +1724,7 @@ void CPU_ADDI(uint32_t instr, uint32_t rsVal)
   ret = ReadRegister(rs(instr), rsVal);
   if ((ret.flags & VALID_ALL) == 0)
   {
-    CPU_reg[dest] = PGXP_value_invalid;
+    WriteRegister(dest, PGXP_value_invalid);
     return;
   }
 
@@ -1765,17 +1733,9 @@ void CPU_ADDI(uint32_t instr, uint32_t rsVal)
 
   if (tempImm.d != 0)
   {
-    ret.x = (float)f16Unsign(ret.x);
-    ret.x += (float)tempImm.w.l;
-
-    // carry on over/underflow
-    const float of = static_cast<float>(((rsVal & 0xffffu) + tempImm.w.l) >> 16);
-    ret.x = (float)f16Sign(ret.x);
-    // ret.x -= of * (USHRT_MAX + 1);
-    ret.y += tempImm.sw.h + of;
-
-    // truncate on overflow/underflow
-    ret.y = static_cast<float>(f16Sign(ret.y));
+    const int32_t carry = static_cast<int32_t>(((rsVal & 0xffffu) + tempImm.w.l) >> 16);
+    const int32x2_t added = vset_lane_s32(tempImm.sw.h, vdup_n_s32(tempImm.w.l), 1);
+    SetSignedSum(ret, MakeLowUnsigned(GetCoordinates(ret)), vcvt_f32_s32(added), carry);
   }
 
   ret.value = rsVal + imm_sext(instr);
@@ -1899,28 +1859,13 @@ void CPU_LUI(uint32_t instr)
 // Register Arithmetic
 ////////////////////////////////////
 
-// One of them is precise. The other one is from now on an integer in its register as well.
-ALWAYS_INLINE_RELEASE static void MakeOperandsValid(uint32_t instr, PGXP_value& a, uint32_t rsVal, PGXP_value& b,
-                                                    uint32_t rtVal)
+// The sum or the difference of two values without anything precise. It takes one integer to make another.
+ALWAYS_INLINE_RELEASE static bool AddPlainValues(uint32_t dest, uint32_t first, uint32_t second)
 {
-  MakeValid(&a, rsVal);
-  MakeValid(&b, rtVal);
-  WriteRegister(rs(instr), a);
-  WriteRegister(rt(instr), b);
-}
-
-// The sum or the difference of two values without anything precise. One known integer makes the other one and the result
-// integers as well.
-ALWAYS_INLINE_RELEASE static bool AddIntegers(uint32_t dest, uint32_t first, uint32_t second)
-{
-  const uint32_t flags = CPU_reg[first].flags | CPU_reg[second].flags;
-  if ((flags & ~INTEGER) != 0)
+  const ValueState a = GetRegisterState(first), b = GetRegisterState(second);
+  if (a == ValueState::Precise || b == ValueState::Precise)
     return false;
-  for (const uint32_t reg : {first, second, dest})
-  {
-    if (reg != 0)
-      CPU_reg[reg].flags = flags;
-  }
+  SetRegisterState(dest, (a == b) ? a : ValueState::Integer);
   return true;
 }
 
@@ -1928,14 +1873,14 @@ void CPU_ADD(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
 {
   // Rd = Rs + Rt (signed)
   const uint32_t dest = rd(instr);
-  if (dest == 0 || AddIntegers(dest, rs(instr), rt(instr)))
+  if (dest == 0 || AddPlainValues(dest, rs(instr), rt(instr)))
     return;
 
   PGXP_value a = ReadRegister(rs(instr), rsVal), b = ReadRegister(rt(instr), rtVal);
   PGXP_value ret;
   if (((a.flags | b.flags) & VALID_ALL) == 0)
   {
-    CPU_reg[dest] = PGXP_value_invalid;
+    WriteRegister(dest, PGXP_value_invalid);
     return;
   }
 
@@ -1943,21 +1888,14 @@ void CPU_ADD(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
   {
     // iCB: Only require one valid input
     if (((b.flags & VALID_01) != VALID_01) != ((a.flags & VALID_01) != VALID_01))
-      MakeOperandsValid(instr, a, rsVal, b, rtVal);
+    {
+      MakeValid(&a, rsVal);
+      MakeValid(&b, rtVal);
+    }
 
     ret = a;
-
-    ret.x = (float)f16Unsign(ret.x);
-    ret.x += (float)f16Unsign(b.x);
-
-    // carry on over/underflow
-    const float of = static_cast<float>(((rsVal & 0xffffu) + (rtVal & 0xffffu)) >> 16);
-    ret.x = (float)f16Sign(ret.x);
-    // ret.x -= of * (USHRT_MAX + 1);
-    ret.y += b.y + of;
-
-    // truncate on overflow/underflow
-    ret.y = static_cast<float>(f16Sign(ret.y));
+    const int32_t carry = static_cast<int32_t>(((rsVal & 0xffffu) + (rtVal & 0xffffu)) >> 16);
+    SetSignedSum(ret, MakeLowUnsigned(GetCoordinates(a)), MakeLowUnsigned(GetCoordinates(b)), carry);
 
     // Carry the tracked depth from the operands.
     CombineZ(ret, a, b);
@@ -1980,14 +1918,14 @@ void CPU_SUB(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
 {
   // Rd = Rs - Rt (signed)
   const uint32_t dest = rd(instr);
-  if (dest == 0 || AddIntegers(dest, rs(instr), rt(instr)))
+  if (dest == 0 || AddPlainValues(dest, rs(instr), rt(instr)))
     return;
 
   PGXP_value a = ReadRegister(rs(instr), rsVal), b = ReadRegister(rt(instr), rtVal);
   PGXP_value ret;
   if (((a.flags | b.flags) & VALID_ALL) == 0)
   {
-    CPU_reg[dest] = PGXP_value_invalid;
+    WriteRegister(dest, PGXP_value_invalid);
     return;
   }
 
@@ -2004,21 +1942,14 @@ void CPU_SUB(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
 
   // iCB: Only require one valid input
   if (((b.flags & VALID_01) != VALID_01) != ((a.flags & VALID_01) != VALID_01))
-    MakeOperandsValid(instr, a, rsVal, b, rtVal);
+  {
+    MakeValid(&a, rsVal);
+    MakeValid(&b, rtVal);
+  }
 
   ret = a;
-
-  ret.x = (float)f16Unsign(ret.x);
-  ret.x -= (float)f16Unsign(b.x);
-
-  // carry on over/underflow
-  const float of = (rsVal & 0xffffu) < (rtVal & 0xffffu) ? -1.f : 0.f;
-  ret.x = (float)f16Sign(ret.x);
-  // ret.x -= of * (USHRT_MAX + 1);
-  ret.y -= b.y - of;
-
-  // truncate on overflow/underflow
-  ret.y = static_cast<float>(f16Sign(ret.y));
+  const int32_t carry = ((rsVal & 0xffffu) < (rtVal & 0xffffu)) ? 1 : 0;
+  SetSignedSum(ret, MakeLowUnsigned(GetCoordinates(a)), vneg_f32(MakeLowUnsigned(GetCoordinates(b))), -carry);
 
   // Carry the tracked depth from the operands.
   CombineZ(ret, a, b);
@@ -2196,10 +2127,10 @@ static void Multiply(PGXP_value a, PGXP_value b, uint32_t rsVal, uint32_t rtVal,
 
   // Only native bits cross a component boundary. Fractional geometry stays
   // in the component being scaled instead of causing an early carry in Y.
-  lo.x = static_cast<float>(f16Sign(ax * bx));
-  lo.y = static_cast<float>(f16Sign(double(carry_x) + ax * by + ay * bx));
-  hi.x = static_cast<float>(f16Sign(double(carry_y) + ay * by));
-  hi.y = static_cast<float>(f16Sign(double(raw_high >> 16)));
+  lo.x = f16Sign(ax * bx);
+  lo.y = f16Sign(double(carry_x) + ax * by + ay * bx);
+  hi.x = f16Sign(double(carry_y) + ay * by);
+  hi.y = f16Sign(double(raw_high >> 16));
   // Multiplication is commutative: an exact scale must not hide the vertex
   // depth merely because the scale was encoded as the first operand.
   if (!((a.flags & b.flags & VALID_Z) != 0 && a.z != b.z))
@@ -2215,8 +2146,8 @@ static void CPU_MULTIPLY(uint32_t instr, uint32_t rsVal, uint32_t rtVal, bool si
 {
   PGXP_value hi, lo;
   Multiply(ReadRegister(rs(instr), rsVal), ReadRegister(rt(instr), rtVal), rsVal, rtVal, sign, hi, lo);
-  CPU_Hi = Compact(hi);
-  CPU_Lo = Compact(lo);
+  WriteRegister(REG_HI, hi);
+  WriteRegister(REG_LO, lo);
 }
 
 void CPU_MULT(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
@@ -2277,8 +2208,8 @@ static void Divide(PGXP_value num, PGXP_value denom, uint32_t numerator, uint32_
   }
   if (sign && denominator == 0xffffffffu && IsIntegerValue(denom))
   {
-    lo.x = static_cast<float>(f16Sign(-double(num.x)));
-    lo.y = static_cast<float>(f16Sign(-double(num.y) - ((numerator & 0xffffu) != 0 ? 1.0 : 0.0)));
+    lo.x = f16Sign(-double(num.x));
+    lo.y = f16Sign(-double(num.y) - ((numerator & 0xffffu) != 0 ? 1.0 : 0.0));
     CopyZState(lo, num);
     TaintZ(lo);
     return;
@@ -2298,10 +2229,10 @@ static void Divide(PGXP_value num, PGXP_value denom, uint32_t numerator, uint32_
   // the real CPU result remains a finite 32-bit value. Keep that real result.
   if (!std::isfinite(precise_lo) || !std::isfinite(precise_hi) || std::abs(precise_lo) >= 4294967296.0)
     return;
-  lo.x = static_cast<float>(f16Sign(precise_lo));
-  lo.y = static_cast<float>(f16Sign(f16Overflow(precise_lo)));
-  hi.x = static_cast<float>(f16Sign(precise_hi));
-  hi.y = static_cast<float>(f16Sign(f16Overflow(precise_hi)));
+  lo.x = f16Sign(precise_lo);
+  lo.y = f16Sign(f16Overflow(precise_lo));
+  hi.x = f16Sign(precise_hi);
+  hi.y = f16Sign(f16Overflow(precise_hi));
   CopyZState(lo, num);
   CopyZState(hi, num);
   TaintZ(lo);
@@ -2312,8 +2243,8 @@ static void CPU_DIVIDE(uint32_t instr, uint32_t numerator, uint32_t denominator,
 {
   PGXP_value hi, lo;
   Divide(ReadRegister(rs(instr), numerator), ReadRegister(rt(instr), denominator), numerator, denominator, sign, hi, lo);
-  CPU_Hi = Compact(hi);
-  CPU_Lo = Compact(lo);
+  WriteRegister(REG_HI, hi);
+  WriteRegister(REG_LO, lo);
 }
 
 void CPU_DIV(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
@@ -2331,6 +2262,14 @@ void CPU_DIVU(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
 ////////////////////////////////////
 enum class ShiftOperation { Left, LogicalRight, ArithmeticRight };
 
+ALWAYS_INLINE_RELEASE static double GetPowerOfTwo(int exponent)
+{
+  const uint64_t bits = static_cast<uint64_t>(1023 + exponent) << 52;
+  double value;
+  std::memcpy(&value, &bits, sizeof(value));
+  return value;
+}
+
 static void CPU_SHIFT(uint32_t instr, uint32_t rtVal, uint32_t shift, ShiftOperation operation)
 {
   const uint32_t dest = rd(instr);
@@ -2340,7 +2279,7 @@ static void CPU_SHIFT(uint32_t instr, uint32_t rtVal, uint32_t shift, ShiftOpera
   PGXP_value source = ReadRegister(rt(instr), rtVal);
   if (shift == 0)
   {
-    CPU_reg[dest] = CopyRegister(rt(instr), rtVal);
+    WriteRegister(dest, source);
     return;
   }
 
@@ -2348,7 +2287,7 @@ static void CPU_SHIFT(uint32_t instr, uint32_t rtVal, uint32_t shift, ShiftOpera
   {
     if (shift < 16)
     {
-      CPU_reg[dest] = PGXP_value_invalid;
+      WriteRegister(dest, PGXP_value_invalid);
       return;
     }
     source = IntegerValue(rtVal);
@@ -2371,22 +2310,22 @@ static void CPU_SHIFT(uint32_t instr, uint32_t rtVal, uint32_t shift, ShiftOpera
   bool retained_precision = false;
   if (shift < 16)
   {
-    const double scale = double(uint32_t(1) << shift);
+    const double scale = GetPowerOfTwo(left ? static_cast<int>(shift) : -static_cast<int>(shift));
     if (valid_x)
     {
       // Bits crossing the halfword boundary are integer bits. Multiplying
       // fractional Y into X would manufacture a large unrelated coordinate.
       const uint32_t carry = (rtVal >> 16) & ((uint32_t(1) << shift) - 1u);
-      result.x = static_cast<float>(f16Sign(left ? unsigned_x * scale :
-        unsigned_x / scale + double(carry) * double(uint32_t(1) << (16 - shift))));
+      result.x = f16Sign(left ? unsigned_x * scale :
+        unsigned_x * scale + double(carry << (16 - shift)));
       result.flags |= VALID_0;
       retained_precision = true;
     }
     if (valid_y)
     {
       const uint32_t carry = (rtVal & 0xffffu) >> (16 - shift);
-      result.y = static_cast<float>(f16Sign(left ? double(source.y) * scale + carry :
-        (arithmetic ? double(source.y) : unsigned_y) / scale));
+      result.y = f16Sign(left ? double(source.y) * scale + carry :
+        (arithmetic ? double(source.y) : unsigned_y) * scale);
       result.flags |= VALID_1;
       retained_precision = true;
     }
@@ -2397,7 +2336,7 @@ static void CPU_SHIFT(uint32_t instr, uint32_t rtVal, uint32_t shift, ShiftOpera
     result.flags |= VALID_0;
     if (valid_x)
     {
-      result.y = static_cast<float>(f16Sign(double(source.x) * double(uint32_t(1) << (shift - 16))));
+      result.y = f16Sign(double(source.x) * GetPowerOfTwo(static_cast<int>(shift) - 16));
       result.flags |= VALID_1;
       retained_precision = true;
     }
@@ -2409,8 +2348,8 @@ static void CPU_SHIFT(uint32_t instr, uint32_t rtVal, uint32_t shift, ShiftOpera
     result.flags |= VALID_1;
     if (valid_y)
     {
-      result.x = static_cast<float>(f16Sign((arithmetic ? double(source.y) : unsigned_y) /
-        double(uint32_t(1) << (shift - 16))));
+      result.x = f16Sign((arithmetic ? double(source.y) : unsigned_y) *
+                          GetPowerOfTwo(16 - static_cast<int>(shift)));
       result.flags |= VALID_0;
       retained_precision = true;
     }
@@ -2440,52 +2379,45 @@ void CPU_SRA(uint32_t instr, uint32_t rtVal)
 
 void CPU_SLLV(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 {
-  CopyRegister(rs(instr), rsVal);
   CPU_SHIFT(instr, rtVal, rsVal & 31u, ShiftOperation::Left);
 }
 
 void CPU_SRLV(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 {
-  CopyRegister(rs(instr), rsVal);
   CPU_SHIFT(instr, rtVal, rsVal & 31u, ShiftOperation::LogicalRight);
 }
 
 void CPU_SRAV(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 {
-  CopyRegister(rs(instr), rsVal);
   CPU_SHIFT(instr, rtVal, rsVal & 31u, ShiftOperation::ArithmeticRight);
 }
 
 void CPU_MFHI(uint32_t instr, uint32_t hiVal)
 {
   // Rd = Hi
-  const PGXP_value value = CopyRegister(32, hiVal);
-  if (rd(instr) != 0)
-    CPU_reg[rd(instr)] = value;
+  WriteRegister(rd(instr), ReadRegister(REG_HI, hiVal));
 }
 
 void CPU_MTHI(uint32_t instr, uint32_t rsVal)
 {
-  CPU_Hi = CopyRegister(rs(instr), rsVal);
+  WriteRegister(REG_HI, ReadRegister(rs(instr), rsVal));
 }
 
 void CPU_MFLO(uint32_t instr, uint32_t loVal)
 {
   // Rd = Lo
-  const PGXP_value value = CopyRegister(33, loVal);
-  if (rd(instr) != 0)
-    CPU_reg[rd(instr)] = value;
+  WriteRegister(rd(instr), ReadRegister(REG_LO, loVal));
 }
 
 void CPU_MTLO(uint32_t instr, uint32_t rsVal)
 {
-  CPU_Lo = CopyRegister(rs(instr), rsVal);
+  WriteRegister(REG_LO, ReadRegister(rs(instr), rsVal));
 }
 
 void CPU_MTC0(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
 {
   // CP0[Rd] = CPU[Rt]
-  CP0_reg[rd(instr)] = CopyRegister(rt(instr), rtVal);
+  CP0_reg[rd(instr)] = ReadRegister(rt(instr), rtVal);
   // Not all bits of these registers can be written.
   if (rdVal != rtVal)
     CP0_reg[rd(instr)].flags = 0;

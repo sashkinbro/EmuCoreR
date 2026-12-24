@@ -10,6 +10,7 @@
 
 #include "core/cpu/cpu_code_cache.h"
 #include "core/cpu/cpu_types.h"
+#include "core/cpu/pgxp_types.h"
 #include "core/cpu/gte.h"
 #include "core/cpu/recompiler/cpu_recompiler_register_cache.h"
 #include "core/cpu/recompiler/cpu_recompiler_thunks.h"
@@ -252,31 +253,47 @@ private:
 
   /// Emits the call of the function that does the whole of an instruction for PGXP.
   using PGXPCall = std::function<void()>;
-  enum class GTEHalfWord
+  /// What is known of the state of a register while the block is compiled, which saves checks.
+  enum class PGXPKnown : uint8_t
   {
-    None,
-    Signed,
-    Unsigned
+    Nothing,
+    NotPrecise,
+    Integer,
+    Unknown
   };
-  void EmitPGXPFarCode(LabelType* label, const PGXPCall& call);
+  template<typename FunctionType, typename... Values>
+  void EmitPGXPFunctionCall(const FunctionType function, const Values&... values)
+  {
+    EmitStorePGXPStates();
+    EmitFunctionCall(nullptr, function, values...);
+    EmitLoadPGXPStates();
+  }
+  void EmitRaiseException(const Value& cause, const Value& epc);
+  void EmitStorePGXPStates();
+  void EmitLoadPGXPStates();
+  void EmitPGXPThunks();
+  void EmitPGXPFarCode(LabelType* label, const PGXPCall& call, const void* resume = nullptr);
+  LabelType* EmitPGXPPreciseCheck(std::initializer_list<uint32_t> regs);
+  void ForgetPGXPStates();
   void EmitPGXPSetInteger(uint32_t reg);
+  void EmitPGXPSetUnknown(uint32_t reg);
+  void EmitPGXPCopyState(uint32_t target, uint32_t source);
   void EmitPGXPOperation(std::initializer_list<uint32_t> targets, uint32_t rs, uint32_t rt, bool keep_unknown,
                          const Value* word, uint32_t lost_bits, const PGXPCall& call);
   void EmitPGXPMove(uint32_t target, uint32_t source, const Value& value);
-  const void* EmitPGXPMemoryPointer(const Value& address, LabelType* not_ram);
-  void EmitPGXPNotRAM(const Value& address, LabelType* not_ram, const void* have_pointer, const PGXPCall& call);
-  void EmitPGXPLoadedFlags(uint32_t rt, const vixl::aarch64::Register& flags, bool now);
-  void EmitPGXPLoadedValue(uint32_t rt, const vixl::aarch64::MemOperand& source, const vixl::aarch64::Register& temp,
-                           bool now);
+  vixl::aarch64::MemOperand EmitPGXPMemoryState(const Value& address);
+  void EmitPGXPMemoryIndex(const Value& address);
+  void EmitPGXPLoadedState(uint32_t rt, const vixl::aarch64::Register& state, bool now);
+  void EmitPGXPLoadedInteger(uint32_t rt, bool now);
   void EmitPGXPLoadByte(uint32_t rt, bool now);
   void EmitPGXPLoadHalfWord(uint32_t rt, const Value& address, bool now, const PGXPCall& call);
-  void EmitPGXPLoadWord(uint32_t rt, const Value& address, const Value& value, bool now, const PGXPCall& call);
-  void EmitPGXPLoadGTE(uint32_t rt, const void* source, const Value& value, bool now);
-  void EmitPGXPStoreGTE(std::initializer_list<void*> targets, GTEHalfWord half, uint32_t source, const Value* address,
+  void EmitPGXPLoadWord(uint32_t rt, const Value& address, const Value& value, bool now);
+  void EmitPGXPLoadGTE(uint32_t rt, uint32_t reg, bool control, const Value& value, bool now);
+  void EmitPGXPStoreGTE(uint32_t reg, bool control, bool half, uint32_t source, const Value* address,
                         const Value& value, const PGXPCall& call);
   void EmitPGXPWriteGTE(const CodeBlockInstruction& cbi, const Value* address, const Value& value);
-  void EmitPGXPStorePart(uint32_t rt, const Value& address, const Value& value, RegSize size, const PGXPCall& call);
-  void EmitPGXPStoreWord(uint32_t rt, void* gte_source, const Value& address, const Value& value, const PGXPCall& call);
+  void EmitPGXPStorePart(uint32_t rt, const Value& address, RegSize size, const PGXPCall& call);
+  void EmitPGXPStoreWord(uint32_t rt, bool from_gte, const Value& address, const Value& value, const PGXPCall& call);
   void TruncateBlockAtCurrentInstruction();
   void AddPendingCycles(bool commit);
   void AddGTETicks(TickCount ticks);
@@ -360,6 +377,7 @@ private:
   bool m_pgxp_load_delay_updated = false;
   bool m_pgxp_load_finished = false;      // the load before this instruction has its precise value already
   bool m_pgxp_next_load_finished = false; // this one has
+  std::array<PGXPKnown, PGXP::NUM_CPU_REGISTERS> m_pgxp_known = {};
   bool m_gte_busy_cycles_dirty = false;
 
   bool m_cop2_enabled_checked = false;

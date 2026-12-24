@@ -38,6 +38,9 @@ bool DoState(StateWrapper& sw);
 bool DoMemoryState(StateWrapper& sw);
 void OnStateWithoutPGXPLoaded();
 
+// Something else than the CPU has written these words of the RAM.
+void InvalidateMemory(uint32_t ram_address, uint32_t word_count);
+
 // GPU FIFO words retain their precision independently of later RAM writes.
 inline constexpr uint32_t GPU_VERTEX_SNAPSHOT_COUNT = 4096;
 inline constexpr uint32_t INVALID_GPU_VERTEX_TOKEN = 0xffffffffu;
@@ -50,9 +53,8 @@ void DiscardGPUWrite();
 // -- GTE functions
 // Transforms
 void GTE_PushSXYZ2f(float x, float y, float z, uint32_t v);
-// Arithmetic results replace old register geometry even when raw bits match.
-void GTE_SetDataRegister(uint32_t index, uint32_t value);
-void GTE_PushDataFIFO(uint32_t first, uint32_t count, uint32_t value);
+// Arithmetic results replace old register geometry even when raw bits match. The new value is an integer.
+void GTE_PushDataFIFO(uint32_t first, uint32_t count);
 // After a projection of that many vertices: the distances have moved on, and the results are integers.
 void GTE_FinishProjection(uint32_t vertices);
 int GTE_NCLIP_valid(uint32_t sxy0, uint32_t sxy1, uint32_t sxy2);
@@ -80,28 +82,12 @@ void CPU_CancelLoadDelay(uint32_t reg);
 void CPU_LoadNow(uint32_t instr, uint32_t value, uint32_t addr);
 // Finishes the load before one of the given register, which replaces a pending value of the same one.
 void CPU_FinishLoadDelay(uint32_t replaced_reg);
-uint32_t* CPU_GetLoadDelayRegister();
-// Layout for generated code: the pending value follows its register number and is copied whole to the register. All that
-// the functions below return is in one page, with the pending load.
-inline constexpr uint32_t LOAD_DELAY_VALUE_OFFSET = 4;
-inline constexpr uint32_t REGISTER_SIZE = 20;
-inline constexpr uint32_t FLAGS_OFFSET = 12;
-inline constexpr uint32_t VALUE_OFFSET = 16;
-inline constexpr uint32_t INTEGER_FLAG = 2; // all that an exact integer without a depth has set
-void* CPU_GetRegister(uint32_t reg);
-void* GTE_GetDataRegister(uint32_t reg);
-void* GTE_GetControlRegister(uint32_t reg);
-// Where the address of the values of the memory is. Those of the RAM come first, one for every word.
-void* GetMemoryPointer();
 void CPU_SB(uint32_t instr, uint8_t rtVal, uint32_t addr);
 void CPU_SH(uint32_t instr, uint16_t rtVal, uint32_t addr);
 void CPU_SW(uint32_t instr, uint32_t rtVal, uint32_t addr);
-void CPU_MOVE(uint32_t rd_and_rs, uint32_t rsVal);
 // Memory mode follows exact copies and invalidates other integer results.
 void CPU_MemoryALU(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
 void CPU_InvalidateRegister(uint32_t reg);
-// The fixed precision array also permits generated flag stores without a call.
-uint32_t* CPU_GetRegisterFlags(uint32_t reg);
 
 // Arithmetic with immediate value
 void CPU_ADDI(uint32_t instr, uint32_t rsVal);

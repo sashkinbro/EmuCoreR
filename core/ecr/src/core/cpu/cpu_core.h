@@ -2,6 +2,7 @@
 #include "common/util/bitfield.h"
 #include "core/cpu/cpu_types.h"
 #include "core/cpu/gte_types.h"
+#include "core/cpu/pgxp_types.h"
 #include "core/types.h"
 #include <array>
 
@@ -67,6 +68,8 @@ struct State
   bool use_debug_dispatcher = false;
 
   uint8_t* fastmem_base = nullptr;
+
+  PGXP::Data pgxp;
 
   // data cache (used as scratchpad)
   std::array<uint8_t, DCACHE_SIZE> dcache = {};
