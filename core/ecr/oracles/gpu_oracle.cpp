@@ -2403,7 +2403,8 @@ std::vector<GpuScene> BuildScenes() {
   }
 
   // Texels as large as the pixels: a filter has nothing to do there, and the picture stays sharp. (JINC2 isn't exact there.)
-  for (const auto& [name, filter] : {std::pair{"filter_1to1_bilinear", "Bilinear"}, {"filter_1to1_xbr", "xBR"}}) {
+  // The kinds of filters that work without dual source blending: the others become Nearest then.
+  for (const auto& [name, filter] : {std::pair{"filter_1to1_bilinear", "BilinearBinAlpha"}, {"filter_1to1_xbr", "xBRBinAlpha"}}) {
     scenes.push_back({name, 1, false, 45.0, 99.9, [](BiosBuilder& b) {
       EmitScenePrologue(b, 0x506050u);
       EmitGpuWaitReady(b);
