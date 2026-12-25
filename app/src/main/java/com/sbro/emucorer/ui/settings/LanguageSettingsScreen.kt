@@ -1,5 +1,8 @@
 package com.sbro.emucorer.ui.settings
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import com.sbro.emucorer.tv.TvPageStart
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,6 +55,9 @@ fun LanguageSettingsScreen(
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val horizontalSystemBarPadding = navigationBarsHorizontalPaddingValues()
     val options = rememberLanguageOptions()
+    // A TV starts at the chosen language.
+    val chosenFocus = remember { FocusRequester() }
+    TvPageStart(loading = !uiState.isLoaded) { chosenFocus.requestFocus() }
 
     Column(
         modifier = Modifier
@@ -82,7 +88,8 @@ fun LanguageSettingsScreen(
                     title = stringResource(option.titleRes),
                     subtitle = option.subtitleRes?.let { stringResource(it) },
                     selected = uiState.languageTag == option.tag,
-                    onClick = { viewModel.setLanguage(option.tag) }
+                    onClick = { viewModel.setLanguage(option.tag) },
+                    modifier = if (uiState.languageTag == option.tag) Modifier.focusRequester(chosenFocus) else Modifier
                 )
             }
             Spacer(modifier = Modifier.height(18.dp))
@@ -98,12 +105,13 @@ private fun LanguageOptionCard(
     title: String,
     subtitle: String?,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val shape = neonShape(20.dp)
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .gamepadFocusableCard(
                 shape = shape,
