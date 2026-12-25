@@ -848,7 +848,7 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">Изменяет размер текста как для простого счетчика FPS, так и для подробной статистики. Большие значения также расширяют подробный оверлей, чтобы уменьшить перенос строк.</string>
     <string name="settings_fps_overlay_metrics">Видимая статистика</string>
-    <string name="settings_help_fps_overlay_metrics">Выберите отдельные значения, которые будут включены в подробный оверлей статистики. Это не влияет на сбор метрик или производительность эмуляции. Модель и загрузка CPU и GPU считываются с устройства, когда это возможно.</string>
+    <string name="settings_help_fps_overlay_metrics">Выберите отдельные значения, которые будут включены в подробный оверлей статистики. Это не влияет на сбор метрик или производительность эмуляции. Модель и загрузка CPU и GPU считываются с устройства, когда это возможно. FPS показывает, сколько новых кадров в секунду создаёт сама игра, а VPS — сколько кадров приставка отправляет на телевизор: 60 (PAL: 50) на полной скорости. Многие игры и на самой приставке идут в 30 или 20 FPS.</string>
     <string name="settings_fps_metric_fps">FPS</string>
     <string name="settings_fps_metric_version">Версия</string>
     <string name="settings_fps_metric_speed">Скорость</string>

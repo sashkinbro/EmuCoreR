@@ -848,7 +848,7 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">يغير حجم نص عداد FPS البسيط والإحصائيات التفصيلية. تعمل القيم الأكبر أيضًا على توسيع طبقة الإحصائيات التفصيلية لتقليل التفاف النص.</string>
     <string name="settings_fps_overlay_metrics">الإحصائيات المرئية</string>
-    <string name="settings_help_fps_overlay_metrics">اختر القيم التي تظهر في طبقة الإحصائيات التفصيلية. لا يؤثر هذا على جمع المقاييس أو أداء المحاكاة. يتم قراءة طراز وحمل CPU وGPU من الجهاز عند توفرهما.</string>
+    <string name="settings_help_fps_overlay_metrics">اختر القيم التي تظهر في طبقة الإحصائيات التفصيلية. لا يؤثر هذا على جمع المقاييس أو أداء المحاكاة. يتم قراءة طراز وحمل CPU وGPU من الجهاز عند توفرهما. FPS هو عدد الصور الجديدة التي ترسمها اللعبة في الثانية، وVPS عدد الصور التي يرسلها الجهاز إلى التلفاز: 60 (50 في PAL) بالسرعة الكاملة. كثير من الألعاب تعمل بـ30 أو 20 FPS على الجهاز الأصلي أيضًا.</string>
     <string name="settings_fps_metric_fps">FPS</string>
     <string name="settings_fps_metric_version">الإصدار</string>
     <string name="settings_fps_metric_speed">السرعة</string>

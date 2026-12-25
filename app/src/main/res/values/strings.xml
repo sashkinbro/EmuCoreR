@@ -369,8 +369,9 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">Changes the text size of both the simple FPS counter and detailed statistics. Larger values also widen the detailed overlay to reduce wrapping.</string>
     <string name="settings_fps_overlay_metrics">Visible statistics</string>
-    <string name="settings_help_fps_overlay_metrics">Choose the individual values included in the detailed statistics overlay. CPU and GPU names with their load are read from the device when available.</string>
+    <string name="settings_help_fps_overlay_metrics">Choose the individual values included in the detailed statistics overlay. CPU and GPU names with their load are read from the device when available. FPS is how many new pictures the game makes in a second, VPS how many the console sends to the TV: 60 (PAL: 50) at full speed. Many games run at 30 or 20 FPS on the console too.</string>
     <string name="settings_fps_metric_fps">FPS</string>
+    <string name="settings_fps_metric_vps" translatable="false">VPS</string>
     <string name="settings_fps_metric_version">Version</string>
     <string name="settings_fps_metric_speed">Speed</string>
     <string name="settings_fps_metric_renderer">Renderer</string>
@@ -546,6 +547,7 @@
     <!-- Gamepad -->
     <string name="gamepad_connected">Controller connected</string>
     <string name="emulation_hud_fps_label">FPS</string>
+    <string name="emulation_hud_vps_label" translatable="false">VPS</string>
     <string name="settings_fps_overlay_mode">FPS Overlay Mode</string>
     <string name="settings_fps_overlay_mode_simple">Simple FPS</string>
     <string name="settings_fps_overlay_mode_detailed">Statistics</string>

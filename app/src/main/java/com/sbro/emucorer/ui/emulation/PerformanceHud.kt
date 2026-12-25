@@ -74,6 +74,8 @@ internal fun BoxScope.PerformanceOverlay(
         if (simple) {
             SimpleFpsCounter(
                 fps = now.fps,
+                vps = now.vps,
+                speedPercent = now.speedPercent,
                 fontScale = state.fpsOverlayScale / 100f
             )
         } else {
@@ -92,6 +94,8 @@ internal fun BoxScope.PerformanceOverlay(
 @Composable
 private fun SimpleFpsCounter(
     fps: String,
+    vps: String,
+    speedPercent: Float,
     fontScale: Float
 ) {
     val safeScale = fontScale.coerceIn(0.75f, 2f)
@@ -110,30 +114,30 @@ private fun SimpleFpsCounter(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(R.string.emulation_hud_fps_label),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp * safeScale,
-                    lineHeight = 14.sp * safeScale,
-                    letterSpacing = 0.2.sp
-                ),
-                color = Color.White.copy(alpha = 0.72f)
-            )
-            Text(
-                text = fps,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 14.sp * safeScale,
-                    lineHeight = 18.sp * safeScale
-                ),
-                color = if (fps.replace(',', '.').toFloatOrNull()?.let { it >= 55f } == true) {
-                    Color(0xFF50D9A0)
-                } else {
-                    Color(0xFFFFB85C)
-                }
-            )
+            // Many games make 30 or 20 pictures a second at full speed, so the colour is that of the speed.
+            val color = if (speedPercent >= 92f) Color(0xFF50D9A0) else Color(0xFFFFB85C)
+            for ((label, value) in listOf(R.string.emulation_hud_fps_label to fps, R.string.emulation_hud_vps_label to vps)) {
+                Text(
+                    text = stringResource(label),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp * safeScale,
+                        lineHeight = 14.sp * safeScale,
+                        letterSpacing = 0.2.sp
+                    ),
+                    color = Color.White.copy(alpha = 0.72f)
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 14.sp * safeScale,
+                        lineHeight = 18.sp * safeScale
+                    ),
+                    color = color
+                )
+            }
         }
     }
 }
@@ -223,7 +227,7 @@ private fun buildPerformanceAnnotatedText(text: String, speedPercent: Float): An
         addRepeatedStyle(
             text,
             listOf(
-                "EmuCoreR", "FPS:", "Speed:", "Target:",
+                "EmuCoreR", "FPS:", "VPS:", "Speed:", "Target:",
                 "Frame:", "Res:", "CPU:", "Core:", "Video:", "GPU:", "Audio:"
             ),
             SpanStyle(color = Color(0xFF9DD7FF))
@@ -235,6 +239,7 @@ private fun buildPerformanceAnnotatedText(text: String, speedPercent: Float): An
         )
         addLineValueStyle(text, "Speed:", speedColor)
         addLineValueStyle(text, "FPS:", Color(0xFFB9F7CF), stopAt = " | ")
+        addLineValueStyle(text, "VPS:", Color(0xFFB9F7CF), stopAt = " | ")
         addLineValueStyle(text, "Target:", Color(0xFFB9F7CF), stopAt = " | ")
     }
 }

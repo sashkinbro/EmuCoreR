@@ -846,7 +846,7 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">Altera o tamanho do texto do contador de FPS simples e das estatísticas detalhadas. Valores maiores também ampliam a sobreposição detalhada para reduzir as quebras de linha.</string>
     <string name="settings_fps_overlay_metrics">Estatísticas visíveis</string>
-    <string name="settings_help_fps_overlay_metrics">Escolha os valores individuais incluídos na sobreposição de estatísticas detalhadas. Isso não afeta a coleta de métricas ou o desempenho da emulação. O modelo e a carga da CPU e GPU são lidos do dispositivo quando disponíveis.</string>
+    <string name="settings_help_fps_overlay_metrics">Escolha os valores individuais incluídos na sobreposição de estatísticas detalhadas. Isso não afeta a coleta de métricas ou o desempenho da emulação. O modelo e a carga da CPU e GPU são lidos do dispositivo quando disponíveis. FPS é quantas imagens novas o jogo cria por segundo, e VPS quantas o console envia à TV: 60 (PAL: 50) em velocidade total. Muitos jogos rodam a 30 ou 20 FPS também no console.</string>
     <string name="settings_fps_metric_fps">FPS</string>
     <string name="settings_fps_metric_version">Versão</string>
     <string name="settings_fps_metric_speed">Velocidade</string>

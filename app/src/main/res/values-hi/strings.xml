@@ -844,7 +844,7 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">साधारण FPS काउंटर और विस्तृत आँकड़े दोनों के टेक्स्ट का आकार बदलता है। बड़े मान विस्तृत ओवरले को भी चौड़ा करते हैं ताकि टेक्स्ट रैपिंग कम हो सके।</string>
     <string name="settings_fps_overlay_metrics">दिखाई देने वाले आँकड़े</string>
-    <string name="settings_help_fps_overlay_metrics">विस्तृत आँकड़े ओवरले में शामिल व्यक्तिगत मानों को चुनें। यह मीट्रिक संग्रह या एमुलेशन प्रदर्शन को प्रभावित नहीं करता है। उपलब्ध होने पर CPU और GPU का मॉडल और लोड डिवाइस से पढ़ा जाता है।</string>
+    <string name="settings_help_fps_overlay_metrics">विस्तृत आँकड़े ओवरले में शामिल व्यक्तिगत मानों को चुनें। यह मीट्रिक संग्रह या एमुलेशन प्रदर्शन को प्रभावित नहीं करता है। उपलब्ध होने पर CPU और GPU का मॉडल और लोड डिवाइस से पढ़ा जाता है। FPS बताता है कि गेम एक सेकंड में कितनी नई तस्वीरें बनाता है, और VPS कि कंसोल टीवी को कितनी भेजता है: पूरी गति पर 60 (PAL: 50)। कई गेम असली कंसोल पर भी 30 या 20 FPS पर चलते हैं।</string>
     <string name="settings_fps_metric_fps">FPS</string>
     <string name="settings_fps_metric_version">संस्करण</string>
     <string name="settings_fps_metric_speed">गति</string>

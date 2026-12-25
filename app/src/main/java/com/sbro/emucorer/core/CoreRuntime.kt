@@ -1026,14 +1026,14 @@ internal object CoreRuntime {
     }
 
     /** Only takes the numbers down: the emulation thread must not wait for text or for the files of the system. */
-    private fun publishPerformanceMetrics(fps: Double, frames: Int, frameNanos: Long, output: NativeAudioOutput,
+    private fun publishPerformanceMetrics(fps: Double, vps: Double, frames: Int, frameNanos: Long, output: NativeAudioOutput,
                                           coreLoadPercent: Double?, videoLoadPercent: Double?) {
         if (frames <= 0 || !performanceMetricsEnabled) return
         val targetFps = targetFrameRate(bridge.getFrameRate(session)).takeIf { it > 1.0 } ?: 59.94
-        performanceSample = if (!detailedPerformanceMetrics) PerformanceSample(fps, targetFps) else {
+        performanceSample = if (!detailedPerformanceMetrics) PerformanceSample(fps, vps, targetFps) else {
             val audioStats = output.stats()
             PerformanceSample(
-                fps, targetFps,
+                fps, vps, targetFps,
                 PerformanceSample.Details(
                     rendererName = RendererDefaults.coreRendererName(activeCoreRenderer),
                     softwareRenderer = activeCoreRenderer == RendererDefaults.CORE_SOFTWARE,
@@ -1072,6 +1072,7 @@ internal object CoreRuntime {
     private fun runLoop(output: NativeAudioOutput) {
         var metricsStartNanos = 0L
         var metricsFrames = 0
+        var metricsStartPictures = 0
         var metricsFrameTotalNanos = 0L
         var metricsStartCpuNanos = 0L
         var metricsStartGpuCpuNanos = 0L
@@ -1139,6 +1140,7 @@ internal object CoreRuntime {
                 val t0 = if (measureFrame) System.nanoTime() else 0L
                 if (measureFrame && metricsStartNanos == 0L) {
                     metricsStartNanos = t0
+                    metricsStartPictures = bridge.getGamePictureCount()
                     metricsStartCpuNanos = Debug.threadCpuTimeNanos()
                     metricsStartGpuCpuNanos = bridge.getGpuThreadCpuTimeNanos()
                 }
@@ -1187,13 +1189,16 @@ internal object CoreRuntime {
                 metricsFrameTotalNanos += now - t0
                 if (now - metricsStartNanos >= 1_000_000_000L) {
                     val elapsed = now - metricsStartNanos
-                    val fps = metricsFrames * 1_000_000_000.0 / elapsed
+                    val pictures = bridge.getGamePictureCount()
+                    val fps = (pictures - metricsStartPictures) * 1_000_000_000.0 / elapsed
+                    val vps = metricsFrames * 1_000_000_000.0 / elapsed
                     val cpuNow = Debug.threadCpuTimeNanos()
                     val gpuCpuNow = bridge.getGpuThreadCpuTimeNanos()
-                    publishPerformanceMetrics(fps, metricsFrames, metricsFrameTotalNanos,
+                    publishPerformanceMetrics(fps, vps, metricsFrames, metricsFrameTotalNanos,
                         output, threadLoadPercent(metricsStartCpuNanos, cpuNow, elapsed),
                         threadLoadPercent(metricsStartGpuCpuNanos, gpuCpuNow, elapsed))
                     metricsStartNanos = now
+                    metricsStartPictures = pictures
                     metricsStartCpuNanos = cpuNow
                     metricsStartGpuCpuNanos = gpuCpuNow
                     metricsFrames = 0

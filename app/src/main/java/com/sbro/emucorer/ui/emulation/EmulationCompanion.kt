@@ -54,6 +54,8 @@ internal fun EmulationCompanion(
     val pad by rememberUpdatedState(padIndex)
     val canSave = !state.isActionInProgress
 
+    val measured = performance.vps.replace(',', '.').toFloatOrNull()?.let { it > 0f } == true
+
     SecondDisplayHost(
         session = session,
         active = state.isRunning,
@@ -62,7 +64,9 @@ internal fun EmulationCompanion(
             artwork = state.currentGameCoverPath,
             paused = state.isPaused,
             timePlayed = stringResource(R.string.emulation_play_time_badge, formatPlayTime(played)),
-            fps = performance.fps.takeIf { fps -> fps.replace(',', '.').toFloatOrNull()?.let { it > 0f } == true },
+            // A still picture has no new ones, which is not the same as no numbers yet.
+            fps = performance.fps.takeIf { measured },
+            vps = performance.vps.takeIf { measured },
             speedPercent = performance.speedPercent.toInt(),
             slot = state.currentSlot
         ),

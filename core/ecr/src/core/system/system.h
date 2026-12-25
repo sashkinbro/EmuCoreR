@@ -85,6 +85,9 @@ bool InjectEXEFromBuffer(const void* buffer, uint32_t buffer_size, bool patch_lo
 uint32_t GetFrameNumber();
 void FrameDone();
 
+/// How many pictures the game has made. The console shows most of them in more than one of its frames.
+uint32_t GetGamePictureCount();
+
 const std::string& GetRunningCode();
 float GetVerticalFrequency();
 

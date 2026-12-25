@@ -13,18 +13,18 @@ class PerformanceSampleTest {
     @Test
     fun `the numbers become the lines of the overlay`() {
         assertEquals(
-            "120.000\n200.000\nFPS:120.0 | Speed:200.0% | Target:60.00\nVulkan HW |\nCPU:Host\n" +
+            "60.000\n120.000\n200.000\nFPS:60.0 | VPS:120.0 | Speed:200.0% | Target:60.00\nVulkan HW\nCPU:Host\n" +
                 "Core:99.2% | Video:46.0%\nGPU:Host | 7.5%\nRes:1024x448\nFrame:0.7 ms\nAudio:48000 Hz | queue 7",
-            PerformanceSample(120.0, 60.0, details(46.0)).text(7.5f)
+            PerformanceSample(60.0, 120.0, 60.0, details(46.0)).text(7.5f)
         )
     }
 
     @Test
     fun `what is unknown is left out`() {
-        val lines = PerformanceSample(60.0, 60.0, details(null)).text(null).lines()
-        assertEquals("Core:99.2%", lines[5])
-        assertEquals("GPU:Host", lines[6])
-        assertEquals("60.000\n100.000\nFPS:60.0 | Speed:100.0% | Target:60.00", PerformanceSample(60.0, 60.0).text(null))
+        val lines = PerformanceSample(30.0, 60.0, 60.0, details(null)).text(null).lines()
+        assertEquals("Core:99.2%", lines[6])
+        assertEquals("GPU:Host", lines[7])
+        assertEquals("20.000\n60.000\n100.000\nFPS:20.0 | VPS:60.0 | Speed:100.0% | Target:60.00", PerformanceSample(20.0, 60.0, 60.0).text(null))
     }
 
     @Test

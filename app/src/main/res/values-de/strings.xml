@@ -846,7 +846,7 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">Ändert die Textgröße sowohl der einfachen FPS-Anzeige als auch der detaillierten Statistiken. Größere Werte verbreitern auch das detaillierte Overlay, um Zeilenumbrüche zu reduzieren.</string>
     <string name="settings_fps_overlay_metrics">Sichtbare Statistiken</string>
-    <string name="settings_help_fps_overlay_metrics">Wähle die einzelnen Werte aus, die im detaillierten Statistik-Overlay angezeigt werden sollen. Dies wirkt sich weder auf die Erfassung der Messwerte noch auf die Emulationsleistung aus. CPU- und GPU-Modell und Auslastung werden vom Gerät gelesen, sofern verfügbar.</string>
+    <string name="settings_help_fps_overlay_metrics">Wähle die einzelnen Werte aus, die im detaillierten Statistik-Overlay angezeigt werden sollen. Dies wirkt sich weder auf die Erfassung der Messwerte noch auf die Emulationsleistung aus. CPU- und GPU-Modell und Auslastung werden vom Gerät gelesen, sofern verfügbar. FPS ist die Zahl neuer Bilder, die das Spiel pro Sekunde erzeugt, VPS die Zahl der Bilder, die die Konsole an den Fernseher sendet: 60 (PAL: 50) bei voller Geschwindigkeit. Viele Spiele laufen auch auf der Konsole mit 30 oder 20 FPS.</string>
     <string name="settings_fps_metric_fps">FPS</string>
     <string name="settings_fps_metric_version">Version</string>
     <string name="settings_fps_metric_speed">Geschwindigkeit</string>

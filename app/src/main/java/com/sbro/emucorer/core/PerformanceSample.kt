@@ -2,8 +2,17 @@ package com.sbro.emucorer.core
 
 import java.util.Locale
 
-/** One second of play in numbers, taken down by the emulation thread. The text is made by whoever shows it. */
-internal class PerformanceSample(val fps: Double, val targetFps: Double, val details: Details? = null) {
+/**
+ * One second of play in numbers, taken down by the emulation thread. The text is made by whoever shows it.
+ * [fps] is how many new pictures the game made, [vps] how many the console sent to the TV. Many games make a new one only
+ * for every second or third of those, so the speed comes from [vps].
+ */
+internal class PerformanceSample(
+    val fps: Double,
+    val vps: Double,
+    val targetFps: Double,
+    val details: Details? = null
+) {
     class Details(
         val rendererName: String,
         val softwareRenderer: Boolean,
@@ -17,16 +26,16 @@ internal class PerformanceSample(val fps: Double, val targetFps: Double, val det
         val audioQueue: Long?
     )
 
-    /** Frame rate, speed and the lines of the overlay. */
+    /** Both rates, speed and the lines of the overlay. */
     fun text(gpuLoadPercent: Float?): String {
-        val speed = fps / targetFps * 100.0
+        val speed = vps / targetFps * 100.0
         return buildString {
-            append(format("%.3f\n%.3f\n", fps, speed))
-            append(format("FPS:%.1f | Speed:%.1f%% | Target:%.2f", fps, speed, targetFps))
+            append(format("%.3f\n%.3f\n%.3f\n", fps, vps, speed))
+            append(format("FPS:%.1f | VPS:%.1f | Speed:%.1f%% | Target:%.2f", fps, vps, speed, targetFps))
             if (details == null) return@buildString
-            // The renderer line must end with " HW |" / " SW |" so the overlay recognises it as the active backend
+            // The renderer line must end with " HW" or " SW" so the overlay recognises it as the active backend
             // and keeps it on its own bottom line instead of duplicating it inline.
-            append('\n').append(details.rendererName).append(if (details.softwareRenderer) " SW |" else " HW |")
+            append('\n').append(details.rendererName).append(if (details.softwareRenderer) " SW" else " HW")
             append('\n').append("CPU:Host")
             append('\n').append(format("Core:%.1f%%", details.coreLoadPercent))
             if (details.videoLoadPercent != null) append(format(" | Video:%.1f%%", details.videoLoadPercent))

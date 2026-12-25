@@ -1717,6 +1717,7 @@ std::string RendererOptionForInteger(int renderer) {
 
 // Implemented by the core: 0 while the renderer has no thread of its own.
 extern "C" int EmuCoreRGetGpuThreadId();
+extern "C" uint32_t EmuCoreRGetGamePictureCount();
 
 namespace {
 
@@ -2607,6 +2608,11 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getGpuThreadCpuTimeNanos(JNIEnv*, j
     timespec time{};
     if (clock_gettime(clock, &time) != 0) return 0;
     return static_cast<jlong>(time.tv_sec) * 1'000'000'000LL + time.tv_nsec;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_sbro_emucorer_core_NativeCoreBridge_getGamePictureCount(JNIEnv*, jobject) {
+    return static_cast<jint>(EmuCoreRGetGamePictureCount());
 }
 
 JNIEXPORT jdouble JNICALL

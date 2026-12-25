@@ -843,7 +843,7 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">シンプルなFPSカウンターと詳細な統計の両方のテキストサイズを変更します。数値を大きくすると、折り返しを減らすために詳細オーバーレイの幅も広がります。</string>
     <string name="settings_fps_overlay_metrics">表示される統計</string>
-    <string name="settings_help_fps_overlay_metrics">詳細な統計オーバーレイに含まれる個別の値を選択します。これは、指標の収集やエミュレーションのパフォーマンスには影響しません。CPUとGPUのモデルと負荷は、利用可能な場合にデバイスから読み取られます。</string>
+    <string name="settings_help_fps_overlay_metrics">詳細な統計オーバーレイに含まれる個別の値を選択します。これは、指標の収集やエミュレーションのパフォーマンスには影響しません。CPUとGPUのモデルと負荷は、利用可能な場合にデバイスから読み取られます。FPSはゲームが1秒間に作る新しい画像の数、VPSは本体がテレビに送る画像の数で、等速なら60（PALは50）です。実機でも30や20 FPSで動くゲームは多くあります。</string>
     <string name="settings_fps_metric_fps">FPS</string>
     <string name="settings_fps_metric_version">バージョン</string>
     <string name="settings_fps_metric_speed">速度</string>

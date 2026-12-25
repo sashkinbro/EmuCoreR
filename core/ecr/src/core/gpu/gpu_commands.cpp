@@ -96,7 +96,7 @@ void GPU::ExecuteCommands()
           {
             // drop terminator
             m_fifo.RemoveOne();
-            m_picture_changed = true;
+            SetAreaDrawn();
             DispatchRenderCommand();
             m_blit_buffer.clear();
             EndCommand();
@@ -108,7 +108,7 @@ void GPU::ExecuteCommands()
            * count ends with the colour of a vertex still to come, which is kept. */
           if (GetPolyLineVertexCount() >= MAX_POLYLINE_VERTICES)
           {
-            m_picture_changed = true;
+            SetAreaDrawn();
             DispatchRenderCommand();
 
             const size_t count = m_blit_buffer.size();
@@ -276,6 +276,7 @@ bool GPU::HandleSetDrawingAreaTopLeftCommand()
   if (m_drawing_area.left != left || m_drawing_area.top != top)
   {
     FlushRender();
+    CheckDrawnArea();
 
     m_drawing_area.left = left;
     m_drawing_area.top = top;
@@ -296,6 +297,7 @@ bool GPU::HandleSetDrawingAreaBottomRightCommand()
   if (m_drawing_area.right != right || m_drawing_area.bottom != bottom)
   {
     FlushRender();
+    CheckDrawnArea();
 
     m_drawing_area.right = right;
     m_drawing_area.bottom = bottom;
@@ -370,7 +372,7 @@ bool GPU::HandleRenderPolygonCommand()
   m_render_command.bits = rc.bits;
   m_fifo.RemoveOne();
 
-  m_picture_changed = true;
+  SetAreaDrawn();
   DispatchRenderCommand();
   EndCommand();
   return true;
@@ -396,7 +398,7 @@ bool GPU::HandleRenderRectangleCommand()
   m_render_command.bits = rc.bits;
   m_fifo.RemoveOne();
 
-  m_picture_changed = true;
+  SetAreaDrawn();
   DispatchRenderCommand();
   EndCommand();
   return true;
@@ -414,7 +416,7 @@ bool GPU::HandleRenderLineCommand()
   m_render_command.bits = rc.bits;
   m_fifo.RemoveOne();
 
-  m_picture_changed = true;
+  SetAreaDrawn();
   DispatchRenderCommand();
   EndCommand();
   return true;
@@ -460,7 +462,7 @@ bool GPU::HandleFillRectangleCommand()
   const uint32_t width = ((FifoPeek() & VRAM_WIDTH_MASK) + 0xF) & ~0xF;
   const uint32_t height = (FifoPop() >> 16) & VRAM_HEIGHT_MASK;
 
-  m_picture_changed |= IsOnDisplay(dst_x, dst_y, width, height);
+  CheckDrawn(dst_x, dst_y, width, height);
   if (width > 0 && height > 0)
     FillVRAM(dst_x, dst_y, width, height, color);
 
@@ -500,7 +502,7 @@ void GPU::FinishVRAMWrite()
 
   FlushRender();
 
-  m_picture_changed |= IsOnDisplay(m_vram_transfer.x, m_vram_transfer.y, m_vram_transfer.width, m_vram_transfer.height);
+  CheckDrawn(m_vram_transfer.x, m_vram_transfer.y, m_vram_transfer.width, m_vram_transfer.height);
   if (m_blit_remaining_words == 0)
   {
     UpdateVRAM(m_vram_transfer.x, m_vram_transfer.y, m_vram_transfer.width, m_vram_transfer.height,
@@ -572,7 +574,7 @@ bool GPU::HandleCopyRectangleVRAMToVRAMCommand()
   if (!skip_copy)
   {
     FlushRender();
-    m_picture_changed |= IsOnDisplay(dst_x, dst_y, width, height);
+    CheckDrawn(dst_x, dst_y, width, height);
     CopyVRAM(src_x, src_y, dst_x, dst_y, width, height);
   }
 

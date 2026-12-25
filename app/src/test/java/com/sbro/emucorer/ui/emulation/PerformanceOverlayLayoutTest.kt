@@ -36,6 +36,18 @@ class PerformanceOverlayLayoutTest {
     }
 
     @Test
+    fun bothFrameRatesCanBeChosenByThemselves() {
+        val text = "FPS:30.0 | VPS:60.0 | Speed:100.0% | Target:60.00"
+        val vps = buildPerformanceOverlayLayout(text, PerformanceOverlayMetrics.VPS)
+        val fps = buildPerformanceOverlayLayout(text, PerformanceOverlayMetrics.FPS)
+        val both = buildPerformanceOverlayLayout(text, PerformanceOverlayMetrics.DEFAULT)
+
+        assertEquals(listOf("VPS:60.0"), vps.mainLines)
+        assertEquals(listOf("FPS:30.0"), fps.mainLines)
+        assertEquals(listOf("FPS:30.0|VPS:60.0|Speed:100.0%"), both.mainLines)
+    }
+
+    @Test
     fun versionMetricIsPartOfTheDefaultMask() {
         assertTrue(PerformanceOverlayMetrics.isEnabled(PerformanceOverlayMetrics.DEFAULT, PerformanceOverlayMetrics.VERSION))
         assertFalse(PerformanceOverlayMetrics.isEnabled(PerformanceOverlayMetrics.DEFAULT, PerformanceOverlayMetrics.AUDIO))

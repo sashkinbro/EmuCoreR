@@ -844,7 +844,7 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">Hem basit FPS sayacının hem de ayrıntılı istatistiklerin metin boyutunu değiştirir. Daha büyük değerler, satır kaydırmayı azaltmak için ayrıntılı istatistik katmanını da genişletir.</string>
     <string name="settings_fps_overlay_metrics">Görünür istatistikler</string>
-    <string name="settings_help_fps_overlay_metrics">Ayrıntılı istatistik katmanında gösterilecek değerleri seçin. Bu, metrik toplamayı veya emülasyon performansını etkilemez. CPU ve GPU modeli ve yükü destekleniyorsa cihazdan okunur.</string>
+    <string name="settings_help_fps_overlay_metrics">Ayrıntılı istatistik katmanında gösterilecek değerleri seçin. Bu, metrik toplamayı veya emülasyon performansını etkilemez. CPU ve GPU modeli ve yükü destekleniyorsa cihazdan okunur. FPS, oyunun saniyede oluşturduğu yeni görüntü sayısı; VPS ise konsolun televizyona gönderdiği görüntü sayısıdır: tam hızda 60 (PAL: 50). Birçok oyun gerçek konsolda da 30 veya 20 FPS ile çalışır.</string>
     <string name="settings_fps_metric_fps">FPS</string>
     <string name="settings_fps_metric_version">Sürüm</string>
     <string name="settings_fps_metric_speed">Hız</string>

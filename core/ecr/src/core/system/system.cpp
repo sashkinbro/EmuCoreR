@@ -111,6 +111,7 @@ TickCount g_ticks_per_second = MASTER_CLOCK;
 static TickCount s_max_slice_ticks = MASTER_CLOCK / 10;
 static uint32_t s_frame_number = 1;
 static uint32_t s_internal_frame_number = 0;
+static uint32_t s_game_picture_count = 0;
 
 static std::string s_running_game_path;
 static std::string s_running_game_code;
@@ -1406,9 +1407,13 @@ void RunFrame()
   }
 
   if (s_runahead_frames > 0)
+  {
     DoRunahead();
+    g_gpu->ForgetNewPicture();
+  }
 
   DoRunFrame();
+  s_game_picture_count += static_cast<uint32_t>(g_gpu->TakeNewPicture());
   DEBUG_STATS_END_FRAME();
   UpdateLoading();
   if (g_settings.rewind_enable)
@@ -1421,6 +1426,11 @@ void RunFrame()
     s_auto_disc_change_pending = false;
     SwitchToNextDisc();
   }
+}
+
+uint32_t GetGamePictureCount()
+{
+  return s_game_picture_count;
 }
 
 void SetVerticalFrequency(float frequency)

@@ -858,7 +858,7 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">Mengubah ukuran teks untuk penghitung FPS sederhana dan statistik mendetail. Nilai yang lebih besar juga memperlebar hamparan mendetail untuk mengurangi pembungkusan teks.</string>
     <string name="settings_fps_overlay_metrics">Statistik yang terlihat</string>
-    <string name="settings_help_fps_overlay_metrics">Pilih nilai individual yang disertakan dalam hamparan statistik mendetail. Hal ini tidak memengaruhi pengumpulan metrik atau performa emulasi. Model dan beban CPU serta GPU dibaca dari perangkat jika tersedia.</string>
+    <string name="settings_help_fps_overlay_metrics">Pilih nilai individual yang disertakan dalam hamparan statistik mendetail. Hal ini tidak memengaruhi pengumpulan metrik atau performa emulasi. Model dan beban CPU serta GPU dibaca dari perangkat jika tersedia. FPS adalah jumlah gambar baru yang dibuat gim per detik, VPS jumlah gambar yang dikirim konsol ke TV: 60 (PAL: 50) pada kecepatan penuh. Banyak gim berjalan 30 atau 20 FPS di konsol aslinya juga.</string>
     <string name="settings_fps_metric_fps">FPS</string>
     <string name="settings_fps_metric_version">Versi</string>
     <string name="settings_fps_metric_speed">Kecepatan</string>

@@ -93,6 +93,13 @@ public:
   /// True if the game has drawn, or changed what is on the display, since the last call.
   ALWAYS_INLINE bool TakePictureChanged() { return std::exchange(m_picture_changed, false); }
 
+  /// To be asked after each frame of the console: whether the game has shown a new picture in it. Many games make one
+  /// only every second or third frame.
+  bool TakeNewPicture();
+
+  /// Leaves out what was shown since the last call of TakeNewPicture().
+  void ForgetNewPicture();
+
   /// Returns true if no data is being sent from VRAM to the DAC or that no portion of VRAM would be visible on screen.
   ALWAYS_INLINE bool IsDisplayDisabled() const
   {
@@ -305,6 +312,16 @@ protected:
   virtual void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask);
   virtual void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
   virtual void DispatchRenderCommand();
+
+  ALWAYS_INLINE void SetAreaDrawn()
+  {
+    m_picture_changed = true;
+    m_area_drawn = true;
+  }
+
+  /// Has to be called before the drawing area or the display change.
+  void CheckDrawnArea();
+  void CheckDrawn(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
   virtual void FlushRender();
   virtual void ClearDisplay();
   virtual void UpdateDisplay();
@@ -620,6 +637,13 @@ protected:
 
   bool m_small_states = false;
   bool m_picture_changed = true;
+
+  // For TakeNewPicture()
+  static constexpr uint32_t MAX_FRAMES_BETWEEN_MOVES = 60;
+  bool m_display_moved = false;
+  bool m_area_drawn = false; // to the drawing area, not known yet whether that is on the display
+  bool m_display_drawn = false;
+  uint32_t m_frames_since_move = MAX_FRAMES_BETWEEN_MOVES;
   GPURenderCommand m_render_command{};
 
   ALWAYS_INLINE uint32_t FifoPop() { return static_cast<uint32_t>(m_fifo.Pop()); }

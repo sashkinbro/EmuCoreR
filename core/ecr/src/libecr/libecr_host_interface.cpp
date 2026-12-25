@@ -102,6 +102,13 @@ extern "C" __attribute__((visibility("default"))) bool EmuCoreRIsLoading()
   return System::IsValid() && System::IsLoading();
 }
 
+// EmuCoreR Android frontend hook: how many pictures the game has made, for its own frame rate. Goes round at the end of
+// its range. Only for the thread that runs the frames.
+extern "C" __attribute__((visibility("default"))) uint32_t EmuCoreRGetGamePictureCount()
+{
+  return System::GetGamePictureCount();
+}
+
 // EmuCoreR Android frontend hook: the game goes back in time for as long as this is on. False if that is switched off.
 extern "C" __attribute__((visibility("default"))) bool EmuCoreRSetRewinding(bool enabled)
 {

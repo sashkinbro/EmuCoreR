@@ -14,15 +14,17 @@ internal fun buildPerformanceOverlayHeader(context: Context): String {
     return "EmuCoreR-$appVersion | $buildNumber | $coreName $coreVersion"
 }
 
-/** Reads one snapshot of the core: frame rate, speed and the text, a line each; null if it isn't one. */
+/** Reads one snapshot of the core: both frame rates, speed and the text, a line each; null if it isn't one. */
 internal fun parsePerformanceSnapshot(raw: String, cpuName: String, gpuName: String): PerformanceReadout? {
-    val parts = raw.split('\n', limit = 3)
-    if (parts.size < 3) return null
+    val parts = raw.split('\n', limit = 4)
+    if (parts.size < 4) return null
     val fps = parts[0].toFloatOrNull() ?: return null
-    val speed = parts[1].toFloatOrNull() ?: return null
+    val vps = parts[1].toFloatOrNull() ?: return null
+    val speed = parts[2].toFloatOrNull() ?: return null
     return PerformanceReadout(
         fps = "%.1f".format(fps),
-        text = replacePerformanceGpuName(replacePerformanceCpuName(parts[2], cpuName), gpuName),
+        vps = "%.1f".format(vps),
+        text = replacePerformanceGpuName(replacePerformanceCpuName(parts[3], cpuName), gpuName),
         speedPercent = speed
     )
 }

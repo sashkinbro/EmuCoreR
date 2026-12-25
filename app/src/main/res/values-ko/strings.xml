@@ -843,7 +843,7 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">단순 FPS 카운터 및 세부 통계의 텍스트 크기를 변경합니다. 값이 클수록 줄바꿈을 줄이기 위해 세부 오버레이도 넓어집니다.</string>
     <string name="settings_fps_overlay_metrics">표시되는 통계</string>
-    <string name="settings_help_fps_overlay_metrics">세부 통계 오버레이에 포함될 개별 값을 선택합니다. 이는 지표 수집이나 에뮬레이션 성능에 영향을 미치지 않습니다. CPU 및 GPU 모델과 부하는 지원되는 경우 기기에서 읽어옵니다.</string>
+    <string name="settings_help_fps_overlay_metrics">세부 통계 오버레이에 포함될 개별 값을 선택합니다. 이는 지표 수집이나 에뮬레이션 성능에 영향을 미치지 않습니다. CPU 및 GPU 모델과 부하는 지원되는 경우 기기에서 읽어옵니다. FPS는 게임이 1초에 새로 만드는 화면 수이고, VPS는 콘솔이 TV로 보내는 화면 수로 정상 속도에서 60(PAL은 50)입니다. 실제 콘솔에서도 30 또는 20 FPS로 동작하는 게임이 많습니다.</string>
     <string name="settings_fps_metric_fps">FPS</string>
     <string name="settings_fps_metric_version">버전</string>
     <string name="settings_fps_metric_speed">속도</string>

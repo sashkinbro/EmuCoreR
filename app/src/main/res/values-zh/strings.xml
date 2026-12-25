@@ -845,7 +845,7 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">更改简单 FPS 计数器和详细统计数据的文本大小。较大的值还会加宽详细覆盖层以减少文本换行。</string>
     <string name="settings_fps_overlay_metrics">可见统计数据</string>
-    <string name="settings_help_fps_overlay_metrics">选择详细统计数据覆盖层中包含的各项数值。这不会影响指标收集或模拟器性能。在设备支持时，会读取 CPU 和 GPU 的型号与负载。</string>
+    <string name="settings_help_fps_overlay_metrics">选择详细统计数据覆盖层中包含的各项数值。这不会影响指标收集或模拟器性能。在设备支持时，会读取 CPU 和 GPU 的型号与负载。FPS 是游戏每秒绘制的新画面数，VPS 是主机每秒发送到电视的画面数：全速时为 60（PAL 为 50）。许多游戏在实机上也只有 30 或 20 FPS。</string>
     <string name="settings_fps_metric_fps">FPS</string>
     <string name="settings_fps_metric_version">版本</string>
     <string name="settings_fps_metric_speed">速度</string>

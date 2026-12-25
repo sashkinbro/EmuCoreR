@@ -379,6 +379,7 @@ internal data class CompanionGame(
     val paused: Boolean,
     val timePlayed: String,
     val fps: String? = null,
+    val vps: String? = null,
     val speedPercent: Int? = null,
     val slot: Int? = null
 )
@@ -743,6 +744,7 @@ private fun CompanionGameCard(game: CompanionGame, settings: CompanionDisplaySet
     if (settings.showPerformance) {
         val metrics = listOfNotNull(
             game.fps?.let { "$it FPS" },
+            game.vps?.let { "$it VPS" },
             game.speedPercent?.let { "$it%" },
             game.timePlayed
         )

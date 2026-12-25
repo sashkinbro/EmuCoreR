@@ -111,6 +111,7 @@ struct BenchOptions {
   std::string from, to, sheet, system;
   uint32_t sheet_every = 0;
   bool loading = false;
+  bool pictures = false;
   bool rewind = false;
   bool counters = false;
   std::string record;
@@ -1064,7 +1065,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   env.bios_file = bios_name;
   env.cfg = cfg;
   env.res_scale_str = std::to_string(cfg.resolution_scale);
-  env.dump_requested = want_dump || g_options.sheet_every != 0u || g_options.loading;
+  env.dump_requested = want_dump || g_options.sheet_every != 0u || g_options.loading || g_options.pictures;
   g_env = &env;
 
   const bool is_gl = (cfg.renderer == "OpenGL");
@@ -1154,6 +1155,8 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   const auto is_loading = reinterpret_cast<bool (*)()>(dlsym(api.handle, "EmuCoreRIsLoading"));
   uint32_t loading_frames = 0, moving_frames = 0, loading_since = 0;
   std::vector<uint8_t> last_picture;
+  const auto get_picture_count = reinterpret_cast<uint32_t (*)()>(dlsym(api.handle, "EmuCoreRGetGamePictureCount"));
+  uint32_t first_picture_count = 0, changed_pictures = 0;
 
   const auto get_memory = reinterpret_cast<void* (*)(unsigned)>(dlsym(api.handle, "ecr_get_memory_data"));
   const auto get_memory_size = reinterpret_cast<size_t (*)(unsigned)>(dlsym(api.handle, "ecr_get_memory_size"));
@@ -1189,7 +1192,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   for (uint32_t f = 0; f < measure_frames; f++) {
     const bool for_sheet = sheet_count != 0u && (f + 1u) % g_options.sheet_every == 0u;
     PressForFrame(f);
-    const bool capture = env.dump_requested && ((f + 1u == measure_frames) || for_sheet || g_options.loading);
+    const bool capture = env.dump_requested && ((f + 1u == measure_frames) || for_sheet || g_options.loading || g_options.pictures);
     if (env.capture_last != capture) api.SyncRenderer();
     env.capture_last = capture;
     if (g_options.fps > 0) std::this_thread::sleep_until(t0 + std::chrono::duration<double>(f / g_options.fps));
@@ -1207,6 +1210,13 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
       }
     }
     if (g_options.rewind) ram_hashes.push_back(hash_ram());
+    if (g_options.pictures && get_picture_count) {
+      // What has changed on the screen, against what the core says.
+      if (env.capture.rgb != last_picture) changed_pictures++;
+      last_picture = env.capture.rgb;
+      if (f == 0u) first_picture_count = get_picture_count();
+      if (f == 0u) changed_pictures = 0;
+    }
     if (g_options.loading && is_loading) {
       // A change in the frame that ends the loading is what ends it.
       const bool loading = is_loading();
@@ -1236,6 +1246,10 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
         }
       }
     }
+  }
+  if (g_options.pictures) {
+    std::printf("PICTURES: %u new ones by the core, %u by comparing, in %u frames\n",
+                get_picture_count ? get_picture_count() - first_picture_count : 0u, changed_pictures, measure_frames - 1u);
   }
   if (g_options.loading) {
     std::printf("%s: loading in %u of %u frames, the picture moved in %u of them\n",
@@ -1501,6 +1515,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--games-only") == 0) games_only = true;
     else if (std::strcmp(argv[i], "--state") == 0) g_options.state = true;
     else if (std::strcmp(argv[i], "--loading") == 0) g_options.loading = true;
+    else if (std::strcmp(argv[i], "--pictures") == 0) g_options.pictures = true;
     else if (std::strcmp(argv[i], "--rewind") == 0) g_options.rewind = true;
     else if (std::strcmp(argv[i], "--counters") == 0) g_options.counters = true;
     else if (std::strcmp(argv[i], "--record") == 0 && i + 1 < argc) g_options.record = argv[++i];

@@ -39,13 +39,14 @@ internal fun buildPerformanceOverlayLayout(
 
     fun metricForSegment(segment: String): Int = when {
         segment.startsWith("FPS:") -> PerformanceOverlayMetrics.FPS
+        segment.startsWith("VPS:") -> PerformanceOverlayMetrics.VPS
         segment.startsWith("Speed:") -> PerformanceOverlayMetrics.SPEED
         segment.startsWith("Target:") -> PerformanceOverlayMetrics.TARGET
         else -> 0
     }
 
     fun filterLine(line: String): String? {
-        if (line.startsWith("FPS:") ||
+        if (line.startsWith("FPS:") || line.startsWith("VPS:") ||
             line.startsWith("Speed:") || line.startsWith("Target:")
         ) {
             return line.split(" | ")
@@ -88,7 +89,7 @@ internal fun buildPerformanceOverlayLayout(
         .toList()
 
     val topLines = filtered.filter { line ->
-        line.startsWith("FPS:") ||
+        line.startsWith("FPS:") || line.startsWith("VPS:") ||
             line.startsWith("Speed:") || line.startsWith("Target:")
     }
     val hardwareLines = filtered.filter { line ->

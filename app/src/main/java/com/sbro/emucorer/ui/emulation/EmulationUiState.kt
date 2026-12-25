@@ -125,7 +125,10 @@ data class EmulationUiState(
 
 /** What changes every second while playing. Kept out of [EmulationUiState], so the screen isn't built again for it. */
 internal data class PerformanceReadout(
+    /** New pictures of the game in a second. */
     val fps: String = "0.0",
+    /** Frames of the console in a second: 60 or 50 at full speed, whatever the game does. */
+    val vps: String = "0.0",
     val text: String = "",
     val speedPercent: Float = 100f
 )

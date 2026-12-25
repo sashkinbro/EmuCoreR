@@ -1328,6 +1328,8 @@ void GPU::WriteGP1(uint32_t value)
       if (m_crtc_state.regs.display_address_start != new_value)
       {
         SynchronizeCRTC();
+        CheckDrawnArea();
+        m_display_moved = true;
         m_crtc_state.regs.display_address_start = new_value;
         UpdateCRTCDisplayParameters();
       }
@@ -1749,6 +1751,47 @@ bool GPU::IsOnDisplay(uint32_t x, uint32_t y, uint32_t width, uint32_t height) c
     return ((b - a) & (size - 1u)) < a_size || ((a - b) & (size - 1u)) < b_size;
   };
   return overlaps(x, width, left, display_width, VRAM_WIDTH) && overlaps(y, height, top, display_height, VRAM_HEIGHT);
+}
+
+void GPU::CheckDrawnArea()
+{
+  if (!m_area_drawn)
+    return;
+
+  m_area_drawn = false;
+  if (!m_display_drawn && IsDrawingAreaIsValid())
+  {
+    m_display_drawn = IsOnDisplay(m_drawing_area.left, m_drawing_area.top, m_drawing_area.right - m_drawing_area.left + 1u,
+                                  m_drawing_area.bottom - m_drawing_area.top + 1u);
+  }
+}
+
+void GPU::CheckDrawn(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+{
+  if (!IsOnDisplay(x, y, width, height))
+    return;
+
+  m_picture_changed = true;
+  m_display_drawn = true;
+}
+
+bool GPU::TakeNewPicture()
+{
+  CheckDrawnArea();
+  const bool moved = std::exchange(m_display_moved, false);
+  const bool drawn = std::exchange(m_display_drawn, false);
+  m_frames_since_move = moved ? 0u : std::min(m_frames_since_move + 1u, MAX_FRAMES_BETWEEN_MOVES);
+
+  // Most games draw where it isn't seen, and move the display there once the picture is done. Without that, they draw
+  // on the display itself or copy the picture to it.
+  return moved || (drawn && m_frames_since_move == MAX_FRAMES_BETWEEN_MOVES);
+}
+
+void GPU::ForgetNewPicture()
+{
+  m_display_moved = false;
+  m_area_drawn = false;
+  m_display_drawn = false;
 }
 
 void GPU::FlushRender() {}

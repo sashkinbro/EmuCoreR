@@ -139,6 +139,9 @@ class NativeCoreBridge {
     /** Emulated vertical refresh in Hz, used for audio-synced frame pacing. */
     external fun getFrameRate(handle: Long): Double
 
+    /** How many pictures the game has made, for its own frame rate. It goes round; only for the emulation thread. */
+    external fun getGamePictureCount(): Int
+
     /** The time the renderer's own thread has spent on the CPU, or 0 while there is no such thread. */
     external fun getGpuThreadCpuTimeNanos(): Long
 

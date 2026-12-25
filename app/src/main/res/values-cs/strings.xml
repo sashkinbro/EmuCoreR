@@ -371,7 +371,7 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">Změní velikost textu jednoduchého počítadla FPS i podrobných statistik. Větší hodnoty rovněž rozšíří detailní překrytí (overlay), aby se zamezilo zalamování řádků.</string>
     <string name="settings_fps_overlay_metrics">Viditelné statistiky</string>
-    <string name="settings_help_fps_overlay_metrics">Vyberte jednotlivé hodnoty, jež budou zahrnuty do detailního překrytí statistik. Model a zatížení CPU a GPU se načítají ze zařízení, pokud jsou k dispozici.</string>
+    <string name="settings_help_fps_overlay_metrics">Vyberte jednotlivé hodnoty, jež budou zahrnuty do detailního překrytí statistik. Model a zatížení CPU a GPU se načítají ze zařízení, pokud jsou k dispozici. FPS je počet nových snímků, které hra vytvoří za sekundu, VPS počet snímků, které konzole pošle do televize: 60 (PAL: 50) při plné rychlosti. Mnoho her běží na 30 nebo 20 FPS i na konzoli.</string>
     <string name="settings_fps_metric_fps">FPS</string>
     <string name="settings_fps_metric_version">Verze</string>
     <string name="settings_fps_metric_speed">Rychlost</string>

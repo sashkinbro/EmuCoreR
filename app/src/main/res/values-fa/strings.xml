@@ -859,7 +859,7 @@
     <string name="settings_fps_overlay_scale_value">%1$d%%</string>
     <string name="settings_help_fps_overlay_scale">اندازه متن شمارشگر ساده FPS و آمار دقیق را تغییر می‌دهد. مقادیر بزرگ‌تر همچنین روکش آمار دقیق را برای کاهش شکست خطوط عریض‌تر می‌کنند.</string>
     <string name="settings_fps_overlay_metrics">آمار قابل مشاهده</string>
-    <string name="settings_help_fps_overlay_metrics">مقادیر نمایش‌داده‌شده در روکش آمار دقیق را انتخاب کنید. این تنظیم بر جمع‌آوری معیارها یا عملکرد شبیه‌سازی تأثیری ندارد. مدل و بار CPU و GPU در صورت پشتیبانی از دستگاه خوانده می‌شود.</string>
+    <string name="settings_help_fps_overlay_metrics">مقادیر نمایش‌داده‌شده در روکش آمار دقیق را انتخاب کنید. این تنظیم بر جمع‌آوری معیارها یا عملکرد شبیه‌سازی تأثیری ندارد. مدل و بار CPU و GPU در صورت پشتیبانی از دستگاه خوانده می‌شود. FPS تعداد تصویرهای تازه‌ای است که بازی در ثانیه می‌سازد و VPS تعداد تصویرهایی که کنسول به تلویزیون می‌فرستد: ۶۰ (در PAL ۵۰) در سرعت کامل. بسیاری از بازی‌ها روی خود کنسول هم با ۳۰ یا ۲۰ FPS اجرا می‌شوند.</string>
     <string name="settings_fps_metric_fps">FPS</string>
     <string name="settings_fps_metric_version">نسخه</string>
     <string name="settings_fps_metric_speed">سرعت</string>
