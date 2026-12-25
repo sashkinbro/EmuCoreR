@@ -160,8 +160,9 @@ if(_lrs_copy_include LESS 0)
     string(APPEND _lrs_framebuffer_source "\ninclude!(\"framebuffer_copy.rs\");\n")
 endif()
 file(WRITE "${_lrs_framebuffer}" "${_lrs_framebuffer_source}")
+# The profile "optimized" of the library is its release with LTO over all crates.
 set(_lrs_out_dir "${CMAKE_CURRENT_BINARY_DIR}/cargo")
-set(_lrs_lib "${_lrs_out_dir}/${_lrs_rust_target}/release/liblibrashader_capi.so")
+set(_lrs_lib "${_lrs_out_dir}/${_lrs_rust_target}/optimized/liblibrashader_capi.so")
 
 # The messages of the library name source files. Without this they carry the folders of the computer that built it.
 # The encoded form of the flags is split at the unit separator, so a folder may have spaces.
@@ -189,7 +190,7 @@ add_custom_command(
         "AR_${_lrs_target_under}=${_lrs_tc}/bin/llvm-ar"
         "RANLIB_${_lrs_target_under}=${_lrs_tc}/bin/llvm-ranlib"
         "CARGO_ENCODED_RUSTFLAGS=${_lrs_rustflags}"
-        ${_lrs_cargo_command} build --release
+        ${_lrs_cargo_command} build --profile optimized
             --manifest-path "${librashader_src_SOURCE_DIR}/librashader-capi/Cargo.toml"
             --target ${_lrs_rust_target}
             --target-dir "${_lrs_out_dir}"
