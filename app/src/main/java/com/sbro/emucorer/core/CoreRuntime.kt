@@ -872,7 +872,7 @@ internal object CoreRuntime {
     fun loadCheats(path: String) {
         lastCheatFilePath = path
         // Without a game the core would keep them for the first frames of the next one, whichever that is.
-        sessionLock.withLock { if (session != 0L) runCatching { bridge.loadCheats(path) } }
+        sessionLock.withLock { if (session != 0L) { val _ = runCatching { bridge.loadCheats(path) } } }
     }
 
     fun clearCheats() {
@@ -882,7 +882,7 @@ internal object CoreRuntime {
 
     fun reloadCheats() {
         val path = lastCheatFilePath ?: return
-        sessionLock.withLock { if (session != 0L) runCatching { bridge.loadCheats(path) } }
+        sessionLock.withLock { if (session != 0L) { val _ = runCatching { bridge.loadCheats(path) } } }
     }
 
     fun setMemoryCardPath(slot: Int, path: String?) {
