@@ -94,7 +94,9 @@ class RuntimeSessionLifecycleInstrumentedTest {
                                     Thread.sleep(10)
                                 val metrics = CoreRuntime.performanceMetricsSnapshot()
                                 assertTrue("enabling metrics did not publish a sample", metrics != null)
-                                assertTrue("metrics returned an invalid frame rate", metrics!!.lineSequence().first().toDouble() > 0.0)
+                                // The first screens of the BIOS stand still, so there may be no new picture of the game.
+                                val (fps, vps) = metrics!!.lineSequence().take(2).map { it.toDouble() }.toList()
+                                assertTrue("metrics returned invalid frame rates: $fps, $vps", vps > 0.0 && fps >= 0.0 && fps <= vps + 1.0)
                                 CoreRuntime.setPerformanceMetricsEnabled(false, false)
                                 assertTrue("disabled metrics retained their sample", CoreRuntime.performanceMetricsSnapshot() == null)
                             }
