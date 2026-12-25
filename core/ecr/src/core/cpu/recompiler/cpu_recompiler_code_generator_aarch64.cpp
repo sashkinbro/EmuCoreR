@@ -349,9 +349,10 @@ void CodeGenerator::EmitBlockLookup(LabelType* run_events)
 
 void CodeGenerator::EmitAddPendingCyclesAndLoadDowncount(HostReg pending_ticks, HostReg downcount)
 {
-  static_assert(offsetof(State, pending_ticks) == offsetof(State, downcount) + sizeof(TickCount));
-  m_emit->ldp(GetHostReg32(downcount), GetHostReg32(pending_ticks),
-              a64::MemOperand(GetCPUPtrReg(), offsetof(State, downcount)));
+  // Not as a pair: half of it was only just written at the end of the last block, and many cores can't pass that on to a
+  // load of both. They wait for the write instead, once in every block.
+  m_emit->ldr(GetHostReg32(downcount), a64::MemOperand(GetCPUPtrReg(), offsetof(State, downcount)));
+  m_emit->ldr(GetHostReg32(pending_ticks), a64::MemOperand(GetCPUPtrReg(), offsetof(State, pending_ticks)));
 
   if (m_delayed_cycles_add > 0)
   {
@@ -3003,8 +3004,9 @@ void CodeGenerator::EmitICacheCheckAndUpdate()
 
 void CodeGenerator::EmitStallUntilGTEComplete()
 {
-  m_emit->ldp(GetHostReg32(RARG1), GetHostReg32(RARG2),
-              a64::MemOperand(GetCPUPtrReg(), offsetof(State, pending_ticks)));
+  // One by one, as in EmitAddPendingCyclesAndLoadDowncount().
+  m_emit->ldr(GetHostReg32(RARG1), a64::MemOperand(GetCPUPtrReg(), offsetof(State, pending_ticks)));
+  m_emit->ldr(GetHostReg32(RARG2), a64::MemOperand(GetCPUPtrReg(), offsetof(State, gte_completion_tick)));
 
   if (m_delayed_cycles_add > 0)
   {
