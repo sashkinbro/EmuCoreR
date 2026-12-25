@@ -599,7 +599,7 @@
     <string name="texture_manager_enable_replacements">Değiştirme dokularını yükle</string>
     <string name="texture_manager_enable_replacements_desc">Her oyun seri klasöründeki vram-write, texpage ve texupload paketlerini PNG, JPG, TGA veya BMP olarak yükleyin.</string>
     <string name="texture_manager_precache">Değiştirmeleri önbelleğe al</string>
-    <string name="texture_manager_precache_desc">Tüm paketi önceden yükleyin. Oyun içi aramaları hızlandırır, ancak başlangıçta ve bellekte daha ağırdır.</string>
+    <string name="texture_manager_precache_desc">Paketi önceden arka planda yükler. Dokular daha erken görünür, ancak daha fazla bellek kullanılır.</string>
     <string name="texture_manager_storage">Doku Depolama</string>
     <string name="texture_manager_installed_packs">Yüklü Paketler</string>
     <string name="texture_manager_summary_meta">%1$d paket, %2$d değiştirme, %3$d döküm, toplam %4$s</string>

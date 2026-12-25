@@ -811,6 +811,22 @@ bool GPUTexturePageCache::AreSourcePagesDrawn(const SourceKey& key) const
   return false;
 }
 
+bool GPUTexturePageCache::IsDrawn(uint32_t left, uint32_t top, uint32_t right, uint32_t bottom) const
+{
+  const Rect rect{static_cast<uint16_t>(left), static_cast<uint16_t>(top), static_cast<uint16_t>(right),
+                  static_cast<uint16_t>(bottom)};
+  for (uint32_t pages = GetPageMask(rect.left, rect.top, rect.right, rect.bottom); pages != 0; pages &= pages - 1u)
+  {
+    const DrawTracker& dt = m_draw_trackers[__builtin_ctz(pages)];
+    if (dt.saturated ? rect.Intersects(dt.total) :
+                       std::any_of(dt.rects, dt.rects + dt.count, [&rect](const Rect& r) { return rect.Intersects(r); }))
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
 void GPUTexturePageCache::Compact(uint64_t current_frame)
 {
   m_num_changes++; // the pages that are in use have to be seen in each frame

@@ -403,7 +403,7 @@
     <string name="texture_manager_enable_replacements">Načíst náhradní textury</string>
     <string name="texture_manager_enable_replacements_desc">Načítat balíčky vram-write, texpage a texupload ve formátu PNG, JPG, TGA nebo BMP ze složky každého sériového čísla hry.</string>
     <string name="texture_manager_precache">Ukládat náhrady do mezipaměti (Precache)</string>
-    <string name="texture_manager_precache_desc">Načíst předem celý balíček. Rychlejší vyhledávání během hry, ale náročnější na spuštění a paměť.</string>
+    <string name="texture_manager_precache_desc">Načítat balíček předem na pozadí. Textury se objeví dříve, ale zabere to více paměti.</string>
     <string name="texture_manager_storage">Úložiště textur</string>
     <string name="texture_manager_installed_packs">Nainstalované balíčky</string>
     <string name="texture_manager_summary_meta">%1$d balíčků, %2$d náhrad, %3$d výpisů (dumps), %4$s celkem</string>

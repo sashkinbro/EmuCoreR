@@ -68,10 +68,44 @@ class SplitTexturePackInstallTest {
         assertTrue("someone-else-xenogears-slus-00664" in installed)
     }
 
+    @Test
+    fun archiveInSeveralFilesIsReadAsOne() {
+        val whole = zip("a.png").readBytes()
+        val parts = listOf(0 to 40, 40 to 41, 41 to whole.size).map { (from, to) ->
+            File.createTempFile("part", null, context.cacheDir).apply { writeBytes(whole.copyOfRange(from, to)) }
+        }
+
+        val result = TexturePackRepository(context, AppPreferences(context)).installRemotePack(parts, serial)
+
+        assertTrue(result.success)
+        assertEquals(1, result.importedFiles)
+        assertEquals(listOf<Byte>(1, 2, 3), File(gameFolder(), "a.png").readBytes().toList())
+    }
+
+    @Test
+    fun whatAnInterruptedImportLeftIsCleanedUp() {
+        val repository = TexturePackRepository(context, AppPreferences(context))
+        val root = gameFolder().parentFile!!
+        gameFolder().deleteRecursively()
+        val other = File(root, "SLUS-00402").apply { mkdirs() }
+        File(other, "new.png").writeText("new")
+        fun folder(name: String) = File(root, name).apply { mkdirs() }.also { File(it, "old.png").writeText("old") }
+        val staging = folder(".texture-import-1234")
+        val onlyCopy = folder(".texture-backup-$serial-1234")
+        val replaced = folder(".texture-backup-SLUS-00402-1234")
+        val unknown = folder(".texture-backup-1234")
+
+        repository.removeLeftovers()
+
+        assertFalse(staging.exists() || onlyCopy.exists() || replaced.exists() || unknown.exists())
+        assertTrue(File(gameFolder(), "old.png").isFile)
+        assertEquals(listOf("new.png"), other.list()!!.toList())
+    }
+
     /** Mirrors TextureDownloadManager's install step. */
     private fun install(repository: TexturePackRepository, state: RemoteContentInstallState, id: String, archive: File) {
         val merge = state.hasInstalledSiblingPart(id, serial)
-        assertTrue(repository.installRemotePack(archive, serial, mergeIntoExisting = merge).success)
+        assertTrue(repository.installRemotePack(listOf(archive), serial, mergeIntoExisting = merge).success)
         state.removeTexturesForSerial(serial, keepSetOf = if (merge) id else null)
         state.recordTexture(id, "1", serial)
     }

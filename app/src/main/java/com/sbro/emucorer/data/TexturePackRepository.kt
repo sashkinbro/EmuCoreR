@@ -7,8 +7,11 @@ import com.sbro.emucorer.core.EmulatorStorage
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.SequenceInputStream
+import java.util.Collections
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.flow.first
 
@@ -53,6 +56,7 @@ class TexturePackRepository(
     private val libraryCacheRepository = GameLibraryCacheRepository(context.applicationContext)
 
     suspend fun listPacks(): TexturePackSummary {
+        removeLeftovers()
         val root = texturesRoot()
         val libraryTitles = loadLibraryTitlesBySerial()
         val packs = root.listFiles()
@@ -87,15 +91,16 @@ class TexturePackRepository(
      * [mergeIntoExisting] (another part of the same split pack is installed) the files are added.
      */
     fun installRemotePack(
-        archive: File,
+        parts: List<File>,
         targetSerial: String,
         mergeIntoExisting: Boolean = false
     ): TextureImportResult {
-        if (!archive.isFile) return TextureImportResult(success = false)
-        return archive.inputStream().use { input ->
+        if (parts.isEmpty() || !parts.all(File::isFile)) return TextureImportResult(success = false)
+        // Read one after another, without a copy of the whole archive: the largest packs have 9 GB.
+        return SequenceInputStream(Collections.enumeration(parts.map(File::inputStream))).use { input ->
             importPackZip(
                 input = input,
-                displayName = archive.name,
+                displayName = null,
                 targetSerial = targetSerial,
                 replaceExisting = !mergeIntoExisting
             )
@@ -110,7 +115,9 @@ class TexturePackRepository(
     ): TextureImportResult {
         val normalizedTargetSerial = targetSerial?.let(::normalizeSerial)
         if (targetSerial != null && normalizedTargetSerial == null) return TextureImportResult(success = false)
-        val stagingRoot = File(texturesRoot(), ".texture-import-${UUID.randomUUID()}")
+        val stagingRoot = File(texturesRoot(), "$STAGING_PREFIX${UUID.randomUUID()}")
+        activeFolders += stagingRoot.name
+        removeLeftovers()
         val fallbackSerial = findSerial(displayName)
         val importedSerials = linkedSetOf<String>()
         val stagedFiles = linkedSetOf<String>()
@@ -176,7 +183,7 @@ class TexturePackRepository(
                     val target = safeChild(gameDir(serial), relative.split('/'))
                         ?: error("Invalid staged texture path")
                     target.parentFile?.mkdirs()
-                    staged.copyTo(target, overwrite = true)
+                    if (!staged.renameTo(target)) staged.copyTo(target, overwrite = true)
                 }
                 TextureImportResult(
                     success = true,
@@ -190,6 +197,25 @@ class TexturePackRepository(
             TextureImportResult(success = false, outOfSpace = full)
         } finally {
             stagingRoot.deleteRecursively()
+            activeFolders -= stagingRoot.name
+        }
+    }
+
+    /**
+     * An import that ended with the process leaves its files behind, gigabytes of them, and maybe the pack it was
+     * about to replace.
+     */
+    internal fun removeLeftovers() {
+        val root = texturesRoot()
+        root.listFiles()?.forEach { folder ->
+            if (!folder.isDirectory || folder.name in activeFolders) return@forEach
+            if (folder.name.startsWith(BACKUP_PREFIX)) {
+                val serial = normalizeSerial(folder.name.removePrefix(BACKUP_PREFIX).take(SERIAL_LENGTH))
+                val target = serial?.let { File(root, it) }
+                if (target == null || target.exists() || !folder.renameTo(target)) folder.deleteRecursively()
+            } else if (folder.name.startsWith(STAGING_PREFIX)) {
+                folder.deleteRecursively()
+            }
         }
     }
 
@@ -201,7 +227,8 @@ class TexturePackRepository(
         val root = texturesRoot().canonicalFile
         val target = File(root, serial).canonicalFile
         require(target.parentFile == root) { "Invalid texture target" }
-        val backup = File(root, ".texture-backup-${UUID.randomUUID()}")
+        val backup = File(root, "$BACKUP_PREFIX$serial-${UUID.randomUUID()}")
+        activeFolders += backup.name
         var oldMoved = false
         try {
             if (target.exists()) {
@@ -225,6 +252,8 @@ class TexturePackRepository(
             if (target.exists()) target.deleteRecursively()
             if (oldMoved && backup.exists()) backup.renameTo(target)
             throw error
+        } finally {
+            activeFolders -= backup.name
         }
     }
 
@@ -360,6 +389,11 @@ class TexturePackRepository(
     }
 
     private companion object {
+        const val STAGING_PREFIX = ".texture-import-"
+        const val BACKUP_PREFIX = ".texture-backup-"
+        const val SERIAL_LENGTH = 10
+        /** Those of the imports that run now. */
+        val activeFolders: MutableSet<String> = ConcurrentHashMap.newKeySet()
         const val MAX_ARCHIVE_ENTRIES = 50_000
         const val MAX_TEXTURE_FILE_BYTES = 512L * 1024L * 1024L
         const val MAX_ARCHIVE_BYTES = 12L * 1024L * 1024L * 1024L

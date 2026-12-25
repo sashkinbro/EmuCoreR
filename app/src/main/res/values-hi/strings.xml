@@ -599,7 +599,7 @@
     <string name="texture_manager_enable_replacements">रिप्लेसमेंट टेक्सचर लोड करें</string>
     <string name="texture_manager_enable_replacements_desc">प्रत्येक गेम सीरियल फ़ोल्डर से vram-write, texpage और texupload पैक को PNG, JPG, TGA या BMP में लोड करें।</string>
     <string name="texture_manager_precache">रिप्लेसमेंट को प्रीकैश करें</string>
-    <string name="texture_manager_precache_desc">पूरे पैक को पहले से लोड करें। इन-गेम लुकअप तेज़ होता है, लेकिन स्टार्टअप और मेमोरी पर भारी पड़ता है।</string>
+    <string name="texture_manager_precache_desc">पैक को पहले से बैकग्राउंड में लोड करें। टेक्सचर जल्दी दिखते हैं, लेकिन ज़्यादा मेमोरी लगती है।</string>
     <string name="texture_manager_storage">टेक्सचर स्टोरेज</string>
     <string name="texture_manager_installed_packs">स्थापित पैक्स</string>
     <string name="texture_manager_summary_meta">%1$d पैक्स, %2$d रिप्लेसमेंट, %3$d डंप, कुल %4$s</string>

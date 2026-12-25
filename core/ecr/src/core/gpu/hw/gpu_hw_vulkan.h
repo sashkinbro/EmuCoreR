@@ -119,11 +119,6 @@ protected:
   void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask) override;
   void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) override;
   void CopyToVRAMReadTexture(const Common::Rectangle<uint32_t>& rect) override;
-  void SkipPendingReadbackPages(uint32_t pages) override
-  {
-    for (PendingReadback& pending : m_pending_readbacks)
-      pending.skip_pages |= pages;
-  }
   void UpdateDepthBufferFromMaskBit() override;
   void ClearDepthBuffer() override;
   void SetScissorFromDrawingArea() override;
@@ -131,14 +126,10 @@ protected:
   void UnmapBatchVertexPointer(uint32_t used_vertices) override;
   void UploadUniformBuffer(const void* data, uint32_t data_size) override;
   void DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_vertex, uint32_t num_vertices) override;
-  uint64_t QueryTextureReplacement(const TexturePageReplacement* replacement) override;
-  bool SetTextureReplacement(const TexturePageReplacement* replacement) override;
-  void ReadVRAMShadowForReplacements() override;
 
 private:
   static constexpr uint32_t MAX_PUSH_CONSTANTS_SIZE = 64, TEXTURE_REPLACEMENT_BUFFER_SIZE = 48 * 1024 * 1024,
                             MAX_TEXTURE_REPLACEMENT_BUFFER_SIZE = 256 * 1024 * 1024;
-  static constexpr size_t MAX_TEXTURE_REPLACEMENTS = 512;
   static constexpr VkFormat DISPLAY_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
   void SetCapabilities();
   void DestroyResources();
@@ -319,41 +310,32 @@ private:
     VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
   };
 
-  bool CreateTexturePageArray(uint32_t index) override;
+  bool CreateTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers) override;
   void DestroyTexturePageArray(uint32_t index) override;
   bool UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key) override;
+  bool UploadReplacedPage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key,
+                          const std::vector<TextureReplacements::PagePicture>& pictures, uint32_t scale) override;
+  void CopyToTexturePage(const GPUTexturePageLayers::Page& page, VkBuffer buffer, uint32_t offset);
   uint64_t GetTexturePageFence() const override;
   uint64_t GetCompletedTexturePageFence() const override;
   void DestroyPageCacheResources();
 
-  std::array<PageArray, GPUTexturePageLayers::MAX_ARRAYS> m_page_arrays;
+  std::array<PageArray, MAX_PAGE_ARRAYS> m_page_arrays;
   Vulkan::StreamBuffer m_page_stream_buffer;
+  Vulkan::StreamBuffer m_replaced_page_stream_buffer; // only made with a texture pack
+  std::vector<uint32_t> m_page_decode_scratch;
   // 16 MiB for an array. Not with 16 bits a texel: the drivers of Adreno take milliseconds to upload each page of a big
   // array of those, and nothing is faster with them on Mali.
   static constexpr uint32_t PAGE_ARRAY_LAYERS = 64;
   // Room for the pages of the frames that can be in flight.
   static constexpr uint32_t PAGE_STREAM_BUFFER_SIZE = 8 * 1024 * 1024;
+  static constexpr uint32_t REPLACED_PAGE_STREAM_BUFFER_SIZE = 4 * MAX_REPLACED_BYTES_PER_FRAME;
 
   // Cached-page batch pipelines, same dimension order as m_batch_pipelines.
   // Only the plain texture formats of 4 (also for 8) and 16 bits are ever
   // filled; the remaining slots stay empty.
   DimensionalArray<std::atomic<VkPipeline>, 2, 2, 5, 9, 4, 4, 2, 2, 7> m_batch_cached_pipelines{};
   DimensionalArray<std::atomic<VkShaderModule>, 2, 2, 9, 4, 7, 2> m_batch_cached_fragment_shaders{};
-
-  // Composited texture page (texpage-*) GPU resources. Keyed by the manager's
-  // replacement id, which is stable per page/mode/palette; `revision` detects
-  // content changes so the texture can be refreshed at the frame boundary
-  // while the previous revision stays bound (no native/replacement flicker).
-  struct TextureReplacementGPUEntry
-  {
-    Vulkan::Texture texture;
-    VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
-    uint64_t revision = 0;
-    uint64_t last_used = 0;
-  };
-  bool UploadTextureReplacement(const TexturePageReplacement& replacement, TextureReplacementGPUEntry* entry);
-  void DestroyTextureReplacementEntries();
-  void DestroyRetiredTextureReplacementEntries();
 
   void DownsampleFramebuffer(Vulkan::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);
   void DownsampleFramebufferBoxFilter(Vulkan::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);
@@ -445,32 +427,6 @@ private:
   Vulkan::StagingTexture m_vram_readback_staging_texture;
   Vulkan::Texture m_display_texture;
   bool m_use_ssbos_for_vram_writes = false;
-
-  // VRAM shadow readbacks for texture replacement matching are asynchronous:
-  // the encode and GPU->buffer copy are recorded into the frame's command
-  // buffer and submitted without waiting, and the staging texture is copied
-  // into the shadow at a later frame boundary once its fence has signalled.
-  // Blocking on the copy here stalled the emulation thread and caused dropped
-  // frames and audio underruns.
-  struct PendingReadback
-  {
-    Vulkan::StagingTexture staging;
-    uint64_t fence_counter = 0;
-    uint32_t left = 0;
-    uint32_t top = 0;
-    uint32_t width = 0;
-    uint32_t height = 0;
-    uint32_t skip_pages = 0; // changed on the CPU side since
-  };
-
-  static constexpr size_t MAX_PENDING_READBACKS = 6;
-
-  bool BeginVRAMReadback(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
-  void CompleteVRAMReadbacks();
-  void DestroyReadbackResources();
-
-  std::vector<PendingReadback> m_pending_readbacks;
-  std::vector<Vulkan::StagingTexture> m_free_readback_staging_textures;
 
   VkFramebuffer m_vram_framebuffer = VK_NULL_HANDLE;
   VkFramebuffer m_vram_update_depth_framebuffer = VK_NULL_HANDLE;
@@ -597,23 +553,6 @@ private:
   Vulkan::Texture m_vram_write_replacement_texture;
   VkDescriptorSet m_vram_replacement_descriptor_set = VK_NULL_HANDLE;
   Vulkan::StreamBuffer m_texture_replacment_stream_buffer;
-
-  // texture page replacements
-  VkDescriptorSet m_current_replacement_descriptor_set = VK_NULL_HANDLE;
-  std::unordered_map<uint64_t, TextureReplacementGPUEntry> m_texture_replacement_entries;
-  uint64_t m_texture_replacement_used_counter = 0;
-
-  // Replacement page textures are uploaded at the frame boundary. Uploading
-  // while a frame is being recorded can submit the command buffer and rebind
-  // pipeline state in the middle of a batched draw, which shows up as
-  // flickering textures and wrong colors. Draws that reference a not-yet-
-  // uploaded page simply use the VRAM path for that frame.
-  std::unordered_map<uint64_t, TexturePageReplacement> m_pending_replacement_uploads;
-
-  // Entries replaced by a newer revision at the previous frame boundary. They
-  // are kept alive one extra frame so in-flight command buffers that still
-  // reference the old descriptor set/texture cannot use freed resources.
-  std::vector<TextureReplacementGPUEntry> m_retired_replacement_entries;
 
   // downsampling
   Vulkan::Texture m_downsample_texture;

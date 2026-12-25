@@ -172,6 +172,8 @@ class TextureDownloadWorker(
             }
             requireSpace(task)
             val parts = download(task)
+            // A large pack takes minutes to check and unpack, and the system stops a job after ten.
+            if (sliceDeadline - SystemClock.elapsedRealtime() < WORK_SLICE_MS / 2) throw DownloadSliceExceededException()
 
             task = updateTask(task) {
                 it.copy(
@@ -181,7 +183,7 @@ class TextureDownloadWorker(
                     etaSeconds = 0L
                 )
             }
-            val archive = assembleAndVerify(parts, task)
+            verify(parts, task)
 
             task = updateTask(task) {
                 it.copy(status = TextureDownloadStatus.INSTALLING, bytesPerSecond = 0L, etaSeconds = 0L)
@@ -191,7 +193,7 @@ class TextureDownloadWorker(
             // Parts of a split pack add to each other; any other pack replaces the game's folder.
             val mergePart = installState.hasInstalledSiblingPart(task.packId, task.serial)
             val installed = TexturePackRepository(applicationContext, preferences)
-                .installRemotePack(archive, task.serial, mergeIntoExisting = mergePart)
+                .installRemotePack(parts, task.serial, mergeIntoExisting = mergePart)
             if (installed.outOfSpace) throw NoSpaceException()
             if (!installed.success) throw PermanentDownloadException("Texture archive could not be installed")
 
@@ -257,16 +259,15 @@ class TextureDownloadWorker(
         }
     }
 
-    /** The rest of the parts and the archive they are put together into have to fit, before any traffic is spent. */
+    /** The rest of the parts and what is unpacked from them have to fit, before any traffic is spent. */
     private fun requireSpace(task: TextureDownloadTask) {
         val missing = (task.totalBytes - TextureDownloadStore.downloadedBytes(applicationContext, task)).coerceAtLeast(0L)
         val free = applicationContext.noBackupFilesDir.usableSpace
         if (free < missing + task.totalBytes + SPACE_RESERVE_BYTES) throw NoSpaceException()
     }
 
-    /** What is downloaded stays for the next try; only the copy put together from it goes. */
+    /** What is downloaded stays for the next try. */
     private fun stopWithoutSpace(key: String) {
-        TextureDownloadStore.archiveFile(applicationContext, key).delete()
         TextureDownloadStore.trimPartial(applicationContext, key)
         markFailed(key, applicationContext.getString(R.string.drive_error_space))
     }
@@ -440,49 +441,39 @@ class TextureDownloadWorker(
         throw IOException("Could not open download")
     }
 
-    private fun assembleAndVerify(files: List<File>, task: TextureDownloadTask): File {
+    private suspend fun verify(files: List<File>, task: TextureDownloadTask) {
         val payloads = task.parts.ifEmpty {
             listOf(RemoteTexturePart(task.downloadUrl, task.totalBytes, task.sha256))
         }
         if (files.size != payloads.size) throw PermanentDownloadException("Texture archive parts are incomplete")
-        val archive = TextureDownloadStore.archiveFile(applicationContext, task.key)
-        archive.delete()
         val wholeDigest = MessageDigest.getInstance("SHA-256")
-        var assembledBytes = 0L
-        try {
-            archive.outputStream().buffered(VERIFY_BUFFER_BYTES).use { output ->
-                val buffer = ByteArray(VERIFY_BUFFER_BYTES)
-                files.zip(payloads).forEach { (file, payload) ->
-                    if (file.length() != payload.sizeBytes) {
-                        throw PermanentDownloadException("Downloaded part size does not match the catalog")
-                    }
-                    val partDigest = MessageDigest.getInstance("SHA-256")
-                    file.inputStream().buffered(VERIFY_BUFFER_BYTES).use { input ->
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            partDigest.update(buffer, 0, read)
-                            wholeDigest.update(buffer, 0, read)
-                            output.write(buffer, 0, read)
-                            assembledBytes += read
-                        }
-                    }
-                    val partHash = partDigest.digest().toHex()
-                    if (!partHash.equals(payload.sha256, ignoreCase = true)) {
-                        throw PermanentDownloadException("Downloaded part SHA-256 does not match the catalog")
-                    }
+        var verifiedBytes = 0L
+        val buffer = ByteArray(VERIFY_BUFFER_BYTES)
+        files.zip(payloads).forEach { (file, payload) ->
+            if (file.length() != payload.sizeBytes) {
+                throw PermanentDownloadException("Downloaded part size does not match the catalog")
+            }
+            val partDigest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    partDigest.update(buffer, 0, read)
+                    if (files.size > 1) wholeDigest.update(buffer, 0, read)
+                    verifiedBytes += read
                 }
             }
-            if (assembledBytes != task.totalBytes) {
-                throw PermanentDownloadException("Downloaded size does not match the catalog")
+            val partHash = partDigest.digest().toHex()
+            if (!partHash.equals(payload.sha256, ignoreCase = true)) {
+                throw PermanentDownloadException("Downloaded part SHA-256 does not match the catalog")
             }
-            if (!wholeDigest.digest().toHex().equals(task.sha256, ignoreCase = true)) {
-                throw PermanentDownloadException("Downloaded SHA-256 does not match the catalog")
-            }
-            return archive
-        } catch (error: Throwable) {
-            archive.delete()
-            throw error
+        }
+        if (verifiedBytes != task.totalBytes) {
+            throw PermanentDownloadException("Downloaded size does not match the catalog")
+        }
+        if (files.size > 1 && !wholeDigest.digest().toHex().equals(task.sha256, ignoreCase = true)) {
+            throw PermanentDownloadException("Downloaded SHA-256 does not match the catalog")
         }
     }
 
@@ -527,7 +518,7 @@ internal object TextureDownloadStore {
     private const val ROOT = "texture-downloads"
     private const val MANIFEST = "task.json"
     private const val PARTIAL = "download.part"
-    private const val ARCHIVE = "download.zip"
+    private const val ARCHIVE = "download.zip" // of older versions
     private const val TRIM_BYTES = 1024L * 1024
     private val lock = Any()
 
@@ -604,7 +595,6 @@ internal object TextureDownloadStore {
         index: Int = 0,
         partCount: Int = 1
     ): File = File(directory(context, key), if (partCount == 1) PARTIAL else "$PARTIAL.${index + 1}")
-    fun archiveFile(context: Context, key: String): File = File(directory(context, key), ARCHIVE)
 
     fun downloadedBytes(context: Context, task: TextureDownloadTask): Long {
         val partCount = task.parts.size.coerceAtLeast(1)
@@ -615,9 +605,8 @@ internal object TextureDownloadStore {
 
     fun discardPayload(context: Context, key: String) = synchronized(lock) {
         directory(context, key).listFiles()
-            ?.filter { it.name == PARTIAL || it.name.startsWith("$PARTIAL.") }
+            ?.filter { it.name == PARTIAL || it.name.startsWith("$PARTIAL.") || it.name == ARCHIVE }
             ?.forEach(File::delete)
-        archiveFile(context, key).delete()
     }
 
     /** Frees the little the state file needs on a full disk; the download goes on from the shorter file. */

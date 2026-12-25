@@ -403,7 +403,7 @@
     <string name="texture_manager_enable_replacements">Load replacement textures</string>
     <string name="texture_manager_enable_replacements_desc">Load vram-write, texpage and texupload packs in PNG, JPG, TGA or BMP from each game serial folder.</string>
     <string name="texture_manager_precache">Precache replacements</string>
-    <string name="texture_manager_precache_desc">Load the full pack up front. Faster in-game lookups, but heavier on startup and memory.</string>
+    <string name="texture_manager_precache_desc">Load the pack ahead of time in the background. Textures appear sooner, but more memory is used.</string>
     <string name="texture_manager_storage">Texture Storage</string>
     <string name="texture_manager_installed_packs">Installed Packs</string>
     <string name="texture_manager_summary_meta">%1$d packs, %2$d replacements, %3$d dumps, %4$s total</string>

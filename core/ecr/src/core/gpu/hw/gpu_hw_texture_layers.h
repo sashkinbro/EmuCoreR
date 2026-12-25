@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <deque>
 #include <vector>
@@ -27,11 +28,14 @@ public:
     bool IsValid() const { return array != NO_ARRAY; }
   };
 
-  explicit GPUTexturePageLayers(uint32_t layers_per_array) : m_layers_per_array(layers_per_array) {}
+  explicit GPUTexturePageLayers(uint32_t layers_per_array, uint32_t max_arrays = MAX_ARRAYS)
+    : m_layers_per_array(layers_per_array), m_max_arrays(max_arrays)
+  {
+  }
 
   uint32_t GetLayersPerArray() const { return m_layers_per_array; }
   uint32_t GetNumArrays() const { return static_cast<uint32_t>(m_arrays.size()); }
-  bool CanAddArray() const { return m_arrays.size() < MAX_ARRAYS; }
+  bool CanAddArray() const { return m_arrays.size() < m_max_arrays; }
 
   /// The backend has made one more array, the last one.
   void AddArray(uint64_t frame)
@@ -68,12 +72,24 @@ public:
 
   bool IsLastArrayUnused(uint64_t completed_fence, uint64_t frame) const
   {
-    if (m_arrays.empty())
-      return false;
+    return IsLastArrayFree(completed_fence) && m_arrays.back().last_release_frame + UNUSED_ARRAY_FRAMES <= frame;
+  }
 
-    const Array& array = m_arrays.back();
-    return array.free.size() == m_layers_per_array && array.free.back().fence <= completed_fence &&
-           array.last_release_frame + UNUSED_ARRAY_FRAMES <= frame;
+  /// Nothing has a layer of the last array, and the GPU is done with it.
+  bool IsLastArrayFree(uint64_t completed_fence) const
+  {
+    return !m_arrays.empty() && m_arrays.back().free.size() == m_layers_per_array &&
+           std::all_of(m_arrays.back().free.begin(), m_arrays.back().free.end(),
+                       [completed_fence](const FreeLayer& layer) { return layer.fence <= completed_fence; });
+  }
+
+  /// Also those that the GPU isn't done with yet.
+  uint32_t GetNumFreeLayers() const
+  {
+    size_t num = 0;
+    for (const Array& array : m_arrays)
+      num += array.free.size();
+    return static_cast<uint32_t>(num);
   }
 
   void RemoveLastArray() { m_arrays.pop_back(); }
@@ -93,4 +109,5 @@ private:
 
   std::vector<Array> m_arrays;
   uint32_t m_layers_per_array;
+  uint32_t m_max_arrays;
 };

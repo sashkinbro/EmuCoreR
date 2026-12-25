@@ -315,12 +315,17 @@ static uint32_t RecursiveFindFiles(const char* OriginPath, const char* ParentPat
 
     FILESYSTEM_FIND_DATA outData;
 
-    int32_t sdir_size = path_get_size(full_path);
+    // Asking for each of thousands of files takes seconds on some storages, and mostly the folder itself has the answer.
+    const bool type_is_known = (pDirEnt->d_type == DT_REG || pDirEnt->d_type == DT_DIR);
+    int32_t sdir_size = 0;
+    if (!type_is_known || (pDirEnt->d_type == DT_REG && !(Flags & FILESYSTEM_FIND_NO_SIZES)))
+    {
+      sdir_size = path_get_size(full_path);
+      if (sdir_size == -1)
+        continue;
+    }
 
-    if (sdir_size == -1)
-      continue;
-
-    if (path_is_directory(full_path))
+    if (type_is_known ? (pDirEnt->d_type == DT_DIR) : path_is_directory(full_path))
     {
       if (Flags & FILESYSTEM_FIND_RECURSIVE)
       {

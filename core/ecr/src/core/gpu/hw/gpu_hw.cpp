@@ -1,5 +1,6 @@
 #include "core/gpu/hw/gpu_hw.h"
 #include "common/io/state_wrapper.h"
+#include "common/util/log.h"
 #include "core/cpu/cpu_core.h"
 #include "core/cpu/pgxp.h"
 #include "core/gpu/sw/gpu_sw_backend.h"
@@ -7,10 +8,12 @@
 #include "core/system/debug_stats.h"
 #include "core/system/settings.h"
 #include "core/system/system.h"
+#include <algorithm>
 #include <arm_neon.h>
 #include <cmath>
 #include <cstring>
 #include <tuple>
+Log_SetChannel(GPU_HW);
 #define IS_POW2(value) (((value) & ((value) - 1)) == 0)
 
 template<typename T>
@@ -67,13 +70,11 @@ bool GPU_HW::Initialize(HostDisplay* host_display)
   if (!GPU::Initialize(host_display))
     return false;
 
-  // The replacement manager hashes/composites from the CPU-side VRAM shadow.
-  // The software-renderer-for-readbacks path points m_vram_ptr elsewhere, so
-  // replacements are disabled in that configuration (see UpdateTextureReplacement).
+  // Texture packs are matched with the CPU-side copy of VRAM.
   g_texture_replacements.SetVRAM(m_vram_shadow.data());
 
   m_resolution_scale = CalculateResolutionScale();
-  g_texture_replacements.SetResolutionScale(m_resolution_scale);
+  UpdateReplacementScaleLimit();
   m_multisamples = std::min(g_settings.gpu_multisamples, m_max_multisamples);
   m_render_api = host_display->GetRenderAPI();
   m_per_sample_shading = g_settings.gpu_per_sample_shading && m_supports_per_sample_shading;
@@ -134,8 +135,6 @@ void GPU_HW::Reset(bool clear_vram)
 
   m_vram_shadow.fill(0);
   m_vram_shadow_dirty_pages = clear_vram ? 0u : UINT32_C(0xFFFFFFFF);
-  SkipPendingReadbackPages(UINT32_C(0xFFFFFFFF));
-  m_replacement_sampled_pages = 0;
   BumpVRAMPageRevisions(0, VRAM_WIDTH, 0, VRAM_HEIGHT);
   if (m_sw_renderer)
     m_sw_renderer->Reset(clear_vram);
@@ -172,13 +171,6 @@ void GPU_HW::Reset(bool clear_vram)
   m_batch_ubo_dirty = true;
   InvalidateMaskDepth();
 
-  // Drop any texture page replacement binding; the VRAM contents have been
-  // cleared and the manager's cache is invalidated by the generation bump.
-  m_current_texture_replacement_id = 0;
-  m_current_texture_replacement_revision = 0;
-  m_batch_ubo_data.u_replacement_enabled = 0;
-  SetTextureReplacement(nullptr);
-
   SetFullVRAMDirtyRectangle();
 }
 
@@ -214,8 +206,6 @@ bool GPU_HW::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool u
     m_batch_current_vertex_ptr = m_batch_start_vertex_ptr;
     if (!host_texture)
       m_vram_shadow_dirty_pages = 0; // all of it was just uploaded
-    SkipPendingReadbackPages(UINT32_C(0xFFFFFFFF));
-    m_replacement_sampled_pages = 0;
     BumpVRAMPageRevisions(0, VRAM_WIDTH, 0, VRAM_HEIGHT);
     SetFullVRAMDirtyRectangle();
     InvalidateMaskDepth();
@@ -369,7 +359,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   }
 
   m_resolution_scale = resolution_scale;
-  g_texture_replacements.SetResolutionScale(m_resolution_scale);
+  UpdateReplacementScaleLimit();
   m_multisamples = multisamples;
   m_per_sample_shading = per_sample_shading;
   m_true_color = true_color;
@@ -575,90 +565,6 @@ void GPU_HW::CheckForDepthClear(const BatchVertex* vertices, uint32_t num_vertic
   }
 
   m_last_depth_z = average_z;
-}
-
-void GPU_HW::UpdateTextureReplacement(GPUTextureMode texture_mode)
-{
-  if (!m_texture_replacements_enabled || m_sw_renderer || texture_mode == GPUTextureMode::Disabled ||
-      !g_texture_replacements.HasTexturePageReplacements())
-  {
-    if (m_current_texture_replacement_id != 0)
-    {
-      // Draw any queued geometry with the old binding before we drop it.
-      if (GetBatchVertexCount() > 0)
-        FlushRender();
-
-      m_current_texture_replacement_id = 0;
-      m_current_texture_replacement_revision = 0;
-      m_batch_ubo_data.u_replacement_enabled = 0;
-      m_batch_ubo_dirty = true;
-      SetTextureReplacement(nullptr);
-    }
-    return;
-  }
-
-  // The CPU-side shadow is refreshed in batched readbacks at the frame
-  // boundary (see GPU_HW::ReadVRAMShadowForReplacements) instead of during
-  // draws: mid-frame readbacks both stall the GPU and interrupt the render
-  // pass, which corrupts batching state. Only pages that are actually sampled
-  // by a lookup are scheduled for the next boundary sync.
-  const auto mark_sampled_pages = [this](uint32_t x, uint32_t y, uint32_t width) {
-    width = std::min(width, VRAM_WIDTH);
-    x %= VRAM_WIDTH;
-    const uint32_t page_y = (y % VRAM_HEIGHT) / 256u;
-    while (width > 0)
-    {
-      const uint32_t chunk_width = std::min(width, VRAM_WIDTH - x);
-      for (uint32_t page_x = x / 64u; page_x <= (x + chunk_width - 1u) / 64u; page_x++)
-        m_replacement_sampled_pages |= (1u << ((page_y * 16u) + page_x));
-      width -= chunk_width;
-      x = 0;
-    }
-  };
-
-  uint32_t base_mode = static_cast<uint8_t>(texture_mode) & 3u;
-  if (base_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_Direct16Bit))
-    base_mode = static_cast<uint8_t>(GPUTextureMode::Direct16Bit);
-
-  // A texpage always expands to 256 texels, which occupies 64/128/256
-  // 16-bit VRAM words in P4/P8/C16 respectively.
-  mark_sampled_pages(m_draw_mode.texture_page_x, m_draw_mode.texture_page_y, 64u << base_mode);
-  if (base_mode < static_cast<uint8_t>(GPUTextureMode::Direct16Bit))
-  {
-    const uint32_t palette_width =
-      (base_mode == static_cast<uint8_t>(GPUTextureMode::Palette4Bit)) ? 16u : 256u;
-    mark_sampled_pages(m_draw_mode.texture_palette_x, m_draw_mode.texture_palette_y, palette_width);
-  }
-
-  const TexturePageReplacement* replacement = g_texture_replacements.GetTexturePageReplacement(
-    texture_mode, m_draw_mode.texture_page_x, m_draw_mode.texture_page_y, m_draw_mode.texture_palette_x,
-    m_draw_mode.texture_palette_y);
-
-  // Ask the backend whether a texture for the current revision can be bound and
-  // let it schedule an upload for a changed revision. This must not touch any
-  // GPU state: geometry queued against the previous binding has to be drawn
-  // before the descriptor set is swapped, or the batch samples the replacement
-  // page instead of VRAM (wrong colors and torn textures).
-  const uint64_t replacement_revision = QueryTextureReplacement(replacement);
-  const uint64_t replacement_id = (replacement && replacement_revision != 0) ? replacement->id : 0;
-  const uint32_t replacement_enabled = (replacement_id != 0) ? 1u : 0u;
-  if (replacement_id == m_current_texture_replacement_id &&
-      replacement_revision == m_current_texture_replacement_revision &&
-      replacement_enabled == m_batch_ubo_data.u_replacement_enabled)
-  {
-    return;
-  }
-
-  // The batch's descriptor binding changes, so anything already queued has to
-  // use the previous binding.
-  if (GetBatchVertexCount() > 0)
-    FlushRender();
-
-  m_current_texture_replacement_id = replacement_id;
-  m_current_texture_replacement_revision = replacement_revision;
-  SetTextureReplacement(replacement_enabled ? replacement : nullptr);
-  m_batch_ubo_dirty |= (m_batch_ubo_data.u_replacement_enabled != replacement_enabled);
-  m_batch_ubo_data.u_replacement_enabled = replacement_enabled;
 }
 
 uint32_t GPU_HW::GetAdaptiveDownsamplingMipLevels() const
@@ -1612,13 +1518,11 @@ static uint32_t GetCoveredVRAMPages(const Common::Rectangle<uint32_t>& rect)
 void GPU_HW::OnVRAMShadowRead(const Common::Rectangle<uint32_t>& rect)
 {
   m_vram_shadow_dirty_pages &= ~GetCoveredVRAMPages(rect);
-  SkipPendingReadbackPages(GetVRAMPageMask(rect.left, rect.right, rect.top, rect.bottom));
   BumpVRAMPageRevisions(rect.left, rect.right, rect.top, rect.bottom);
 }
 
 void GPU_HW::OnVRAMShadowWritten(uint32_t x, uint32_t y, uint32_t width, uint32_t height, bool every_pixel)
 {
-  SkipPendingReadbackPages(GetVRAMPageMask(x, x + width, y, y + height));
   if (every_pixel)
     m_vram_shadow_dirty_pages &= ~GetCoveredVRAMPages(Common::Rectangle<uint32_t>::FromExtents(x, y, width, height));
 }
@@ -1713,7 +1617,6 @@ void GPU_HW::UpdateSoftwareRenderer(bool copy_vram_from_hw)
   if (current_enabled == new_enabled)
     return;
 
-  // The shadow source changes; force a refresh before the next replacement lookup.
   m_vram_shadow_dirty_pages = UINT32_C(0xFFFFFFFF);
 
   m_vram_ptr = m_vram_shadow.data();
@@ -1860,10 +1763,23 @@ void GPU_HW::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t d
     Common::Rectangle<uint32_t>::FromExtents(dst_x, dst_y, width, height).Clamped(0, 0, VRAM_WIDTH, VRAM_HEIGHT),
     VRAMDirtyKind::Drawn);
 
-  // Notify the texture cache of a CPU-initiated transfer. The destination is
-  // produced by the GPU from a source that may contain GPU draws, so the CPU
-  // shadow cannot reproduce it.
-  OnVRAMWrittenRectangle(dst_x, dst_x + width, dst_y, dst_y + height, false);
+  // Textures that a game moves about stay in the CPU shadow, and with it in the page cache and the texture packs. What the GPU
+  // has drawn isn't there, and neither is what a mask check has to look at.
+  const bool within_vram = (std::max(src_x, dst_x) + width <= VRAM_WIDTH && std::max(src_y, dst_y) + height <= VRAM_HEIGHT);
+  const bool overlaps = (src_x < dst_x + width && dst_x < src_x + width && src_y < dst_y + height && dst_y < src_y + height);
+  const bool copy_shadow = within_vram && !overlaps && !m_sw_renderer && !m_GPUSTAT.check_mask_before_draw &&
+                           !m_texture_page_cache.IsDrawn(src_x, src_y, src_x + width, src_y + height);
+  if (copy_shadow)
+  {
+    GPU::CopyVRAM(src_x, src_y, dst_x, dst_y, width, height);
+    OnVRAMShadowWritten(dst_x, dst_y, width, height, true);
+    g_texture_replacements.CopyVRAMWriteRecords(src_x, src_y, dst_x, dst_y, width, height);
+  }
+  else if (!m_sw_renderer)
+  {
+    MarkVRAMShadowDirty(dst_x, dst_x + width, dst_y, dst_y + height);
+  }
+  OnVRAMWrittenRectangle(dst_x, dst_x + width, dst_y, dst_y + height, copy_shadow);
 
   if (m_GPUSTAT.check_mask_before_draw)
   {
@@ -1891,10 +1807,6 @@ void GPU_HW::DispatchRenderCommand()
       texture_mode =
         static_cast<GPUTextureMode>(static_cast<uint8_t>(texture_mode) | static_cast<uint8_t>(GPUTextureMode::RawTextureBit));
     }
-
-    // If this draw now uses a different composited texture page, flush the
-    // pending vertices first so they keep the binding they were queued with.
-    UpdateTextureReplacement(texture_mode);
 
     page_array = FindTexturePage(texture_mode).array;
 
@@ -1930,7 +1842,6 @@ void GPU_HW::DispatchRenderCommand()
   else
   {
     texture_mode = GPUTextureMode::Disabled;
-    UpdateTextureReplacement(texture_mode);
   }
 
   // has any state changed which requires a new batch?
@@ -1998,6 +1909,10 @@ void GPU_HW::DispatchRenderCommand()
     m_batch_ubo_data.u_interlaced_displayed_field = displayed_field;
   }
 
+  const uint32_t page_scale = (IsReplacedPageArray(page_array) && m_replaced_page_scale > 1u) ? m_replaced_page_scale : 0u;
+  m_batch_ubo_dirty |= (m_batch_ubo_data.u_page_scale != page_scale);
+  m_batch_ubo_data.u_page_scale = page_scale;
+
   // update state
   m_batch.texture_mode = texture_mode;
   m_batch_page_array = page_array;
@@ -2050,21 +1965,18 @@ const GPUTexturePageLayers::Page& GPU_HW::FindTexturePage(GPUTextureMode texture
 
   const GPUTextureMode mode =
     static_cast<GPUTextureMode>(static_cast<uint8_t>(texture_mode) & ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit));
-  if (!IsTexturePageCacheEnabled() || m_batch_ubo_data.u_replacement_enabled != 0 ||
-      !GPUTexturePageCache::IsCacheableTextureMode(mode))
-  {
+  if (!IsTexturePageCacheEnabled() || !GPUTexturePageCache::IsCacheableTextureMode(mode))
     return NO_PAGE;
-  }
 
   static_assert(GPUDrawModeReg::TEXTURE_PAGE_MASK < 0x100u);
   const uint32_t source = (m_draw_mode.mode_reg.bits & GPUDrawModeReg::TEXTURE_PAGE_MASK) |
                           (static_cast<uint32_t>(mode) << 8) |
                           (static_cast<uint32_t>(m_draw_mode.palette_reg) << 16);
   FoundPage& found = m_found_pages[(source * 0x9E3779B1u) >> 26];
-  if (found.source != source || found.changes != m_texture_page_cache.GetNumChanges())
+  if (found.source != source || found.changes != GetNumPageChanges())
   {
     LookUpTexturePage(mode);
-    found = {source, m_texture_page_cache.GetNumChanges(), m_found_page};
+    found = {source, GetNumPageChanges(), m_found_page};
   }
   else
   {
@@ -2096,7 +2008,7 @@ void GPU_HW::LookUpTexturePage(GPUTextureMode mode)
   GPUTexturePageLayers::Page& decoded = m_decoded_pages[lookup.slot];
   if (lookup.valid)
   {
-    m_found_page = decoded;
+    m_found_page = FindReplacedPage(lookup.slot, key) ? m_replaced_pages[lookup.slot].composed->page : decoded;
     return;
   }
   if (m_page_decodes_this_frame >= MAX_PAGE_DECODES_PER_FRAME)
@@ -2106,8 +2018,11 @@ void GPU_HW::LookUpTexturePage(GPUTextureMode mode)
   GPUTexturePageLayers::Page page = m_page_layers.Take(completed_fence);
   if (!page.IsValid())
   {
-    if (!m_page_layers.CanAddArray() || !CreateTexturePageArray(m_page_layers.GetNumArrays()))
+    if (!m_page_layers.CanAddArray() || !CreateTexturePageArray(m_page_layers.GetNumArrays(), GPUTexturePageCache::PAGE_TEXELS,
+                                m_page_layers.GetLayersPerArray()))
+    {
       return;
+    }
     m_page_layers.AddArray(m_page_frame_number);
     page = m_page_layers.Take(completed_fence);
   }
@@ -2117,6 +2032,11 @@ void GPU_HW::LookUpTexturePage(GPUTextureMode mode)
     m_page_layers.Release(page, GetTexturePageFence(), m_page_frame_number);
     return;
   }
+
+  // Its content is another one now.
+  ReplacedPage& replaced = m_replaced_pages[lookup.slot];
+  ReleaseReplacedPage(replaced);
+  replaced.state = ReplacedPageState::Unknown;
 
   if (decoded.IsValid())
   {
@@ -2129,7 +2049,289 @@ void GPU_HW::LookUpTexturePage(GPUTextureMode mode)
   decoded = page;
   m_texture_page_cache.MarkDecoded(lookup.slot);
   m_page_decodes_this_frame++;
-  m_found_page = page;
+  m_found_page = FindReplacedPage(lookup.slot, key) ? replaced.composed->page : page;
+}
+
+bool GPU_HW::FindReplacedPage(uint32_t slot, const GPUTexturePageCache::SourceKey& key)
+{
+  if (m_replaced_page_scale == 0 || m_replaced_pack_number != g_texture_replacements.GetPackNumber())
+    return false;
+
+  const auto are_same = [](const std::vector<TextureReplacements::PagePicture>& lhs,
+                           const std::vector<TextureReplacements::PagePicture>& rhs) {
+    return std::equal(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), [](const auto& l, const auto& r) { return l.IsSame(r); });
+  };
+
+  ReplacedPage& replaced = m_replaced_pages[slot];
+  const GPUTexturePageCache::HashCacheKey& content = m_texture_page_cache.GetContent(slot);
+  const uint32_t page_words = 64u << static_cast<uint32_t>(key.mode);
+  const uint64_t revision =
+    GetVRAMRegionRevision(key.page_x, key.page_x + page_words, key.page_y, key.page_y + GPUTexturePageCache::PAGE_TEXELS);
+  if (replaced.state == ReplacedPageState::Unknown || replaced.revision != revision)
+  {
+    // The content is the same as before, but it may be of other uploads now.
+    std::vector<TextureReplacements::PagePicture> pictures = g_texture_replacements.FindPagePictures(
+      key.mode, key.page_x, key.page_y, key.palette_x, key.palette_y);
+    if (replaced.state == ReplacedPageState::Unknown || !are_same(pictures, replaced.pictures))
+    {
+      ReleaseReplacedPage(replaced);
+      replaced.state = pictures.empty() ? ReplacedPageState::None : ReplacedPageState::Waiting;
+      replaced.pictures = std::move(pictures);
+      if (replaced.state == ReplacedPageState::Waiting)
+      {
+        const auto it = std::find_if(m_composed_pages.begin(), m_composed_pages.end(), [&](const ComposedPage& composed) {
+          return composed.content == content && are_same(composed.pictures, replaced.pictures);
+        });
+        if (it != m_composed_pages.end())
+          UseComposedPage(replaced, *it);
+      }
+    }
+    replaced.revision = revision;
+  }
+
+  if (replaced.state != ReplacedPageState::Waiting)
+    return replaced.state == ReplacedPageState::Ready;
+
+  if (!g_texture_replacements.LoadPagePictures(replaced.pictures))
+    return false;
+  if (std::all_of(replaced.pictures.begin(), replaced.pictures.end(),
+                  [](const TextureReplacements::PagePicture& picture) { return picture.IsDamaged(); }))
+  {
+    replaced.state = ReplacedPageState::None;
+    return false;
+  }
+
+  const uint32_t page_size = GPUTexturePageCache::PAGE_TEXELS * m_replaced_page_scale;
+  const uint32_t page_bytes = page_size * page_size * sizeof(uint32_t);
+  if (m_replaced_bytes_this_frame + page_bytes > MAX_REPLACED_BYTES_PER_FRAME)
+  {
+    m_replaced_page_waits_for_turn = true;
+    return false;
+  }
+
+  const GPUTexturePageLayers::Page page = TakeReplacedLayer();
+  if (!page.IsValid())
+    return false;
+
+  if (!UploadReplacedPage(page, key, replaced.pictures, m_replaced_page_scale))
+  {
+    m_replaced_layers.Release({page.array - FIRST_REPLACED_ARRAY, page.layer}, GetTexturePageFence(), m_page_frame_number);
+    m_replaced_page_waits_for_turn = true;
+    return false;
+  }
+
+  // The images aren't needed again for it.
+  for (TextureReplacements::PagePicture& picture : replaced.pictures)
+    picture.image.reset();
+  m_replaced_bytes_this_frame += page_bytes;
+
+  ComposedPage& composed = m_composed_pages.emplace_back();
+  composed.content = content;
+  composed.pictures = replaced.pictures;
+  composed.page = page;
+  UseComposedPage(replaced, composed);
+  return true;
+}
+
+void GPU_HW::UseComposedPage(ReplacedPage& replaced, ComposedPage& composed)
+{
+  composed.users++;
+  replaced.composed = &composed;
+  replaced.state = ReplacedPageState::Ready;
+}
+
+GPUTexturePageLayers::Page GPU_HW::TakeReplacedLayer()
+{
+  const uint64_t completed_fence = GetCompletedTexturePageFence();
+  GPUTexturePageLayers::Page page = m_replaced_layers.Take(completed_fence);
+  if (!page.IsValid() && (m_replaced_arrays_failed || m_replaced_layers.GetNumArrays() >= NUM_ARRAYS_WITH_UNUSED_PAGES) &&
+      FreeUnusedComposedPage(completed_fence))
+  {
+    page = m_replaced_layers.Take(completed_fence);
+  }
+  if (!page.IsValid() && !m_replaced_arrays_failed && m_replaced_layers.CanAddArray())
+  {
+    if (CreateTexturePageArray(FIRST_REPLACED_ARRAY + m_replaced_layers.GetNumArrays(),
+                               GPUTexturePageCache::PAGE_TEXELS * m_replaced_page_scale,
+                               m_replaced_layers.GetLayersPerArray()))
+    {
+      m_replaced_layers.AddArray(m_page_frame_number);
+      page = m_replaced_layers.Take(completed_fence);
+    }
+    else
+    {
+      m_replaced_arrays_failed = true;
+      if (FreeUnusedComposedPage(completed_fence))
+        page = m_replaced_layers.Take(completed_fence);
+    }
+  }
+
+  if (page.IsValid())
+    page.array += FIRST_REPLACED_ARRAY;
+  else
+    m_replaced_layers_short = true;
+  return page;
+}
+
+void GPU_HW::ReleaseReplacedPage(ReplacedPage& replaced)
+{
+  if (!replaced.composed)
+    return;
+
+  ComposedPage& composed = *std::exchange(replaced.composed, nullptr);
+  m_found_pages.fill({});
+  if (--composed.users > 0)
+    return;
+
+  // Before it gets the fence of the last draw that has it.
+  if (GetBatchVertexCount() > 0)
+    FlushRender();
+  composed.fence = GetTexturePageFence();
+  composed.last_used_frame = m_page_frame_number;
+}
+
+bool GPU_HW::FreeUnusedComposedPage(uint64_t completed_fence)
+{
+  auto oldest = m_composed_pages.end();
+  for (auto it = m_composed_pages.begin(); it != m_composed_pages.end(); ++it)
+  {
+    if (it->users == 0 && it->fence <= completed_fence &&
+        (oldest == m_composed_pages.end() || it->last_used_frame < oldest->last_used_frame))
+    {
+      oldest = it;
+    }
+  }
+  if (oldest == m_composed_pages.end())
+    return false;
+
+  m_replaced_layers.Release({oldest->page.array - FIRST_REPLACED_ARRAY, oldest->page.layer}, oldest->fence,
+                            oldest->last_used_frame);
+  m_composed_pages.erase(oldest);
+  return true;
+}
+
+void GPU_HW::FreeReplacedLayers()
+{
+  // What the last frames didn't draw goes first. The layers can be used again when the GPU is done with them.
+  if (m_replaced_layers.GetNumFreeLayers() > 0 ||
+      std::any_of(m_composed_pages.begin(), m_composed_pages.end(), [](const ComposedPage& page) { return page.users == 0; }))
+  {
+    return;
+  }
+
+  static constexpr uint64_t MIN_AGE_FRAMES = 2;
+  std::vector<std::pair<uint64_t, uint32_t>> old_pages;
+  for (uint32_t slot = 0; slot < GPUTexturePageCache::MAX_ENTRIES; slot++)
+  {
+    const uint64_t last_used_frame = m_texture_page_cache.GetLastUsedFrame(slot);
+    if (m_replaced_pages[slot].composed && last_used_frame + MIN_AGE_FRAMES <= m_page_frame_number)
+      old_pages.emplace_back(last_used_frame, slot);
+  }
+
+  if (!old_pages.empty())
+  {
+    std::sort(old_pages.begin(), old_pages.end());
+    old_pages.resize(std::min<size_t>(old_pages.size(), std::max(m_replaced_layers.GetLayersPerArray() / 2u, 4u)));
+    for (const auto& [last_used_frame, slot] : old_pages)
+    {
+      ReleaseReplacedPage(m_replaced_pages[slot]);
+      m_replaced_pages[slot].state = ReplacedPageState::Unknown;
+    }
+  }
+  else if (m_replaced_page_scale > 1)
+  {
+    // All of them are for one scene. In a smaller size there is room for more.
+    m_replaced_scale_limit = m_replaced_page_scale - 1u;
+    Log_InfoPrintf("Too many replaced texture pages in a frame, making them only %u times larger", m_replaced_scale_limit);
+    UpdateReplacementScaleLimit();
+  }
+}
+
+void GPU_HW::UpdateReplacementScaleLimit()
+{
+  g_texture_replacements.SetScaleLimit(std::min(m_resolution_scale, m_replaced_scale_limit));
+}
+
+void GPU_HW::UpdateReplacedPages()
+{
+  // Uploads whose texture wasn't loaded yet. No draw is waiting now.
+  std::vector<TextureReplacements::VRAMWriteReplacementResult> uploads;
+  const bool images_arrived = g_texture_replacements.BeginFrame();
+  g_texture_replacements.CollectReadyVRAMWriteReplacements(&uploads);
+  for (const TextureReplacements::VRAMWriteReplacementResult& upload : uploads)
+  {
+    BlitVRAMReplacementTexture(upload.texture.get(), upload.x * m_resolution_scale, upload.y * m_resolution_scale,
+                               upload.width * m_resolution_scale, upload.height * m_resolution_scale);
+  }
+
+  m_replaced_bytes_this_frame = 0;
+  if (std::exchange(m_replaced_layers_short, false))
+  {
+    FreeReplacedLayers();
+    m_num_replaced_changes++;
+  }
+  if (images_arrived || m_replaced_page_waits_for_turn)
+    m_num_replaced_changes++;
+  m_replaced_page_waits_for_turn = false;
+
+  const uint32_t pack_number = g_texture_replacements.GetPackNumber();
+  if (m_replaced_pack_number != pack_number)
+  {
+    for (ReplacedPage& replaced : m_replaced_pages)
+    {
+      ReleaseReplacedPage(replaced);
+      replaced = {};
+    }
+    for (const ComposedPage& composed : m_composed_pages)
+    {
+      m_replaced_layers.Release({composed.page.array - FIRST_REPLACED_ARRAY, composed.page.layer}, composed.fence,
+                                composed.last_used_frame);
+    }
+    m_composed_pages.clear();
+    m_replaced_page_scale = 0;
+    m_replaced_pack_number = pack_number;
+    m_num_replaced_changes++;
+  }
+
+  if (m_replaced_page_scale == 0)
+  {
+    while (m_replaced_layers.IsLastArrayFree(GetCompletedTexturePageFence()))
+    {
+      m_replaced_layers.RemoveLastArray();
+      DestroyTexturePageArray(FIRST_REPLACED_ARRAY + m_replaced_layers.GetNumArrays());
+    }
+
+    const uint32_t scale = g_texture_replacements.GetPageScale();
+    if (m_replaced_layers.GetNumArrays() == 0 && scale != 0)
+    {
+      // 16 MiB for an array of the smallest ones, and up to 32 MiB for the others.
+      static constexpr std::array<uint32_t, TextureReplacements::MAX_PAGE_SCALE> LAYERS_PER_ARRAY = {{64, 32, 14, 8}};
+      m_replaced_layers = GPUTexturePageLayers(LAYERS_PER_ARRAY[scale - 1u], MAX_REPLACED_ARRAYS);
+      m_replaced_page_scale = scale;
+      m_replaced_arrays_failed = false;
+      m_num_replaced_changes++;
+    }
+  }
+  else if (m_page_frame_number % 64u == 0)
+  {
+    const uint64_t completed_fence = GetCompletedTexturePageFence();
+    for (auto it = m_composed_pages.begin(); it != m_composed_pages.end();)
+    {
+      if (it->users != 0 || it->fence > completed_fence ||
+          it->last_used_frame + GPUTexturePageLayers::UNUSED_ARRAY_FRAMES > m_page_frame_number)
+      {
+        ++it;
+        continue;
+      }
+      m_replaced_layers.Release({it->page.array - FIRST_REPLACED_ARRAY, it->page.layer}, it->fence, it->last_used_frame);
+      it = m_composed_pages.erase(it);
+    }
+    if (m_replaced_layers.IsLastArrayUnused(completed_fence, m_page_frame_number))
+    {
+      m_replaced_layers.RemoveLastArray();
+      DestroyTexturePageArray(FIRST_REPLACED_ARRAY + m_replaced_layers.GetNumArrays());
+    }
+  }
 }
 
 void GPU_HW::AgeTexturePages()
@@ -2141,8 +2343,12 @@ void GPU_HW::AgeTexturePages()
   {
     for (uint32_t slot = 0; slot < GPUTexturePageCache::MAX_ENTRIES; slot++)
     {
+      if (m_texture_page_cache.IsSlotAllocated(slot))
+        continue;
+      ReleaseReplacedPage(m_replaced_pages[slot]);
+      m_replaced_pages[slot] = {};
       GPUTexturePageLayers::Page& page = m_decoded_pages[slot];
-      if (!page.IsValid() || m_texture_page_cache.IsSlotAllocated(slot))
+      if (!page.IsValid())
         continue;
       m_page_layers.Release(page, GetTexturePageFence(), m_page_frame_number);
       page = {};
@@ -2154,6 +2360,8 @@ void GPU_HW::AgeTexturePages()
     m_page_layers.RemoveLastArray();
     DestroyTexturePageArray(m_page_layers.GetNumArrays());
   }
+
+  UpdateReplacedPages();
 }
 
 void GPU_HW::DestroyTexturePages()
@@ -2166,6 +2374,16 @@ void GPU_HW::DestroyTexturePages()
   {
     m_page_layers.RemoveLastArray();
     DestroyTexturePageArray(m_page_layers.GetNumArrays());
+  }
+
+  for (ReplacedPage& replaced : m_replaced_pages)
+    replaced = {};
+  m_composed_pages.clear();
+  m_replaced_page_scale = 0;
+  while (m_replaced_layers.GetNumArrays() > 0)
+  {
+    m_replaced_layers.RemoveLastArray();
+    DestroyTexturePageArray(FIRST_REPLACED_ARRAY + m_replaced_layers.GetNumArrays());
   }
 }
 

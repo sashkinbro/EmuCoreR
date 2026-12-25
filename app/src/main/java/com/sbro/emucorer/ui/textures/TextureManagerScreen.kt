@@ -95,6 +95,7 @@ fun TextureManagerScreen(
 
     val importSuccessMessage = stringResource(R.string.texture_manager_import_success)
     val importFailureMessage = stringResource(R.string.texture_manager_import_failed)
+    val noSpaceMessage = stringResource(R.string.drive_error_space)
     val deleteSuccessMessage = stringResource(R.string.texture_manager_delete_success)
     val deleteFailureMessage = stringResource(R.string.texture_manager_delete_failed)
     val clearDumpsSuccessMessage = stringResource(R.string.texture_manager_clear_dumps_success)
@@ -142,10 +143,10 @@ fun TextureManagerScreen(
             }
             Toast.makeText(
                 context,
-                if (result.success) {
-                    importSuccessMessage.format(result.importedFiles)
-                } else {
-                    importFailureMessage
+                when {
+                    result.success -> importSuccessMessage.format(result.importedFiles)
+                    result.outOfSpace -> noSpaceMessage
+                    else -> importFailureMessage
                 },
                 Toast.LENGTH_LONG
             ).show()
@@ -202,10 +203,7 @@ fun TextureManagerScreen(
 
             item {
                 TextureOnlineCatalogSection(
-                    onInstalled = {
-                        scope.launch { preferences.setTextureReplacementsEnabled(true) }
-                        refresh()
-                    }
+                    onInstalled = ::refresh
                 )
             }
 

@@ -178,14 +178,14 @@ bool InitHeadlessEgl(GpuEnv& env) {
 
   glGenTextures(1, &env.color_tex);
   glBindTexture(GL_TEXTURE_2D, env.color_tex);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1280, 960, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 2800, 1920, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   glBindTexture(GL_TEXTURE_2D, 0);
 
   glGenRenderbuffers(1, &env.depth_rb);
   glBindRenderbuffer(GL_RENDERBUFFER, env.depth_rb);
-  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, 1280, 960);
+  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, 2800, 1920);
   glBindRenderbuffer(GL_RENDERBUFFER, 0);
 
   glGenFramebuffers(1, &env.fbo);
@@ -555,6 +555,7 @@ bool ReadbackVulkanFrame(GpuEnv& env, unsigned width, unsigned height) {
 
 // Without this a program that doesn't compile only shows as a picture with things missing.
 int g_core_errors = 0;
+constexpr char kDamagedPicture[] = "-8x32-0-0-32x32-P0-15.png";  // of a pack, damaged on purpose
 bool g_press_buttons = true;
 
 void LogCallback(enum ecr_log_level level, const char* fmt, ...) {
@@ -565,6 +566,7 @@ void LogCallback(enum ecr_log_level level, const char* fmt, ...) {
   std::vsnprintf(text, sizeof(text), fmt, args);
   va_end(args);
   if (g_lose_device > 0 && std::strstr(text, "VK_ERROR_DEVICE_LOST") != nullptr) return;
+  if (std::strstr(text, kDamagedPicture) != nullptr) return;
   if (++g_core_errors <= 20) std::printf("CORE ERROR: %s", text);
 }
 
@@ -1328,6 +1330,287 @@ void WritePagePack(const std::string& dir) {
   }
 }
 
+// A pack with four pixels in a row for each texel, all of them different from the ones beside them. At a higher resolution they
+// have to be on the screen, not only one of them for each texel.
+constexpr uint32_t kDetailScale = 4, kDetailSize = 64;
+enum : uint32_t { kDetail4Bit, kDetail8Bit, kDetail16Bit, kNumDetails };
+
+// Red in the lowest byte. The second texture is made for semitransparent primitives: every other of its texels has no full alpha,
+// which stands for the mask bit.
+uint32_t DetailPixel(uint32_t which, uint32_t x, uint32_t y) {
+  const uint32_t tx = x / kDetailScale, ty = y / kDetailScale;
+  if ((tx + ty) % 5u == 0u && (x & 2u) != 0u && (y & 2u) == 0u) return 0u;  // a hole in a part of a texel
+  const uint32_t r = ((x & 2u) ? 200u : 60u) + (x & 1u) * 30u, g = ((y & 2u) ? 180u : 40u) + (y & 1u) * 30u;
+  return r | (g << 8) | (((tx * 7u + ty * 13u + which * 50u) & 0xFFu) << 16) | ((which == kDetail8Bit && (tx & 1u) ? 128u : 255u) << 24);
+}
+
+// The words of the textures in VRAM and of their palettes.
+uint16_t DetailWord(uint32_t which, uint32_t x, uint32_t y) {
+  uint32_t word = 0;
+  if (which == kDetail4Bit)
+    for (uint32_t n = 0; n < 4u; n++) word |= PageIndex(x * 4u + n, y, 1) << (n * 4u);
+  else if (which == kDetail8Bit)
+    for (uint32_t n = 0; n < 2u; n++) word |= ((x * 2u + n + y * 3u) & 0xFFu) << (n * 8u);
+  else
+    word = GradientPixel(x, y, 7, false);
+  return static_cast<uint16_t>(word);
+}
+uint16_t DetailPaletteWord(uint32_t which, uint32_t i) { return static_cast<uint16_t>(0x0421u + i * (which == kDetail4Bit ? 0x0403u : 0x0041u)); }
+constexpr uint32_t kDetailWords[kNumDetails] = {16, 32, 64};
+constexpr uint32_t kDetailPage[kNumDetails] = {8, 9, 10};
+
+void EmitUploadWords(BiosBuilder& b, int16_t x, int16_t y, uint32_t w, uint32_t h, const std::function<uint32_t(uint32_t, uint32_t)>& word) {
+  EmitGpuWaitReady(b);
+  Gp0(b, 0xA0000000u); Gp0(b, PackXY(x, y)); Gp0(b, PackXY(static_cast<int16_t>(w), static_cast<int16_t>(h)));
+  for (uint32_t i = 0; i < w * h; i += 2u) Gp0(b, word(i % w, i / w) | (word((i + 1u) % w, (i + 1u) / w) << 16));
+  EmitGpuWaitReady(b);
+}
+
+void WriteTga32(const std::string& path, uint32_t w, uint32_t h, const std::function<uint32_t(uint32_t, uint32_t)>& pixel) {
+  std::FILE* f = std::fopen(path.c_str(), "wb");
+  if (!f) return;
+  const uint8_t header[18] = {0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, static_cast<uint8_t>(w), static_cast<uint8_t>(w >> 8),
+                              static_cast<uint8_t>(h), static_cast<uint8_t>(h >> 8), 32, 0x28};
+  std::vector<uint32_t> bgra;
+  for (uint32_t i = 0; i < w * h; i++) {
+    const uint32_t c = pixel(i % w, i / w);
+    bgra.push_back((c & 0xFF00FF00u) | ((c >> 16) & 0xFFu) | ((c & 0xFFu) << 16));
+  }
+  std::fwrite(header, 1, sizeof(header), f);
+  std::fwrite(bgra.data(), 4, bgra.size(), f);
+  std::fclose(f);
+}
+
+void WriteDetailPack(const std::string& dir) {
+  for (uint32_t which = 0; which < kNumDetails; which++) {
+    std::vector<uint16_t> words, palette;
+    for (uint32_t i = 0; i < kDetailWords[which] * kDetailSize; i++) words.push_back(DetailWord(which, i % kDetailWords[which], i / kDetailWords[which]));
+    for (uint32_t i = 0; i < (which == kDetail4Bit ? 16u : 256u); i++) palette.push_back(DetailPaletteWord(which, i));
+    const auto hash = static_cast<unsigned long long>(XXH3_64bits(words.data(), words.size() * 2u));
+    const auto palette_hash = static_cast<unsigned long long>(XXH3_64bits(palette.data(), palette.size() * 2u));
+    char name[128];
+    if (which == kDetail16Bit)
+      std::snprintf(name, sizeof(name), "/texupload-C16-%016llx-64x64-0-0-64x64.tga", hash);
+    else
+      std::snprintf(name, sizeof(name), "/texpage-%s-%016llx-%016llx-%ux64-0-0-64x64-P0-%u.tga", which == kDetail4Bit ? "P4" : "STP8", hash,
+                    palette_hash, kDetailWords[which], which == kDetail4Bit ? 15u : 255u);
+    WriteTga32(dir + name, kDetailSize * kDetailScale, kDetailSize * kDetailScale,
+               [which](uint32_t x, uint32_t y) { return DetailPixel(which, x, y); });
+
+    // A damaged file for a part of the same texture: the page is shown without that picture, with all the others.
+    if (which == kDetail4Bit) {
+      std::vector<uint16_t> part;
+      for (uint32_t i = 0; i < 8u * 32u; i++) part.push_back(DetailWord(which, i % 8u, i / 8u));
+      std::snprintf(name, sizeof(name), "/texpage-P4-%016llx-%016llx%s",
+                    static_cast<unsigned long long>(XXH3_64bits(part.data(), part.size() * 2u)), palette_hash, kDamagedPicture);
+      if (std::FILE* f = std::fopen((dir + name).c_str(), "wb")) {
+        std::fputs("not a picture", f);
+        std::fclose(f);
+      }
+    }
+  }
+}
+
+struct DetailDraw {
+  uint32_t which;
+  int16_t x, y, w, h;
+  bool window;  // the lower right quarter of the texture, over and over
+  bool copy;    // from where the game has moved the texture to
+};
+constexpr DetailDraw kDetailDraws[] = {
+  {kDetail4Bit, 20, 20, 64, 64, false, false}, {kDetail8Bit, 90, 20, 64, 64, false, false}, {kDetail16Bit, 160, 20, 64, 64, false, false},
+  {kDetail4Bit, 20, 90, 64, 64, true, false}, {kDetail16Bit, 100, 90, 128, 64, false, false},
+  {kDetail4Bit, 20, 160, 64, 64, false, true}, {kDetail16Bit, 90, 160, 64, 64, false, true},
+};
+constexpr uint32_t kDetailCopies[kNumDetails] = {3, 0, 2};  // so many pages to the right
+constexpr int16_t kMarkerAt = 8;  // a white square that tells where VRAM begins in the picture
+
+void BuildDetailScene(BiosBuilder& b) {
+  EmitScenePrologue(b, 0x281820u);
+  b.Li32(T3, 60000);  // the oracle turns the pack on in the second frame
+  b.Addiu(T3, T3, -1);
+  b.Bne(T3, ZERO, -2);
+  b.Nop();
+  for (uint32_t which = 0; which < kNumDetails; which++) {
+    EmitUploadWords(b, static_cast<int16_t>(kDetailPage[which] * 64u), 0, kDetailWords[which], kDetailSize,
+                    [which](uint32_t x, uint32_t y) { return DetailWord(which, x, y); });
+    if (which != kDetail16Bit)
+      EmitUploadWords(b, 0, static_cast<int16_t>(256 + which), which == kDetail4Bit ? 16u : 256u, 1,
+                      [which](uint32_t x, uint32_t) { return DetailPaletteWord(which, x); });
+  }
+  for (const uint32_t which : {kDetail4Bit, kDetail16Bit}) {
+    EmitGpuWaitReady(b);
+    Gp0(b, 0x80000000u); Gp0(b, PackXY(static_cast<int16_t>(kDetailPage[which] * 64u), 0));
+    Gp0(b, PackXY(static_cast<int16_t>((kDetailPage[which] + kDetailCopies[which]) * 64u), 0));
+    Gp0(b, PackXY(static_cast<int16_t>(kDetailWords[which]), static_cast<int16_t>(kDetailSize)));
+  }
+  const uint32_t again = b.CurrentAddr();
+  EmitGpuWaitReady(b);
+  Gp0(b, 0x02281820u); Gp0(b, PackXY(0, 0)); Gp0(b, PackXY(320, 240));
+  Gp0(b, 0x60FFFFFFu); Gp0(b, PackXY(kMarkerAt, kMarkerAt)); Gp0(b, PackXY(4, 4));
+  for (const DetailDraw& d : kDetailDraws) {
+    EmitGpuWaitReady(b);
+    const uint32_t texpage = PackTexpage(static_cast<uint16_t>(kDetailPage[d.which] + (d.copy ? kDetailCopies[d.which] : 0u)), 0, static_cast<uint16_t>(d.which), 1), clut = (256u + d.which) << 6;
+    const uint32_t blend = d.which == kDetail8Bit ? 0x02000000u : 0u;
+    Gp0(b, 0xE1000400u | texpage);
+    Gp0(b, 0xE2000000u | (d.window ? 0x1Cu | (0x1Cu << 5) | (4u << 10) | (4u << 15) : 0u));
+    if (d.w == static_cast<int16_t>(kDetailSize)) {
+      Gp0(b, 0x65808080u | blend); Gp0(b, PackXY(d.x, d.y)); Gp0(b, clut << 16); Gp0(b, PackXY(d.w, d.h));
+    } else {
+      Gp0(b, 0x2D808080u | blend);
+      Gp0(b, PackXY(d.x, d.y)); Gp0(b, clut << 16);
+      Gp0(b, PackXY(static_cast<int16_t>(d.x + d.w), d.y)); Gp0(b, (texpage << 16) | kDetailSize);
+      Gp0(b, PackXY(d.x, static_cast<int16_t>(d.y + d.h))); Gp0(b, kDetailSize << 8);
+      Gp0(b, PackXY(static_cast<int16_t>(d.x + d.w), static_cast<int16_t>(d.y + d.h))); Gp0(b, (kDetailSize << 8) | kDetailSize);
+    }
+  }
+  b.Li32(T3, 20000);
+  b.Addiu(T3, T3, -1);
+  b.Bne(T3, ZERO, -2);
+  b.Nop();
+  b.J(again);
+  b.Nop();
+}
+
+// Where VRAM begins in the picture. False without the marker.
+bool FindMarker(const RgbImage& p, uint32_t scale, uint32_t* left, uint32_t* top) {
+  for (size_t i = 0; i < p.rgb.size(); i += 3u) {
+    if (p.rgb[i] < 248u || p.rgb[i + 1u] < 248u || p.rgb[i + 2u] < 248u) continue;
+    const uint32_t x = static_cast<uint32_t>(i / 3u) % p.width, y = static_cast<uint32_t>(i / 3u) / p.width, at = kMarkerAt * scale;
+    if (x < at || y < at) return false;
+    *left = x - at;
+    *top = y - at;
+    return true;
+  }
+  return false;
+}
+
+// Counts the pixels that aren't made of the ones of the pack: with a resolution below its scale of the mean of those they cover.
+uint32_t CountWrongDetail(const RgbImage& p, uint32_t scale, const DetailDraw& d, uint32_t left, uint32_t top) {
+  const uint32_t page_scale = std::min(scale, kDetailScale);
+  const uint8_t* background = &p.rgb[((top + 4u * scale) * p.width + left + 4u * scale) * 3u];
+  uint32_t wrong = 0;
+  for (uint32_t y = 0; y < d.h * scale; y++) {
+    for (uint32_t x = 0; x < d.w * scale; x++) {
+      const auto texel = [&](uint32_t at, uint32_t size) {
+        // At 1x a pixel shows the texel of its corner, rounded as a console does it.
+        uint32_t t = scale == 1u ? (at * kDetailSize * 2u / size + 1u) / 2u :
+                                   static_cast<uint32_t>((at + 0.5) * kDetailSize * page_scale / (size * scale));
+        if (d.window) t = t % (32u * page_scale) + 32u * page_scale;
+        return t;
+      };
+      const uint32_t tx = texel(x, d.w), ty = texel(y, d.h);
+      if (tx >= kDetailSize * page_scale) continue;  // rounded to what is beside the texture
+      const uint32_t x0 = tx * kDetailScale / page_scale, x1 = ((tx + 1u) * kDetailScale + page_scale - 1u) / page_scale;
+      const uint32_t y0 = ty * kDetailScale / page_scale, y1 = ((ty + 1u) * kDetailScale + page_scale - 1u) / page_scale;
+      uint32_t sum[4] = {}, seen = 0;
+      for (uint32_t sy = y0; sy < y1; sy++) {
+        for (uint32_t sx = x0; sx < x1; sx++) {
+          const uint32_t c = DetailPixel(d.which, sx, sy);
+          if (c == 0u) continue;
+          seen++;
+          for (uint32_t i = 0; i < 4u; i++) sum[i] += (c >> (i * 8u)) & 0xFFu;
+        }
+      }
+      const uint8_t* got = &p.rgb[((top + (d.y * scale + y)) * p.width + left + d.x * scale + x) * 3u];
+      const bool visible = seen * 2u >= (x1 - x0) * (y1 - y0), blended = visible && sum[3] < 243u * seen;
+      for (uint32_t i = 0; i < 3u; i++) {
+        double want = visible ? static_cast<double>(sum[i]) / seen : background[i];
+        if (blended) want = std::min(255.0, want + background[i]);
+        if (std::abs(want - got[i]) > 2.0) {
+          wrong++;
+          break;
+        }
+      }
+    }
+  }
+  return wrong;
+}
+
+// A texture that is another one every few frames: with a picture in the pack, with another picture, and without any. The square
+// beside it has the color of the one that is there now, and no frame may show another.
+enum : uint32_t { kChangeRed, kChangeGreen, kChangeBlue };
+constexpr uint32_t kChangeOrder[] = {kChangeRed, kChangeBlue, kChangeGreen, kChangeBlue, kChangeRed, kChangeGreen};
+uint16_t ChangeWord(uint32_t color, uint32_t x, uint32_t y) {
+  uint32_t word = 0;
+  for (uint32_t n = 0; n < 4u; n++) word |= PageIndex(x * 4u + n, y, color) << (n * 4u);
+  return static_cast<uint16_t>(word);
+}
+uint16_t ChangePaletteWord(uint32_t color, uint32_t i) { return static_cast<uint16_t>((14u + i) << (color * 5u)); }
+
+void BuildChangesScene(BiosBuilder& b) {
+  EmitScenePrologue(b, 0x000000u);
+  b.Li32(S1, 0xBF801070u);
+  const uint32_t again = b.CurrentAddr();
+  const auto wait_vblank = [&b] {
+    b.Sw(ZERO, 0, S1);
+    b.Lw(T1, 0, S1);
+    b.Nop();
+    b.Andi(T1, T1, 1u);
+    b.Beq(T1, ZERO, -4);
+    b.Nop();
+  };
+  for (const uint32_t color : kChangeOrder) {
+    wait_vblank();
+    EmitUploadWords(b, 512, 0, 16, 64, [color](uint32_t x, uint32_t y) { return ChangeWord(color, x, y); });
+    EmitUploadWords(b, 0, 256, 16, 1, [color](uint32_t x, uint32_t) { return ChangePaletteWord(color, x); });
+    Gp0(b, 0x60FFFFFFu); Gp0(b, PackXY(kMarkerAt, kMarkerAt)); Gp0(b, PackXY(4, 4));
+    Gp0(b, 0x60000000u | (0xF8u << (color * 8u))); Gp0(b, PackXY(120, 20)); Gp0(b, PackXY(16, 16));
+    Gp0(b, 0xE1000400u | PackTexpage(8, 0, 0));
+    Gp0(b, 0x65808080u); Gp0(b, PackXY(20, 20)); Gp0(b, 0x40000000u); Gp0(b, PackXY(64, 64));
+    for (uint32_t i = 0; i < 3u; i++) {
+      wait_vblank();
+      Gp0(b, 0x65808080u); Gp0(b, PackXY(20, 20)); Gp0(b, 0x40000000u); Gp0(b, PackXY(64, 64));
+    }
+  }
+  b.J(again);
+  b.Nop();
+}
+
+// The pictures have the color of the texture too, and some of the next one, by which they are known.
+void WriteChangesPack(const std::string& dir) {
+  for (const uint32_t color : {kChangeRed, kChangeBlue}) {
+    std::vector<uint16_t> words, palette;
+    for (uint32_t i = 0; i < 16u * 64u; i++) words.push_back(ChangeWord(color, i % 16u, i / 16u));
+    for (uint32_t i = 0; i < 16u; i++) palette.push_back(ChangePaletteWord(color, i));
+    char name[128];
+    std::snprintf(name, sizeof(name), "/texpage-P4-%016llx-%016llx-16x64-0-0-64x64-P0-15.tga",
+                  static_cast<unsigned long long>(XXH3_64bits(words.data(), words.size() * 2u)),
+                  static_cast<unsigned long long>(XXH3_64bits(palette.data(), palette.size() * 2u)));
+    WriteTga32(dir + name, 256, 256, [color](uint32_t, uint32_t) { return 0xFF000000u | (200u << (color * 8u)) | (90u << ((color + 1u) % 3u * 8u)); });
+  }
+}
+
+struct ChangesResult {
+  uint32_t frames = 0, wrong = 0, from_pack = 0, could_be = 0;
+};
+ChangesResult CheckChanges(const std::vector<RgbImage>& frames, uint32_t scale) {
+  ChangesResult r;
+  for (size_t f = 4; f < frames.size(); f++) {
+    const RgbImage& p = frames[f];
+    uint32_t left = 0, top = 0;
+    if (!FindMarker(p, scale, &left, &top)) continue;
+    const auto pixel = [&](uint32_t x, uint32_t y) { return &p.rgb[((top + y) * p.width + left + x) * 3u]; };
+    const uint8_t* flag = pixel(128u * scale, 28u * scale);
+    const uint32_t color = flag[0] > 128u ? 0u : flag[1] > 128u ? 1u : 2u;
+    bool same = true, from_pack = true;
+    for (uint32_t y = 0; y < 64u * scale; y++) {
+      for (uint32_t x = 0; x < 64u * scale; x++) {
+        const uint8_t* c = pixel(20u * scale + x, 20u * scale + y);
+        same &= c[color] >= 100u && c[(color + 2u) % 3u] < 16u;
+        from_pack &= c[(color + 1u) % 3u] > 60u;
+      }
+    }
+    r.frames++;
+    r.wrong += !same;
+    if (f >= frames.size() / 2u && color != kChangeGreen) {
+      r.could_be++;
+      r.from_pack += from_pack;
+    }
+  }
+  return r;
+}
+
 // The left side is drawn once and has to outlive whatever is made anew, the right side is drawn in every vblank.
 bool IsDrawnOnce(int x, int y) {
   return x < 160 || (x < 176 && y >= 60 && y < 160);
@@ -1755,6 +2038,47 @@ std::vector<GpuScene> BuildScenes() {
     copy(960, 40, 80, 4, 64, 80);
     copy(128, 480, 160, 200, 64, 32);
     copy(984, 480, 240, 200, 40, 32);
+    b.HaltLoop();
+  }});
+
+  // Twice and four times as large, also mirrored: each texel has to have as many pixels as the others.
+  scenes.push_back({"enlarged_textures", 1, false, 45.0, 99.95, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x181028u);
+    UploadTexturesAndPalettes(b);
+    const uint32_t pal4 = PackClut(0u, 256u), tp4 = PackTexpage(8u, 0u, 0u), tp15 = PackTexpage(10u, 0u, 2u);
+    const auto quad = [&b](int16_t x, int16_t y, int16_t w, int16_t h, uint8_t u0, uint8_t v0, uint8_t u1, uint8_t v1, uint32_t pal, uint32_t tp) {
+      EmitGpuWaitReady(b);
+      Gp0(b, 0x2D808080u);
+      Gp0(b, PackXY(x, y)); Gp0(b, PackUVPal(u0, v0, static_cast<uint16_t>(pal)));
+      Gp0(b, PackXY(static_cast<int16_t>(x + w), y)); Gp0(b, PackUVPal(u1, v0, static_cast<uint16_t>(tp)));
+      Gp0(b, PackXY(x, static_cast<int16_t>(y + h))); Gp0(b, PackUVPal(u0, v1, 0));
+      Gp0(b, PackXY(static_cast<int16_t>(x + w), static_cast<int16_t>(y + h))); Gp0(b, PackUVPal(u1, v1, 0));
+    };
+    quad(8, 8, 96, 96, 0, 0, 48, 48, pal4, tp4);
+    quad(112, 8, 96, 96, 48, 48, 0, 0, pal4, tp4);
+    quad(216, 8, 96, 96, 0, 0, 24, 24, 0, tp15);
+    quad(8, 120, 128, 96, 0, 0, 64, 24, 0, tp15);
+    quad(150, 120, 128, 96, 32, 0, 0, 48, 0, tp15);
+    b.HaltLoop();
+  }});
+
+  // The same at the end of a page, where the coordinates are the least precise.
+  scenes.push_back({"enlarged_textures_end", 1, false, 45.0, 99.95, [](BiosBuilder& b) {
+    EmitScenePrologue(b, 0x181028u);
+    EmitUploadGradient(b, 800, 160, 96, 96, 7, false);
+    const uint32_t tp15 = PackTexpage(10u, 0u, 2u);
+    const auto quad = [&b](int16_t x, int16_t y, uint8_t u0, uint8_t v0, uint8_t u1, uint8_t v1) {
+      EmitGpuWaitReady(b);
+      Gp0(b, 0x2D808080u);
+      Gp0(b, PackXY(x, y)); Gp0(b, PackUVPal(u0, v0, 0));
+      Gp0(b, PackXY(static_cast<int16_t>(x + 144), y)); Gp0(b, PackUVPal(u1, v0, static_cast<uint16_t>(tp15)));
+      Gp0(b, PackXY(x, static_cast<int16_t>(y + 96))); Gp0(b, PackUVPal(u0, v1, 0));
+      Gp0(b, PackXY(static_cast<int16_t>(x + 144), static_cast<int16_t>(y + 96))); Gp0(b, PackUVPal(u1, v1, 0));
+    };
+    quad(8, 8, 254, 254, 182, 206);
+    quad(160, 8, 182, 206, 254, 254);
+    quad(8, 120, 254, 206, 182, 254);
+    quad(160, 120, 182, 254, 254, 206);
     b.HaltLoop();
   }});
 
@@ -2574,7 +2898,8 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
         if (f == half + 3u && !unserialize(state.data(), state.size())) std::printf("CORE ERROR: the state does not load\n"), g_core_errors++;
       }
       if (scene.real_time && with_pack) std::this_thread::sleep_for(std::chrono::milliseconds(16));
-      run_frame(f == scene.frames - 1u);
+      run_frame(samples || f == scene.frames - 1u);
+      if (samples) samples->push_back(env.capture);
     }
   } else {
     while (env.frame < game->frames) {
@@ -3126,6 +3451,115 @@ int main(int argc, char** argv) {
         WriteRgbPng(dump_dir + "/" + c.name + "_" + renderer + "_want.png", want.width, want.height, want.rgb.data());
         WriteRgbPng(dump_dir + "/" + c.name + "_" + renderer + "_got.png", got.width, got.height, got.rgb.data());
       }
+      if (!ok) total_failures++;
+    }
+  }
+
+  // Where the two fields differ, the adaptive way shows the lines of the field of now on all rows: with one color in the
+  // even lines and another in the odd ones, a picture has one color, and the next picture the other.
+  if (shard_index == 0 && (!only_scene || std::strcmp(only_scene, "adaptive_deinterlacing") == 0)) {
+    GpuScene scene{"adaptive_deinterlacing", 1, false, 0.0, 0.0, [](BiosBuilder& b) {
+      EmitScenePrologue(b, 0x202028u, 0x08000001u, 640u, 480u);
+      for (int16_t y = 0; y < 480; y++) {
+        if ((y & 15) == 0) EmitGpuWaitReady(b);
+        Gp0(b, (y & 1) ? 0x60C04020u : 0x6020A0E0u);
+        Gp0(b, PackXY(0, y));
+        Gp0(b, PackXY(640, 1));
+      }
+      EmitGpuWaitReady(b);
+      Gp1(b, 0x08000027u);
+      b.HaltLoop();
+    }};
+    std::vector<RgbImage> of_first;
+    for (const char* renderer : {"OpenGL", "Vulkan"}) {
+      if ((!run_gl && std::strcmp(renderer, "OpenGL") == 0) || (!run_vulkan && std::strcmp(renderer, "Vulkan") == 0)) continue;
+      total_checks++;
+      GpuRunOptions options;
+      options.renderer = renderer;
+      options.settings = {{"ecr_GPU_DeinterlacingMode", "Adaptive"}};
+      std::vector<RgbImage> pictures(2);
+      bool ok = true;
+      uint32_t others = 0;
+      for (uint32_t i = 0; i < 2; i++) {
+        scene.frames = 20 + i;
+        ok &= CaptureScene(api, sys_dir, scene, options, &pictures[i]) && !pictures[i].rgb.empty();
+      }
+      const auto pixel = [](const RgbImage& p, uint32_t x, uint32_t y) { return &p.rgb[(y * p.width + x) * 3u]; };
+      const auto same = [](const uint8_t* a, const uint8_t* b) { return std::memcmp(a, b, 3) == 0; };
+      if (ok) {
+        for (const RgbImage& p : pictures) {
+          const uint32_t x = p.width / 2u, middle = p.height / 2u;
+          for (uint32_t y = p.height / 4u; y < p.height * 3u / 4u; y++) others += !same(pixel(p, x, y), pixel(p, x, middle));
+        }
+        const uint32_t x = pictures[0].width / 2u, y = pictures[0].height / 2u;
+        ok = others == 0 && pictures[0].height >= 400u && !same(pixel(pictures[0], x, y), pixel(pictures[1], x, y));
+        if (!of_first.empty()) ok &= same(pixel(of_first[0], x, y), pixel(pictures[0], x, y));  // both have the same field
+      }
+      const auto color = [&pixel](const RgbImage& p) {
+        const uint8_t* c = p.rgb.empty() ? nullptr : pixel(p, p.width / 2u, p.height / 2u);
+        return c ? (c[0] << 16) | (c[1] << 8) | c[2] : 0;
+      };
+      std::printf("%s adaptive_deinterlacing     backend=%-8s (%ux%u) rows of another color=%u, colors %06X %06X\n",
+                  ok ? "PASS" : "FAIL", renderer, pictures[0].width, pictures[0].height, others, color(pictures[0]),
+                  color(pictures[1]));
+      if (!ok) total_failures++;
+      if (of_first.empty()) of_first = pictures;
+    }
+  }
+
+  if (shard_index == 0 && (!only_scene || std::strncmp(only_scene, "texture_pack_detail", 19) == 0)) {
+    GpuScene scene{"texture_pack_detail", 1, false, 0.0, 0.0, BuildDetailScene};
+    scene.write_pack = WriteDetailPack;
+    scene.settings = {{"ecr_TextureReplacements_PreloadTextures", "false"}};
+    scene.frames = 40;
+    scene.real_time = true;
+    for (const char* renderer : {"OpenGL", "Vulkan"}) {
+      if ((!run_gl && std::strcmp(renderer, "OpenGL") == 0) || (!run_vulkan && std::strcmp(renderer, "Vulkan") == 0)) continue;
+      for (const uint32_t scale : {1u, 2u, 3u, 4u, 8u}) {
+        total_checks++;
+        GpuRunOptions options;
+        options.renderer = renderer;
+        options.resolution_scale = static_cast<int>(scale);
+        options.true_color = true;
+        options.settings = scene.settings;
+        RgbImage got;
+        uint32_t left = 0, top = 0;
+        const bool drawn = CaptureScene(api, sys_dir, scene, options, &got) && FindMarker(got, scale, &left, &top) &&
+                           left + 320u * scale <= got.width && top + 224u * scale <= got.height;
+        uint32_t wrong[std::size(kDetailDraws)] = {}, sum = 0;
+        for (size_t i = 0; drawn && i < std::size(kDetailDraws); i++) sum += wrong[i] = CountWrongDetail(got, scale, kDetailDraws[i], left, top);
+        const bool ok = drawn && sum == 0;
+        std::printf("%s texture_pack_detail        backend=%-8s %ux (%ux%u) wrong pixels: 4 bit %u, 8 bit %u, 16 bit %u, window %u, larger %u, copied %u %u%s\n",
+                    ok ? "PASS" : "FAIL", renderer, scale, got.width, got.height, wrong[0], wrong[1], wrong[2], wrong[3], wrong[4], wrong[5], wrong[6],
+                    drawn ? "" : " (not drawn)");
+        if (!ok) total_failures++;
+        if (!dump_dir.empty() && drawn)
+          WriteRgbPng(dump_dir + "/texture_pack_detail_" + renderer + std::to_string(scale) + ".png", got.width, got.height, got.rgb.data());
+      }
+    }
+  }
+
+  if (shard_index == 0 && (!only_scene || std::strcmp(only_scene, "texture_pack_changes") == 0)) {
+    GpuScene scene{"texture_pack_changes", 2, false, 0.0, 0.0, BuildChangesScene};
+    scene.write_pack = WriteChangesPack;
+    scene.settings = {{"ecr_TextureReplacements_PreloadTextures", "false"}};
+    scene.frames = 96;
+    scene.real_time = true;
+    for (const char* renderer : {"OpenGL", "Vulkan"}) {
+      if ((!run_gl && std::strcmp(renderer, "OpenGL") == 0) || (!run_vulkan && std::strcmp(renderer, "Vulkan") == 0)) continue;
+      total_checks++;
+      GpuRunOptions options;
+      options.renderer = renderer;
+      options.resolution_scale = 2;
+      options.true_color = true;
+      options.settings = scene.settings;
+      RgbImage last;
+      std::vector<RgbImage> frames;
+      ChangesResult r;
+      if (CaptureScene(api, sys_dir, scene, options, &last, nullptr, &frames)) r = CheckChanges(frames, 2);
+      const bool ok = r.frames >= 80u && r.wrong == 0 && r.could_be != 0 && r.from_pack * 10u >= r.could_be * 9u;
+      std::printf("%s texture_pack_changes       backend=%-8s %u frames, %u with another texture, %u of %u with the picture of the pack\n",
+                  ok ? "PASS" : "FAIL", renderer, r.frames, r.wrong, r.from_pack, r.could_be);
       if (!ok) total_failures++;
     }
   }

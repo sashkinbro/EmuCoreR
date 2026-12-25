@@ -381,7 +381,7 @@
     <string name="texture_manager_enable_replacements">Muat tekstur pengganti</string>
     <string name="texture_manager_enable_replacements_desc">Muat paket vram-write, texpage, dan texupload dalam format PNG, JPG, TGA, atau BMP dari setiap folder serial game.</string>
     <string name="texture_manager_precache">Penggantian precache</string>
-    <string name="texture_manager_precache_desc">Muat seluruh paket di awal. Pencarian dalam game yang lebih cepat, namun lebih berat saat startup dan memori.</string>
+    <string name="texture_manager_precache_desc">Muat paket lebih awal di latar belakang. Tekstur muncul lebih cepat, tetapi memori yang dipakai lebih banyak.</string>
     <string name="texture_manager_storage">Penyimpanan Tekstur</string>
     <string name="texture_manager_installed_packs">Paket Terinstal</string>
     <string name="texture_manager_summary_meta">%1$d paket, %2$d penggantian, %3$d dump, %4$s total</string>

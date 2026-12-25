@@ -3,16 +3,17 @@
 #include "core/gpu/gpu.h"
 #include "core/gpu/hw/gpu_hw_texture_cache.h"
 #include "core/gpu/hw/gpu_hw_texture_layers.h"
+#include "core/gpu/texture_replacements.h"
 #include "core/system/host_display.h"
 #include <cstddef>
 #include <cstring>
+#include <list>
 #include <string>
 #include <tuple>
 #include <utility>
 class GPU_SW_Backend;
 struct GPUBackendCommand;
 struct GPUBackendDrawCommand;
-struct TexturePageReplacement;
 
 class GPU_HW : public GPU
 {
@@ -186,17 +187,13 @@ protected:
     // matrix dim in m_batch_pipelines stays. Only the FS bytecode
     // is invariant across the flip post-routing.
     uint32_t u_render_mode;
-    // u_replacement_enabled: non-zero when this batch samples a texture page
-    // replacement from binding 1 instead of the VRAM atlas. Appended after
-    // u_render_mode so the existing std140 offsets (0..60) are unchanged;
-    // the interpolation field and padding keep the block at 80 bytes (a 16-byte
-    // multiple). Only the pre-baked Vulkan fragment shaders read this field
-    // (offset 64); the OpenGL runtime-generated shaders ignore it.
-    uint32_t u_replacement_enabled;
+    // How many times larger than the page the texture array is that this batch reads, 0 when it is as large. Only the
+    // variants of the shaders for decoded pages have it.
+    uint32_t u_page_scale;
     // Bit 0 selects perspective UV, bit 1 selects perspective color.
     // Reuses padding at offset 68; the batch block remains 80 bytes.
     uint32_t u_pgxp_interpolation;
-    uint32_t u_replacement_padding[2];
+    uint32_t u_padding[2];
   };
   static_assert(sizeof(BatchUBOData) == 80);
   static_assert(offsetof(BatchUBOData, u_pgxp_interpolation) == 68);
@@ -378,27 +375,6 @@ protected:
   void OnVRAMShadowWritten(uint32_t x, uint32_t y, uint32_t width, uint32_t height, bool every_pixel);
   void UpdateVRAMShadow(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask,
                         bool check_mask);
-
-  /// Calls copy(x, y, width, height), relative to the area, for its pages that aren't to be skipped. Readbacks are made
-  /// of whole pages. The skipped ones have a mix of both contents now, so they have to be read again.
-  template<typename T>
-  void ForEachReadbackPage(uint32_t left, uint32_t top, uint32_t width, uint32_t height, uint32_t skip_pages, T copy)
-  {
-    for (uint32_t y = 0; y < height; y += 256u)
-    {
-      for (uint32_t x = 0; x < width; x += 64u)
-      {
-        const uint32_t page = 1u << (((top + y) / 256u) * 16u + (left + x) / 64u);
-        if (skip_pages & page)
-          m_vram_shadow_dirty_pages |= page;
-        else
-          copy(x, y, std::min(width - x, 64u), std::min(height - y, 256u));
-      }
-    }
-  }
-
-  /// Readbacks that are still on their way must not put older contents into these pages of the CPU-side copy.
-  virtual void SkipPendingReadbackPages(uint32_t pages) = 0;
 
   uint32_t GetBatchVertexSpace() const { return static_cast<uint32_t>(m_batch_end_vertex_ptr - m_batch_current_vertex_ptr); }
   uint32_t GetBatchVertexCount() const { return static_cast<uint32_t>(m_batch_current_vertex_ptr - m_batch_start_vertex_ptr); }
@@ -633,42 +609,9 @@ protected:
   void SetBatchDepthBuffer(bool enabled);
   void CheckForDepthClear(const BatchVertex* vertices, uint32_t num_vertices);
 
-  /// Texture replacement support. The renderer calls UpdateTextureReplacement()
-  /// Checks whether a composited page can be bound for the draw that is about
-  /// to be queued, and lets the backend schedule an upload when the page
-  /// content changed since the bound texture was created. This must be free of
-  /// side effects on the current batch: the renderer calls it before flushing,
-  /// and the actual descriptor swap happens in SetTextureReplacement once the
-  /// previously queued geometry has been drawn with its old binding.
-  /// Returns the revision currently available for binding, or zero when no GPU
-  /// texture is ready yet. A backend may queue the requested newer revision
-  /// while returning the older one that remains valid for this frame.
-  virtual uint64_t QueryTextureReplacement(const TexturePageReplacement* replacement) { return 0; }
-
-  /// Binds the texture that the *next* flushed batch should sample. Called
-  /// only after the pending batch has been flushed, so a descriptor swap can
-  /// never leak into geometry queued against the previous texture. A null
-  /// replacement binds the VRAM atlas.
-  /// Returns true if the binding was applied (a null replacement always
-  /// "succeeds" by binding the VRAM atlas).
-  virtual bool SetTextureReplacement(const TexturePageReplacement* replacement) { return false; }
-  void UpdateTextureReplacement(GPUTextureMode texture_mode);
-  bool m_texture_replacements_enabled = false;
-  uint64_t m_current_texture_replacement_id = 0;
-  /// Revision of the composited image the bound texture was created from. A
-  /// content update keeps the id but bumps the revision; the new revision is
-  /// uploaded at the frame boundary and bound on the next flush.
-  uint64_t m_current_texture_replacement_revision = 0;
-
-  /// Batched shadow refresh for replacement hashing, called once per frame at
-  /// the frame boundary. Only pages that were actually sampled by a lookup and
-  /// were drawn into since the last refresh are read back, so no GPU stalls
-  /// happen in the middle of rendering. The base is a no-op.
-  virtual void ReadVRAMShadowForReplacements() {}
-
-  /// Shadow pages sampled by replacement lookups since the last frame boundary.
-  /// This includes every page spanned by 8/16-bit sources and their palettes.
-  uint32_t m_replacement_sampled_pages = 0;
+  /// Draws a texture of the pack over the pixels of an upload.
+  virtual bool BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y,
+                                          uint32_t width, uint32_t height) = 0;
 
   // Bitmask of VRAM pages which have been drawn into since the CPU shadow was
   // last refreshed (32 pages of 64x256 words).
@@ -751,11 +694,80 @@ protected:
   struct FoundPage
   {
     uint32_t source = 0;
-    uint32_t changes = 0; // GPUTexturePageCache::GetNumChanges() starts above
+    uint32_t changes = 0; // see GetNumPageChanges(), which starts above
     GPUTexturePageLayers::Page page;
   };
   std::array<FoundPage, 64> m_found_pages;
   GPUTexturePageLayers::Page m_found_page; // the last one
+
+  // With a texture pack, pages that it has pictures for are in larger layers of other arrays, with the pictures over them.
+  // They belong to entries of the cache too: such a page is always of what is in VRAM now, and until its pictures are
+  // loaded the decoded one is shown.
+  static constexpr uint32_t FIRST_REPLACED_ARRAY = GPUTexturePageLayers::MAX_ARRAYS;
+  static constexpr uint32_t MAX_REPLACED_ARRAYS = 8;
+  static constexpr uint32_t MAX_PAGE_ARRAYS = FIRST_REPLACED_ARRAY + MAX_REPLACED_ARRAYS;
+
+  enum class ReplacedPageState : uint8_t
+  {
+    Unknown, // not looked for yet
+    None,
+    Waiting, // for images, or for its turn
+    Ready
+  };
+  /// Textures that move are often a few pictures in turn at the same place, so a page is kept when its content is gone from
+  /// there. Putting it together again would cost far more than all the draws with it.
+  struct ComposedPage
+  {
+    GPUTexturePageCache::HashCacheKey content;
+    std::vector<TextureReplacements::PagePicture> pictures; // without the images
+    GPUTexturePageLayers::Page page;
+    uint32_t users = 0;
+    uint64_t fence = 0; // of the last draws with it, and their frame, when it has no users
+    uint64_t last_used_frame = 0;
+  };
+  std::list<ComposedPage> m_composed_pages;
+
+  struct ReplacedPage
+  {
+    ReplacedPageState state = ReplacedPageState::Unknown;
+    uint64_t revision = 0; // of its part of VRAM when it was looked for
+    std::vector<TextureReplacements::PagePicture> pictures;
+    ComposedPage* composed = nullptr;
+  };
+  std::array<ReplacedPage, GPUTexturePageCache::MAX_ENTRIES> m_replaced_pages; // for each entry of the cache
+  GPUTexturePageLayers m_replaced_layers{0};
+  uint32_t m_replaced_page_scale = 0; // 0 without a pack
+  uint32_t m_replaced_pack_number = 0;
+  uint32_t m_num_replaced_changes = 0;
+  uint32_t m_replaced_bytes_this_frame = 0;
+  bool m_replaced_page_waits_for_turn = false;
+  bool m_replaced_layers_short = false;
+  bool m_replaced_arrays_failed = false;
+  uint32_t m_replaced_scale_limit = UINT32_MAX; // when there was no memory for the pages of one frame
+
+  // What is put together in a frame at most. The rest shows its decoded pages until the next one.
+  static constexpr uint32_t MAX_REPLACED_BYTES_PER_FRAME = 8u * 1024u * 1024u;
+
+  // So many arrays are used before pages without users give up their layers, about 128 MB.
+  static constexpr uint32_t NUM_ARRAYS_WITH_UNUSED_PAGES = 4;
+
+  static bool IsReplacedPageArray(uint32_t array)
+  {
+    return array != GPUTexturePageLayers::NO_ARRAY && array >= FIRST_REPLACED_ARRAY;
+  }
+
+  /// The replaced page of an entry with a decoded one, if it is ready or can be made now.
+  bool FindReplacedPage(uint32_t slot, const GPUTexturePageCache::SourceKey& key);
+  void ReleaseReplacedPage(ReplacedPage& replaced);
+  void UseComposedPage(ReplacedPage& replaced, ComposedPage& composed);
+  /// Gives back the layer of the page that is without users for the longest time, if the GPU is done with it.
+  bool FreeUnusedComposedPage(uint64_t completed_fence);
+  GPUTexturePageLayers::Page TakeReplacedLayer();
+
+  /// At the end of a frame, before anything of the next one is looked up.
+  void UpdateReplacedPages();
+  void FreeReplacedLayers();
+  void UpdateReplacementScaleLimit();
 
   uint64_t m_page_frame_number = 2; // see the fences of the OpenGL backend
   uint32_t m_page_decodes_this_frame = 0;
@@ -770,6 +782,11 @@ protected:
     return m_sw_renderer == nullptr;
   }
 
+  uint32_t GetNumPageChanges() const
+  {
+    return m_texture_page_cache.GetNumChanges() + m_num_replaced_changes + g_texture_replacements.GetNumChanges();
+  }
+
   /// The decoded page for the current page and palette of the draw mode. Not valid if VRAM has to be read.
   const GPUTexturePageLayers::Page& FindTexturePage(GPUTextureMode texture_mode);
   void LookUpTexturePage(GPUTextureMode mode);
@@ -780,8 +797,11 @@ protected:
 
   /// Decodes the page into this layer.
   virtual bool UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key) = 0;
-  /// Makes or destroys the last of the texture arrays.
-  virtual bool CreateTexturePageArray(uint32_t index) = 0;
+  /// Puts the decoded page with the pictures over it into this layer.
+  virtual bool UploadReplacedPage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key,
+                                  const std::vector<TextureReplacements::PagePicture>& pictures, uint32_t scale) = 0;
+  /// Makes or destroys the last of the texture arrays, or of those with replaced pages.
+  virtual bool CreateTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers) = 0;
   virtual void DestroyTexturePageArray(uint32_t index) = 0;
   /// Of the commands that are being recorded, and of the last ones that the GPU has finished.
   virtual uint64_t GetTexturePageFence() const = 0;

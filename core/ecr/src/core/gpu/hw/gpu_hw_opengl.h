@@ -93,10 +93,6 @@ public:
   void RestoreGraphicsAPIState() override;
   void UpdateSettings() override;
 
-  uint64_t QueryTextureReplacement(const TexturePageReplacement* replacement) override;
-  bool SetTextureReplacement(const TexturePageReplacement* replacement) override;
-  void ReadVRAMShadowForReplacements() override;
-
 protected:
   void ClearDisplay() override;
   void UpdateDisplay() override;
@@ -105,11 +101,6 @@ protected:
   void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask) override;
   void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) override;
   void CopyToVRAMReadTexture(const Common::Rectangle<uint32_t>& rect) override;
-  void SkipPendingReadbackPages(uint32_t pages) override
-  {
-    for (PendingReadback& pending : m_pending_readbacks)
-      pending.skip_pages |= pages;
-  }
   void UpdateDepthBufferFromMaskBit() override;
   void ClearDepthBuffer() override;
   void SetScissorFromDrawingArea() override;
@@ -204,67 +195,23 @@ private:
   void DownsampleFramebuffer(GL::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);
   void DownsampleFramebufferBoxFilter(GL::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);
 
-  // Texture page (texpage-*) replacement support. The composited pages are
-  // uploaded into their own GL textures, one per replacement id, and bound on
-  // texture unit 1 while the batch shader's u_replacement_enabled flag is set.
-  static constexpr size_t MAX_TEXTURE_REPLACEMENTS = 512;
-
-  struct TextureReplacementGPUEntry
-  {
-    GL::Texture texture;
-    uint64_t revision = 0;
-    uint64_t last_used = 0;
-  };
-
-  bool UploadTextureReplacement(const TexturePageReplacement& replacement, TextureReplacementGPUEntry* entry);
-  void DestroyTextureReplacementEntries();
-
-  // VRAM shadow readbacks are asynchronous: the encode draw and glReadPixels
-  // land in a pixel-pack buffer and a fence records completion. The emulation
-  // thread never waits on the GPU - it copies a finished readback into the
-  // shadow at the next frame boundary, so a glReadPixels stall cannot delay a
-  // frame (which previously showed up as dropped frames and audio underruns).
-  struct PendingReadback
-  {
-    GLuint pbo = 0;
-    GLsync fence = nullptr;
-    uint32_t left = 0;
-    uint32_t top = 0;
-    uint32_t width = 0;
-    uint32_t height = 0;
-    uint32_t skip_pages = 0; // changed on the CPU side since
-  };
-
-  static constexpr size_t MAX_PENDING_READBACKS = 6;
-  static constexpr size_t READBACK_PBO_BYTES = 1024 * 1024;
-
-  bool BeginVRAMReadback(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
-  void CompleteVRAMReadbacks();
-
-  std::vector<PendingReadback> m_pending_readbacks;
-  std::vector<GLuint> m_free_readback_pbos;
-
-  std::unordered_map<uint64_t, TextureReplacementGPUEntry> m_texture_replacement_entries;
-  std::unordered_map<uint64_t, TexturePageReplacement> m_pending_replacement_uploads;
-  // GL texture id selected by the last SetTextureReplacement(), and the id
-  // currently bound on unit 1.
-  GLuint m_replacement_texture_gl_id = 0;
-  uint64_t m_texture_replacement_used_counter = 0;
-  GLuint m_bound_replacement_texture_gl_id = 0;
-
   // Decoded texture pages, see GPU_HW. The CACHED_PAGES batch shaders read them from an array of RGBA8 textures on
-  // texture unit 1, where the others have the texture page replacements.
-  bool CreateTexturePageArray(uint32_t index) override;
+  // texture unit 1.
+  bool CreateTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers) override;
   void DestroyTexturePageArray(uint32_t index) override;
   bool UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key) override;
+  bool UploadReplacedPage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key,
+                          const std::vector<TextureReplacements::PagePicture>& pictures, uint32_t scale) override;
+  void CopyToTexturePage(const GPUTexturePageLayers::Page& page, uint32_t page_size, const uint32_t* pixels);
   // Writing to a layer that a draw on its way reads makes the driver wait. Two frames are enough for that to be over.
   uint64_t GetTexturePageFence() const override { return m_page_frame_number; }
   uint64_t GetCompletedTexturePageFence() const override { return m_page_frame_number - 2u; }
 
   static constexpr uint32_t PAGE_ARRAY_LAYERS = 64; // 16 MiB
-  std::array<GLuint, GPUTexturePageLayers::MAX_ARRAYS> m_page_array_gl_ids = {};
+  std::array<GLuint, MAX_PAGE_ARRAYS> m_page_array_gl_ids = {};
   GLuint m_bound_page_array_gl_id = UINT32_MAX;
   std::vector<uint32_t> m_page_decode_scratch;
+  std::vector<uint32_t> m_replaced_page_scratch;
 
   // downsample texture - used for readbacks at >1xIR.
   GL::Texture m_vram_texture;

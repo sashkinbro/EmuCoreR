@@ -97,9 +97,9 @@ layout(std140, set = 0, binding = 0) uniform BatchUBOData {
   layout(offset = 52) uint u_pgxp_depth;
   layout(offset = 56) uint u_uv_limits;
   layout(offset = 60) uint u_render_mode;
-  // Non-zero when binding 1 is a composited texture page replacement (see
-  // SampleFromVRAM). Offset 64 matches the C++ BatchUBOData tail.
-  layout(offset = 64) uint u_replacement_enabled;
+  // How many times larger than the page the one of a texture pack is that binding 1 has, 0 when it is as large.
+  // Offset 64 matches the C++ BatchUBOData tail.
+  layout(offset = 64) uint u_page_scale;
   layout(offset = 68) uint u_pgxp_interpolation;
 };
 
@@ -169,13 +169,16 @@ uvec2 ApplyUpscaledTextureWindow(uvec2 coords)
 uvec2 FloatToIntegerCoords(vec2 coords)
 {
   // 1x-resolution-scale: round to nearest texel (the +0.5 vertex offset
-  // from the batch VS aligned us on a texel centre). >1x: floor, since
+  // from the batch VS aligned us on a texel centre). A console adds a half
+  // and cuts the rest off, so halves always go up: a texture drawn twice as
+  // large has columns of the same width. A bit more than a half keeps the
+  // precision of the interpolation out of that. >1x: floor, since
   // the vertex offset is pre-applied CPU-side and we want the bottom-
   // left of the upscaled cell.
 #if defined(INTERP_SAMPLE) || defined(INTERP_CENTROID)
   return uvec2(floor(coords)); // no offset in the VS with several samples in a pixel
 #else
-  return uvec2((RESOLUTION_SCALE == 1u) ? roundEven(coords) : floor(coords));
+  return uvec2((RESOLUTION_SCALE == 1u) ? floor(coords + (0.5 + 1.0 / 128.0)) : floor(coords));
 #endif
 }
 
@@ -212,37 +215,23 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
   bool palette = PALETTE_4_BIT || PALETTE_8_BIT;
 
 #if defined(CACHED_PAGES)
-  // Hardware texture page cache: binding 1 holds decoded 256x256 pages, one in
-  // each layer, and texpage.x is the layer of this primitive. Sampling is a plain hardware
-  // texture read instead of a per-fragment VRAM fetch plus palette decode.
-  // Coordinates are page-local texels; the texture window is applied here and
-  // the hardware page wraps within its 256 texels.
-  uvec2 icoord;
-  if (palette)
-    icoord = ApplyTextureWindow(FloatToIntegerCoords(coords));
-  else
-    icoord = ApplyTextureWindow(FloatToIntegerCoords(coords) / RESOLUTION_SCALE);
-
-  return texelFetch(samp0, ivec3(icoord & 0xFFu, texpage.x), 0);
-#else
-  // Texture replacement: when enabled, binding 1 holds a pre-composited RGBA
-  // page (256x256 expanded texels for every mode, possibly upscaled) instead of
-  // the VRAM atlas. Map the page-local texel coordinates 1:1 onto it; the
-  // replacement already contains final pixels, so no palette lookup is applied
-  // here (the texture window is still honoured).
-  if (u_replacement_enabled != 0u)
+  // Binding 1 holds decoded 256x256 pages, one in each layer, and texpage.x is the layer of this primitive. One texel
+  // is one read here, while with a palette VRAM takes two. The texels are the same ones that VRAM would give.
+  if (u_page_scale != 0u)
   {
-    // Coordinates are page-relative (the page base is added by the VRAM
-    // paths); the composited image is 256x256 expanded texels for all modes.
-    vec2 native_coords;
-    if (PALETTE_4_BIT || PALETTE_8_BIT)
-      native_coords = vec2(ApplyTextureWindow(FloatToIntegerCoords(coords)));
-    else
-      native_coords = vec2(ApplyUpscaledTextureWindow(FloatToIntegerCoords(coords))) / float(RESOLUTION_SCALE);
-
-    return texture(samp0, (native_coords + vec2(0.5, 0.5)) / vec2(256.0, 256.0));
+    // The page of a texture pack: each texel of the game is a square of them, and the window is of those of the game.
+    float scale = float(u_page_scale);
+    vec2 texel = floor(coords);
+    vec2 page_texel = floor((texel + vec2(0.5, 0.5)) * (1.0 / scale));
+    uvec2 square = (ApplyTextureWindow(uvec2(page_texel)) & 0xFFu) * u_page_scale;
+    return texelFetch(samp0, ivec3(square + uvec2(texel - page_texel * scale), texpage.x), 0);
   }
 
+  uvec2 icoord = FloatToIntegerCoords(coords);
+  if (!(PALETTE_4_BIT || PALETTE_8_BIT))
+    icoord /= RESOLUTION_SCALE;
+  return texelFetch(samp0, ivec3(ApplyTextureWindow(icoord) & 0xFFu, texpage.x), 0);
+#else
   if (palette)
   {
     // 4-bit and 8-bit paletted: address is 4 or 2 native-texel-wide
@@ -299,6 +288,17 @@ vec3 GetTexelColor(vec4 texel)
 // below, and each driver differently. Without this a colour could come out one less than it is.
 const float COLOR_ROUNDING = 1.0 / 128.0;
 
+// How many units the coordinates of SampleFromVRAM() have for a texel of the game.
+float GetTexelSize()
+{
+#if defined(CACHED_PAGES)
+  if (u_page_scale != 0u)
+    return float(u_page_scale);
+#endif
+  // Palette textures index the VRAM atlas with native-resolution coords; direct-16bpp textures use upscaled coords.
+  return (PALETTE_4_BIT || PALETTE_8_BIT) ? 1.0 : float(RESOLUTION_SCALE);
+}
+
 void main()
 {
   float affine_scale = 1.0 / v_col0.a;
@@ -312,11 +312,13 @@ void main()
       discard;
   }
 
-  // Texture coords. Palette textures index the VRAM atlas with native-
-  // resolution coords; direct-16bpp textures use upscaled coords.
-  bool palette = PALETTE_4_BIT || PALETTE_8_BIT;
   vec2 coords = v_tex0 * (((u_pgxp_interpolation & 1u) != 0u) ? 1.0 : affine_scale);
-  if (palette)
+#if defined(CACHED_PAGES)
+  if (u_page_scale != 0u)
+    coords *= float(u_page_scale) / float(RESOLUTION_SCALE);
+  else
+#endif
+  if (PALETTE_4_BIT || PALETTE_8_BIT)
     coords /= float(RESOLUTION_SCALE);
 
   // UV-clamping path. Pre-UV_LIMITS-routing this was gated by the
@@ -330,15 +332,11 @@ void main()
   vec4 texcol;
   if (u_uv_limits != 0u)
   {
-    vec4 uv_limits = v_uv_limits;
-    if (!palette)
-    {
-      // Direct-16bpp: extend the UV range to all upscaled pixels so 1-
-      // pixel-high polygon-based framebuffer effects (e.g. MegaMan Legends
-      // 2 haze) are not downsampled.
-      uv_limits = uv_limits * float(RESOLUTION_SCALE);
-      uv_limits.zw += float(RESOLUTION_SCALE - 1u);
-    }
+    // Extend the UV range to all pixels of a larger texel, so 1-pixel-high polygon-based framebuffer effects
+    // (e.g. MegaMan Legends 2 haze) are not downsampled.
+    float texel_size = GetTexelSize();
+    vec4 uv_limits = v_uv_limits * texel_size;
+    uv_limits.zw += texel_size - 1.0;
     texcol = SampleFromVRAM(v_texpage, clamp(coords, uv_limits.xy, uv_limits.zw));
   }
   else

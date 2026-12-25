@@ -381,7 +381,7 @@
     <string name="texture_manager_enable_replacements">بارگذاری بافت‌های جایگزین</string>
     <string name="texture_manager_enable_replacements_desc">بارگذاری بسته‌های vram-write، texpage و texupload با قالب PNG، JPG، TGA یا BMP از پوشه سریال هر بازی.</string>
     <string name="texture_manager_precache">پیش‌بارگذاری جایگزین‌ها</string>
-    <string name="texture_manager_precache_desc">بارگذاری کامل بسته در ابتدا. جستجوی سریعتر درون بازی، اما سنگین‌تر هنگام راه‌اندازی و حافظه.</string>
+    <string name="texture_manager_precache_desc">بسته را از پیش در پس‌زمینه بارگذاری می‌کند. بافت‌ها زودتر ظاهر می‌شوند، اما حافظهٔ بیشتری مصرف می‌شود.</string>
     <string name="texture_manager_storage">ذخیره‌سازی بافت</string>
     <string name="texture_manager_installed_packs">بسته‌های نصب شده</string>
     <string name="texture_manager_summary_meta">%1$d بسته، %2$d جایگزین، %3$d دامپ، مجموع %4$s</string>

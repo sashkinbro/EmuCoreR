@@ -599,7 +599,7 @@
     <string name="texture_manager_enable_replacements">교체 텍스처 로드</string>
     <string name="texture_manager_enable_replacements_desc">각 게임 시리얼 폴더에서 vram-write, texpage, texupload 팩을 PNG, JPG, TGA, BMP로 불러옵니다.</string>
     <string name="texture_manager_precache">교체 사전 캐시</string>
-    <string name="texture_manager_precache_desc">전체 팩을 미리 로드합니다. 게임 내 검색이 빨라지지만 시작 및 메모리 부하가 커집니다.</string>
+    <string name="texture_manager_precache_desc">팩을 백그라운드에서 미리 불러옵니다. 텍스처가 더 빨리 나타나지만 메모리를 더 사용합니다.</string>
     <string name="texture_manager_storage">텍스처 저장소</string>
     <string name="texture_manager_installed_packs">설치된 팩</string>
     <string name="texture_manager_summary_meta">%1$d 팩, %2$d 교체, %3$d 덤프, 총 %4$s</string>

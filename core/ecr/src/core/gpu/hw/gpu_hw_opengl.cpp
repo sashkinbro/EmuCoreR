@@ -602,7 +602,6 @@ GPU_HW_OpenGL::GPU_HW_OpenGL() : GPU_HW(PAGE_ARRAY_LAYERS) {}
 GPU_HW_OpenGL::~GPU_HW_OpenGL()
 {
   DestroyTexturePages();
-  DestroyTextureReplacementEntries();
 
   // Destroy objects which don't have destructors to clean them up
   if (m_vram_fbo_id != 0)
@@ -649,10 +648,6 @@ bool GPU_HW_OpenGL::Initialize(HostDisplay* host_display)
   }
 
   SetCapabilities();
-
-  // Texture page (texpage-*) replacements are handled by the shared manager;
-  // this backend uploads the composited pages and binds them on unit 1.
-  m_texture_replacements_enabled = true;
 
   if (!GPU_HW::Initialize(host_display))
     return false;
@@ -822,7 +817,6 @@ void GPU_HW_OpenGL::ResetGraphicsAPIState()
 void GPU_HW_OpenGL::RestoreGraphicsAPIState()
 {
   glActiveTexture(GL_TEXTURE0);
-  m_bound_replacement_texture_gl_id = UINT32_MAX;
   m_bound_page_array_gl_id = UINT32_MAX;
   m_current_scissor_valid = false;
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_vram_fbo_id);
@@ -1017,9 +1011,6 @@ void GPU_HW_OpenGL::SetCapabilities()
   glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
   Log_InfoPrintf("Max texture size: %dx%d", max_texture_size, max_texture_size);
   m_max_resolution_scale = static_cast<uint32_t>(max_texture_size / VRAM_WIDTH);
-
-  // Caps the size of composited texture page replacements.
-  g_texture_replacements.SetMaxTextureSize(static_cast<uint32_t>(max_texture_size));
 
   m_max_multisamples = 1;
   if (GLAD_GL_ARB_texture_storage || GLAD_GL_ES_VERSION_3_2)
@@ -1663,7 +1654,7 @@ const GL::Program* GPU_HW_OpenGL::GetBatchProgram(GPUTextureFilter filter, uint8
   GPU_HW_ShaderGen tmp_shadergen(
     m_host_display->GetRenderAPI(), m_resolution_scale, m_multisamples, m_per_sample_shading,
     filter, m_pgxp_depth_buffer,
-    m_supports_dual_source_blend, true, cached_pages);
+    m_supports_dual_source_blend, cached_pages);
 
   const bool textured = (static_cast<GPUTextureMode>(lookup_mode) != GPUTextureMode::Disabled);
   const std::string batch_vs = tmp_shadergen.GenerateBatchVertexShader(textured);
@@ -1714,9 +1705,7 @@ const GL::Program* GPU_HW_OpenGL::GetBatchProgram(GPUTextureFilter filter, uint8
     {
       prog->Bind();
       prog->Uniform1i("samp0", 0);
-      // The composited texture page replacement lives on texture unit 1.
-      // Without an explicit assignment every sampler defaults to unit 0,
-      // which would make the replacement path sample the VRAM atlas.
+      // the decoded pages
       prog->Uniform1i("samp1", 1);
     }
   }
@@ -1725,7 +1714,7 @@ const GL::Program* GPU_HW_OpenGL::GetBatchProgram(GPUTextureFilter filter, uint8
   return &slot;
 }
 
-bool GPU_HW_OpenGL::CreateTexturePageArray(uint32_t index)
+bool GPU_HW_OpenGL::CreateTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers)
 {
   GLuint id = 0;
   glGenTextures(1, &id);
@@ -1733,8 +1722,8 @@ bool GPU_HW_OpenGL::CreateTexturePageArray(uint32_t index)
   glActiveTexture(GL_TEXTURE1);
   glBindTexture(GL_TEXTURE_2D_ARRAY, id);
   glGetError();
-  glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, GPUTexturePageCache::PAGE_TEXELS, GPUTexturePageCache::PAGE_TEXELS,
-               PAGE_ARRAY_LAYERS, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+  glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, static_cast<GLsizei>(page_size), static_cast<GLsizei>(page_size),
+               static_cast<GLsizei>(layers), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
   const GLenum error = glGetError();
   glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 0);
   glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, 0);
@@ -1765,18 +1754,33 @@ void GPU_HW_OpenGL::DestroyTexturePageArray(uint32_t index)
 
 bool GPU_HW_OpenGL::UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key)
 {
-  if (m_page_decode_scratch.empty())
-    m_page_decode_scratch.resize(GPUTexturePageCache::PAGE_TEXELS * GPUTexturePageCache::PAGE_TEXELS);
+  m_page_decode_scratch.resize(GPUTexturePageCache::PAGE_TEXELS * GPUTexturePageCache::PAGE_TEXELS);
   GPUTexturePageCache::DecodePage(key, m_vram_shadow.data(), m_page_decode_scratch.data());
+  CopyToTexturePage(page, GPUTexturePageCache::PAGE_TEXELS, m_page_decode_scratch.data());
+  return true;
+}
 
+bool GPU_HW_OpenGL::UploadReplacedPage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key,
+                                       const std::vector<TextureReplacements::PagePicture>& pictures, uint32_t scale)
+{
+  const uint32_t page_size = GPUTexturePageCache::PAGE_TEXELS * scale;
+  m_page_decode_scratch.resize(GPUTexturePageCache::PAGE_TEXELS * GPUTexturePageCache::PAGE_TEXELS);
+  m_replaced_page_scratch.resize(static_cast<size_t>(page_size) * page_size);
+  GPUTexturePageCache::DecodePage(key, m_vram_shadow.data(), m_page_decode_scratch.data());
+  TextureReplacements::ComposePage(m_page_decode_scratch.data(), pictures, scale, m_replaced_page_scratch.data());
+  CopyToTexturePage(page, page_size, m_replaced_page_scratch.data());
+  return true;
+}
+
+void GPU_HW_OpenGL::CopyToTexturePage(const GPUTexturePageLayers::Page& page, uint32_t page_size, const uint32_t* pixels)
+{
   glActiveTexture(GL_TEXTURE1);
   glBindTexture(GL_TEXTURE_2D_ARRAY, m_page_array_gl_ids[page.array]);
   m_bound_page_array_gl_id = m_page_array_gl_ids[page.array];
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-  glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, static_cast<GLint>(page.layer), GPUTexturePageCache::PAGE_TEXELS,
-                  GPUTexturePageCache::PAGE_TEXELS, 1, GL_RGBA, GL_UNSIGNED_BYTE, m_page_decode_scratch.data());
+  glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, static_cast<GLint>(page.layer), static_cast<GLsizei>(page_size),
+                  static_cast<GLsizei>(page_size), 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
   glActiveTexture(GL_TEXTURE0);
-  return true;
 }
 
 void GPU_HW_OpenGL::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_vertex, uint32_t num_vertices)
@@ -1816,8 +1820,6 @@ void GPU_HW_OpenGL::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
 
   SetDepthFunc();
 
-  // Texture unit 1 has the decoded pages in one place, and the composited replacement or the VRAM read texture as the
-  // inert filler in another.
   if (reads_decoded_pages)
   {
     const GLuint array_gl_id = m_page_array_gl_ids[m_batch_page_array];
@@ -1828,16 +1830,6 @@ void GPU_HW_OpenGL::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
       glActiveTexture(GL_TEXTURE0);
       m_bound_page_array_gl_id = array_gl_id;
     }
-  }
-  else if (m_bound_replacement_texture_gl_id != m_replacement_texture_gl_id)
-  {
-    glActiveTexture(GL_TEXTURE1);
-    if (m_replacement_texture_gl_id != 0)
-      glBindTexture(GL_TEXTURE_2D, m_replacement_texture_gl_id);
-    else
-      m_vram_read_texture.Bind();
-    glActiveTexture(GL_TEXTURE0);
-    m_bound_replacement_texture_gl_id = m_replacement_texture_gl_id;
   }
 
   glDrawArrays(GL_TRIANGLES, m_batch_base_vertex, num_vertices);
@@ -1959,238 +1951,6 @@ bool GPU_HW_OpenGL::BlitVRAMReplacementTexture(const TextureReplacementTexture* 
   return true;
 }
 
-uint64_t GPU_HW_OpenGL::QueryTextureReplacement(const TexturePageReplacement* replacement)
-{
-  if (!replacement)
-    return 0;
-
-  const auto it = m_texture_replacement_entries.find(replacement->id);
-  if (it == m_texture_replacement_entries.end() || it->second.revision != replacement->revision)
-  {
-    // Upload the newer revision at the frame boundary; until then the previous
-    // revision stays bound, and a page that has never been uploaded renders
-    // through VRAM for one frame.
-    if (!replacement->image)
-      g_texture_replacements.RequestReplacementImage(replacement->id);
-    else if (m_pending_replacement_uploads.size() < 1024)
-      m_pending_replacement_uploads.insert_or_assign(replacement->id, *replacement);
-
-    return (it != m_texture_replacement_entries.end()) ? it->second.revision : 0;
-  }
-
-  return it->second.revision;
-}
-
-bool GPU_HW_OpenGL::SetTextureReplacement(const TexturePageReplacement* replacement)
-{
-  if (!replacement)
-  {
-    m_replacement_texture_gl_id = 0;
-    return true;
-  }
-
-  // The entry is expected to exist by now: QueryTextureReplacement ran before
-  // the batch was flushed. If it was evicted in between, fall back to VRAM.
-  const auto it = m_texture_replacement_entries.find(replacement->id);
-  if (it == m_texture_replacement_entries.end())
-  {
-    m_replacement_texture_gl_id = 0;
-    return false;
-  }
-
-  it->second.last_used = ++m_texture_replacement_used_counter;
-  m_replacement_texture_gl_id = it->second.texture.GetGLId();
-  return true;
-}
-
-bool GPU_HW_OpenGL::UploadTextureReplacement(const TexturePageReplacement& replacement,
-                                             TextureReplacementGPUEntry* entry)
-{
-  const Common::RGBA8Image& image = *replacement.image;
-
-  if (entry->texture.IsValid())
-  {
-    if (entry->texture.GetWidth() == image.GetWidth() && entry->texture.GetHeight() == image.GetHeight())
-    {
-      // Same dimensions: overwrite the texels instead of re-specifying the
-      // storage. Animated pages recompose often, and glTexImage2D reallocates
-      // on every revision while glTexSubImage2D is a plain upload.
-      entry->texture.Bind();
-      glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, image.GetWidth(), image.GetHeight(), GL_RGBA, GL_UNSIGNED_BYTE,
-                      image.GetPixels());
-    }
-    else
-    {
-      // Re-specifying the storage keeps the GL texture name (and therefore any
-      // cached binding state) stable across size changes.
-      entry->texture.Replace(image.GetWidth(), image.GetHeight(), GL_RGBA, GL_RGBA, GL_UNSIGNED_BYTE,
-                             image.GetPixels());
-    }
-  }
-  else
-  {
-    if (!entry->texture.Create(image.GetWidth(), image.GetHeight(), 1, GL_RGBA, GL_RGBA, GL_UNSIGNED_BYTE,
-                               image.GetPixels(), false))
-    {
-      return false;
-    }
-  }
-
-  entry->revision = replacement.revision;
-  return true;
-}
-
-void GPU_HW_OpenGL::DestroyTextureReplacementEntries()
-{
-  for (PendingReadback& pending : m_pending_readbacks)
-  {
-    if (pending.fence != nullptr)
-      glDeleteSync(pending.fence);
-    if (pending.pbo != 0)
-      m_free_readback_pbos.push_back(pending.pbo);
-  }
-  m_pending_readbacks.clear();
-
-  if (!m_free_readback_pbos.empty())
-  {
-    glDeleteBuffers(static_cast<GLsizei>(m_free_readback_pbos.size()), m_free_readback_pbos.data());
-    m_free_readback_pbos.clear();
-  }
-
-  m_texture_replacement_entries.clear();
-  m_replacement_texture_gl_id = 0;
-  m_bound_replacement_texture_gl_id = 0;
-}
-
-void GPU_HW_OpenGL::ReadVRAMShadowForReplacements()
-{
-  if (!m_texture_replacements_enabled || m_sw_renderer)
-    return;
-
-  g_texture_replacements.BeginFrame();
-
-  // Upload textures requested during the frame. This runs at the frame
-  // boundary, so it never disturbs a draw that is being recorded.
-  if (!m_pending_replacement_uploads.empty())
-  {
-    // Cap the burst: a scene change can queue dozens of animated pages at
-    // once, and uploading them all here stalls the end of a single frame.
-    // Leftovers stay pending and go out on the following frames.
-    static constexpr size_t MAX_UPLOADS_PER_FRAME = 8;
-    std::vector<uint64_t> processed_uploads;
-    processed_uploads.reserve(MAX_UPLOADS_PER_FRAME);
-    std::vector<std::pair<uint64_t, uint64_t>> uploaded;
-    uploaded.reserve(MAX_UPLOADS_PER_FRAME);
-
-    for (auto& pending : m_pending_replacement_uploads)
-    {
-      if (processed_uploads.size() >= MAX_UPLOADS_PER_FRAME)
-        break;
-
-      if (m_texture_replacement_entries.find(pending.first) == m_texture_replacement_entries.end() &&
-          m_texture_replacement_entries.size() >= MAX_TEXTURE_REPLACEMENTS)
-      {
-        auto victim = m_texture_replacement_entries.end();
-        for (auto it = m_texture_replacement_entries.begin(); it != m_texture_replacement_entries.end(); ++it)
-        {
-          if (it->first == m_current_texture_replacement_id)
-            continue;
-          if (victim == m_texture_replacement_entries.end() || it->second.last_used < victim->second.last_used)
-            victim = it;
-        }
-
-        if (victim == m_texture_replacement_entries.end())
-          continue;
-
-        // The victim's GL texture may be the one currently bound on unit 1;
-        // deleting it resets that binding to zero, so force a re-bind.
-        m_texture_replacement_entries.erase(victim);
-        m_bound_replacement_texture_gl_id = 0;
-      }
-
-      TextureReplacementGPUEntry* entry;
-      auto it = m_texture_replacement_entries.find(pending.first);
-      if (it != m_texture_replacement_entries.end())
-      {
-        entry = &it->second;
-      }
-      else
-      {
-        entry = &m_texture_replacement_entries.emplace(pending.first, TextureReplacementGPUEntry{}).first->second;
-        entry->last_used = ++m_texture_replacement_used_counter;
-      }
-
-      if (!UploadTextureReplacement(pending.second, entry))
-      {
-        Log_WarningPrintf("Failed to upload texture replacement %llu",
-                          static_cast<unsigned long long>(pending.first));
-        processed_uploads.push_back(pending.first);
-        continue;
-      }
-
-      processed_uploads.push_back(pending.first);
-      uploaded.emplace_back(pending.first, pending.second.revision);
-    }
-
-    for (uint64_t id : processed_uploads)
-      m_pending_replacement_uploads.erase(id);
-    g_texture_replacements.OnReplacementsUploaded(uploaded);
-
-    // Uploading binds the new texture on the active unit; restore the VRAM
-    // read texture that the batch path expects on unit 0.
-    glActiveTexture(GL_TEXTURE0);
-    m_vram_read_texture.Bind();
-  }
-
-  // Copy any readbacks that completed since the last boundary into the shadow.
-  // This never waits on the GPU for more than a poll.
-  CompleteVRAMReadbacks();
-
-  // Read back only the pages that were both drawn into and sampled. Adjacent
-  // pages are merged into one transfer, so P8/C16 pages and their palettes
-  // require a single readback instead of one per 64-word page. The readbacks
-  // themselves are asynchronous and land in the shadow at a later boundary.
-  uint32_t pages = m_vram_shadow_dirty_pages & m_replacement_sampled_pages;
-  m_replacement_sampled_pages = 0;
-  for (uint32_t page_y = 0; page_y < 2; page_y++)
-  {
-    uint32_t row_pages = (pages >> (page_y * 16u)) & 0xFFFFu;
-    while (row_pages != 0)
-    {
-      const uint32_t first_page_x = static_cast<uint32_t>(__builtin_ctz(row_pages));
-      uint32_t end_page_x = first_page_x + 1u;
-      while (end_page_x < 16u && (row_pages & (1u << end_page_x)) != 0)
-        end_page_x++;
-
-      const uint32_t run_mask = ((1u << (end_page_x - first_page_x)) - 1u) << first_page_x;
-      row_pages &= ~run_mask;
-
-      const uint32_t read_x = first_page_x * 64u;
-      const uint32_t read_y = page_y * 256u;
-      const uint32_t read_width = (end_page_x - first_page_x) * 64u;
-      if (BeginVRAMReadback(read_x, read_y, read_width, 256u))
-      {
-        // The GPU content is captured in the pending readback; the pages are
-        // only clean once it lands in the shadow.
-        m_vram_shadow_dirty_pages &= ~(run_mask << (page_y * 16u));
-      }
-    }
-  }
-
-  // Re-apply VRAM-write replacements whose decode finished after the upload was
-  // seen. Runs at the frame boundary, so it cannot disturb a draw, and it lets
-  // one-shot static uploads still receive their replacement texture.
-  std::vector<TextureReplacements::VRAMWriteReplacementResult> pending_replacements;
-  g_texture_replacements.CollectReadyVRAMWriteReplacements(&pending_replacements);
-  for (const TextureReplacements::VRAMWriteReplacementResult& replacement : pending_replacements)
-  {
-    BlitVRAMReplacementTexture(replacement.texture.get(), replacement.x * m_resolution_scale,
-                               replacement.y * m_resolution_scale, replacement.width * m_resolution_scale,
-                               replacement.height * m_resolution_scale);
-  }
-}
-
 void GPU_HW_OpenGL::SetDepthFunc()
 {
   SetDepthFunc(m_batch.use_depth_buffer ? GL_LEQUAL : (m_batch.check_mask_before_draw ? GL_GEQUAL : GL_ALWAYS));
@@ -2255,10 +2015,6 @@ void GPU_HW_OpenGL::UpdateDisplay()
   GPU_HW::UpdateDisplay();
 
   AgeTexturePages();
-
-  // Replacement uploads and the VRAM shadow sync run at the frame boundary,
-  // after all rendering for this frame is done.
-  ReadVRAMShadowForReplacements();
 
     m_host_display->SetDisplayParameters(GetDisplayParameters());
 
@@ -2374,7 +2130,7 @@ void GPU_HW_OpenGL::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
 
   // Get bounds with wrap-around handled.
   const Common::Rectangle<uint32_t> copy_rect = GetVRAMReadbackBounds(x, y, width, height);
-  if (IsVRAMShadowCurrent(copy_rect) && m_pending_readbacks.empty())
+  if (IsVRAMShadowCurrent(copy_rect))
     return;
 
   const uint32_t encoded_width = (copy_rect.GetWidth() + 1) / 2;
@@ -2406,124 +2162,6 @@ void GPU_HW_OpenGL::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   glPixelStorei(GL_PACK_ROW_LENGTH, 0);
   RestoreGraphicsAPIState();
   OnVRAMShadowRead(copy_rect);
-}
-
-bool GPU_HW_OpenGL::BeginVRAMReadback(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
-{
-  if (m_pending_readbacks.size() >= MAX_PENDING_READBACKS)
-    return false;
-
-  const Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
-  const uint32_t encoded_width = (copy_rect.GetWidth() + 1) / 2;
-  const uint32_t encoded_height = copy_rect.GetHeight();
-  const size_t encoded_bytes = static_cast<size_t>(encoded_width) * encoded_height * 4;
-  if (encoded_bytes == 0 || encoded_bytes > READBACK_PBO_BYTES)
-    return false;
-
-  GLuint pbo;
-  if (!m_free_readback_pbos.empty())
-  {
-    pbo = m_free_readback_pbos.back();
-    m_free_readback_pbos.pop_back();
-  }
-  else
-  {
-    glGenBuffers(1, &pbo);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo);
-    glBufferData(GL_PIXEL_PACK_BUFFER, READBACK_PBO_BYTES, nullptr, GL_STREAM_READ);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-  }
-
-  // Encode the VRAM region as 16-bit, exactly like the synchronous ReadVRAM.
-  const uint32_t uniforms[6] = {copy_rect.left, VRAM_HEIGHT - copy_rect.top - copy_rect.GetHeight(),
-                                copy_rect.GetWidth(), copy_rect.GetHeight(), m_resolution_scale, 0u};
-  m_vram_encoding_texture.BindFramebuffer(GL_DRAW_FRAMEBUFFER);
-  m_vram_texture.Bind();
-  m_vram_read_program.Bind();
-  UploadUniformBuffer(uniforms, sizeof(uniforms));
-  glDisable(GL_BLEND);
-  glDisable(GL_SCISSOR_TEST);
-  glViewport(0, 0, encoded_width, encoded_height);
-  glBindVertexArray(m_attributeless_vao_id);
-  glDrawArrays(GL_TRIANGLES, 0, 3);
-
-  // Pack the encoded pixels into the PBO. glReadPixels returns immediately; the
-  // GPU performs the copy, and the fence records when the data is safe to map.
-  m_vram_encoding_texture.BindFramebuffer(GL_READ_FRAMEBUFFER);
-  glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo);
-  glPixelStorei(GL_PACK_ALIGNMENT, 2);
-  glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-  glReadPixels(0, 0, encoded_width, encoded_height, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-  glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-  glPixelStorei(GL_PACK_ALIGNMENT, 4);
-  glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-
-  PendingReadback pending;
-  pending.pbo = pbo;
-  pending.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-  pending.left = copy_rect.left;
-  pending.top = copy_rect.top;
-  pending.width = copy_rect.GetWidth();
-  pending.height = copy_rect.GetHeight();
-  m_pending_readbacks.push_back(pending);
-
-  // Submit the queued commands so the fence can signal without depending on
-  // the next frame's draws.
-  glFlush();
-  RestoreGraphicsAPIState();
-  return true;
-}
-
-void GPU_HW_OpenGL::CompleteVRAMReadbacks()
-{
-  while (!m_pending_readbacks.empty())
-  {
-    PendingReadback& pending = m_pending_readbacks.front();
-
-    if (pending.fence != nullptr)
-    {
-      // A readback is normally a full frame old by the time we get here, so
-      // this returns already-signalled. Never block the emulation thread: if
-      // the GPU is still behind, retry at the next frame boundary.
-      const GLenum wait_result = glClientWaitSync(pending.fence, GL_SYNC_FLUSH_COMMANDS_BIT, 0);
-      if (wait_result == GL_TIMEOUT_EXPIRED)
-        break;
-    }
-
-    const uint32_t encoded_width = (pending.width + 1) / 2;
-    const size_t encoded_bytes = static_cast<size_t>(encoded_width) * pending.height * 4;
-
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, pending.pbo);
-    void* mapped = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(encoded_bytes), GL_MAP_READ_BIT);
-    if (mapped == nullptr)
-    {
-      // The buffer is still busy; keep the entry (and its dirty pages) and
-      // retry at the next frame boundary.
-      glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-      break;
-    }
-
-    const uint8_t* src = static_cast<const uint8_t*>(mapped);
-    const size_t src_stride = static_cast<size_t>(encoded_width) * 4;
-    ForEachReadbackPage(pending.left, pending.top, pending.width, pending.height, pending.skip_pages,
-                        [&](uint32_t page_x, uint32_t page_y, uint32_t page_width, uint32_t page_height) {
-                          for (uint32_t row = page_y; row < page_y + page_height; row++)
-                          {
-                            std::memcpy(&m_vram_shadow[(pending.top + row) * VRAM_WIDTH + pending.left + page_x],
-                                        src + row * src_stride + page_x * sizeof(uint16_t),
-                                        page_width * sizeof(uint16_t));
-                          }
-                        });
-    glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    BumpVRAMPageRevisions(pending.left, pending.left + pending.width, pending.top, pending.top + pending.height);
-
-    if (pending.fence != nullptr)
-      glDeleteSync(pending.fence);
-
-    m_free_readback_pbos.push_back(pending.pbo);
-    m_pending_readbacks.erase(m_pending_readbacks.begin());
-  }
 }
 
 void GPU_HW_OpenGL::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color)
@@ -2702,12 +2340,6 @@ void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
     CopySoftwareRendererVRAM(src_x, src_y, dst_x, dst_y, width, height);
 
   GPU_HW::CopyVRAM(src_x, src_y, dst_x, dst_y, width, height);
-
-  // The CPU shadow cannot safely emulate this copy because the source may
-  // contain newer GPU draws, so mark the destination for a deferred readback
-  // instead.
-  if (!IsUsingSoftwareRendererForReadbacks())
-    MarkVRAMShadowDirty(dst_x, dst_x + width, dst_y, dst_y + height);
 
   const Common::Rectangle<uint32_t> dst_bounds = GetVRAMTransferBounds(dst_x, dst_y, width, height);
   const Common::Rectangle<uint32_t> src_bounds = GetVRAMTransferBounds(src_x, src_y, width, height);

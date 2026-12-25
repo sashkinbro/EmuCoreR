@@ -599,7 +599,7 @@
     <string name="texture_manager_enable_replacements">リプレイスメントテクスチャを読み込む</string>
     <string name="texture_manager_enable_replacements_desc">各ゲームのシリアルフォルダからvram-write、texpage、texuploadパックをPNG、JPG、TGA、BMPで読み込みます。</string>
     <string name="texture_manager_precache">リプレイスメントを事前キャッシュ</string>
-    <string name="texture_manager_precache_desc">パック全体を事前に読み込みます。ゲーム内の検索が速くなりますが、起動時とメモリの負荷が高くなります。</string>
+    <string name="texture_manager_precache_desc">パックを事前にバックグラウンドで読み込みます。テクスチャが早く表示されますが、メモリの使用量が増えます。</string>
     <string name="texture_manager_storage">テクスチャストレージ</string>
     <string name="texture_manager_installed_packs">インストール済みパック</string>
     <string name="texture_manager_summary_meta">%1$d パック、%2$d リプレイスメント、%3$d ダンプ、合計 %4$s</string>

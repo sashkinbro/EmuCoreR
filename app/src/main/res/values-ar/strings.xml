@@ -599,7 +599,7 @@
     <string name="texture_manager_enable_replacements">تحميل إكساءات الاستبدال</string>
     <string name="texture_manager_enable_replacements_desc">تحميل حزم vram-write وtexpage وtexupload بصيغة PNG أو JPG أو TGA أو BMP من مجلد كل رقم تسلسلي للعبة.</string>
     <string name="texture_manager_precache">تخزين مسبق للاستبدالات</string>
-    <string name="texture_manager_precache_desc">تحميل الحزمة بالكامل مقدماً. عمليات بحث أسرع داخل اللعبة، ولكن أثقل على بدء التشغيل والذاكرة.</string>
+    <string name="texture_manager_precache_desc">تحميل الحزمة مسبقًا في الخلفية. تظهر الخامات أسرع، لكن استهلاك الذاكرة يزداد.</string>
     <string name="texture_manager_storage">تخزين الإكساءات</string>
     <string name="texture_manager_installed_packs">الحزم المثبتة</string>
     <string name="texture_manager_summary_meta">%1$d حزمة، %2$d استبدال، %3$d استخراج، %4$s الإجمالي</string>

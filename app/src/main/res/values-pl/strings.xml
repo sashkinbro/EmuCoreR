@@ -400,7 +400,7 @@
     <string name="texture_manager_enable_replacements">Wczytuj tekstury zastępcze</string>
     <string name="texture_manager_enable_replacements_desc">Wczytuj paczki vram-write, texpage i texupload w formacie PNG, JPG, TGA lub BMP z folderu numeru seryjnego danej gry.</string>
     <string name="texture_manager_precache">Buforuj tekstury (Precache)</string>
-    <string name="texture_manager_precache_desc">Wczytuje całą paczkę z góry. Szybsze doczytywanie w grze, ale wymaga więcej pamięci i wydłuża rozruch gry.</string>
+    <string name="texture_manager_precache_desc">Wczytuje paczkę z wyprzedzeniem w tle. Tekstury pojawiają się szybciej, ale zużywa się więcej pamięci.</string>
     <string name="texture_manager_storage">Pamięć tekstur</string>
     <string name="texture_manager_installed_packs">Zainstalowane paczki</string>
     <string name="texture_manager_summary_meta">%1$d paczek, %2$d zastępczych, %3$d zrzutów, %4$s łącznie</string>

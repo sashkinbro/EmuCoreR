@@ -601,7 +601,7 @@
     <string name="texture_manager_enable_replacements">Загружать текстуры для замены</string>
     <string name="texture_manager_enable_replacements_desc">Загружать пакеты vram-write, texpage и texupload в формате PNG, JPG, TGA или BMP из папки с серийным номером каждой игры.</string>
     <string name="texture_manager_precache">Предкэширование замен</string>
-    <string name="texture_manager_precache_desc">Загрузить весь пакет заранее. Ускоряет поиск в игре, но увеличивает нагрузку при запуске и расход памяти.</string>
+    <string name="texture_manager_precache_desc">Загружать пакет заранее в фоне. Текстуры появляются раньше, но расходуется больше памяти.</string>
     <string name="texture_manager_storage">Хранилище текстур</string>
     <string name="texture_manager_installed_packs">Установленные пакеты</string>
     <string name="texture_manager_summary_meta">%1$d пакетов, %2$d замен, %3$d дампов, всего %4$s</string>

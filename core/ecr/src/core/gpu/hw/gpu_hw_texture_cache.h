@@ -172,6 +172,9 @@ public:
   // cache (render-to-texture correctness).
   bool AreSourcePagesDrawn(const SourceKey& key) const;
 
+  // The same for a rectangle within VRAM.
+  bool IsDrawn(uint32_t left, uint32_t top, uint32_t right, uint32_t bottom) const;
+
   // ---- Compaction ----
 
   // Called once per frame. Evicts entries older than COMPACT_AGE_FRAMES.
@@ -215,6 +218,9 @@ public:
 
   // True while the slot is owned by a live entry. The backend uses this to
   // release page texture resources for slots the cache has compacted away.
+  uint64_t GetLastUsedFrame(uint32_t slot) const { return m_entries[slot].last_used_frame; }
+  /// What the decoded page of a slot was made from.
+  const HashCacheKey& GetContent(uint32_t slot) const { return m_entries[slot].hash_key; }
   bool IsSlotAllocated(uint32_t slot) const { return (slot < MAX_ENTRIES) && m_entries[slot].allocated; }
 
 private:

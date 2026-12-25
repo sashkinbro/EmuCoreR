@@ -601,7 +601,7 @@
     <string name="texture_manager_enable_replacements">Ersatztexturen laden</string>
     <string name="texture_manager_enable_replacements_desc">vram-write-, texpage- und texupload-Pakete als PNG, JPG, TGA oder BMP aus jedem Spiel-Seriennummernordner laden.</string>
     <string name="texture_manager_precache">Ersatztexturen vorladen (Precache)</string>
-    <string name="texture_manager_precache_desc">Lade das gesamte Paket im Voraus. Schnellere In-Game-Suchen, aber belastender für Start und Speicher.</string>
+    <string name="texture_manager_precache_desc">Lädt das Paket vorab im Hintergrund. Texturen erscheinen früher, es wird aber mehr Speicher belegt.</string>
     <string name="texture_manager_storage">Texturspeicher</string>
     <string name="texture_manager_installed_packs">Installierte Pakete</string>
     <string name="texture_manager_summary_meta">%1$d Pakete, %2$d Ersetzungen, %3$d Dumps, %4$s gesamt</string>

@@ -25,6 +25,7 @@
 //   --state               also times saving and loading a state
 //
 // To measure in the middle of a game, with the same buttons for every build:
+//   --pack <dir>          replaces textures with those of the folder, which has one of its own for each game code
 //   --from <file>         starts at this state instead of the --warmup frames. The input runs twice, and only the
 //                         second time counts, when code and pipelines are there.
 //   --before <N>          frames of the BIOS before that, so that pipelines compiled in the background are there, as
@@ -108,7 +109,7 @@ struct BenchOptions {
   std::string only;
   uint32_t before = 0;
   uint32_t plays = 1;  // with --from: how many times the frames are played before the measured ones
-  std::string from, to, sheet, system;
+  std::string from, to, sheet, system, pack;
   uint32_t sheet_every = 0;
   bool loading = false;
   bool pictures = false;
@@ -1075,7 +1076,17 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   api.ecr_set_environment(EnvironmentCallback);
   api.ecr_set_video_refresh(VideoCallback);
   api.ecr_set_audio_sample([](int16_t, int16_t) {});
-  api.ecr_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
+  // Sound may come from another thread, but never while a state is saved, which is when the sum is looked at.
+  static uint64_t sound_hash;
+  sound_hash = 0xCBF29CE484222325ull;
+  if (g_options.hash_every != 0u) {
+    api.ecr_set_audio_sample_batch([](const int16_t* data, size_t n) {
+      for (size_t i = 0; i < n * 2; i++) sound_hash = (sound_hash ^ static_cast<uint16_t>(data[i])) * 0x100000001B3ull;
+      return n;
+    });
+  } else {
+    api.ecr_set_audio_sample_batch([](const int16_t*, size_t n) { return n; });
+  }
   api.ecr_set_input_poll([]() {});
   api.ecr_set_input_state([](unsigned port, unsigned device, unsigned, unsigned id) {
     return static_cast<int16_t>((port == 0 && device == ECR_DEVICE_JOYPAD && id < 16) ? ((g_buttons >> id) & 1) : 0);
@@ -1206,7 +1217,8 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
       std::vector<uint8_t> state(state_size());
       if (save_state(state.data(), state.size())) {
         while (!state.empty() && state.back() == 0u) state.pop_back();
-        std::printf("AT %u %016llX\n", f + 1u, static_cast<unsigned long long>(HashState(state)));
+        std::printf("AT %u %016llX sound %016llX\n", f + 1u, static_cast<unsigned long long>(HashState(state)),
+                    static_cast<unsigned long long>(sound_hash));
       }
     }
     if (g_options.rewind) ram_hashes.push_back(hash_ram());
@@ -1521,6 +1533,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--record") == 0 && i + 1 < argc) g_options.record = argv[++i];
     else if (std::strcmp(argv[i], "--before") == 0 && i + 1 < argc) g_options.before = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
     else if (std::strcmp(argv[i], "--system") == 0 && i + 1 < argc) g_options.system = argv[++i];
+    else if (std::strcmp(argv[i], "--pack") == 0 && i + 1 < argc) g_options.pack = argv[++i];
     else if (std::strcmp(argv[i], "--from") == 0 && i + 1 < argc) g_options.from = argv[++i];
     else if (std::strcmp(argv[i], "--to") == 0 && i + 1 < argc) g_options.to = argv[++i];
     else if (std::strcmp(argv[i], "--plays") == 0 && i + 1 < argc) g_options.plays = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
@@ -1552,6 +1565,12 @@ int main(int argc, char** argv) {
 
   EcrApi api;
   if (!api.Load(argv[1])) return 2;
+  if (!g_options.pack.empty()) {
+    const auto set_path = reinterpret_cast<void (*)(const char*)>(dlsym(api.handle, "EmuCoreRSetTextureReplacementsPathOverride"));
+    if (!set_path) { std::fprintf(stderr, "ERR no texture packs in this core\n"); return 2; }
+    set_path(g_options.pack.c_str());
+    g_options.overrides.emplace_back("ecr_TextureReplacements_EnableVRAMWriteReplacements", "true");
+  }
   if (g_options.stuck_after != 0) WatchProgress();
 
   // Without its disc or state a game would silently be the console's menu, which is several times faster.

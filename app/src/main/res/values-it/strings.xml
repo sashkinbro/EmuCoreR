@@ -599,7 +599,7 @@
     <string name="texture_manager_enable_replacements">Carica texture di sostituzione</string>
     <string name="texture_manager_enable_replacements_desc">Carica pacchetti vram-write, texpage e texupload in PNG, JPG, TGA o BMP da ogni cartella seriale del gioco.</string>
     <string name="texture_manager_precache">Pre-cache sostituzioni</string>
-    <string name="texture_manager_precache_desc">Carica l\'intero pacchetto in anticipo. Ricerche in-game più veloci, ma più pesanti all\'avvio e per la memoria.</string>
+    <string name="texture_manager_precache_desc">Carica il pacchetto in anticipo in background. Le texture compaiono prima, ma viene usata più memoria.</string>
     <string name="texture_manager_storage">Archiviazione Texture</string>
     <string name="texture_manager_installed_packs">Pacchetti Installati</string>
     <string name="texture_manager_summary_meta">%1$d pacchetti, %2$d sostituzioni, %3$d dump, %4$s in totale</string>

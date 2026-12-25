@@ -7,7 +7,7 @@ class GPU_HW_ShaderGen : public ShaderGen
 public:
   GPU_HW_ShaderGen(HostDisplay::RenderAPI render_api, uint32_t resolution_scale, uint32_t multisamples, bool per_sample_shading,
                    GPUTextureFilter texture_filtering, bool pgxp_depth, bool supports_dual_source_blend,
-                   bool use_texture_replacements = false, bool use_cached_pages = false);
+                   bool use_cached_pages = false);
   ~GPU_HW_ShaderGen();
 
   std::string GenerateBatchVertexShader(bool textured);
@@ -44,11 +44,6 @@ private:
   bool m_per_sample_shading;
   GPUTextureFilter m_texture_filter;
   bool m_pgxp_depth;
-  // When set, the batch fragment shader can sample a pre-composited texture
-  // page replacement from the second sampler (samp1) instead of the VRAM
-  // atlas. Only the OpenGL backend consumes the generated source at runtime;
-  // Vulkan runs pre-baked shaders with their own wire-up.
-  bool m_use_texture_replacements;
   // When set, the batch fragment shader samples a decoded 256x256
   // texture page from samp1 instead of the VRAM atlas. The page is uploaded
   // by the OpenGL backend's hardware page cache.

@@ -64,9 +64,9 @@ layout(std140, set = 0, binding = 0) uniform BatchUBOData {
   bool  u_set_mask_while_drawing;
   layout(offset = 52) uint u_pgxp_depth;
   layout(offset = 60) uint u_render_mode;
-  // Non-zero when binding 1 is a composited texture page replacement (see
-  // SampleFromVRAM). Offset 64 matches the C++ BatchUBOData tail.
-  layout(offset = 64) uint u_replacement_enabled;
+  // How many times larger than the page the one of a texture pack is that binding 1 has, 0 when it is as large.
+  // Offset 64 matches the C++ BatchUBOData tail.
+  layout(offset = 64) uint u_page_scale;
   layout(offset = 68) uint u_pgxp_interpolation;
 };
 
@@ -169,6 +169,16 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
 #if defined(CACHED_PAGES)
   // Binding 1 holds decoded 256x256 pages, one in each layer, and texpage.x is the layer of this primitive. One texel
   // is one read here, while with a palette VRAM takes two. The texels are the same ones that VRAM would give.
+  if (u_page_scale != 0u)
+  {
+    // The page of a texture pack: each texel of the game is a square of them, and the window is of those of the game.
+    float scale = float(u_page_scale);
+    vec2 texel = floor(coords);
+    vec2 page_texel = floor((texel + vec2(0.5, 0.5)) * (1.0 / scale));
+    uvec2 square = (ApplyTextureWindow(uvec2(page_texel)) & 0xFFu) * u_page_scale;
+    return texelFetch(samp0, ivec3(square + uvec2(texel - page_texel * scale), texpage.x), 0);
+  }
+
   uvec2 icoord = FloatToIntegerCoords(coords);
   if (!(PALETTE_4_BIT || PALETTE_8_BIT))
     icoord /= RESOLUTION_SCALE;
@@ -176,24 +186,6 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
 #else
   const vec2 rcp_vram_size = vec2(1.0) / vec2(uvec2(1024u, 512u) * RESOLUTION_SCALE);
   bool palette = PALETTE_4_BIT || PALETTE_8_BIT;
-
-  // Texture replacement: when enabled, binding 1 holds a pre-composited RGBA
-  // page (256x256 expanded texels for every mode, possibly upscaled) instead of
-  // the VRAM atlas. Map the page-local texel coordinates 1:1 onto it; the
-  // replacement already contains final pixels, so no palette lookup is applied
-  // here (the texture window is still honoured).
-  if (u_replacement_enabled != 0u)
-  {
-    // Coordinates are page-relative (the page base is added by the VRAM
-    // paths); the composited image is 256x256 expanded texels for all modes.
-    vec2 native_coords;
-    if (PALETTE_4_BIT || PALETTE_8_BIT)
-      native_coords = vec2(ApplyTextureWindow(FloatToIntegerCoords(coords)));
-    else
-      native_coords = vec2(ApplyUpscaledTextureWindow(FloatToIntegerCoords(coords))) / float(RESOLUTION_SCALE);
-
-    return texture(samp0, (native_coords + vec2(0.5, 0.5)) / vec2(256.0, 256.0));
-  }
 
   if (palette)
   {
@@ -279,6 +271,17 @@ void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
 // below, and each driver differently. Without this a colour could come out one less than it is.
 const float COLOR_ROUNDING = 1.0 / 128.0;
 
+// How many units the coordinates of SampleFromVRAM() have for a texel of the game.
+float GetTexelSize()
+{
+#if defined(CACHED_PAGES)
+  if (u_page_scale != 0u)
+    return float(u_page_scale);
+#endif
+  // Palette textures index the VRAM atlas with native-resolution coords; direct-16bpp textures use upscaled coords.
+  return (PALETTE_4_BIT || PALETTE_8_BIT) ? 1.0 : float(RESOLUTION_SCALE);
+}
+
 void main()
 {
   float affine_scale = 1.0 / v_col0.a;
@@ -294,9 +297,13 @@ void main()
   // Texture coords. Palette textures index the VRAM atlas with native-
   // resolution coords; direct-16bpp textures use upscaled coords. The
   // UV-limits extension (direct only) compensates for upscaling.
-  bool palette = PALETTE_4_BIT || PALETTE_8_BIT;
   vec2 coords = v_tex0 * (((u_pgxp_interpolation & 1u) != 0u) ? 1.0 : affine_scale);
-  if (palette)
+#if defined(CACHED_PAGES)
+  if (u_page_scale != 0u)
+    coords *= float(u_page_scale) / float(RESOLUTION_SCALE);
+  else
+#endif
+  if (PALETTE_4_BIT || PALETTE_8_BIT)
     coords /= float(RESOLUTION_SCALE);
 #if !defined(INTERP_SAMPLE) && !defined(INTERP_CENTROID)
   // The offset of the vertices at 1x puts the center of a pixel on the edge of its texel. For the filter that would be
@@ -305,12 +312,9 @@ void main()
     coords += vec2(0.5, 0.5);
 #endif
 
-  vec4 uv_limits = v_uv_limits;
-  if (!palette)
-  {
-    uv_limits = uv_limits * float(RESOLUTION_SCALE);
-    uv_limits.zw += float(RESOLUTION_SCALE - 1u);
-  }
+  float texel_size = GetTexelSize();
+  vec4 uv_limits = v_uv_limits * texel_size;
+  uv_limits.zw += texel_size - 1.0;
 
   vec4 texcol;
   float ialpha;

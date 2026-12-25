@@ -601,7 +601,7 @@
     <string name="texture_manager_enable_replacements">加载替换纹理</string>
     <string name="texture_manager_enable_replacements_desc">从每个游戏序列号文件夹加载 vram-write、texpage 和 texupload 包，支持 PNG、JPG、TGA 或 BMP。</string>
     <string name="texture_manager_precache">预缓存替换文件</string>
-    <string name="texture_manager_precache_desc">提前加载完整包。在游戏内查找更快，但会增加启动时和内存的负担。</string>
+    <string name="texture_manager_precache_desc">在后台提前加载材质包。纹理会更早出现，但会占用更多内存。</string>
     <string name="texture_manager_storage">纹理存储</string>
     <string name="texture_manager_installed_packs">已安装的包</string>
     <string name="texture_manager_summary_meta">%1$d 个包，%2$d 个替换，%3$d 个转储，共 %4$s</string>

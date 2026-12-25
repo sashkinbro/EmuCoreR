@@ -17,6 +17,7 @@ inline constexpr uint32_t FILESYSTEM_FILE_ATTRIBUTE_DIRECTORY = 1;
 
 inline constexpr uint32_t FILESYSTEM_FIND_RECURSIVE = (1 << 0), FILESYSTEM_FIND_RELATIVE_PATHS = (1 << 1),
                      FILESYSTEM_FIND_HIDDEN_FILES = (1 << 2),
+                     FILESYSTEM_FIND_NO_SIZES = (1 << 3), // saves a call for each file
                      FILESYSTEM_FIND_FILES = (1 << 4);
 
 struct FILESYSTEM_FIND_DATA

@@ -601,7 +601,7 @@
     <string name="texture_manager_enable_replacements">Charger les textures de remplacement</string>
     <string name="texture_manager_enable_replacements_desc">Charger les packs vram-write, texpage et texupload en PNG, JPG, TGA ou BMP depuis le dossier de numéro de série de chaque jeu.</string>
     <string name="texture_manager_precache">Pré-mettre en cache les remplacements</string>
-    <string name="texture_manager_precache_desc">Charger le pack complet à l\'avance. Recherches en jeu plus rapides, mais plus lourd au démarrage et pour la mémoire.</string>
+    <string name="texture_manager_precache_desc">Charge le pack à l\'avance en arrière-plan. Les textures apparaissent plus tôt, mais plus de mémoire est utilisée.</string>
     <string name="texture_manager_storage">Stockage des textures</string>
     <string name="texture_manager_installed_packs">Packs installés</string>
     <string name="texture_manager_summary_meta">%1$d packs, %2$d remplacements, %3$d dumps, %4$s au total</string>

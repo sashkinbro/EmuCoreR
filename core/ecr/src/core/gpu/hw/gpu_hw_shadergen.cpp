@@ -3,13 +3,11 @@
 
 GPU_HW_ShaderGen::GPU_HW_ShaderGen(HostDisplay::RenderAPI render_api, uint32_t resolution_scale, uint32_t multisamples,
                                    bool per_sample_shading, GPUTextureFilter texture_filtering, bool pgxp_depth,
-                                   bool supports_dual_source_blend, bool use_texture_replacements,
-                                   bool use_cached_pages)
+                                   bool supports_dual_source_blend, bool use_cached_pages)
   : ShaderGen(render_api, supports_dual_source_blend), m_resolution_scale(resolution_scale),
     m_multisamples(multisamples), m_per_sample_shading(per_sample_shading),
     m_texture_filter(texture_filtering),
-    m_pgxp_depth(pgxp_depth), m_use_texture_replacements(use_texture_replacements),
-    m_use_cached_pages(use_cached_pages)
+    m_pgxp_depth(pgxp_depth), m_use_cached_pages(use_cached_pages)
 {
 }
 
@@ -87,10 +85,7 @@ void GPU_HW_ShaderGen::WriteBatchUniformBuffer(std::stringstream& ss)
     "uint u_scaled_dithering",    "uint u_dithering",           "uint u_interlacing",
     "uint u_pgxp_depth",          "uint u_uv_limits",           "uint u_render_mode"};
 
-  // The texture replacement flag occupies the same byte offset in the batch
-  // UBO as the pre-baked shaders' u_replacement_enabled field. Backends
-  // without replacements leave it unread but retain the following offsets.
-  members.push_back("uint u_replacement_enabled");
+  members.push_back("uint u_page_scale");
   members.push_back("uint u_pgxp_interpolation");
 
   DeclareUniformBuffer(ss, members);
@@ -829,12 +824,6 @@ std::string GPU_HW_ShaderGen::GenerateBatchFragmentShader(GPU_HW::BatchRenderMod
   // so u_uv_limits is guaranteed 1 here) and the non-filtered path
   // (gated by runtime branch on u_uv_limits).
   DefineMacro(ss, "USE_DUAL_SOURCE", use_dual_source);
-  // USE_TEXTURE_REPLACEMENTS: the batch fragment shader gains an optional
-  // second sampler holding a pre-composited texture page. The flag is carried
-  // in the batch UBO (u_replacement_enabled), so enabling a replacement for a
-  // draw never recompiles anything - only the descriptor/texture binding and
-  // one cbuffer word change.
-  DefineMacro(ss, "USE_TEXTURE_REPLACEMENTS", m_use_texture_replacements);
   // CACHED_PAGES: the batch fragment shader samples a decoded 256x256
   // texture page from samp1 instead of the VRAM atlas. Purely a source-level
   // choice for the OpenGL runtime-generated shaders; the Vulkan path uses its
@@ -871,8 +860,6 @@ std::string GPU_HW_ShaderGen::GenerateBatchFragmentShader(GPU_HW::BatchRenderMod
   DeclareTexture(ss, "samp0", 0);
   if (m_use_cached_pages)
     DeclareTextureArray(ss, "samp1", 1);
-  else if (m_use_texture_replacements)
-    DeclareTexture(ss, "samp1", 1);
 
   ss << "CONSTANT int[16] s_dither_values = int[16]( ";
   for (uint32_t i = 0; i < 16; i++)
@@ -918,10 +905,11 @@ uint2 ApplyUpscaledTextureWindow(uint2 coords)
 
 uint2 FloatToIntegerCoords(float2 coords)
 {
-  // With the vertex offset applied at 1x resolution scale, we want to round the texture coordinates.
+  // With the vertex offset applied at 1x resolution scale, we want to round the texture coordinates. Halves go up as on a
+  // console, which adds one half and cuts the rest off, and the precision of the interpolation must not change that.
   // Floor them otherwise, as it currently breaks when upscaling as the vertex offset is not applied.
   // The filters get the center of the texel.
-  return uint2((RESOLUTION_SCALE == 1u && MULTISAMPLES == 1u && TEXTURE_FILTERING == 0) ? roundEven(coords) : floor(coords));
+  return uint2((RESOLUTION_SCALE == 1u && MULTISAMPLES == 1u && TEXTURE_FILTERING == 0) ? floor(coords + float2(0.5 + 1.0 / 128.0, 0.5 + 1.0 / 128.0)) : floor(coords));
 }
 
 // Loads a VRAM texel using exact integer coordinates (texelFetch / Load) at
@@ -959,6 +947,16 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
   // the texture window is applied in page-local space and the hardware page
   // wraps within its 256 texels. The page texture's first row is the page's
   // top row, matching the page-local coordinate the atlas path uses.
+  if (u_page_scale != 0u)
+  {
+    // The page of a texture pack: each texel of the game is a square of them, and the window is of those of the game.
+    float scale = float(u_page_scale);
+    float2 texel = floor(coords);
+    float2 page_texel = floor((texel + float2(0.5, 0.5)) * (1.0 / scale));
+    uint2 square = (ApplyTextureWindow(uint2(page_texel)) & 0xFFu) * u_page_scale;
+    return LOAD_TEXTURE(samp1, int3(int2(square + uint2(texel - page_texel * scale)), int(texpage.x)), 0);
+  }
+  else
   {
     uint2 icoord;
     #if PALETTE
@@ -967,23 +965,6 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
       icoord = ApplyTextureWindow(FloatToIntegerCoords(coords) / uint2(RESOLUTION_SCALE, RESOLUTION_SCALE));
     #endif
     return LOAD_TEXTURE(samp1, int3(int2(icoord & 0xFFu), int(texpage.x)), 0);
-  }
-  #elif USE_TEXTURE_REPLACEMENTS
-  // Texture replacement: when the batch was queued with a pre-composited page,
-  // samp1 holds final RGBA pixels for a 256x256 expanded-texel page (possibly
-  // upscaled). Map the page-local native texel coordinates onto it; no palette
-  // lookup is applied because the palette is already baked into the composite.
-  // The texture window is still honoured, exactly like the VRAM path.
-  if (u_replacement_enabled != 0u)
-  {
-    float2 native_coords;
-    #if PALETTE
-      native_coords = float2(ApplyTextureWindow(FloatToIntegerCoords(coords)));
-    #else
-      native_coords = float2(ApplyUpscaledTextureWindow(FloatToIntegerCoords(coords))) / float(RESOLUTION_SCALE);
-    #endif
-
-    return SAMPLE_TEXTURE_LEVEL(samp1, (native_coords + float2(0.5, 0.5)) / float2(256.0, 256.0), 0.0);
   }
   #endif
 
@@ -1102,9 +1083,25 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
     #if API_OPENGL || API_OPENGL_ES
       coords *= ((u_pgxp_interpolation & 1u) != 0u) ? 1.0 : affine_scale;
     #endif
+    // How many units the coordinates have for a texel of the game.
     #if PALETTE
-      coords /= float2(RESOLUTION_SCALE, RESOLUTION_SCALE);
+      float texel_size = 1.0;
+    #else
+      float texel_size = float(RESOLUTION_SCALE);
     #endif
+    #if CACHED_PAGES
+      if (u_page_scale != 0u)
+      {
+        texel_size = float(u_page_scale);
+        coords *= texel_size / float(RESOLUTION_SCALE);
+      }
+      else
+    #endif
+    {
+      #if PALETTE
+        coords /= float2(RESOLUTION_SCALE, RESOLUTION_SCALE);
+      #endif
+    }
 
     float4 texcol;
     #if TEXTURE_FILTERING
@@ -1117,13 +1114,10 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
       // m_using_uv_limits=true via ShouldUseUVLimits(), so u_uv_limits
       // is guaranteed 1 here and v_uv_limits is valid. No runtime
       // gate needed for this path.
-      float4 uv_limits = v_uv_limits;
-      #if !PALETTE
-        // Extend the UV range to all "upscaled" pixels. This means 1-pixel-high polygon-based
-        // framebuffer effects won't be downsampled. (e.g. Mega Man Legends 2 haze effect)
-        uv_limits *= float(RESOLUTION_SCALE);
-        uv_limits.zw += float(RESOLUTION_SCALE - 1u);
-      #endif
+      // Extend the UV range to all pixels of a larger texel. This means 1-pixel-high polygon-based framebuffer effects
+      // won't be downsampled. (e.g. Mega Man Legends 2 haze effect)
+      float4 uv_limits = v_uv_limits * texel_size;
+      uv_limits.zw += float2(texel_size - 1.0, texel_size - 1.0);
       FilteredSampleFromVRAM(v_texpage, coords, uv_limits, texcol, ialpha);
       if (ialpha < 0.5)
         discard;
@@ -1137,11 +1131,8 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
       // branch never reads them).
       if (u_uv_limits != 0u)
       {
-        float4 uv_limits = v_uv_limits;
-        #if !PALETTE
-          uv_limits *= float(RESOLUTION_SCALE);
-          uv_limits.zw += float(RESOLUTION_SCALE - 1u);
-        #endif
+        float4 uv_limits = v_uv_limits * texel_size;
+        uv_limits.zw += float2(texel_size - 1.0, texel_size - 1.0);
         texcol = SampleFromVRAM(v_texpage, clamp(coords, uv_limits.xy, uv_limits.zw));
       }
       else
