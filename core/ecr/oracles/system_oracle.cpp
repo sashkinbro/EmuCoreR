@@ -2867,7 +2867,7 @@ void DrivePositionDuringSeek() {
     DriveCommand(b, 0x02, {0x00, 0x05, 0x00});
     for (uint32_t i = 0; i < 2; i++) {
       BiosBuilder::Label wait;
-      b.Li32(T4, 500000u);
+      b.Li32(T4, 5000000u);  // 0.44 s, the longer way takes 0.2
       b.Bind(wait);
       b.Addiu(T4, T4, -1);
       b.Bne(T4, ZERO, wait);
