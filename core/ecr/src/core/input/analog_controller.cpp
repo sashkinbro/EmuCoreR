@@ -25,6 +25,7 @@ void AnalogController::Reset()
   m_rx_buffer.fill(0x00);
   m_tx_buffer.fill(0x00);
   m_analog_mode = false;
+  m_old_force_analog = false; // and with the next input it is forced again
   m_analog_locked = false;
   m_configuration_mode = false;
   m_motor_state.fill(0);

@@ -1546,6 +1546,25 @@ uint64_t GPU_HW_Vulkan::GetCompletedTexturePageFence() const
   return g_vulkan_context->GetCompletedFenceCounter();
 }
 
+// What the layers had is lost.
+static void PageArrayBarrier(const Vulkan::Texture& texture, uint32_t first_layer, uint32_t num_layers,
+                             VkImageLayout new_layout, VkPipelineStageFlags from_stage, VkAccessFlags from_access,
+                             VkPipelineStageFlags to_stage, VkAccessFlags to_access)
+{
+  const VkImageMemoryBarrier barrier = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                        nullptr,
+                                        from_access,
+                                        to_access,
+                                        VK_IMAGE_LAYOUT_UNDEFINED,
+                                        new_layout,
+                                        VK_QUEUE_FAMILY_IGNORED,
+                                        VK_QUEUE_FAMILY_IGNORED,
+                                        texture.GetImage(),
+                                        {VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, first_layer, num_layers}};
+  vkCmdPipelineBarrier(g_vulkan_context->GetUploadCommandBuffer(), from_stage, to_stage, 0, 0, nullptr, 0, nullptr, 1,
+                       &barrier);
+}
+
 bool GPU_HW_Vulkan::CreateTexturePageArray(uint32_t index)
 {
   PageArray& array = m_page_arrays[index];
@@ -1573,7 +1592,12 @@ bool GPU_HW_Vulkan::CreateTexturePageArray(uint32_t index)
   dsubuilder.Update(g_vulkan_context->GetDevice());
 
   // The whole array has to be in the layout that it is bound with, also the layers that nothing reads.
-  array.texture.TransitionToLayout(g_vulkan_context->GetUploadCommandBuffer(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  // The first pages are copied right after this, so the copies wait for it as well as the draws.
+  PageArrayBarrier(array.texture, 0, PAGE_ARRAY_LAYERS, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                   VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                   VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                   VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT);
+  array.texture.OverrideImageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
   return true;
 }
 
@@ -1603,8 +1627,8 @@ bool GPU_HW_Vulkan::UploadTexturePage(const GPUTexturePageLayers::Page& page, co
   // Only this layer: draws of frames that the GPU still works on read the others.
   Vulkan::Texture& texture = m_page_arrays[page.array].texture;
   const VkCommandBuffer cmdbuf = g_vulkan_context->GetUploadCommandBuffer();
-  texture.TransitionSubresourcesToLayout(cmdbuf, 0, 1, page.layer, 1, VK_IMAGE_LAYOUT_UNDEFINED,
-                                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  PageArrayBarrier(texture, page.layer, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
   const VkBufferImageCopy copy = {offset, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0u, page.layer, 1u}, {0, 0, 0},
                                   {GPUTexturePageCache::PAGE_TEXELS, GPUTexturePageCache::PAGE_TEXELS, 1u}};
   vkCmdCopyBufferToImage(cmdbuf, m_page_stream_buffer.GetBuffer(), texture.GetImage(),

@@ -269,6 +269,14 @@ bool GPU::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool upda
                 (static_cast<uint32_t>(vt.width) * static_cast<uint32_t>(vt.height) + 1) / 2;
     }
 
+    if (m_blitter_state == BlitterState::ReadingVRAM)
+    {
+      const VRAMTransfer& vt = m_vram_transfer;
+      valid = valid && vt.x <= VRAM_WIDTH_MASK && vt.y <= VRAM_HEIGHT_MASK && vt.width != 0 &&
+              vt.width <= VRAM_WIDTH && vt.height != 0 && vt.height <= VRAM_HEIGHT && vt.col < vt.width &&
+              vt.row < vt.height;
+    }
+
     if (!valid)
     {
       /* The next reset finishes a pending VRAM write; do not leave it one of these sizes. */

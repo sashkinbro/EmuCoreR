@@ -39,8 +39,8 @@ Context::~Context()
     WaitForGPUIdle();
 
   DestroyRenderPassCache();
+  DestroyCommandBuffers(); // and what waits for them, also descriptor sets of the pool
   DestroyGlobalDescriptorPool();
-  DestroyCommandBuffers();
 
   // The instance and the device belong to the frontend.
 }

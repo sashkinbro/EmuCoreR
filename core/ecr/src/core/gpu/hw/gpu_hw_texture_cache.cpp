@@ -701,7 +701,7 @@ void GPUTexturePageCache::AddDrawnRectangleInternal(uint16_t rleft, uint16_t rto
     return;
 
   uint32_t pages = GetPageMask(rleft, rtop, rright, rbottom);
-  uint32_t new_pages = 0;
+  uint32_t invalidated = 0;
   while (pages != 0)
   {
     const uint32_t page = static_cast<uint32_t>(__builtin_ctz(pages));
@@ -724,7 +724,8 @@ void GPUTexturePageCache::AddDrawnRectangleInternal(uint16_t rleft, uint16_t rto
     if (dt.saturated ? covers(dt.total) : std::any_of(dt.rects, dt.rects + dt.count, covers))
       continue;
 
-    new_pages |= 1u << page;
+    // What the tracker has more of now, which can be more than what is drawn. Nothing in it can be looked up any longer.
+    Rect grown{left, top, right, bottom};
     if (!dt.saturated)
     {
       bool merged = false;
@@ -736,6 +737,7 @@ void GPUTexturePageCache::AddDrawnRectangleInternal(uint16_t rleft, uint16_t rto
           dt.rects[i].top = std::min(dt.rects[i].top, top);
           dt.rects[i].right = std::max(dt.rects[i].right, right);
           dt.rects[i].bottom = std::max(dt.rects[i].bottom, bottom);
+          grown = dt.rects[i];
           merged = true;
           break;
         }
@@ -759,10 +761,14 @@ void GPUTexturePageCache::AddDrawnRectangleInternal(uint16_t rleft, uint16_t rto
       dt.total.right = std::max(dt.total.right, right);
       dt.total.bottom = std::max(dt.total.bottom, bottom);
     }
+    if (dt.saturated)
+      grown = dt.total;
+
+    invalidated += InvalidateEntriesInRect(grown.left, grown.top, grown.right, grown.bottom, 1u << page);
   }
 
   // More drawing never makes a page usable, so only one that was usable changes what a lookup finds.
-  if (new_pages != 0 && InvalidateEntriesInRect(rleft, rtop, rright, rbottom, new_pages) != 0)
+  if (invalidated != 0)
     m_num_changes++;
 }
 

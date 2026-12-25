@@ -1696,7 +1696,7 @@ void CDROM::BeginPlaying(uint8_t track, TickCount ticks_late /* = 0 */, bool aft
     m_setloc_pending = true;
   }
 
-  if (m_setloc_pending)
+  if (!after_seek && m_setloc_pending)
   {
     BeginSeeking(false, false, true);
     return;
@@ -1956,7 +1956,7 @@ void CDROM::DoSeekComplete(TickCount ticks_late)
     m_last_sector_header_valid = false;
   }
 
-  m_setloc_pending = false;
+  // A position that was set during the seek stays for the next command.
   m_read_after_seek = false;
   m_play_after_seek = false;
   UpdateStatusRegister();

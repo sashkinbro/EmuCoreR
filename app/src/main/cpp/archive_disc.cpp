@@ -115,11 +115,16 @@ const char* EntryName(struct archive_entry* entry) {
     const char* name = archive_entry_pathname_utf8(entry);
     return name ? name : archive_entry_pathname(entry);
 }
+// A warning is about the date or the checksum in one of two headers, for example: the entry can be read.
+int NextEntry(struct archive* archive, struct archive_entry** entry) {
+    const int status = archive_read_next_header(archive, entry);
+    return status == ARCHIVE_WARN ? ARCHIVE_OK : status;
+}
 Reader* NewEntryReader(const FileHandle& file, std::unique_ptr<Reader>& reader) {
     reader = NewReader(file.mount);
     if (!reader) return nullptr;
     struct archive_entry* entry = nullptr;
-    while (archive_read_next_header(reader->archive, &entry) == ARCHIVE_OK) {
+    while (NextEntry(reader->archive, &entry) == ARCHIVE_OK) {
         if (Normalize(EntryName(entry)) == file.entry) return reader.get();
     }
     return nullptr;
@@ -265,7 +270,7 @@ std::string Mount(int fd) {
     std::vector<std::string> cues, images;
     struct archive_entry* e = nullptr;
     int status = ARCHIVE_OK; size_t count = 0;
-    while ((status = archive_read_next_header(reader->archive, &e)) == ARCHIVE_OK) {
+    while ((status = NextEntry(reader->archive, &e)) == ARCHIVE_OK) {
         if (++count > kMaxEntries || archive_entry_is_encrypted(e) > 0) return {};
         if (archive_entry_filetype(e) != AE_IFREG) continue;
         const std::string name = Normalize(EntryName(e)); const int64_t size = archive_entry_size(e);

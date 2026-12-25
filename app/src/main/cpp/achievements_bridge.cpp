@@ -79,6 +79,7 @@ struct AchievementsState
   rc_client_t* client = nullptr;
   rc_libretro_memory_regions_t memory_regions{};
   bool memory_initialized = false;
+  const void* memory_ram = nullptr;
   bool enabled = false;
   bool hardcore = false;
   bool unofficial = false;
@@ -168,11 +169,33 @@ void GetCoreMemoryInfo(uint32_t id, rc_libretro_core_memory_info_t* info)
   info->size = (info->data != nullptr) ? ecr_get_memory_size(id) : 0;
 }
 
+void ReleaseMemoryLocked()
+{
+  if (g_state.memory_initialized)
+  {
+    rc_libretro_memory_destroy(&g_state.memory_regions);
+    g_state.memory_initialized = false;
+  }
+  std::memset(&g_state.memory_regions, 0, sizeof(g_state.memory_regions));
+}
+
+void InitMemoryLocked()
+{
+  ReleaseMemoryLocked();
+  g_state.memory_ram = ecr_get_memory_data(ECR_MEMORY_SYSTEM_RAM);
+  if (rc_libretro_memory_init(&g_state.memory_regions, nullptr, GetCoreMemoryInfo, RC_CONSOLE_PLAYSTATION))
+    g_state.memory_initialized = true;
+}
+
 uint32_t ReadMemory(uint32_t address, uint8_t* buffer, uint32_t num_bytes, rc_client_t*)
 {
   std::lock_guard<std::recursive_mutex> lock(g_state.mutex);
   if (!g_state.memory_initialized)
     return 0;
+
+  // A state of a console with more or less memory has moved it.
+  if (ecr_get_memory_data(ECR_MEMORY_SYSTEM_RAM) != g_state.memory_ram)
+    InitMemoryLocked();
 
   return rc_libretro_memory_read(&g_state.memory_regions, address, buffer, num_bytes);
 }
@@ -568,16 +591,6 @@ void EnsureClientLocked()
   rc_client_set_encore_mode_enabled(g_state.client, g_state.encore ? 1 : 0);
 }
 
-void ReleaseMemoryLocked()
-{
-  if (g_state.memory_initialized)
-  {
-    rc_libretro_memory_destroy(&g_state.memory_regions);
-    g_state.memory_initialized = false;
-  }
-  std::memset(&g_state.memory_regions, 0, sizeof(g_state.memory_regions));
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -811,9 +824,7 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_achievementsLoadGame(JNIEnv* env, j
     return;
 
   // The core has to be running for SYSTEM_RAM to be readable.
-  ReleaseMemoryLocked();
-  if (rc_libretro_memory_init(&g_state.memory_regions, nullptr, GetCoreMemoryInfo, RC_CONSOLE_PLAYSTATION))
-    g_state.memory_initialized = true;
+  InitMemoryLocked();
   g_state.last_error.clear();
   g_state.load_result = RC_OK;
 

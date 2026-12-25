@@ -1490,7 +1490,8 @@ float3 SampleDisplayColor(uint2 coords)
           }
           else
           {
-            float3 current_col = ((icoords.y & 1u) == u_field_offset) ? col_a : col_b;
+            // Both rows have the line of this field. The rows are counted from the bottom.
+            float3 current_col = (u_field_offset != 0u) ? col_a : col_b;
             float3 diff3 = abs(col_a - col_b);
             float diff = max(diff3.r, max(diff3.g, diff3.b));
             float blend_amount = smoothstep(0.02, 0.12, diff);

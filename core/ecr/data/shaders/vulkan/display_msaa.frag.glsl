@@ -176,7 +176,7 @@ void main()
           }
           else
           {
-            vec3 current_col = ((icoords.y & 1u) == u_field_offset) ? col_a : col_b;
+            vec3 current_col = (u_field_offset == 0u) ? col_a : col_b; // both rows have the line of this field
             vec3 diff3 = abs(col_a - col_b);
             float diff = max(diff3.r, max(diff3.g, diff3.b));
             float blend_amount = smoothstep(0.02, 0.12, diff);

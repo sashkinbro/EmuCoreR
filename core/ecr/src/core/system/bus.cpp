@@ -657,6 +657,9 @@ ALWAYS_INLINE static TickCount DoBIOSAccess(uint32_t offset, uint32_t& value)
   if constexpr (type == MemoryAccessType::Read)
   {
     offset &= UINT32_C(0x7FFFF);
+    if constexpr (size != MemoryAccessSize::Byte)
+      offset = std::min<uint32_t>(offset, BIOS_SIZE - (1u << static_cast<uint32_t>(size)));
+
     if constexpr (size == MemoryAccessSize::Byte)
       value = static_cast<uint32_t>(g_bios[offset]);
     else if constexpr (size == MemoryAccessSize::HalfWord)
@@ -723,6 +726,9 @@ ALWAYS_INLINE static TickCount DoUnknownEXPAccess(uint32_t address, uint32_t& va
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoMemoryControlAccess(uint32_t offset, uint32_t& value)
 {
+  if (offset >= MEMCTRL_REG_COUNT * sizeof(uint32_t))
+    return DoInvalidAccess(type, size, MEMCTRL_BASE | offset, value);
+
   if constexpr (type == MemoryAccessType::Read)
   {
     value = m_MEMCTRL.regs[FIXUP_WORD_OFFSET(size, offset) / 4];
@@ -901,6 +907,10 @@ ALWAYS_INLINE static TickCount DoAccessTimers(uint32_t offset, uint32_t& value)
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoAccessSPU(uint32_t offset, uint32_t& value)
 {
+  // Without memory exceptions unaligned addresses get here. No register is at one.
+  if constexpr (size != MemoryAccessSize::Byte)
+    offset &= ~1u;
+
   if constexpr (type == MemoryAccessType::Read)
   {
     switch (size)
@@ -1111,7 +1121,7 @@ ALWAYS_INLINE_RELEASE static uint32_t ReadICache(VirtualMemoryAddress address)
 ALWAYS_INLINE_RELEASE static void WriteICache(VirtualMemoryAddress address, uint32_t value)
 {
   const uint32_t line = GetICacheLine(address);
-  const uint32_t offset = GetICacheLineOffset(address);
+  const uint32_t offset = GetICacheLineOffset(address) & ~3u;
   g_state.icache_tags[line] = GetICacheTagForAddress(address) | ICACHE_INVALID_BITS;
   std::memcpy(&g_state.icache_data[line * ICACHE_LINE_SIZE + offset], &value, sizeof(value));
 }
@@ -1607,6 +1617,10 @@ void* GetDirectReadMemoryPointer(VirtualMemoryAddress address, MemoryAccessSize 
 
   const uint32_t seg = (address >> 29);
   if (seg != 0 && seg != 4 && seg != 5)
+    return nullptr;
+
+  // The last ones would go past the end of the memory.
+  if ((address & ((1u << static_cast<uint32_t>(size)) - 1u)) != 0)
     return nullptr;
 
   const PhysicalMemoryAddress paddr = address & PHYSICAL_MEMORY_ADDRESS_MASK;

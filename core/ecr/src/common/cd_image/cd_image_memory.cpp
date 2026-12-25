@@ -190,7 +190,11 @@ bool CDImageMemory::CopyImage(CDImage* image, ProgressCallback* progress)
   m_filename = image->GetFileName();
   m_lba_count = image->GetLBACount();
 
-  m_sbi.LoadSBI(FileSystem::ReplaceExtension(m_filename, "sbi").c_str());
+  // Next to the disc, not to the list that it is in.
+  std::string disc_path;
+  if (image->HasSubImages())
+    disc_path = image->GetSubImageMetadata(image->GetCurrentSubImage(), "file_path");
+  m_sbi.LoadSBIFromImagePath(disc_path.empty() ? m_filename.c_str() : disc_path.c_str());
 
   return Seek(1, Position{0, 0, 0});
 }

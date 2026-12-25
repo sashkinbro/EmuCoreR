@@ -92,7 +92,13 @@ int CheckTracking(uint32_t seed, uint32_t steps, double* hit_rate, uint32_t* rem
       const uint32_t left = anywhere ? below(1024) : below(320), top = anywhere ? below(512) : below(240) + (frame & 1) * 256;
       cache->AddDrawnRectangle(left, top, left + width, top + height);
       each(left, top, left + width, top + height, [&](uint32_t i) { drawn[i] = 1; });
-    } else if (kind < 70) {
+    } else if (kind < 64) {
+      // The GPU puts palettes above and below others that it leaves alone, some of them where one is in use.
+      const Cache::SourceKey& key = keys[below(static_cast<uint32_t>(keys.size()))];
+      const uint32_t left = key.palette_x, top = (key.palette_y + (below(4) ? below(24) + 500 : 0)) & 511;
+      cache->AddDrawnRectangle(left, top, left + 16, top + 1);
+      each(left, top, left + 16, top + 1, [&](uint32_t i) { drawn[i] = 1; });
+    } else if (kind < 74) {
       const bool whole = below(3) == 0;  // of what a page or a frame buffer has
       const uint32_t left = whole ? below(16) * 64 : below(1024), top = whole ? below(2) * 256 : below(512);
       const uint32_t width = whole ? 64 + below(5) * 64 : 1 + below(80), height = whole ? 256 : 1 + below(60);
@@ -137,6 +143,47 @@ int CheckTracking(uint32_t seed, uint32_t steps, double* hit_rate, uint32_t* rem
     }
   }
   *hit_rate = clean ? 100.0 * hits / clean : 0.0;
+  return wrong;
+}
+
+// Draws around a palette in use make the tracker count it as drawn. When something is drawn over it after that, the
+// renderer must not go on with what it remembers. Returns the number of times it would.
+int CheckGrowth() {
+  int wrong = 0;
+  const std::vector<uint16_t> vram(1024 * 512, 0x1234);
+  for (uint32_t round = 0; round < 64; round++) {
+    const bool many = (round & 1) != 0;  // more rectangles than the tracker keeps apart
+    Cache::SourceKey key;
+    key.mode = GPUTextureMode::Palette4Bit;
+    key.page_x = 0;
+    key.page_y = 0;
+    key.palette_x = static_cast<uint16_t>(512 + (round / 4 % 8) * 64);
+    key.palette_y = static_cast<uint16_t>(80 + round * 5);
+    if ((key.palette_y & 255) < 60 || (key.palette_y & 255) > 190) key.palette_y = static_cast<uint16_t>((key.palette_y & 256) + 100);
+    const uint32_t x = key.palette_x, y = key.palette_y;
+    auto cache = std::make_unique<Cache>();
+    cache->Compact(1);
+    const Cache::LookupResult first = cache->Lookup(key, vram.data(), 1);
+    if (first.slot == Cache::NO_SLOT) { wrong++; continue; }
+    cache->MarkDecoded(first.slot);
+    uint32_t changes = cache->GetNumChanges();
+    const auto draw = [&](uint32_t left, uint32_t top, uint32_t right, uint32_t bottom) {
+      cache->AddDrawnRectangle(left, top, right, bottom);
+      // The palette is still as it was, so a page that is found again may be used.
+      if (cache->GetNumChanges() == changes) return;
+      if (cache->Lookup(key, vram.data(), 1).slot != Cache::NO_SLOT) changes = cache->GetNumChanges();
+      else changes = ~0u;
+    };
+    if (many) {
+      for (uint32_t i = 0; i < 24; i++) draw(x + 20 + (i & 1) * 8, y - 48 + i * 4, x + 22 + (i & 1) * 8, y - 47 + i * 4);
+      draw(x, y - 50, x + 4, y - 49);
+    } else {
+      draw(x + 16, y - 4, x + 24, y + 4);
+      draw(x, y - 4, x + 20, y - 2);
+    }
+    cache->AddDrawnRectangle(x, y, x + 16, y + 1);
+    wrong += cache->GetNumChanges() == changes;
+  }
   return wrong;
 }
 
@@ -274,6 +321,11 @@ int main() {
     failures += failed;
     std::printf("%s tracking %u: %d wrong lookups, %.1f%% of the clean ones without decoding, %u remembered\n",
                 failed ? "FAIL" : "PASS", seed, wrong, hit_rate, remembered);
+  }
+  {
+    const int wrong = CheckGrowth();
+    failures += wrong != 0;
+    std::printf("%s palettes between draws: %d wrong\n", wrong ? "FAIL" : "PASS", wrong);
   }
   for (uint32_t seed = 1; seed <= 4; seed++) {
     uint32_t most_arrays = 0;

@@ -50,6 +50,8 @@ bool HostInterface::BootSystem(std::shared_ptr<SystemBootParameters> parameters)
 
 void HostInterface::ResetSystem()
 {
+  // Nothing of before is to come back by run-ahead or rewinding.
+  System::ClearMemorySaveStates();
   System::Reset();
 }
 

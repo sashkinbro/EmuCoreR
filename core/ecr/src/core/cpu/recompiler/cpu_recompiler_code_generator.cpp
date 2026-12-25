@@ -2130,7 +2130,7 @@ bool CodeGenerator::Compile_Load(const CodeBlockInstruction& cbi)
       result = EmitLoadGuestMemory(cbi, address, address_spec, RegSize_32);
       EmitPGXPLoad(cbi, address, result);
 
-      if (address_spec)
+      if (address_spec && (*address_spec & 3u) == 0)
         value_spec = SpeculativeReadMemory(*address_spec);
     }
     break;

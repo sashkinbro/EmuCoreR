@@ -24,6 +24,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -954,6 +955,9 @@ void DiscPatch() {
     WriteFile(g_dir + "/patched.ppf", ppf);
     const std::string code = CodeOf(g_dir + "/patched.bin");
     Check(code == "SLUS-98745", "%s: the game is %s", undo ? "with the old bytes" : "plain", code.c_str());
+    WriteFile(g_dir + "/patched.cue", std::string("FILE \"patched.bin\" BINARY\n  TRACK 01 MODE2/2352\n    PREGAP 00:00:00\n    INDEX 01 00:00:00\n"));
+    const std::string without_pregap = CodeOf(g_dir + "/patched.cue");
+    Check(without_pregap == "SLUS-98745", "without a pregap: the game is %s", without_pregap.c_str());
   }
 }
 
@@ -1024,6 +1028,58 @@ void ChdDamagedAtRandom() {
   Check(played > 20 && played < 380, "%u of 400 play", played);
 }
 
+uint64_t Xxh64(const Bytes& data, uint64_t seed) {
+  constexpr uint64_t k1 = 0x9E3779B185EBCA87ull, k2 = 0xC2B2AE3D27D4EB4Full, k3 = 0x165667B19E3779F9ull, k4 = 0x85EBCA77C2B2AE63ull,
+                     k5 = 0x27D4EB2F165667C5ull;
+  const auto turn = [](uint64_t v, int n) { return (v << n) | (v >> (64 - n)); };
+  const auto get = [&](size_t at, size_t size) { uint64_t v = 0; std::memcpy(&v, &data[at], size); return v; };
+  const auto round = [&](uint64_t a, uint64_t v) { return turn(a + v * k2, 31) * k1; };
+  uint64_t lanes[4] = {seed + k1 + k2, seed + k2, seed, seed - k1}, h = seed + k5;
+  size_t at = 0;
+  if (data.size() >= 32) {
+    for (; at + 32 <= data.size(); at += 32)
+      for (size_t i = 0; i < 4; i++) lanes[i] = round(lanes[i], get(at + i * 8, 8));
+    h = turn(lanes[0], 1) + turn(lanes[1], 7) + turn(lanes[2], 12) + turn(lanes[3], 18);
+    for (const uint64_t lane : lanes) h = (h ^ round(0, lane)) * k1 + k4;
+  }
+  h += data.size();
+  for (; at + 8 <= data.size(); at += 8) h = turn(h ^ round(0, get(at, 8)), 27) * k1 + k4;
+  if (at + 4 <= data.size()) { h = turn(h ^ (get(at, 4) * k1), 23) * k2 + k3; at += 4; }
+  for (; at < data.size(); at++) h = turn(h ^ (data[at] * k5), 11) * k1;
+  h = (h ^ (h >> 33)) * k2;
+  h = (h ^ (h >> 29)) * k3;
+  return h ^ (h >> 32);
+}
+
+// The names of the files with patches have it: of the program's name, the program, the disc's descriptor and the length of the first track.
+void DiscHash() {
+  const auto hash_of = Symbol<const char* (*)(const char*)>("EmuCoreRGetDiscGameHash");
+  Check(hash_of != nullptr, "the core has no EmuCoreRGetDiscGameHash");
+  if (!hash_of) return;
+  // The value that XXH64 is documented with.
+  Check(Xxh64(Bytes{}, 0) == 0xEF46DB3751D8E999ull, "the check's own XXH64 is wrong");
+  std::string last;
+  for (const bool other_program : {false, true}) {
+    Bytes data = MakeDiscData("SLUS_123.45");
+    if (other_program) data[20 * 2048 + 3000] ^= 1;
+    WriteFile(g_dir + "/hash.bin", MakeRaw(data));
+    WriteFile(g_dir + "/hash.cue", std::string("FILE \"hash.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"));
+    Bytes all;
+    Append(all, "SLUS_123.45", 11);
+    Append(all, &data[20 * 2048], 2048 * 2);
+    Append(all, &data[16 * 2048], 2048);
+    const uint32_t length = 150 + kDiscSectors;  // with the two seconds before it
+    Append(all, &length, 4);
+    char expected[17];
+    std::snprintf(expected, sizeof(expected), "%016llX", static_cast<unsigned long long>(Xxh64(all, 0x4242D00Cu)));
+    const char* const hash = hash_of((g_dir + "/hash.cue").c_str());
+    Check(hash && std::string(hash) == expected, "it is %s instead of %s", hash ? hash : "nothing", expected);
+    Check(last != expected, "another program has the same");
+    last = expected;
+  }
+  Check(!hash_of((g_dir + "/none.cue").c_str()), "a missing disc has one");
+}
+
 // Each of these is refused or plays without what is damaged, and does not stop the process or take long.
 void DiscDamaged() {
   const Bytes raw = MakeRaw(MakeDiscData("SLUS_123.45")), pbp = MakePbp({raw});
@@ -1077,6 +1133,10 @@ void DiscDamaged() {
   Big(d, 56, 0, 4);
   check("chd: blocks of nothing", "d.chd", d);
 
+  WriteFile(g_dir + "/sheet.bin", raw);
+  const std::string empty_track = "FILE \"sheet.bin\" BINARY\n  TRACK 01 MODE2/2352\n    PREGAP 00:00:00\n    INDEX 01 00:00:00\n"
+                                  "  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n";
+  check("cue: a first track of nothing", "a.cue", Bytes(empty_track.begin(), empty_track.end()));
   const std::string own_list = "self.m3u\n";
   check("m3u: a list of itself", "self.m3u", Bytes(own_list.begin(), own_list.end()));
   const std::string mds_signature = "MEDIA DESCRIPTOR";
@@ -1157,6 +1217,51 @@ void Cheats() {
   // A condition that isn't met leaves out all the lines of the code after it.
   play("slide after a condition, true", "D0012008 0001 50000204 0001 80012000 0011 80012008 0055", 1, 0, 0x11, 0x12);
   play("slide after a condition, false", "D0012008 0001 50000204 0001 80012000 0011", 0, 0, 0, 0);
+
+  // Those of the patch database. The lines after the first are data, whatever code they look like.
+  play("byte if equal", "A8012008 1122", 0x11, 0, 0, 0);
+  Check(Read32(c1) == 0x22, "byte if equal: %X", Read32(c1));
+  play("byte if not equal", "A8012008 1122", 0x33, 0, 0, 0);
+  Check(Read32(c1) == 0x33, "byte if not equal: %X", Read32(c1));
+  play("block", "A9012000 00000003 80012008 90012004 30012000 80012004 80012004 0077", 0, 0, 0x80012008u, 0x90010077u);
+  Check(Read32(c1) == 0x30012000u && Read32(c2) == 0, "block: %X %X", Read32(c1), Read32(c2));
+  for (const char* kind : {"AA", "AB"}) {
+    const std::string code = std::string(kind) + "012000 00000002 00000000 80012008 00000000 0000FFFF 80012008 0055";
+    play("block if equal", code, 0, 0, 0x80012008u, 0xFFFFu);
+    Check(Read32(c1) == 0x55, "the code after a block: %X", Read32(c1));
+    const std::string other = std::string(kind) + "012000 00000003 00000000 80012008 00000000 11111111 00000001 22222222 8001200C 0066";
+    play("block if not equal", other, 0, 0, 0, 0);
+    Check(Read32(c1) == 0 && Read32(c2) == 0x66, "block if not equal: %X %X", Read32(c1), Read32(c2));
+  }
+  // The end of what a condition leaves out isn't in the data of a block.
+  play("block after a condition", "A4012008 00000001 AA012000 00000002 00000000 11111111 00000000 0000FFFF 90012000 00000044 " + end + rest, 0, 0, 0, 0x33);
+  play("block after one line of a condition", "D0012008 0001 AA012000 00000001 80012000 00000099 80012004 0033", 0, 0, 0, 0x33);
+  for (const char* bad : {"A9012000 00000003 11111111 22222222", "AA012000 00000002 00000000 11111111", "AA012000 FFFFFFFF 00000000 11111111",
+                          "A9012000 FFFFFFFF 11111111 22222222", "D0012008 0001 AA012000 FFFFFFFF 00000000 11111111"})
+    play(bad, bad, 0, 0, 0, 0);
+
+  // Switched off, some of them put back what was there.
+  const std::string three = "A7012000 00001234 A8012004 0056 AA012008 00000002 00000000 00000078 00000000 0000009A";
+  play("before the restore", three, 0, 0, 0x1234, 0x56);
+  Check(Read32(c1) == 0x78 && Read32(c2) == 0x9A, "before the restore: %X %X", Read32(c1), Read32(c2));
+  clear();
+  set(0, true, three.c_str());
+  Run(2);
+  Check(Read32(a) == 0x1234 && Read32(b) == 0x56, "the same code again: %X %X", Read32(a), Read32(b));
+  clear();
+  Run(1);
+  Check(Read32(a) == 0 && Read32(b) == 0 && Read32(c1) == 0 && Read32(c2) == 0, "after the restore: %X %X %X %X", Read32(a), Read32(b),
+        Read32(c1), Read32(c2));
+  play("changed twice", "A7012000 00001111 A7012000 11112222", 0, 0, 0x2222, 0);
+  clear();
+  Run(1);
+  Check(Read32(a) == 0, "changed twice: %X", Read32(a));
+  play("changed by the game", "A7012000 00001111 AA012008 00000002 00000000 00000078 00000000 0000009A", 0, 0, 0x1111, 0);
+  Write32(a, 0x5555);
+  Write32(c2, 0x6666);
+  clear();
+  Run(1);
+  Check(Read32(a) == 0x5555 && Read32(c1) == 0x78 && Read32(c2) == 0x6666, "changed by the game: %X %X %X", Read32(a), Read32(c1), Read32(c2));
   Stop();
 }
 
@@ -1569,21 +1674,43 @@ struct SpuStep {
   bool silent;
 };
 
-std::vector<SpuStep> PlayRandomVoices(uint32_t seed, bool every_frame) {
-  const auto hash = [](const void* data, size_t size) {
-    uint64_t h = 0xCBF29CE484222325ull;
-    for (size_t i = 0; i < size; i++) h = (h ^ static_cast<const uint8_t*>(data)[i]) * 0x100000001B3ull;
-    return h;
-  };
-  uint32_t random_state = seed * 0x9E3779B9u + 1;
-  const auto random = [&random_state](uint32_t n) {
-    random_state ^= random_state << 13;
-    random_state ^= random_state >> 17;
-    random_state ^= random_state << 5;
-    return static_cast<uint32_t>((static_cast<uint64_t>(random_state) * n) >> 32);
-  };
+uint64_t Hash(const void* data, size_t size) {
+  uint64_t h = 0xCBF29CE484222325ull ^ size;
+  const uint8_t* const bytes = static_cast<const uint8_t*>(data);
+  for (size_t i = 0; i < size; i += 8) {
+    uint64_t word = 0;
+    std::memcpy(&word, bytes + i, std::min<size_t>(8, size - i));
+    h = (h ^ word) * 0x9E3779B97F4A7C15ull;
+    h ^= h >> 32;
+  }
+  return h;
+}
 
-  g_options["ecr_SPU_MixEveryFrame"] = every_frame ? "true" : "false";
+// The SPU and all after it in a state: the code of the tests has another place in the RAM each time.
+uint64_t HashSpuState() {
+  // Far less than there may be with the textures of a filter: the hash of all that would take most of the time.
+  static Bytes state(11 * 1024 * 1024);
+  std::fill(state.begin(), state.end(), uint8_t(0));
+  Check(Symbol<bool (*)(void*, size_t)>("ecr_serialize")(state.data(), state.size()), "no state");
+  static constexpr char kSection[] = "\3\0\0\0SPU";
+  const auto section = std::search(state.begin(), state.end(), kSection, kSection + 7);
+  Check(section != state.end(), "no SPU in the state");
+  return Hash(state.data() + (section - state.begin()), static_cast<size_t>(state.end() - section));
+}
+
+struct SpuRandom {
+  uint32_t state;
+  explicit SpuRandom(uint32_t seed) : state(seed * 0x9E3779B9u + 1) {}
+  uint32_t operator()(uint32_t n) {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return static_cast<uint32_t>((static_cast<uint64_t>(state) * n) >> 32);
+  }
+};
+
+// Starts the console with blocks all over the memory of the SPU, and with the sound going to g_sound.
+void StartWithRandomSpuRam(SpuRandom& random) {
   MustStart();
   g_api.ecr_set_audio_sample_batch([](const int16_t* data, size_t n) {
     g_sound.insert(g_sound.end(), data, data + n * 2);
@@ -1614,6 +1741,12 @@ std::vector<SpuStep> PlayRandomVoices(uint32_t seed, bool every_frame) {
     io(0xBF8010C8u, 0x01000201u);
   });
   Run(30);
+}
+
+std::vector<SpuStep> PlayRandomVoices(uint32_t seed, bool every_frame) {
+  SpuRandom random(seed);
+  g_options["ecr_SPU_MixEveryFrame"] = every_frame ? "true" : "false";
+  StartWithRandomSpuRam(random);
 
   std::vector<SpuStep> steps;
   for (uint32_t step = 0; step < 40; step++) {
@@ -1684,14 +1817,10 @@ std::vector<SpuStep> PlayRandomVoices(uint32_t seed, bool every_frame) {
       b.Nop();
     });
     Run(2);
-    // The SPU and all after it: the code of the tests has another place in the RAM each time.
-    const Bytes state = Save();
-    static constexpr char kSection[] = "\3\0\0\0SPU";
-    const auto section = std::search(state.begin(), state.end(), kSection, kSection + 7);
-    Check(section != state.end(), "no SPU in the state");
     bool silent = true;
     for (const int16_t sample : g_sound) silent &= sample == 0;
-    steps.push_back({hash(g_sound.data(), g_sound.size() * sizeof(int16_t)), hash(state.data() + (section - state.begin()), static_cast<size_t>(state.end() - section)), silent});
+    const uint64_t state = HashSpuState();  // first: the last sound may still be on its way
+    steps.push_back({Hash(g_sound.data(), g_sound.size() * sizeof(int16_t)), state, silent});
   }
   Stop();
   return steps;
@@ -1710,6 +1839,271 @@ void SpuMixing(uint32_t first_seed) {
     }
   }
   Check(silent * 10 < count, "%u of %u steps are silent", silent, count);
+}
+
+// Another thread mixes the sound of each frame while the game goes on. Here the game does all it can with the SPU in
+// that time, and it has to hear, read and leave behind what it would without the thread.
+struct SpuThreadStep {
+  uint64_t state, read;
+  size_t sound_end;
+};
+struct SpuThreadRun {
+  std::vector<SpuThreadStep> steps;
+  std::vector<int16_t> sound;
+};
+
+// How often the thread with this name has slept, -1 without one.
+int64_t CountSleeps(const char* name) {
+  int64_t count = -1;
+  DIR* const dir = opendir("/proc/self/task");
+  while (const dirent* const entry = dir ? readdir(dir) : nullptr) {
+    const std::string path = std::string("/proc/self/task/") + entry->d_name + "/status";
+    FILE* const file = std::fopen(path.c_str(), "r");
+    if (!file) continue;
+    char line[256];
+    bool found = false;
+    while (std::fgets(line, sizeof(line), file)) {
+      if (std::strncmp(line, "Name:", 5) == 0) found = std::strstr(line, name) != nullptr;
+      long long value;
+      if (found && std::sscanf(line, "voluntary_ctxt_switches: %lld", &value) == 1) count = value;
+    }
+    std::fclose(file);
+  }
+  if (dir) closedir(dir);
+  return count;
+}
+
+SpuThreadRun PlayAgainstThread(uint32_t seed, bool thread) {
+  static constexpr uint32_t kSource = 0x80000u, kBack = 0x140000u, kRead = 0x150000u;
+  SpuRandom random(seed);
+  g_options["ecr_SPU_Thread"] = thread ? "true" : "false";
+  g_options["ecr_Audio_FastHook"] = "true";  // without it nothing is left to the thread
+  g_sound.clear();
+  StartWithRandomSpuRam(random);
+  SpuThreadRun run;
+  for (uint32_t step = 0; step < 120; step++) {
+    std::memset(Ram() + kRead, 0, 0x100);
+    RunCode([&](BiosBuilder& b) {
+      b.Li32(T0, 0xBF801C00u);
+      b.Li32(T4, 0xA0000000u + kRead);
+      int32_t reads = 0;
+      const auto write = [&](uint32_t reg, uint32_t value) {
+        b.Li32(T1, value);
+        b.Sh(T1, static_cast<int32_t>(reg), T0);
+      };
+      const auto read = [&](uint32_t reg) {
+        b.Lhu(T1, static_cast<int32_t>(reg), T0);
+        b.Nop();
+        b.Sh(T1, reads, T4);
+        reads += 2;
+      };
+      const auto io = [&](uint32_t address, uint32_t value) {
+        b.Li32(T2, address);
+        b.Li32(T1, value);
+        b.Sw(T1, 0, T2);
+      };
+      const auto transfer = [&](bool to_spu, uint32_t control) {
+        write(0x1A6, random(0x10000));
+        write(0x1AA, control | (to_spu ? 0x20u : 0x30u));
+        io(0xBF8010C0u, to_spu ? kSource + random(0x7000) * 16 : kBack);
+        io(0xBF8010C4u, ((1 + random(8)) << 16) | 16u);
+        io(0xBF8010C8u, to_spu ? 0x01000201u : 0x01000200u);
+        BiosBuilder::Label wait;
+        b.Li32(T2, 0xBF8010C8u);
+        b.Li32(T3, 0x01000000u);
+        b.Bind(wait);
+        b.Lw(T1, 0, T2);
+        b.Nop();
+        b.And(T1, T1, T3);
+        b.Bne(T1, 0, wait);
+        b.Nop();
+      };
+      if (step == 0) {
+        for (uint32_t reg = 0x1C0; reg < 0x200; reg += 2) write(reg, random(0x2000));
+        write(0x1A2, 0xE000);
+        write(0x184, 0x4000);
+        write(0x186, 0x4000);
+        write(0x180, 0x3FFF);
+        write(0x182, 0x3FFF);
+        write(0x188, 0xFFFF);
+        write(0x18A, 0x00FF);
+      }
+      // One step in five has the interrupt on, which leaves nothing to the thread.
+      const uint32_t control = 0xC001u | (random(64) << 8) | (random(3) != 0 ? 0x80u : 0) | (random(5) == 0 ? 0x40u : 0);
+      if (random(3) == 0) write(0x1A4, random(2) ? random(0x200) : random(0x10000));
+      if (random(3) == 0) write(0x1AA, control);
+      while (b.CurrentWord() < 380) {
+        const uint32_t voice = random(24), kind = random(28);
+        if (kind < 3) write(voice * 16 + random(2) * 2, random(5) == 0 ? (0x8000u | random(0x8000)) : random(0x4000));
+        else if (kind < 5) write(voice * 16 + 4, random(0x4000));
+        else if (kind < 7) write(voice * 16 + 6, random(8) == 0 ? random(0x200) : random(0x10000));
+        else if (kind < 9) write(voice * 16 + 8 + random(2) * 2, random(0x10000));
+        else if (kind == 9) write(voice * 16 + 12 + random(2) * 2, random(0x8000));
+        else if (kind == 10) write(0x18C + random(2) * 2, random(0x10000) & random(0x10000));
+        else if (kind < 13) write(0x188 + random(2) * 2, random(0x10000) & random(0x10000));
+        else if (kind == 13) write(0x190 + random(6) * 2, random(0x10000) & random(0x10000) & random(0x10000));
+        else if (kind == 14) write(random(2) ? 0x180 + random(4) * 2 : 0x1B0 + random(2) * 2, random(0x4000));
+        else if (kind == 15) write(random(6) == 0 ? 0x1A2 : 0x1C0 + random(32) * 2, 0xC000 + random(0x2000));
+        else if (kind == 16) read(voice * 16 + random(8) * 2);
+        else if (kind == 17) read(voice * 16 + 12);
+        else if (kind == 18) {
+          // Voices that have just started and come to an end in the frames right before the read.
+          BiosBuilder::Label wait;
+          write(0x188, 0xFFFF);
+          b.Li32(T3, 18000 + random(20000));
+          b.Bind(wait);
+          b.Addiu(T3, T3, -1);
+          b.Bgtz(T3, wait);
+          b.Nop();
+          read(0x19C);
+        }
+        else if (kind == 19) read(0x1AE);
+        else if (kind == 20) read(random(2) ? 0x1B8 + random(2) * 2 : 0x200 + random(48) * 2);
+        else if (kind == 21) read(0x180 + random(24) * 2);
+        else if (kind == 22 && random(3) == 0) transfer(random(3) != 0, control);
+        else if (random(2) == 0) {
+          BiosBuilder::Label wait;
+          // 256 of these are one frame of sound. Fewer than 64 of those are never left to the thread.
+          static constexpr uint32_t kLongest[] = {600, 12000, 12000, 40000};
+          b.Li32(T3, 1 + random(kLongest[random(4)]));
+          b.Bind(wait);
+          b.Addiu(T3, T3, -1);
+          b.Bgtz(T3, wait);
+          b.Nop();
+        }
+      }
+    });
+    if (random(4) == 0) Run(1 + random(2));
+    const uint64_t state = HashSpuState();
+    run.steps.push_back({state, Hash(Ram() + kRead, 0x100) ^ Hash(Ram() + kBack, 0x200), g_sound.size()});
+  }
+  const int64_t sleeps = CountSleeps("EmuCoreR-Sound");
+  Check(thread ? sleeps >= 60 : sleeps < 0, "seed %u: the thread slept %lld times", seed, static_cast<long long>(sleeps));
+  run.sound = g_sound;
+  Stop();
+  return run;
+}
+
+void SpuWithThread(uint32_t first_seed) {
+  for (uint32_t seed = first_seed; seed < first_seed + 4; seed++) {
+    const SpuThreadRun alone = PlayAgainstThread(seed, false), both = PlayAgainstThread(seed, true);
+    for (size_t i = 0; i < alone.steps.size(); i++) {
+      const bool state = alone.steps[i].state == both.steps[i].state, read = alone.steps[i].read == both.steps[i].read;
+      Check(state && read, "seed %u, step %zu:%s%s", seed, i, state ? "" : " another state", read ? "" : " something else was read");
+      if (!state || !read) break;
+    }
+
+    // What the thread still mixes at the end of a frame comes with the next one, so the sound is compared as a whole.
+    const size_t size = std::min(alone.sound.size(), both.sound.size());
+    const size_t same = static_cast<size_t>(std::mismatch(alone.sound.begin(), alone.sound.begin() + size, both.sound.begin()).first -
+                                            alone.sound.begin());
+    const auto step = std::find_if(alone.steps.begin(), alone.steps.end(), [same](const SpuThreadStep& s) { return s.sound_end > same; });
+    Check(same == size, "seed %u: another sound at sample %zu of %zu, step %zu", seed, same, size,
+          static_cast<size_t>(step - alone.steps.begin()));
+    Check(size >= 44100 && alone.sound.size() >= both.sound.size() && alone.sound.size() - both.sound.size() <= 2 * 900,
+          "seed %u: %zu samples, %zu with the thread", seed, alone.sound.size(), both.sound.size());
+  }
+}
+
+// SPUSTAT says which half of the capture buffers is written now: 256 frames of sound each.
+void SpuCaptureHalves() {
+  static constexpr uint32_t kRead = 0x150000u, kReads = 96;
+  for (const bool thread : {false, true}) {
+    SpuRandom random(5);
+    g_options["ecr_SPU_Thread"] = thread ? "true" : "false";
+    g_options["ecr_Audio_FastHook"] = "true";
+    StartWithRandomSpuRam(random);
+    RunCode([](BiosBuilder& b) {
+      b.Li32(T0, 0xBF801C00u);
+      b.Li32(T4, 0xA0000000u + kRead);
+      b.Li32(T1, 0xC080u);
+      b.Sh(T1, 0x1AA, T0);
+      b.Li32(T2, kReads);
+      BiosBuilder::Label again, wait;
+      b.Bind(again);
+      b.Li32(T3, 8192);  // 32 frames of sound: three cycles each time
+      b.Bind(wait);
+      b.Addiu(T3, T3, -1);
+      b.Bgtz(T3, wait);
+      b.Nop();
+      b.Lhu(T1, 0x1AE, T0);
+      b.Addiu(T2, T2, -1);
+      b.Sh(T1, 0, T4);
+      b.Bgtz(T2, again);
+      b.Addiu(T4, T4, 2);
+    });
+    Run(10);
+    const uint8_t* const read = Ram() + kRead;
+    uint32_t changes = 0, last_change = 0, wrong = 0;
+    for (uint32_t i = 1; i < kReads; i++) {
+      if (((read[i * 2 + 1] ^ read[i * 2 - 1]) & 0x08) == 0) continue;
+      if (changes++ > 0) wrong += (i - last_change) < 6 || (i - last_change) > 10;
+      last_change = i;
+    }
+    Check(changes >= 9 && changes <= 16 && wrong == 0, "thread %d: %u changes of the half, %u after a wrong time", thread, changes, wrong);
+    Stop();
+  }
+}
+
+// The sound up to the start of a transfer has the RAM as it was before, whether or not something has just asked for the
+// state of the voices, which has all frames done first.
+void SpuTransferAfterSound() {
+  std::vector<int16_t> sound[4];
+  for (uint32_t kind = 0; kind < 4; kind++) {
+    SpuRandom random(3);
+    g_options["ecr_SPU_Thread"] = (kind & 2) ? "true" : "false";
+    g_options["ecr_Audio_FastHook"] = "true";
+    g_sound.clear();
+    StartWithRandomSpuRam(random);
+    for (uint32_t step = 0; step < 24; step++) {
+      RunCode([&](BiosBuilder& b) {
+        const auto write = [&](uint32_t reg, uint32_t value) {
+          b.Li32(T1, value);
+          b.Sh(T1, static_cast<int32_t>(reg), T0);
+        };
+        const auto io = [&](uint32_t address, uint32_t value) {
+          b.Li32(T2, address);
+          b.Li32(T1, value);
+          b.Sw(T1, 0, T2);
+        };
+        b.Li32(T0, 0xBF801C00u);
+        for (uint32_t voice = 0; voice < 24; voice++) {
+          write(voice * 16, 0x1000);
+          write(voice * 16 + 2, 0x1000);
+          write(voice * 16 + 4, 0x3000 + voice * 0x80);
+          write(voice * 16 + 6, 0x1000 + voice * 0x20);
+          write(voice * 16 + 8, 0x000F);
+          write(voice * 16 + 10, 0x0000);
+        }
+        write(0x180, 0x3FFF);
+        write(0x182, 0x3FFF);
+        write(0x1A6, 0x1000);
+        write(0x1AA, 0xC0A0u);  // ready for the DMA, which comes later
+        write(0x188, 0xFFFF);
+        write(0x18A, 0x00FF);
+        BiosBuilder::Label wait;
+        b.Li32(T3, 1500 + random(4000));
+        b.Bind(wait);
+        b.Addiu(T3, T3, -1);
+        b.Bgtz(T3, wait);
+        b.Nop();
+        b.Lhu(T1, (kind & 1) ? 0x19C : 0x1A8, T0);
+        io(0xBF8010C0u, 0x80000u + random(0x7000) * 16);
+        io(0xBF8010C4u, (32u << 16) | 16u);
+        io(0xBF8010C8u, 0x01000201u);
+      });
+      Run(2);
+    }
+    sound[kind] = g_sound;
+    Stop();
+  }
+  for (uint32_t kind = 1; kind < 4; kind++) {
+    const size_t size = std::min(sound[0].size(), sound[kind].size());
+    const size_t same = static_cast<size_t>(std::mismatch(sound[0].begin(), sound[0].begin() + size, sound[kind].begin()).first -
+                                            sound[0].begin());
+    Check(size >= 44100 && same == size, "%s, thread %u: another sound at sample %zu of %zu",
+          (kind & 1) ? "asked before" : "not asked", kind >> 1, same, size);
+  }
 }
 
 void SpuByteWrites() {
@@ -2431,6 +2825,124 @@ void DriveUnreadableSector() {
   Stop();
 }
 
+// A position that the game sets while the drive still seeks another one is for the next command.
+void DrivePositionDuringSeek() {
+  const Bytes sound(300 * kRaw, 0x11);
+  WriteFile(g_dir + "/drive.bin", MakeRaw(MakeDiscData("SLUS_123.45")));
+  WriteFile(g_dir + "/drive2.bin", sound);
+  WriteFile(g_dir + "/drive.cue", std::string("FILE \"drive.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"
+                                              "FILE \"drive2.bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n"));
+  MustStart(g_dir + "/drive.cue");
+  Run(3);
+  for (const uint32_t seek : {0x15u, 0x06u}) {  // a seek alone, and one that reads when it is there
+    RunCode([seek](BiosBuilder& b) {
+      b.Li32(T0, 0xBF801800u);
+      DriveAcknowledge(b);
+      DriveCommand(b, 0x0E, {0x00});
+      DriveCommand(b, 0x02, {0x00, 0x02, 0x05});
+      DriveCommand(b, seek, {});
+      DriveCommand(b, 0x02, {0x00, 0x02, 0x40});
+      DriveWait(b);
+      DriveAcknowledge(b);
+      DriveCommand(b, 0x06, {});
+      DriveWait(b);
+      DriveAcknowledge(b);
+      DriveCommand(b, 0x10, {});
+      b.Li32(T2, 0u);
+      DriveBytes(b, 1, 4);
+      DriveCommand(b, 0x09, {});
+      DriveWait(b);
+      DriveAcknowledge(b);
+    }, 200);
+    Check((Result(0) >> 8) == 0x000240u, "after command %02X it reads at %06X", seek, Result(0) >> 8);
+  }
+
+  // Track 2 starts at 00:02:48. It plays from there on, and only the next command goes to the other place.
+  RunCode([](BiosBuilder& b) {
+    b.Li32(T0, 0xBF801800u);
+    DriveAcknowledge(b);
+    DriveCommand(b, 0x0E, {0x01});
+    DriveCommand(b, 0x02, {0x00, 0x02, 0x60});
+    DriveCommand(b, 0x03, {});
+    DriveCommand(b, 0x02, {0x00, 0x05, 0x00});
+    for (uint32_t i = 0; i < 2; i++) {
+      BiosBuilder::Label wait;
+      b.Li32(T4, 500000u);
+      b.Bind(wait);
+      b.Addiu(T4, T4, -1);
+      b.Bne(T4, ZERO, wait);
+      b.Nop();
+      DriveCommand(b, 0x11, {});
+      b.Li32(T2, 0u);
+      DriveBytes(b, 1, 8);
+      DriveCommand(b, 0x01, {});
+      b.Li32(T2, 0u);
+      DriveBytes(b, 1, 4);
+      if (i == 0) DriveCommand(b, 0x03, {});
+    }
+    DriveCommand(b, 0x09, {});
+    DriveWait(b);
+    DriveAcknowledge(b);
+  }, 400);
+  Check(((Result(2) >> 24) & 0xE0u) == 0x80, "it doesn't play: %02X", Result(2) >> 24);
+  Check(((Result(1) >> 8) & 0xFFu) < 5, "it plays at second %02X", (Result(1) >> 8) & 0xFFu);
+  Check(((Result(5) >> 24) & 0xE0u) == 0x80, "then it doesn't play: %02X", Result(5) >> 24);
+  Check(((Result(4) >> 8) & 0xFFu) >= 5, "then it plays at second %02X", (Result(4) >> 8) & 0xFFu);
+  Stop();
+}
+
+// Addresses where the core has nothing, or that are not aligned: nothing next to its own memory may be read or written.
+void OddAddresses() {
+  for (const char* mode : {"Recompiler", "CachedInterpreter"}) {
+    g_options["ecr_CPU_ExecutionMode"] = mode;
+    MustStart();
+    Run(5);
+    RunCode([](BiosBuilder& b) {
+      b.Li32(T0, 0xBF801000u);
+      b.Li32(T1, 5u);
+      for (int32_t reg = 0x24; reg < 0x40; reg += 4) b.Sw(T1, reg, T0);
+      b.Lw(T2, 0x28, T0);
+      b.Nop();
+      b.Sw(T2, 0, A0);
+      b.Lw(T2, 0x3C, T0);
+      b.Nop();
+      b.Sw(T2, 4, A0);
+      b.Li32(T1, 0x1234u);
+      b.Sw(T1, 8, A0);
+    });
+    Check(Result(0) == 0xFFFFFFFFu && Result(1) == 0xFFFFFFFFu, "%s: %08X and %08X where no register is", mode, Result(0), Result(1));
+    Check(Result(2) == 0x1234u, "%s: the code didn't get to its end", mode);
+    // An interpreter ends each of these with an exception, as the console does.
+    for (const uint32_t address : {0xBF801D81u, 0xBF801D99u, 0xBF801D9Bu, 0xA01FFFFDu, 0x801FFFFFu, 0xBFC7FFFDu, 0xBFC7FFFFu, 0x9F8003FDu}) {
+      for (const bool word : {false, true}) {
+        RunCode([&](BiosBuilder& b) {
+          b.Li32(T0, address);
+          b.Li32(T1, 0u);
+          if (word) b.Lw(T2, 0, T0); else b.Lhu(T2, 0, T0);
+          b.Nop();
+          if (word) b.Sw(T1, 0, T0); else b.Sh(T1, 0, T0);
+        });
+      }
+    }
+    Run(10);
+    Stop();
+  }
+}
+
+// The option that keeps a pad analog, also after the console was reset.
+void AnalogForcedAfterReset() {
+  g_controllers[0] = ECR_DEVICE_SUBCLASS(ECR_DEVICE_ANALOG, 0);
+  g_options["ecr_Controller1_ForceAnalog"] = "true";
+  MustStart();
+  for (const char* when : {"at the start", "after a reset"}) {
+    Run(5);
+    const Bytes pad = ReadPad(0);
+    Check(pad.size() >= 2 && pad[1] == 0x73, "%s it is %02X", when, pad.size() > 1 ? pad[1] : 0);
+    Symbol<void (*)()>("ecr_reset")();
+  }
+  Stop();
+}
+
 // The analog button while the core runs ahead: the states it goes back to have the other mode.
 void AnalogWithRunahead() {
   g_controllers[0] = ECR_DEVICE_SUBCLASS(ECR_DEVICE_ANALOG, 0);
@@ -2476,6 +2988,7 @@ constexpr Test kTests[] = {
   {"disc_formats", DiscFormats},
   {"disc_of_several", DiscOfSeveral},
   {"disc_damaged", DiscDamaged},
+  {"disc_hash", DiscHash},
   {"chd_damaged_at_random", ChdDamagedAtRandom},
   {"state_of_another_disc", StateOfAnotherDisc},
   {"cheats", Cheats},
@@ -2495,6 +3008,11 @@ constexpr Test kTests[] = {
   {"spu_mixing_1", [] { SpuMixing(1); }},
   {"spu_mixing_2", [] { SpuMixing(4); }},
   {"spu_mixing_3", [] { SpuMixing(7); }},
+  {"spu_thread_1", [] { SpuWithThread(1); }},
+  {"spu_thread_2", [] { SpuWithThread(5); }},
+  {"spu_thread_3", [] { SpuWithThread(9); }},
+  {"spu_capture_halves", SpuCaptureHalves},
+  {"spu_transfer_after_sound", SpuTransferAfterSound},
   {"timer_past_its_target", TimerPastItsTarget},
   {"lines_and_clocks", LinesAndClocks},
   {"timers_and_blanks", TimersAndBlanks},
@@ -2502,6 +3020,9 @@ constexpr Test kTests[] = {
   {"mdec_status", MdecStatus},
   {"pad_ports_without_answer", PadPortsWithoutAnswer},
   {"drive_delivery", DriveDelivery},
+  {"drive_position_during_seek", DrivePositionDuringSeek},
+  {"odd_addresses", OddAddresses},
+  {"analog_forced_after_reset", AnalogForcedAfterReset},
 };
 
 }  // namespace

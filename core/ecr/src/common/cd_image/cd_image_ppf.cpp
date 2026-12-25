@@ -87,7 +87,7 @@ bool CDImagePPF::Open(const char* filename, std::unique_ptr<CDImage> parent_imag
   // work out the offset from the start of the parent image which we need to patch
   // i.e. the two second implicit pregap on data sectors
   if (parent_image->GetTrack(1).mode != TrackMode::Audio)
-    m_replacement_offset = parent_image->GetIndex(1).start_lba_on_disc;
+    m_replacement_offset = parent_image->GetTrack(1).start_lba;
 
   // copy all the stuff from the parent image
   m_filename = parent_image->GetFileName();
