@@ -74,15 +74,16 @@ internal fun SessionTab(
     actions: GameMenuActions
 ) {
     val slots by saveSlots.collectAsState()
-    val idle = !state.isActionInProgress
+    // What does not fit while a state is saved or loaded waits for it without going grey: only the pressed button
+    // shows that something happens.
+    val whenIdle: (() -> Unit) -> () -> Unit = { action -> { if (!state.isActionInProgress) action() } }
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         MenuButton(
             modifier = Modifier.weight(1f),
             icon = if (state.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
             text = stringResource(if (state.isPaused) R.string.emulation_resume else R.string.emulation_pause),
-            onClick = actions.togglePause,
-            enabled = idle,
+            onClick = whenIdle(actions.togglePause),
             containerColor = if (state.isPaused) {
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
             } else {
@@ -93,9 +94,9 @@ internal fun SessionTab(
             modifier = Modifier.weight(1f),
             icon = Icons.AutoMirrored.Rounded.ExitToApp,
             text = stringResource(R.string.emulation_exit),
-            onClick = actions.exit,
-            enabled = idle,
+            onClick = whenIdle(actions.exit),
             isDestructive = true,
+            showProgress = state.actionLabel == "exiting",
             containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f)
         )
     }
@@ -103,8 +104,7 @@ internal fun SessionTab(
     MenuButton(
         icon = Icons.Rounded.Album,
         text = stringResource(R.string.emulation_swap_disc),
-        onClick = actions.swapDisc,
-        enabled = idle,
+        onClick = whenIdle(actions.swapDisc),
         showProgress = state.actionLabel == "swapping_disc",
         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
     )
@@ -207,8 +207,7 @@ private fun AutomaticSave(state: EmulationUiState, save: SaveSlotInfo, settings:
         AutomaticSaveText(stringResource(R.string.emulation_auto_save_title), save, Modifier.weight(1f))
         Switch(
             checked = state.autoSaveEnabled,
-            onCheckedChange = settings::setAutoSaveEnabled,
-            enabled = !state.isActionInProgress
+            onCheckedChange = settings::setAutoSaveEnabled
         )
     }
     AnimatedVisibility(visible = state.autoSaveEnabled) {
@@ -229,7 +228,6 @@ private fun AutomaticSave(state: EmulationUiState, save: SaveSlotInfo, settings:
                     typed = raw.filter(Char::isDigit).take(3)
                     typed.toIntOrNull()?.takeIf { it >= 1 }?.let(settings::setAutoSaveIntervalMinutes)
                 },
-                enabled = !state.isActionInProgress,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = neonShape(16.dp),
@@ -284,8 +282,8 @@ private fun RestoreAutomaticSave(state: EmulationUiState, save: SaveSlotInfo, on
                 icon = Icons.Rounded.Restore,
                 contentDescription = stringResource(R.string.emulation_quick_load_desc),
                 onClick = onLoad,
-                enabled = !state.isActionInProgress && save.exists,
-                showProgress = state.actionLabel == "loading"
+                enabled = save.exists,
+                showProgress = state.actionLabel == "loading_auto"
             )
         }
     }
@@ -300,7 +298,7 @@ private fun QuickActions(state: EmulationUiState, actions: GameMenuActions) {
                 icon = Icons.Rounded.Save,
                 contentDescription = stringResource(R.string.emulation_quick_save_desc),
                 onClick = actions.save,
-                enabled = !state.isActionInProgress,
+                enabled = true,
                 showProgress = state.actionLabel == "saving",
                 containerColor = color,
                 label = stringResource(R.string.emulation_quick_save)
@@ -311,7 +309,7 @@ private fun QuickActions(state: EmulationUiState, actions: GameMenuActions) {
                 icon = Icons.Rounded.Restore,
                 contentDescription = stringResource(R.string.emulation_quick_load_desc),
                 onClick = actions.load,
-                enabled = !state.isActionInProgress,
+                enabled = true,
                 showProgress = state.actionLabel == "loading",
                 containerColor = color,
                 label = stringResource(R.string.emulation_quick_load)
@@ -325,14 +323,12 @@ private fun Automation(state: EmulationUiState, settings: EmulationSettings) {
     SettingsToggle(
         title = stringResource(R.string.emulation_auto_save_on_exit),
         checked = state.autoSaveOnExit,
-        enabled = !state.isActionInProgress,
         onCheckedChange = settings::setAutoSaveOnExit,
         helpText = stringResource(R.string.emulation_auto_save_on_exit_desc)
     )
     SettingsToggle(
         title = stringResource(R.string.emulation_auto_load_on_start),
         checked = state.autoLoadOnStart,
-        enabled = !state.isActionInProgress,
         onCheckedChange = settings::setAutoLoadOnStart,
         helpText = stringResource(R.string.emulation_auto_load_on_start_desc)
     )

@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -574,6 +575,17 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * One save or load at a time. The buttons keep their look meanwhile, so a second press ends here; [label] names
+     * the one button that shows the progress.
+     */
+    private fun beginStateAction(label: String): Boolean {
+        val before = _uiState.getAndUpdate {
+            if (it.isActionInProgress) it else it.copy(isActionInProgress = true, actionLabel = label)
+        }
+        return !before.isActionInProgress
+    }
+
     private suspend fun <T> showingAction(label: String, action: suspend () -> T): T {
         _uiState.update { it.copy(isActionInProgress = true, actionLabel = label) }
         try {
@@ -714,6 +726,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun quickSave() {
         val slot = _uiState.value.currentSlot
+        if (!beginStateAction("saving")) return
         viewModelScope.launch(Dispatchers.IO) {
             val saved = showingAction("saving") { save(slot) { true } }
             AppAnalytics.logSaveStateAction(action = "save", automatic = false, success = saved)
@@ -755,7 +768,9 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
             showToast("hardcore_no_load", 3_000L)
             return false
         }
-        val loaded = showingAction("loading") {
+        val label = if (slot == AUTO_SAVE_SLOT) "loading_auto" else "loading"
+        if (!beginStateAction(label)) return false
+        val loaded = showingAction(label) {
             lifecycleMutex.withLock {
                 val done = !isShuttingDown && _uiState.value.isRunning && EmulatorBridge.loadState(slot)
                 if (done) continueLoadedGame()
@@ -819,7 +834,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         resumeJob?.cancel()
         viewModelScope.launch(Dispatchers.IO) {
             if (_uiState.value.shouldAutoSaveOnExit(game.path, EmulatorBridge.runtimeFailure.value)) {
-                showingAction("saving") { saveAutomatically { it.isRunning } }
+                showingAction("exiting") { saveAutomatically { it.isRunning } }
             }
             playTime.store()
             performShutdown()

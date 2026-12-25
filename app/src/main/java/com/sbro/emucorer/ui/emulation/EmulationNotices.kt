@@ -359,7 +359,7 @@ internal fun BoxScope.AchievementBanner(paused: Boolean, insets: ScreenInsets) {
 @Composable
 internal fun LoadingCover(state: EmulationUiState, quiet: Boolean) {
     AnimatedVisibility(
-        visible = (state.isActionInProgress && state.actionLabel == "loading") || state.statusMessage == "status_loading_state",
+        visible = (state.isActionInProgress && state.actionLabel?.startsWith("loading") == true) || state.statusMessage == "status_loading_state",
         enter = fadeIn(tween(200)),
         exit = fadeOut(tween(200)),
         modifier = Modifier.fillMaxSize()

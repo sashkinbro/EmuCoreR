@@ -126,7 +126,6 @@ internal fun GameMenuHandle(
                             icon = quickDockIcon(id, state.isPaused),
                             label = quickDockLabel(id, state.isPaused),
                             enabled = when (id) {
-                                QuickDockActionId.SAVE, QuickDockActionId.LOAD -> !state.isActionInProgress
                                 QuickDockActionId.SCREENSHOT, QuickDockActionId.GUIDE -> state.isRunning
                                 else -> true
                             },

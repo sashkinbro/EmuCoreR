@@ -52,7 +52,6 @@ internal fun EmulationCompanion(
     val played by (if (connected) viewModel.activePlayTimeMs else noTime).collectAsState()
     val slots by viewModel.saveSlots.collectAsState()
     val pad by rememberUpdatedState(padIndex)
-    val canSave = !state.isActionInProgress
 
     val measured = performance.vps.replace(',', '.').toFloatOrNull()?.let { it > 0f } == true
 
@@ -74,8 +73,8 @@ internal fun EmulationCompanion(
             pause = actions.togglePause,
             openMenu = actions.toggleMenu,
             exit = actions.exit,
-            save = actions.save.takeIf { canSave },
-            load = actions.load.takeIf { canSave },
+            save = actions.save,
+            load = actions.load,
             toggleControls = actions.toggleControls,
             controlsVisible = state.controlsVisible,
             changeSlot = viewModel::setSlot,
@@ -94,8 +93,8 @@ internal fun EmulationCompanion(
             analog = analog,
             loadSlots = viewModel::companionSaveSlots,
             selectSlot = viewModel::setSlot,
-            save = viewModel::quickSave.takeIf { canSave },
-            load = viewModel::quickLoad.takeIf { canSave },
+            save = viewModel::quickSave,
+            load = viewModel::quickLoad,
             slotsRevision = slots.current.modified
         ),
         gamepad = {

@@ -643,6 +643,7 @@ private fun AuthContent(
     val password = passwordState.text.toString()
     var displayName by rememberSaveable { mutableStateOf("") }
     var createMode by rememberSaveable { mutableStateOf(false) }
+    var withGoogle by rememberSaveable { mutableStateOf(false) }
 
     FadingLazyColumn(
         modifier = modifier,
@@ -725,6 +726,7 @@ private fun AuthContent(
                         shape = neonButtonShape(),
                         enabled = !isLoading,
                         onClick = {
+                            withGoogle = false
                             if (createMode) {
                                 onCreateAccount(email, password, displayName)
                             } else {
@@ -733,7 +735,7 @@ private fun AuthContent(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        if (isLoading) {
+                        if (isLoading && !withGoogle) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(10.dp))
                         }
@@ -742,10 +744,17 @@ private fun AuthContent(
                     OutlinedButton(
                         shape = neonButtonShape(),
                         enabled = !isLoading,
-                        onClick = onGoogleSignIn,
+                        onClick = {
+                            withGoogle = true
+                            onGoogleSignIn()
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.AccountCircle, contentDescription = null)
+                        if (isLoading && withGoogle) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp).padding(3.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.AccountCircle, contentDescription = null)
+                        }
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.profile_google_sign_in))
                     }
