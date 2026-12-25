@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.ui.settings.touchSettingsShown
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,7 +43,9 @@ internal fun GameMenuHandle(
     onFastForward: (Boolean) -> Unit,
     onRewind: (Boolean) -> Unit
 ) {
-    val enabled by preferences.gameMenuEdgeHandle.collectAsState(initial = true)
+    val switchedOn by preferences.gameMenuEdgeHandle.collectAsState(initial = true)
+    // The handle is for a finger: on a TV without a touchscreen it would only cover the game.
+    val enabled = switchedOn && touchSettingsShown()
     val style by preferences.gameMenuHandleStyle.collectAsState(initial = AppPreferences.GAME_MENU_HANDLE_STYLE_PILL)
     val size by preferences.gameMenuHandleSize.collectAsState(initial = AppPreferences.DEFAULT_GAME_MENU_HANDLE_SIZE)
     val opacity by preferences.gameMenuHandleOpacity.collectAsState(initial = AppPreferences.DEFAULT_GAME_MENU_HANDLE_OPACITY)

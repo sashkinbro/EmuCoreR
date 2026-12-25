@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.theme
 
+import com.sbro.emucorer.ui.common.tvFocusFrame
 import com.sbro.emucorer.ui.common.FadingLazyRow
 import android.graphics.Color as AndroidColor
 import androidx.annotation.StringRes
@@ -44,7 +45,7 @@ import com.sbro.emucorer.ui.theme.style.Button
 import com.sbro.emucorer.ui.theme.style.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.sbro.emucorer.ui.theme.style.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.sbro.emucorer.ui.theme.style.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -956,6 +957,7 @@ private fun ColorEditor(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(managerControlShape())
+                    .tvFocusFrame(managerControlShape())
                     .clickable(onClick = onExpandedChange)
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,

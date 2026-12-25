@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.detail
 
+import com.sbro.emucorer.ui.common.tvFocusFrame
 import android.app.Activity
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
@@ -396,6 +397,7 @@ private fun RatingPicker(rating: Int, onRatingChange: (Int) -> Unit) {
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
+                    .tvFocusFrame(CircleShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(bounded = false, radius = 22.dp)

@@ -85,8 +85,10 @@ internal fun LazyListScope.controlsTab(state: SettingsUiState, viewModel: Settin
 @Composable
 private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsViewModel, actions: SettingsActions) {
     val context = LocalContext.current
-    SettingsSection(title = stringResource(R.string.settings_touch_controls)) {
-        ActionItem(
+    val touch = touchSettingsShown()
+    val gyroscope = gyroSettingsShown()
+    SettingsSection(title = stringResource(if (touch) R.string.settings_touch_controls else R.string.settings_general_tab)) {
+        if (touch) ActionItem(
             icon = Icons.Rounded.Tune,
             title = stringResource(R.string.settings_edit_global_controls),
             subtitle = stringResource(R.string.settings_edit_global_controls_desc),
@@ -95,7 +97,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
             onClick = { actions.editControls?.invoke() },
             enabled = actions.editControls != null
         )
-        SliderItem(
+        if (touch) SliderItem(
             icon = Icons.Rounded.TouchApp,
             title = stringResource(R.string.settings_overlay_scale),
             subtitle = "${state.overlayScale}%",
@@ -106,7 +108,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
             helpText = stringResource(R.string.settings_help_overlay_scale),
             onResetToDefault = { viewModel.setOverlayScale(OverlayDefaults.overlayScale) }
         )
-        SliderItem(
+        if (touch) SliderItem(
             icon = Icons.Rounded.Visibility,
             title = stringResource(R.string.settings_overlay_opacity),
             subtitle = "${state.overlayOpacity}%",
@@ -119,7 +121,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
             helpText = stringResource(R.string.settings_help_overlay_opacity),
             onResetToDefault = { viewModel.setOverlayOpacity(OverlayDefaults.overlayOpacity) }
         )
-        ToggleItem(
+        if (touch) ToggleItem(
             icon = Icons.Rounded.TouchApp,
             title = stringResource(R.string.settings_touchscreen_left_stick),
             subtitle = stringResource(R.string.settings_touchscreen_left_stick_desc),
@@ -132,7 +134,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
                 )
             }
         )
-        if (state.touchscreenLeftStick) {
+        if (touch && state.touchscreenLeftStick) {
             SliderItem(
                 icon = Icons.Rounded.TouchApp,
                 title = stringResource(R.string.settings_touchscreen_left_stick_sensitivity),
@@ -155,7 +157,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
                 }
             )
         }
-        ToggleItem(
+        if (touch) ToggleItem(
             icon = Icons.Rounded.TouchApp,
             title = stringResource(R.string.settings_touchscreen_right_stick),
             subtitle = stringResource(R.string.settings_touchscreen_right_stick_desc),
@@ -168,7 +170,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
                 )
             }
         )
-        if (state.touchscreenRightStick) {
+        if (touch && state.touchscreenRightStick) {
             SliderItem(
                 icon = Icons.Rounded.TouchApp,
                 title = stringResource(R.string.settings_touchscreen_right_stick_sensitivity),
@@ -191,7 +193,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
                 }
             )
         }
-        ToggleItem(
+        if (touch) ToggleItem(
             icon = Icons.Rounded.TouchApp,
             title = stringResource(R.string.settings_racing_mode),
             subtitle = stringResource(R.string.settings_racing_mode_desc),
@@ -200,13 +202,13 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
             helpText = stringResource(R.string.settings_help_racing_mode),
             onResetToDefault = { viewModel.setRacingMode(SettingsDefaults.racingMode) }
         )
-        StickyButtonsSelector(
+        if (touch) StickyButtonsSelector(
             selected = state.stickyButtons,
             onSelectionChange = viewModel::setStickyButtons,
             helpText = stringResource(R.string.settings_help_sticky_buttons),
             onResetToDefault = { viewModel.setStickyButtons(SettingsDefaults.stickyButtons) }
         )
-        ToggleItem(
+        if (touch) ToggleItem(
             icon = Icons.Rounded.Vibration,
             title = stringResource(R.string.settings_touch_haptics),
             subtitle = stringResource(R.string.settings_touch_haptics_desc),
@@ -216,7 +218,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
             onResetToDefault = { viewModel.setTouchHaptics(SettingsDefaults.touchHaptics) }
         )
         // Preset, strength and test only matter while touch haptics are on, like the gyro options below.
-        if (state.touchHaptics) {
+        if (touch && state.touchHaptics) {
             ChoiceSection(
                 title = stringResource(R.string.settings_touch_haptics_preset),
                 options = touchHapticsPresetOptions(),
@@ -253,7 +255,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
                 helpText = stringResource(R.string.settings_help_touch_haptics_test)
             )
         }
-        ChoiceSection(
+        if (gyroscope) ChoiceSection(
             title = stringResource(R.string.settings_gyro_mode),
             options = gyroModeOptions(),
             selectedValue = state.gyroMode,
@@ -261,12 +263,12 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
             helpText = stringResource(R.string.settings_help_gyro_mode),
             onResetToDefault = { viewModel.setGyroMode(SettingsDefaults.gyroMode) }
         )
-        if (state.gyroMode != AppPreferences.GYRO_MODE_OFF &&
+        if (gyroscope && state.gyroMode != AppPreferences.GYRO_MODE_OFF &&
             !AndroidGyroscopeInput.isModeAvailable(context, state.gyroMode)
         ) {
             SettingsInlineNote(text = stringResource(R.string.settings_gyro_unavailable))
         }
-        if (state.gyroMode != AppPreferences.GYRO_MODE_OFF) {
+        if (gyroscope && state.gyroMode != AppPreferences.GYRO_MODE_OFF) {
             SliderItem(
                 icon = Icons.Rounded.ScreenRotation,
                 title = stringResource(R.string.settings_gyro_sensitivity),
@@ -312,7 +314,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
                 )
             }
         }
-        SliderItem(
+        if (touch) SliderItem(
             icon = Icons.Rounded.Gamepad,
             title = stringResource(R.string.settings_left_stick_sensitivity),
             subtitle = "${state.leftStickSensitivity}%",
@@ -323,7 +325,7 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
             helpText = stringResource(R.string.settings_help_left_stick_sensitivity),
             onResetToDefault = { viewModel.setLeftStickSensitivity(OverlayDefaults.leftStickSensitivity) }
         )
-        SliderItem(
+        if (touch) SliderItem(
             icon = Icons.Rounded.Gamepad,
             title = stringResource(R.string.settings_right_stick_sensitivity),
             subtitle = "${state.rightStickSensitivity}%",
@@ -375,10 +377,11 @@ private fun TouchControlsSection(state: SettingsUiState, viewModel: SettingsView
 
 @Composable
 private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel, actions: SettingsActions) {
+    val touch = touchSettingsShown()
     val gamepadDeviceAssignments by GamepadManager.gamepadDeviceAssignmentsState.collectAsState()
     val ignoredGamepadDevices by GamepadManager.ignoredGamepadDevicesState.collectAsState()
     SettingsSection(title = stringResource(R.string.settings_gamepad_section)) {
-        ChoiceSection(
+        if (touch) ChoiceSection(
             title = stringResource(R.string.settings_gamepad_mode),
             options = listOf(
                 1 to stringResource(R.string.settings_gamepad_mode_replace_touch),
@@ -389,7 +392,7 @@ private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel,
             helpText = stringResource(R.string.settings_help_gamepad_mode),
             onResetToDefault = { viewModel.setEnableAutoGamepad(SettingsDefaults.enableAutoGamepad) }
         )
-        SettingsInlineNote(text = stringResource(R.string.settings_gamepad_mode_desc))
+        if (touch) SettingsInlineNote(text = stringResource(R.string.settings_gamepad_mode_desc))
         ToggleItem(
             icon = Icons.Rounded.SwapHoriz,
             title = stringResource(R.string.settings_gamepad_external_player_one),
@@ -417,7 +420,7 @@ private fun GamepadSection(state: SettingsUiState, viewModel: SettingsViewModel,
             onClick = actions.assignGamepads,
             helpText = stringResource(R.string.settings_help_gamepad_assignment)
         )
-        ToggleItem(
+        if (touch) ToggleItem(
             icon = Icons.Rounded.Visibility,
             title = stringResource(R.string.settings_gamepad_hide_overlay),
             subtitle = stringResource(R.string.settings_gamepad_hide_overlay_desc),
@@ -612,11 +615,6 @@ private fun GamepadMappingSection(state: SettingsUiState, viewModel: SettingsVie
             items(listOf(0, 1)) { padIndex ->
                 val interactionSource = remember { MutableInteractionSource() }
                 FilterChip(
-                    modifier = Modifier.tvGamepadFocusableCard(
-                        shape = neonShape(16.dp),
-                        interactionSource = interactionSource,
-                        addFocusTarget = false
-                    ),
                     shape = neonChipShape(),
                     selected = selectedGamepadPadIndex == padIndex,
                     onClick = { selectedGamepadPadIndex = padIndex },

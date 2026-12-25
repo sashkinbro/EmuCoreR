@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.ui.common.tvFocusOnShow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -13,9 +14,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.DropdownMenuItem
+import com.sbro.emucorer.ui.theme.style.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.sbro.emucorer.ui.theme.style.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -93,7 +94,8 @@ internal fun SettingsCompactTopBar(
                         onValueChange = onSearchQueryChange,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .skipGamepadTextFieldFocus(),
+                            .skipGamepadTextFieldFocus()
+                            .tvFocusOnShow(),
                         singleLine = true,
                         shape = neonShape(18.dp),
                         placeholder = { Text(stringResource(R.string.settings_search_placeholder)) }

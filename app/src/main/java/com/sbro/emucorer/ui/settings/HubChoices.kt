@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.ui.common.tvChosen
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -44,6 +45,7 @@ import com.sbro.emucorer.data.store.StoreItem
 import com.sbro.emucorer.data.store.StoreKind
 import com.sbro.emucorer.data.store.StoreRepository
 import com.sbro.emucorer.ui.common.gamepadFocusableCard
+import com.sbro.emucorer.ui.common.tvFocusFrame
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.ui.theme.style.Surface
 import kotlinx.coroutines.Dispatchers
@@ -192,6 +194,8 @@ internal fun HomeBackgroundCard(label: String, selected: Boolean, onClick: () ->
         modifier = Modifier
             .width(156.dp)
             .aspectRatio(16f / 9f)
+            .tvChosen(selected)
+            .tvFocusFrame(shape, outlined = selected)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .gamepadFocusableCard(shape = shape, interactionSource = interactionSource, addFocusTarget = false),
         shape = shape,

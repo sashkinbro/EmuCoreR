@@ -197,11 +197,6 @@ private fun GamepadAssignmentChip(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     FilterChip(
-        modifier = Modifier.tvGamepadFocusableCard(
-            shape = neonShape(16.dp),
-            interactionSource = interactionSource,
-            addFocusTarget = false
-        ),
         shape = neonChipShape(),
         selected = selected,
         onClick = onClick,

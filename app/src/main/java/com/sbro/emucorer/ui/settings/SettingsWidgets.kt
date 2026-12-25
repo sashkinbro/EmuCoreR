@@ -1,5 +1,10 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.ui.common.NameAndChoices
+import com.sbro.emucorer.ui.common.SliderFocus
+import com.sbro.emucorer.ui.common.nameFocus
+import com.sbro.emucorer.ui.common.sliderCardFocus
+import com.sbro.emucorer.ui.common.sliderHelp
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -280,24 +285,12 @@ internal fun ToggleItem(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
-    val tvUiEnabled = LocalTvUiEnvironment.current.enabled
-    val itemFocusRequester = remember { FocusRequester() }
-    val helpFocusRequester = remember { FocusRequester() }
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
     val shape = neonShape(18.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = com.sbro.emucorer.ui.common.LocalSettingItemInset.current)
-            .then(
-                if (tvUiEnabled && helpText != null) {
-                    Modifier
-                        .focusRequester(itemFocusRequester)
-                        .focusProperties { right = helpFocusRequester }
-                } else {
-                    Modifier
-                }
-            )
             .gamepadFocusableCard(
                 enabled = enabled,
                 shape = shape,
@@ -356,8 +349,7 @@ internal fun ToggleItem(
                     TitleWithHelp(
                         text = title,
                         helpText = helpText,
-                        focusRequester = helpFocusRequester,
-                        returnFocusRequester = itemFocusRequester,
+                        onResetToDefault = onResetToDefault,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
@@ -503,11 +495,9 @@ internal fun SliderItem(
     onResetToDefault: (() -> Unit)? = null
 ) {
     var sliderValue by remember { mutableFloatStateOf(value) }
+    val sliderFocus = remember { SliderFocus() }
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
-    val tvUiEnabled = LocalTvUiEnvironment.current.enabled
-    val itemFocusRequester = remember { FocusRequester() }
-    val helpFocusRequester = remember { FocusRequester() }
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
 
     LaunchedEffect(value) {
@@ -518,15 +508,7 @@ internal fun SliderItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = com.sbro.emucorer.ui.common.LocalSettingItemInset.current)
-            .then(
-                if (tvUiEnabled && helpText != null) {
-                    Modifier
-                        .focusRequester(itemFocusRequester)
-                        .focusProperties { right = helpFocusRequester }
-                } else {
-                    Modifier
-                }
-            )
+            .sliderCardFocus(sliderFocus)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -569,11 +551,10 @@ internal fun SliderItem(
                         TitleWithHelp(
                             text = title,
                             helpText = helpText,
-                            focusRequester = helpFocusRequester,
-                            returnFocusRequester = itemFocusRequester,
+                            onResetToDefault = onResetToDefault,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).sliderHelp(sliderFocus)
                         )
                     }
                     Text(
@@ -617,23 +598,12 @@ internal fun ChoiceSection(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
-    val tvUiEnabled = LocalTvUiEnvironment.current.enabled
-    val titleFocusRequester = remember { FocusRequester() }
-    val helpFocusRequester = remember { FocusRequester() }
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    NameAndChoices(8.dp) {
         Row(
             modifier = Modifier
                 .padding(horizontal = 16.dp)
-                .then(
-                    if (tvUiEnabled && helpText != null) {
-                        Modifier
-                            .focusRequester(titleFocusRequester)
-                            .focusProperties { right = helpFocusRequester }
-                    } else {
-                        Modifier
-                    }
-                )
+                .nameFocus(helpText)
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -651,8 +621,7 @@ internal fun ChoiceSection(
             TitleWithHelp(
                 text = title,
                 helpText = helpText,
-                focusRequester = helpFocusRequester,
-                returnFocusRequester = titleFocusRequester,
+                onResetToDefault = onResetToDefault,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
@@ -668,11 +637,6 @@ internal fun ChoiceSection(
             items(options) { (value, label) ->
                 val optionInteractionSource = remember { MutableInteractionSource() }
                 FilterChip(
-                    modifier = Modifier.tvGamepadFocusableCard(
-                        shape = neonShape(16.dp),
-                        interactionSource = optionInteractionSource,
-                        addFocusTarget = false
-                    ),
                     shape = neonChipShape(),
                     selected = selectedValue == value,
                     onClick = { onSelect(value) },
@@ -745,23 +709,12 @@ private fun CoreStringChoiceSection(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
-    val tvUiEnabled = LocalTvUiEnvironment.current.enabled
-    val titleFocusRequester = remember { FocusRequester() }
-    val helpFocusRequester = remember { FocusRequester() }
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    NameAndChoices(8.dp) {
         Row(
             modifier = Modifier
                 .padding(horizontal = 16.dp)
-                .then(
-                    if (tvUiEnabled && helpText != null) {
-                        Modifier
-                            .focusRequester(titleFocusRequester)
-                            .focusProperties { right = helpFocusRequester }
-                    } else {
-                        Modifier
-                    }
-                )
+                .nameFocus(helpText)
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -779,8 +732,7 @@ private fun CoreStringChoiceSection(
             TitleWithHelp(
                 text = title,
                 helpText = helpText,
-                focusRequester = helpFocusRequester,
-                returnFocusRequester = titleFocusRequester,
+                onResetToDefault = onResetToDefault.takeIf { enabled },
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.5f),
                 modifier = Modifier.weight(1f)
@@ -796,11 +748,6 @@ private fun CoreStringChoiceSection(
             items(options) { (value, label) ->
                 val optionInteractionSource = remember { MutableInteractionSource() }
                 FilterChip(
-                    modifier = Modifier.tvGamepadFocusableCard(
-                        shape = neonShape(16.dp),
-                        interactionSource = optionInteractionSource,
-                        addFocusTarget = false
-                    ),
                     shape = neonChipShape(),
                     selected = selectedValue == value,
                     enabled = enabled,
@@ -825,23 +772,12 @@ internal fun BitmaskChoiceSection(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
-    val tvUiEnabled = LocalTvUiEnvironment.current.enabled
-    val titleFocusRequester = remember { FocusRequester() }
-    val helpFocusRequester = remember { FocusRequester() }
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    NameAndChoices(8.dp) {
         Row(
             modifier = Modifier
                 .padding(horizontal = 16.dp)
-                .then(
-                    if (tvUiEnabled && helpText != null) {
-                        Modifier
-                            .focusRequester(titleFocusRequester)
-                            .focusProperties { right = helpFocusRequester }
-                    } else {
-                        Modifier
-                    }
-                )
+                .nameFocus(helpText)
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -859,8 +795,7 @@ internal fun BitmaskChoiceSection(
             TitleWithHelp(
                 text = title,
                 helpText = helpText,
-                focusRequester = helpFocusRequester,
-                returnFocusRequester = titleFocusRequester,
+                onResetToDefault = onResetToDefault,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
@@ -876,11 +811,6 @@ internal fun BitmaskChoiceSection(
             items(options) { (metric, label) ->
                 val optionInteractionSource = remember { MutableInteractionSource() }
                 FilterChip(
-                    modifier = Modifier.tvGamepadFocusableCard(
-                        shape = neonShape(16.dp),
-                        interactionSource = optionInteractionSource,
-                        addFocusTarget = false
-                    ),
                     shape = neonChipShape(),
                     selected = PerformanceOverlayMetrics.isEnabled(selectedMask, metric),
                     onClick = { onToggle(metric) },

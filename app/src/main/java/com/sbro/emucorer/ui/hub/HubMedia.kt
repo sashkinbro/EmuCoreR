@@ -1,5 +1,9 @@
 package com.sbro.emucorer.ui.hub
 
+import com.sbro.emucorer.ui.common.tvFocusText
+import com.sbro.emucorer.tv.TvVideoPlayer
+import com.sbro.emucorer.tv.TvImageViewer
+import com.sbro.emucorer.core.LocalTvUiEnvironment
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
@@ -56,7 +60,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.sbro.emucorer.ui.theme.style.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.sbro.emucorer.ui.common.findHostActivity
 import com.sbro.emucorer.ui.theme.style.Surface
@@ -158,6 +162,12 @@ fun HubImageViewer(
     onDismiss: () -> Unit
 ) {
     if (images.isEmpty()) return
+    if (LocalTvUiEnvironment.current.enabled) {
+        TvImageViewer(title, images.size, startIndex, onDismiss, note = { images[it].attribution }) { page ->
+            HubImage(images[page], Modifier.fillMaxSize(), ContentScale.Fit)
+        }
+        return
+    }
     val context = LocalContext.current
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val repository = remember(context) { HubRepository.get(context) }
@@ -251,6 +261,7 @@ fun HubImageViewer(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .background(Color.Black.copy(alpha = 0.62f))
+                        .tvFocusText()
                         .clickable(enabled = current.sourceUrl != null) {
                             current.sourceUrl?.let { val _ = runCatching { uriHandler.openUri(it) } }
                         }
@@ -384,6 +395,7 @@ fun HubVideoPlayer(
             }
         }
     }
+    if (LocalTvUiEnvironment.current.enabled) return TvVideoPlayer(title, listOf(normalizedYoutubeId), 0, onDismiss)
     val options = remember {
         IFramePlayerOptions.Builder(context).controls(1).build()
     }

@@ -1,5 +1,7 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.ui.common.tvChosen
+import com.sbro.emucorer.ui.common.tvFocusFrame
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +44,8 @@ internal fun VisualStylePreviewCard(
         modifier = Modifier
             .width(176.dp)
             .height(132.dp)
+            .tvChosen(selected)
+            .tvFocusFrame(shape, outlined = selected)
             .tvGamepadFocusableCard(
                 shape = shape,
                 interactionSource = interactionSource,

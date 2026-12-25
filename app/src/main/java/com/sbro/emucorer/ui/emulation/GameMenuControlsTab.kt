@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.ui.settings.touchSettingsShown
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Keyboard
@@ -45,6 +46,8 @@ private fun GeneralControls(
 ) {
     SidebarSectionTitle(stringResource(R.string.settings_controls_tab))
 
+    val touchSettings = touchSettingsShown()
+    if (touchSettings) {
     MenuButton(
         icon = Icons.Rounded.TouchApp,
         text = stringResource(R.string.settings_edit_controls),
@@ -66,6 +69,7 @@ private fun GeneralControls(
         helpText = stringResource(R.string.settings_help_hide_overlay_on_gamepad),
         onResetToDefault = { settings.setHideOverlayOnGamepad(layoutDefaults.hideOverlayOnGamepad) }
     )
+    }
 
     SettingsToggle(
         title = stringResource(R.string.settings_keep_screen_on),
@@ -89,6 +93,8 @@ private fun TouchControls(
     defaults: SettingsSnapshot,
     layoutDefaults: OverlayLayoutSnapshot
 ) {
+    val touchSettings = touchSettingsShown()
+    if (touchSettings) {
     OverlaySubsectionLabel(stringResource(R.string.settings_touch_controls_section))
 
     LiveSliderRow(
@@ -149,6 +155,7 @@ private fun TouchControls(
         helpText = stringResource(R.string.settings_help_right_stick_sensitivity),
         onResetToDefault = { settings.setRightStickSensitivity(AppPreferences.DEFAULT_STICK_SENSITIVITY) }
     )
+    }
 
     SettingsToggle(
         title = stringResource(R.string.settings_invert_left_stick),
@@ -182,6 +189,7 @@ private fun TouchControls(
         onResetToDefault = { settings.setInvertRightStickHorizontal(false) }
     )
 
+    if (touchSettings) {
     SettingsToggle(
         title = stringResource(R.string.settings_touchscreen_left_stick),
         checked = state.touchscreenLeftStick,
@@ -234,6 +242,7 @@ private fun TouchControls(
                 )
             }
         )
+    }
     }
 }
 

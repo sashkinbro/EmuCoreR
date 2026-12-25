@@ -1,5 +1,11 @@
 package com.sbro.emucorer.ui.settings
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.focus.FocusRequester
+import com.sbro.emucorer.tv.LocalPageFocused
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.requestFocus
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,9 +33,9 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material3.DropdownMenuItem
+import com.sbro.emucorer.ui.theme.style.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.sbro.emucorer.ui.theme.style.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -165,6 +171,7 @@ fun PerGameSettingsManagerScreen(
         { changed -> if (interfaceDefaults != null) manager.save(changed, interfaceDefaults) }
     }
 
+    val touch = touchSettingsShown()
     FadingLazyColumn(
         state = listState,
         modifier = Modifier
@@ -214,7 +221,7 @@ fun PerGameSettingsManagerScreen(
         }
         stickyHeader(key = "game-settings-tabs") {
             StickyTabHeader(showDivider = tabsPinned, modifier = Modifier.bleed(ScreenHorizontalPadding)) {
-                GameSettingsManagerTabRow(selectedTab = selectedTab, onSelected = { selectedTab = it })
+                GameSettingsManagerTabRow(pinned = tabsPinned, selectedTab = selectedTab, onSelected = { selectedTab = it })
             }
         }
         if (selectedGame == null || draft == null || defaultProfile == null) return@FadingLazyColumn
@@ -233,6 +240,7 @@ fun PerGameSettingsManagerScreen(
             GameSettingsManagerTab.Controls -> gameControlsTab(
                 draft = draft,
                 defaultProfile = defaultProfile,
+                touch = touch,
                 onOpenLayoutEditor = {
                     if (!openingLayoutEditor) {
                         openingLayoutEditor = true
@@ -439,22 +447,23 @@ private fun ConfirmDialog(title: String, text: String, confirm: String, onConfir
 
 @Composable
 private fun GameSettingsManagerTabRow(
+    pinned: Boolean,
     selectedTab: GameSettingsManagerTab,
     onSelected: (GameSettingsManagerTab) -> Unit
 ) {
+    // On a TV, Back climbs from deep in a tab to the tabs first.
+    val selectedFocus = remember { FocusRequester() }
+    var inTabs by remember { mutableStateOf(false) }
+    BackHandler(enabled = LocalPageFocused.current && pinned && !inTabs) { selectedFocus.requestFocus() }
     FadingLazyRow(
-        modifier = Modifier.fillMaxWidth().tvFocusGroup(),
+        modifier = Modifier.onFocusChanged { inTabs = it.hasFocus }.fillMaxWidth().tvFocusGroup(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(horizontal = ScreenHorizontalPadding)
     ) {
         items(GameSettingsManagerTab.entries, key = { it.name }) { tab ->
             val interactionSource = remember { MutableInteractionSource() }
             FilterChip(
-                modifier = Modifier.tvGamepadFocusableCard(
-                    shape = neonShape(16.dp),
-                    interactionSource = interactionSource,
-                    addFocusTarget = false
-                ),
+                modifier = if (selectedTab == tab) Modifier.focusRequester(selectedFocus) else Modifier,
                 shape = neonChipShape(),
                 selected = selectedTab == tab,
                 onClick = { onSelected(tab) },

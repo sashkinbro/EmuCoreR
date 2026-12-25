@@ -40,7 +40,7 @@ import com.sbro.emucorer.ui.common.toRgbHex
 import com.sbro.emucorer.ui.theme.style.Button
 import com.sbro.emucorer.ui.theme.style.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.sbro.emucorer.ui.theme.style.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.sbro.emucorer.ui.theme.style.OutlinedButton
 import androidx.compose.material3.OutlinedTextField

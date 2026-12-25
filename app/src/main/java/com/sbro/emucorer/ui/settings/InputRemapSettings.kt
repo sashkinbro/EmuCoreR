@@ -19,7 +19,7 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.TrackChanges
 import com.sbro.emucorer.ui.theme.style.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.sbro.emucorer.ui.theme.style.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sbro.emucorer.R
+import com.sbro.emucorer.core.LocalTvUiEnvironment
 import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.ControlFeelOverride
 import com.sbro.emucorer.data.InputRemapProfile
@@ -83,7 +84,7 @@ internal fun ControlsRemapSettingsSection() {
             onClick = { showRemap = true },
             helpText = stringResource(R.string.controls_remap_help)
         )
-        ControlFeelEditor(
+        if (touchSettingsShown()) ControlFeelEditor(
             feel = ControlFeelOverride(floatingLeft, floatingRight, deadzone, response, snap8, autoDim, dimOpacity),
             onChange = { next ->
                 scope.launch {
@@ -197,6 +198,7 @@ private fun ControlFeelEditor(feel: ControlFeelOverride, onChange: (ControlFeelO
 /** Game manager entry: the selected game's own stick feel and idle dimming. */
 @Composable
 internal fun PerGameControlFeelItem(gameKey: String) {
+    if (!touchSettingsShown()) return
     var show by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val repository = remember(context) { InputRemapRepository(context.applicationContext) }
@@ -410,7 +412,7 @@ private fun RemapProfileEditor(profile: InputRemapProfile, onChange: (InputRemap
         )
 
         RemapGroupTitle(stringResource(R.string.controls_remap_buttons), helpText = stringResource(R.string.controls_remap_help))
-        Text(stringResource(R.string.controls_remap_buttons_desc), style = MaterialTheme.typography.bodySmall,
+        Text(stringResource(if (LocalTvUiEnvironment.current.enabled) R.string.controls_remap_buttons_desc_tv else R.string.controls_remap_buttons_desc), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = ItemInset))
         FlowRow(
             modifier = Modifier.padding(horizontal = ItemInset),

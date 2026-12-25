@@ -1,10 +1,20 @@
 package com.sbro.emucorer.ui.store
 
+import com.sbro.emucorer.ui.common.tvFocusFrame
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.requestFocus
+import android.os.SystemClock
+import com.sbro.emucorer.core.LocalTvUiEnvironment
+import androidx.compose.runtime.withFrameNanos
+import com.sbro.emucorer.tv.TvPageStart
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.ui.unit.Dp
+import com.sbro.emucorer.ui.common.tvDialogContent
 import com.sbro.emucorer.ui.common.FadingLazyRow
 import com.sbro.emucorer.ui.hub.ShelfHeader
 import com.sbro.emucorer.ui.hub.expandIntoHorizontalPadding
@@ -393,6 +403,7 @@ private fun StoreGallery(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(neonShape(20.dp))
+                        .tvFocusFrame(neonShape(20.dp))
                         .clickable { onOpenViewer(page) }
                 ) {
                     StoreImage(
@@ -554,7 +565,27 @@ private fun StoreDetails(
 
         val needsNewer = status == StoreItemStatus.NEEDS_NEWER_APP
         val isInstalled = installed != null
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        // The pressed button cannot hold the focus while it works, and a page just opened learns only a little
+        // later that the item is installed: then the button is another one, and a TV brings the focus to it.
+        val actionsFocus = remember { FocusRequester() }
+        val tv = LocalTvUiEnvironment.current.enabled
+        var wasBusy by remember { mutableStateOf(false) }
+        val opened = remember(item.id) { SystemClock.uptimeMillis() }
+        val shown = remember { arrayOf<Any>(status, isInstalled) }
+        LaunchedEffect(busy, status, isInstalled) {
+            val changed = shown[0] != status || shown[1] != isInstalled
+            shown[0] = status
+            shown[1] = isInstalled
+            if (tv && !busy && (wasBusy || changed && SystemClock.uptimeMillis() - opened < PAGE_SETTLES_MS)) {
+                withFrameNanos { }
+                val _ = runCatching { actionsFocus.requestFocus() }
+            }
+            wasBusy = busy
+        }
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().then(if (tv) Modifier.focusRequester(actionsFocus).focusGroup() else Modifier)
+        ) {
             when {
                 needsNewer -> {
                     StoreActionButton(stringResource(R.string.hub_theme_requires_newer_app), enabled = false, primary = true) {}
@@ -744,11 +775,16 @@ private fun StoreFontSample(installed: InstalledStoreItem) {
     }
 }
 
+private const val PAGE_SETTLES_MS = 1500L
+
 @Composable
 private fun StoreActionButton(label: String, enabled: Boolean, primary: Boolean, onClick: () -> Unit) {
     val debounced = rememberDebouncedClick(onClick = onClick)
     if (primary) {
-        Button(onClick = debounced, enabled = enabled, shape = neonButtonShape(), modifier = Modifier.fillMaxWidth()) {
+        // What the page is for: a TV starts here.
+        val focus = remember { FocusRequester() }
+        TvPageStart { enabled && focus.requestFocus() }
+        Button(onClick = debounced, enabled = enabled, shape = neonButtonShape(), modifier = Modifier.fillMaxWidth().focusRequester(focus)) {
             Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     } else {
@@ -792,6 +828,7 @@ internal fun StoreProSheet(price: String?, onDismiss: () -> Unit, viewModel: Sto
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .tvDialogContent()
                 .padding(horizontal = 24.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)

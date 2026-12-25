@@ -1,5 +1,7 @@
 package com.sbro.emucorer.ui.profile
 
+import com.sbro.emucorer.core.LocalTvUiEnvironment
+import com.sbro.emucorer.ui.common.tvDialogContent
 import com.sbro.emucorer.ui.common.dialogCutoutPadding
 import com.sbro.emucorer.ui.common.FadingLazyRow
 import android.Manifest
@@ -79,12 +81,12 @@ import com.sbro.emucorer.ui.common.findHostActivity
 import com.sbro.emucorer.ui.theme.style.Button
 import androidx.compose.material3.CircularProgressIndicator
 import com.sbro.emucorer.ui.theme.style.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.sbro.emucorer.ui.theme.style.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import com.sbro.emucorer.ui.theme.style.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.sbro.emucorer.ui.theme.style.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import com.sbro.emucorer.ui.theme.style.OutlinedButton
@@ -1550,7 +1552,7 @@ private fun ProfileFeatureDialog(
             border = profileCardBorder()
         ) {
             Column(
-                modifier = Modifier.fadingVerticalScroll(rememberScrollState()).padding(20.dp),
+                modifier = Modifier.tvDialogContent().fadingVerticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 content = {
                     Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
@@ -1775,7 +1777,8 @@ private fun ProfileOverview(
                             Spacer(Modifier.width(7.dp))
                             Text(stringResource(R.string.profile_customize_pro), maxLines = 1)
                         }
-                        OutlinedButton(
+                        // A TV has nobody to share with: no messengers, and the list of apps would be empty.
+                        if (!LocalTvUiEnvironment.current.enabled) OutlinedButton(
                             shape = neonButtonShape(),onClick = onShareCard, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(7.dp))
@@ -1834,7 +1837,7 @@ private fun EditProfileNameDialog(
                 border = profileCardBorder(alpha = 0.82f)
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier.tvDialogContent().padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     Row(
@@ -2125,7 +2128,7 @@ private fun ProProfileCustomizationDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = maxDialogHeight)
-                        .fadingVerticalScroll(rememberScrollState())
+                        .tvDialogContent().fadingVerticalScroll(rememberScrollState())
                         .padding(horizontal = 22.dp, vertical = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {

@@ -124,7 +124,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = AppPreferences(application)
     private val homeBackgroundRepository = HomeBackgroundRepository(application)
     private val proPurchaseManager = ProPurchaseManager.getInstance(application)
-    private var allGames: List<GameItem> = emptyList()
+    @Volatile private var allGames: List<GameItem> = emptyList()
     private var recentEntries: List<RecentGameEntry> = emptyList()
     private var coverSyncJob: Job? = null
     private var searchJob: Job? = null
@@ -883,7 +883,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             val coverRepository = CoverArtRepository(context)
             var removedStalePaths = false
             synchronized(this@HomeViewModel) {
-                allGames = allGames.map { game ->
+                val checked = allGames.map { game ->
                     val hasSerial = !game.serial.isNullOrBlank()
                     val resolvedCoverPath = game.serial
                         ?.takeIf { it.isNotBlank() }
@@ -902,6 +902,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         else -> game
                     }
                 }
+                // A library being made ready to show is dropped if the list is another one by then.
+                if (removedStalePaths) allGames = checked
             }
             if (removedStalePaths) publishVisibleGames()
             val gamesToProcess = allGames.filter { it.coverArtPath == null || it.coverArtPath.startsWith("http") }

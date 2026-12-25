@@ -17,14 +17,15 @@ import com.sbro.emucorer.R
 internal data class SettingsSearchEntry(
     val tab: SettingsTab,
     val title: String,
-    val summary: String
+    val summary: String,
+    @param:StringRes val titleRes: Int
 )
 
 @Composable
 internal fun rememberSettingsSearchEntries(hasSecondaryDisplay: Boolean): List<SettingsSearchEntry> {
     @Composable
     fun entry(tab: SettingsTab, @StringRes titleRes: Int): SettingsSearchEntry {
-        return SettingsSearchEntry(tab = tab, title = stringResource(titleRes), summary = tab.label())
+        return SettingsSearchEntry(tab = tab, title = stringResource(titleRes), summary = tab.label(), titleRes = titleRes)
     }
     return listOfNotNull(
         entry(SettingsTab.General, R.string.settings_language),

@@ -1,5 +1,12 @@
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.ui.common.tvChosen
+import com.sbro.emucorer.core.LocalTvUiEnvironment
+import com.sbro.emucorer.ui.common.NameAndChoices
+import com.sbro.emucorer.ui.common.SliderFocus
+import com.sbro.emucorer.ui.common.nameFocus
+import com.sbro.emucorer.ui.common.sliderGroup
+import com.sbro.emucorer.ui.common.sliderHelp
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -144,6 +151,7 @@ internal fun SettingsToggle(
                 TitleWithHelp(
                     text = title,
                     helpText = helpText,
+                    onResetToDefault = onResetToDefault.takeIf { enabled },
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     modifier = Modifier.weight(1f),
                     color = if (enabled) {
@@ -182,10 +190,11 @@ internal fun LiveSelectionRow(
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    NameAndChoices(10.dp) {
         Row(
             modifier = Modifier
                 .padding(horizontal = 4.dp)
+                .nameFocus(helpText)
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -203,6 +212,7 @@ internal fun LiveSelectionRow(
             TitleWithHelp(
                 text = title,
                 helpText = helpText,
+                onResetToDefault = onResetToDefault.takeIf { enabled },
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else UNAVAILABLE_CONTENT_ALPHA),
                 modifier = Modifier.weight(1f)
@@ -248,7 +258,7 @@ internal fun LiveSelectionRow(
                 options.forEach { option ->
                     val selected = option.value == currentValue
                     Surface(
-                        modifier = Modifier.weight(1f).alpha(if (enabled) 1f else UNAVAILABLE_CONTENT_ALPHA),
+                        modifier = Modifier.weight(1f).tvChosen(selected).alpha(if (enabled) 1f else UNAVAILABLE_CONTENT_ALPHA),
                         enabled = enabled,
                         onClick = { onValueChange(option.value) },
                         shape = neonShape(12.dp),
@@ -342,10 +352,11 @@ internal fun LiveBitmaskChoiceRow(
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    NameAndChoices(10.dp) {
         Row(
             modifier = Modifier
                 .padding(horizontal = 4.dp)
+                .nameFocus(helpText)
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -363,6 +374,7 @@ internal fun LiveBitmaskChoiceRow(
             TitleWithHelp(
                 text = title,
                 helpText = helpText,
+                onResetToDefault = onResetToDefault,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
@@ -402,6 +414,7 @@ internal fun LiveSliderRow(
     onResetToDefault: (() -> Unit)? = null
 ) {
     var sliderValue by remember { mutableFloatStateOf(value) }
+    val sliderFocus = remember { SliderFocus() }
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
@@ -414,7 +427,7 @@ internal fun LiveSliderRow(
     // Long-pressing the row or the slider itself restores the default value, so the
     // reset gesture also works on the controls users actually drag.
     val resetModifier = if (enabled && onResetToDefault != null) {
-        Modifier.combinedClickable(
+        Modifier.nameFocus(helpText).combinedClickable(
             interactionSource = interactionSource,
             indication = null,
             onClick = {},
@@ -427,7 +440,7 @@ internal fun LiveSliderRow(
         Modifier
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.sliderGroup(sliderFocus), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -443,13 +456,14 @@ internal fun LiveSliderRow(
                 TitleWithHelp(
                     text = title,
                     helpText = helpText,
+                    onResetToDefault = onResetToDefault.takeIf { enabled },
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = if (enabled) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = UNAVAILABLE_CONTENT_ALPHA)
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).sliderHelp(sliderFocus, enabled)
                 )
             }
             Text(
@@ -571,7 +585,8 @@ internal fun QuickIconActionButton(
     onClick: () -> Unit,
     enabled: Boolean,
     showProgress: Boolean,
-    containerColor: Color
+    containerColor: Color,
+    label: String
 ) {
     val shape = neonShape(18.dp)
     val interactionSource = remember { MutableInteractionSource() }
@@ -606,13 +621,22 @@ internal fun QuickIconActionButton(
                     strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.primary
                 )
-            } else {
+            } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = icon,
                     contentDescription = contentDescription,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp)
                 )
+                if (LocalTvUiEnvironment.current.enabled) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

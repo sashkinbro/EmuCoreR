@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.ui.common.tvFocusFrame
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -120,6 +121,7 @@ private fun QuickDockButton(action: QuickDockAction, onInteraction: () -> Unit) 
         modifier = Modifier
             .width(72.dp)
             .clip(neonShape(14.dp))
+            .tvFocusFrame(neonShape(14.dp))
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(),

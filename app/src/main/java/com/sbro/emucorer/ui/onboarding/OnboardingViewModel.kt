@@ -55,6 +55,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
 
     private val preferences = AppPreferences(application)
     private val proPurchaseManager = ProPurchaseManager.getInstance(application)
+    private val biosRecheck = MutableStateFlow(0)
     private val gameFolderRecheck = MutableStateFlow(0)
     private val _uiState = MutableStateFlow(OnboardingUiState())
     val uiState: StateFlow<OnboardingUiState> = _uiState.asStateFlow()
@@ -77,7 +78,8 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
             launch {
-                preferences.biosPath.distinctUntilChanged().collect { path ->
+                // A folder chosen again may hold a BIOS by now, though its path is the same.
+                combine(preferences.biosPath.distinctUntilChanged(), biosRecheck) { path, _ -> path }.collect { path ->
                     val biosValid = withContext(Dispatchers.IO) {
                         BiosValidator.hasUsableBiosFiles(getApplication(), path)
                     }
@@ -133,6 +135,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
             val previousPath = preferences.biosPath.first()
             StorageAccess.takePersistableReadPermission(application, uri)
             preferences.setBiosPath(uri.toString())
+            biosRecheck.update { it + 1 }
             if (previousPath != uri.toString()) {
                 StorageAccess.releasePersistedPermission(application, previousPath)
             }

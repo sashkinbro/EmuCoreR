@@ -146,7 +146,8 @@ enum KeyCode {
     KEY_SECONDARY = 7,
     KEY_PREV_TAB = 8,
     KEY_NEXT_TAB = 9,
-    KEY_START = 10
+    KEY_START = 10,
+    KEY_HOLD_CONFIRM = 11 // a held OK of a TV remote
 };
 
 // Games list tab kind (not a position). Recent is shown only once a played game is in the library.
@@ -210,6 +211,8 @@ public:
     void SetSettings(const ShellSettings& settings);
     void SetSystemStatus(const SystemStatus& status);
     void SetTouchMode(bool active, bool showTutorial);
+    // On a TV: no touch rows, and the keys of a remote (arrows, OK, Back) are shown when one is in use.
+    void SetTvMode(bool tv, bool remote);
     void SetGamesLoading(bool loading);
     void SetSavesLoading(bool loading);
     void TriggerTransition(int kind); // 0 = initial/boot, 1 = returned from game
@@ -523,7 +526,7 @@ private:
     int mc_tab_ = 0;          // 0 = All Saves, 1 = Game Saves, 2 = PS1 Cards
     int mc_page_ = 0;
     int mc_slot_index_ = 0;   // 0..14 within page
-    int mc_focus_pane_ = 0;   // 0 = Grid, 1 = Action Buttons
+    int mc_focus_pane_ = 0;   // 0 = Grid, 1 = Action Buttons, 2 = Tabs (on a TV)
     int mc_action_idx_ = 0;   // 0 = Load, 1 = Delete, 2 = Exit
     int mc_card_slot_idx_ = 0;
     std::vector<std::string> mc_filter_game_paths_; // every disc of the game
@@ -540,6 +543,15 @@ private:
 
     // Touch Tracking
     bool touch_mode_active_ = false;
+    bool tv_mode_ = false;
+    bool remote_mode_ = false;
+    static constexpr int kSettingsCount = 15;
+    static constexpr int kTouchSettingsRow = 8;
+    static constexpr int kTouchSettingsRows = 2;
+    // The touch rows are left out on a TV.
+    int SettingsShown() const { return tv_mode_ ? kSettingsCount - kTouchSettingsRows : kSettingsCount; }
+    int SettingAt(int row) const { return (tv_mode_ && row >= kTouchSettingsRow) ? row + kTouchSettingsRows : row; }
+    int KeyForHeldConfirm() const;
     bool touch_dragging_ = false;
     bool touch_moved_ = false;
     float touch_down_vx_ = 0.0f;

@@ -33,7 +33,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Star
 import com.sbro.emucorer.ui.theme.style.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.sbro.emucorer.ui.theme.style.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.sbro.emucorer.ui.theme.style.Surface
 import androidx.compose.material3.Text
@@ -323,7 +323,7 @@ fun ProPromoCard(
             modifier = Modifier
                 .clip(shape)
                 .then(
-                    if (onLearnMore != null) Modifier.clickable(role = Role.Button, onClick = {
+                    if (onLearnMore != null) Modifier.tvFocusFrame(shape).clickable(role = Role.Button, onClick = {
                         scope.launch {
                             AppAnalytics.logProPromoAction(
                                 variant.id, "learn_more", preferences.proPromoDismissStreak(variant.id).first()

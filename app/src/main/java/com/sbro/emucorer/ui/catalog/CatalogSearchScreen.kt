@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.catalog
 
+import com.sbro.emucorer.tv.tvBackToTop
 import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -35,7 +36,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
 import com.sbro.emucorer.ui.theme.style.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.sbro.emucorer.ui.theme.style.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -112,8 +113,8 @@ fun CatalogSearchScreen(
     val hasActiveFilters = uiState.selectedGenre != null || uiState.selectedYear != null || uiState.minRating != null
     val backFocusRequester = remember { FocusRequester() }
     val firstResultFocusRequester = remember { FocusRequester() }
-    val shouldRequestGamepadFocus =
-        LocalTvUiEnvironment.current.enabled || remember { GamepadManager.isGamepadConnected() }
+    val tvUiEnabled = LocalTvUiEnvironment.current.enabled
+    val shouldRequestGamepadFocus = tvUiEnabled || remember { GamepadManager.isGamepadConnected() }
 
     DisposableEffect(viewModel) {
         viewModel.onScreenStart()
@@ -123,7 +124,7 @@ fun CatalogSearchScreen(
     }
 
     LaunchedEffect(uiState.isLoading, uiState.results.size, shouldRequestGamepadFocus) {
-        if (!uiState.isLoading && shouldRequestGamepadFocus) {
+        if (!uiState.isLoading && shouldRequestGamepadFocus && !tvUiEnabled) {
             if (uiState.results.isNotEmpty()) {
                 firstResultFocusRequester.requestFocus()
             } else {
@@ -395,6 +396,7 @@ private fun ScrollToTopButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    if (tvBackToTop(visible, onClick)) return
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(180)) + scaleIn(tween(180)),

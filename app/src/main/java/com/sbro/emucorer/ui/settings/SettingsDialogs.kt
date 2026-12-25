@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.ui.common.tvFocusFrame
 import android.content.ClipData
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -301,6 +302,7 @@ private fun BackupExportDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvFocusFrame(neonShape(18.dp))
                 .clickable {
                     onIncludeSaveStates(!includeSaveStates)
                 },

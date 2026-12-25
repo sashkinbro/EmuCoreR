@@ -92,7 +92,7 @@ fun SettingsScreen(
     val tabFocus = remember { FocusRequester() }
     val television = LocalTvUiEnvironment.current.enabled
     val focusTab = television || remember { GamepadManager.isGamepadConnected() }
-    LaunchedEffect(selectedTab, focusTab) { if (focusTab) tabFocus.requestFocus() }
+    LaunchedEffect(selectedTab, focusTab) { if (focusTab && !television) tabFocus.requestFocus() }
     RequestFocusOnResume(focusRequester = tabFocus, enabled = focusTab)
     fun step(by: Int) = open(tabs[(tabs.indexOf(selectedTab).coerceAtLeast(0) + by + tabs.size) % tabs.size])
     ProvideGamepadShoulderActions(enabled = search == null, onPrevious = { step(-1) }, onNext = { step(1) })
@@ -138,8 +138,12 @@ fun SettingsScreen(
     }
 
     val listState = rememberLazyListState()
+    // Back from another page a TV shows the tab where it was left, the remote stands there.
+    var shownTab by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(selectedTab, search != null) {
-        listState.scrollToItem(0)
+        val returned = television && search == null && shownTab == selectedTab.name
+        shownTab = selectedTab.name
+        if (!returned) listState.scrollToItem(0)
         // A shader pack can also be downloaded from the menu of a game.
         if (selectedTab == SettingsTab.Graphics) viewModel.refreshShaderPresets()
     }
@@ -147,7 +151,10 @@ fun SettingsScreen(
     val topInset = (appScreenTopPadding() - stickyTabInset).coerceAtLeast(0.dp)
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val tabsPinned = rememberStickyTabHeaderPinned(listState, "settings-tabs")
-    val searchEntries = if (search != null) rememberSettingsSearchEntries(secondaryDisplay != null) else emptyList()
+    val absentTitles = absentSettingTitles()
+    val searchEntries = if (search != null) {
+        rememberSettingsSearchEntries(secondaryDisplay != null).filterNot { it.titleRes in absentTitles }
+    } else emptyList()
     var menuOpen by remember { mutableStateOf(false) }
 
     Box(

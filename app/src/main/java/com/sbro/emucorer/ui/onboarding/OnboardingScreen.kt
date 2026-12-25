@@ -61,7 +61,7 @@ import com.sbro.emucorer.ui.theme.style.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.sbro.emucorer.ui.theme.style.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.sbro.emucorer.ui.theme.style.OutlinedButton
 import com.sbro.emucorer.ui.theme.style.Surface
@@ -158,12 +158,12 @@ fun OnboardingScreen(
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val horizontalSystemBarPadding = navigationBarsHorizontalPaddingValues()
     val tvSafeHorizontal = if (tvUiEnabled) {
-        TvUiMetrics.safeHorizontalDp().dp
+        TvUiMetrics.safeHorizontalDp(configuration.screenWidthDp).dp
     } else {
         0.dp
     }
     val tvSafeVertical = if (tvUiEnabled) {
-        TvUiMetrics.safeVerticalDp().dp
+        TvUiMetrics.safeVerticalDp(configuration.screenHeightDp).dp
     } else {
         0.dp
     }
@@ -218,7 +218,7 @@ fun OnboardingScreen(
     )
     val launchBiosPicker = rememberDebouncedClick(
         onClick = {
-            if (tvUiEnabled) tvStorageRequest = TvStorageRequest.BIOS_FILE
+            if (tvUiEnabled) tvStorageRequest = TvStorageRequest.BIOS_FOLDER
             else biosPicker.safeLaunch(null) { context.showNoDocumentPickerMessage() }
         }
     )
@@ -383,7 +383,28 @@ fun OnboardingScreen(
                 .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.1f))
         )
 
-        if (isLandscape) {
+        if (tvUiEnabled) {
+            TvOnboarding(
+                uiState = uiState,
+                actions = TvOnboardingActions(
+                    onPage = viewModel::setCurrentPage,
+                    onFinish = continueClick,
+                    onBuyPro = { (context as? Activity)?.let { viewModel.purchasePro(it) } },
+                    onSupport = { showProSupportOptions = true }.takeIf { supportOffers.isNotEmpty() },
+                    onBios = launchBiosPicker,
+                    onGames = launchGamePicker,
+                    onRemoveGames = viewModel::removeGamePath,
+                    onDataLocation = openEmulatorDataLocationDialog
+                ),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = tvSafeHorizontal, vertical = tvSafeVertical)
+                    .graphicsLayer {
+                        alpha = contentAlpha
+                        translationY = contentOffset
+                    }
+            )
+        } else if (isLandscape) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

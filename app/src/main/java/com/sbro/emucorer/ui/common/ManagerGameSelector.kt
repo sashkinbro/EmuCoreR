@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.sbro.emucorer.R
+import com.sbro.emucorer.core.LocalTvUiEnvironment
 import com.sbro.emucorer.data.GameItem
 import com.sbro.emucorer.ui.theme.neon.neonShape
 
@@ -87,6 +88,7 @@ fun ManagerGameSelector(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = horizontalContentPadding)
+                .tvFocusFrame(shape, outlined = selectedGame != null)
                 .tvGamepadFocusableCard(
                     shape = shape,
                     interactionSource = interactionSource,
@@ -175,7 +177,7 @@ fun ManagerGameSelector(
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = stringResource(R.string.game_picker_tap_to_select),
+                        text = stringResource(if (LocalTvUiEnvironment.current.enabled) R.string.game_picker_tap_to_select_tv else R.string.game_picker_tap_to_select),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,

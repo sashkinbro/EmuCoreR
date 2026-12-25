@@ -74,12 +74,7 @@ fun EmulatorDataLocationDialog(
         TextButton(
             onClick = onDismiss,
             modifier = Modifier
-                .fillMaxWidth()
-                .tvGamepadFocusableCard(
-                    shape = cancelShape,
-                    interactionSource = cancelInteractionSource,
-                    addFocusTarget = false
-                ),
+                .fillMaxWidth(),
             interactionSource = cancelInteractionSource,
             shape = cancelShape
         ) {
@@ -110,6 +105,7 @@ private fun EmulatorDataLocationOption(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusFrame(shape, outlined = selected)
             .tvGamepadFocusableCard(
                 shape = shape,
                 interactionSource = interactionSource,

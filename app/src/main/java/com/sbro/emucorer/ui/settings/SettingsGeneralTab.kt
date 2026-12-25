@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.core.LocalTvUiEnvironment
 import android.app.Activity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -51,6 +52,8 @@ private fun GeneralSection(state: SettingsUiState, viewModel: SettingsViewModel,
     val memoryCardNotificationsEnabled by viewModel.memoryCardNotificationsEnabled.collectAsState()
     val orientationLock by viewModel.orientationLock.collectAsState()
     val emulationAllowsBothOrientations by viewModel.emulationAllowsBothOrientations.collectAsState()
+    val touch = touchSettingsShown()
+    val screenTurns = !LocalTvUiEnvironment.current.launchedFromTv
     SettingsSection(title = stringResource(R.string.settings_general_tab)) {
         SettingsItem(
             icon = Icons.Rounded.Language,
@@ -89,7 +92,7 @@ private fun GeneralSection(state: SettingsUiState, viewModel: SettingsViewModel,
                 }
             )
         )
-        ChoiceSection(
+        if (screenTurns) ChoiceSection(
             title = stringResource(R.string.settings_orientation_lock),
             options = listOf(
                 AppPreferences.ORIENTATION_LOCK_AUTO to
@@ -164,7 +167,7 @@ private fun GeneralSection(state: SettingsUiState, viewModel: SettingsViewModel,
             helpText = stringResource(R.string.settings_help_keep_screen_on),
             onResetToDefault = { viewModel.setKeepScreenOn(SettingsDefaults.keepScreenOn) }
         )
-        ToggleItem(
+        if (screenTurns) ToggleItem(
             icon = Icons.Rounded.ScreenRotation,
             title = stringResource(R.string.settings_emulation_both_orientations),
             subtitle = stringResource(R.string.settings_emulation_both_orientations_desc),
@@ -173,7 +176,7 @@ private fun GeneralSection(state: SettingsUiState, viewModel: SettingsViewModel,
             helpText = stringResource(R.string.settings_help_emulation_both_orientations),
             onResetToDefault = { viewModel.setEmulationAllowsBothOrientations(false) }
         )
-        ToggleItem(
+        if (screenTurns) ToggleItem(
             icon = Icons.Rounded.PhoneAndroid,
             title = stringResource(R.string.settings_respect_display_cutout),
             subtitle = stringResource(R.string.settings_respect_display_cutout_desc),
@@ -218,7 +221,7 @@ private fun GeneralSection(state: SettingsUiState, viewModel: SettingsViewModel,
             helpText = stringResource(R.string.settings_help_memory_card_notifications),
             onResetToDefault = { viewModel.setMemoryCardNotifications(false) }
         )
-        ToggleItem(
+        if (touch) ToggleItem(
             icon = Icons.Rounded.Save,
             title = stringResource(R.string.settings_floating_quick_actions),
             subtitle = stringResource(R.string.settings_floating_quick_actions_desc),

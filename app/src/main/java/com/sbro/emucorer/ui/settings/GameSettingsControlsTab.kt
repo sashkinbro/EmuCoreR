@@ -28,10 +28,11 @@ import kotlin.math.roundToInt
 internal fun LazyListScope.gameControlsTab(
     draft: PerGameSettings,
     defaultProfile: PerGameSettings,
+    touch: Boolean,
     onOpenLayoutEditor: () -> Unit,
     onDraftChange: (PerGameSettings) -> Unit
 ) {
-    item(key = "layout-editor") {
+    if (touch) item(key = "layout-editor") {
         ManagerActionButton(
             modifier = Modifier.fillMaxWidth(),
             icon = Icons.Rounded.Tune,
@@ -39,7 +40,7 @@ internal fun LazyListScope.gameControlsTab(
             onClick = onOpenLayoutEditor
         )
     }
-    item(key = "layout-editor-note") {
+    if (touch) item(key = "layout-editor-note") {
         Text(
             text = stringResource(R.string.game_settings_edit_controls_desc),
             style = MaterialTheme.typography.bodySmall,
@@ -47,11 +48,11 @@ internal fun LazyListScope.gameControlsTab(
             modifier = Modifier.padding(horizontal = 4.dp)
         )
     }
-    item(key = "touch-looks") { TouchLooksSection(draft, onDraftChange) }
+    if (touch) item(key = "touch-looks") { TouchLooksSection(draft, onDraftChange) }
     item(key = "touch-overlay") { TouchOverlaySection(draft, defaultProfile, onDraftChange) }
     item(key = "sticks") { SticksSection(draft, defaultProfile, onDraftChange) }
     item(key = "remap") { PerGameInputRemapItem(gameKey = draft.gameKey) }
-    item(key = "feel") { PerGameControlFeelItem(gameKey = draft.gameKey) }
+    if (touch) item(key = "feel") { PerGameControlFeelItem(gameKey = draft.gameKey) }
     item(key = "gamepad") {
         PerGameGamepadMappingSection(
             bindingsByPad = draft.gamepadBindingsByPad,
@@ -74,7 +75,7 @@ private fun TouchLooksSection(
     draft: PerGameSettings,
     onDraftChange: (PerGameSettings) -> Unit
 ) {
-    EditorSection(title = stringResource(R.string.settings_customization_touch_controls_section)) {
+    if (touchSettingsShown()) EditorSection(title = stringResource(R.string.settings_customization_touch_controls_section)) {
         SelectionRow(
             title = stringResource(R.string.settings_customization_touch_controls_style),
             options = listOf(
@@ -127,7 +128,7 @@ private fun TouchOverlaySection(
     defaultProfile: PerGameSettings,
     onDraftChange: (PerGameSettings) -> Unit
 ) {
-    EditorSection(title = stringResource(R.string.settings_touch_controls)) {
+    EditorSection(title = stringResource(if (touchSettingsShown()) R.string.settings_touch_controls else R.string.settings_general_tab)) {
         TouchOverlayRows(draft, defaultProfile, onDraftChange)
     }
 }
@@ -142,21 +143,22 @@ private fun TouchOverlayRows(
     val current = draft.interfaceSettings ?: base
     fun update(settings: PerGameInterfaceSettings) =
         onDraftChange(draft.copy(interfaceSettings = settings.sanitized()))
-    ToggleRow(
+    val touch = touchSettingsShown()
+    if (touch) ToggleRow(
         title = stringResource(R.string.emulation_show_controls),
         helpText = stringResource(R.string.help_app_show_controls),
         checked = current.overlayShow,
         onCheckedChange = { update(current.copy(overlayShow = it)) },
         onResetToDefault = { update(current.copy(overlayShow = base.overlayShow)) }
     )
-    ToggleRow(
+    if (touch) ToggleRow(
         title = stringResource(R.string.settings_gamepad_hide_overlay),
         checked = current.hideOverlayOnGamepad,
         onCheckedChange = { update(current.copy(hideOverlayOnGamepad = it)) },
         helpText = stringResource(R.string.settings_help_hide_overlay_on_gamepad),
         onResetToDefault = { update(current.copy(hideOverlayOnGamepad = base.hideOverlayOnGamepad)) }
     )
-    SliderRow(
+    if (touch) SliderRow(
         title = stringResource(R.string.settings_overlay_scale),
         value = current.overlayScale.toFloat(),
         valueLabel = "${current.overlayScale}%",
@@ -167,7 +169,7 @@ private fun TouchOverlayRows(
         helpText = stringResource(R.string.settings_help_overlay_scale),
         onResetToDefault = { update(current.copy(overlayScale = base.overlayScale)) }
     )
-    SliderRow(
+    if (touch) SliderRow(
         title = stringResource(R.string.settings_overlay_opacity),
         value = current.overlayOpacity.toFloat(),
         valueLabel = "${current.overlayOpacity}%",
@@ -178,7 +180,7 @@ private fun TouchOverlayRows(
         helpText = stringResource(R.string.settings_help_overlay_opacity),
         onResetToDefault = { update(current.copy(overlayOpacity = base.overlayOpacity)) }
     )
-    SliderRow(
+    if (touch) SliderRow(
         title = stringResource(R.string.settings_left_stick_sensitivity),
         value = current.leftStickSensitivity.toFloat(),
         valueLabel = "${current.leftStickSensitivity}%",
@@ -189,7 +191,7 @@ private fun TouchOverlayRows(
         helpText = stringResource(R.string.settings_help_left_stick_sensitivity),
         onResetToDefault = { update(current.copy(leftStickSensitivity = base.leftStickSensitivity)) }
     )
-    SliderRow(
+    if (touch) SliderRow(
         title = stringResource(R.string.settings_right_stick_sensitivity),
         value = current.rightStickSensitivity.toFloat(),
         valueLabel = "${current.rightStickSensitivity}%",
@@ -236,15 +238,18 @@ private fun SticksSection(
     defaultProfile: PerGameSettings,
     onDraftChange: (PerGameSettings) -> Unit
 ) {
+    // Neither the on-screen controls nor the gyroscope exist on most TVs.
+    val touch = touchSettingsShown()
+    val gyroscope = gyroSettingsShown()
     EditorSection(title = stringResource(R.string.settings_controls_tab)) {
-        ToggleRow(
+        if (touch) ToggleRow(
             title = stringResource(R.string.settings_racing_mode),
             checked = draft.racingMode,
             onCheckedChange = { onDraftChange(draft.copy(racingMode = it)) },
             helpText = stringResource(R.string.settings_help_racing_mode),
             onResetToDefault = { onDraftChange(draft.copy(racingMode = defaultProfile.racingMode)) }
         )
-        StickyButtonsSelector(
+        if (touch) StickyButtonsSelector(
             selected = draft.stickyButtons,
             onSelectionChange = { onDraftChange(draft.copy(stickyButtons = it)) },
             modifier = Modifier.sectionContentFullBleed(),
@@ -253,14 +258,14 @@ private fun SticksSection(
                 onDraftChange(draft.copy(stickyButtons = defaultProfile.stickyButtons))
             }
         )
-        ToggleRow(
+        if (touch) ToggleRow(
             title = stringResource(R.string.settings_touchscreen_left_stick),
             checked = draft.touchscreenLeftStick,
             onCheckedChange = { onDraftChange(draft.copy(touchscreenLeftStick = it)) },
             helpText = stringResource(R.string.settings_help_touchscreen_left_stick),
             onResetToDefault = { onDraftChange(draft.copy(touchscreenLeftStick = defaultProfile.touchscreenLeftStick)) }
         )
-        if (draft.touchscreenLeftStick) {
+        if (touch && draft.touchscreenLeftStick) {
             SliderRow(
                 title = stringResource(R.string.settings_touchscreen_left_stick_sensitivity),
                 value = draft.touchscreenLeftStickSensitivity.toFloat(),
@@ -282,14 +287,14 @@ private fun SticksSection(
                 }
             )
         }
-        ToggleRow(
+        if (touch) ToggleRow(
             title = stringResource(R.string.settings_touchscreen_right_stick),
             checked = draft.touchscreenRightStick,
             onCheckedChange = { onDraftChange(draft.copy(touchscreenRightStick = it)) },
             helpText = stringResource(R.string.settings_help_touchscreen_right_stick),
             onResetToDefault = { onDraftChange(draft.copy(touchscreenRightStick = defaultProfile.touchscreenRightStick)) }
         )
-        if (draft.touchscreenRightStick) {
+        if (touch && draft.touchscreenRightStick) {
             SliderRow(
                 title = stringResource(R.string.settings_touchscreen_right_stick_sensitivity),
                 value = draft.touchscreenRightStickSensitivity.toFloat(),
@@ -311,14 +316,14 @@ private fun SticksSection(
                 }
             )
         }
-        ToggleRow(
+        if (touch) ToggleRow(
             title = stringResource(R.string.settings_touch_haptics),
             checked = draft.touchHaptics,
             onCheckedChange = { onDraftChange(draft.copy(touchHaptics = it)) },
             helpText = stringResource(R.string.settings_help_touch_haptics),
             onResetToDefault = { onDraftChange(draft.copy(touchHaptics = defaultProfile.touchHaptics)) }
         )
-        SelectionRow(
+        if (touch) SelectionRow(
             title = stringResource(R.string.settings_touch_haptics_preset),
             options = touchHapticsPresetOptions(),
             selectedValue = draft.touchHapticsPreset,
@@ -326,7 +331,7 @@ private fun SticksSection(
             helpText = stringResource(R.string.settings_help_touch_haptics_preset),
             onResetToDefault = { onDraftChange(draft.copy(touchHapticsPreset = defaultProfile.touchHapticsPreset)) }
         )
-        SelectionRow(
+        if (gyroscope) SelectionRow(
             title = stringResource(R.string.settings_gyro_mode),
             options = gyroModeOptions(),
             selectedValue = draft.gyroMode,
@@ -335,7 +340,7 @@ private fun SticksSection(
             onResetToDefault = { onDraftChange(draft.copy(gyroMode = defaultProfile.gyroMode)) },
             alwaysScroll = true
         )
-        if (draft.gyroMode != AppPreferences.GYRO_MODE_OFF) {
+        if (gyroscope && draft.gyroMode != AppPreferences.GYRO_MODE_OFF) {
             SliderRow(
                 title = stringResource(R.string.settings_gyro_sensitivity),
                 value = draft.gyroSensitivity.toFloat(),

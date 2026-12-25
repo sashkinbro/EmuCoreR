@@ -1,5 +1,11 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.ui.common.tvChosen
+import androidx.compose.foundation.selection.toggleable
+import com.sbro.emucorer.core.LocalTvUiEnvironment
+import com.sbro.emucorer.ui.common.NameAndChoices
+import androidx.compose.ui.semantics.Role
+import com.sbro.emucorer.ui.common.focusFrame
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -109,7 +115,6 @@ import com.sbro.emucorer.ui.common.calculateSideArtworkPreviewLayout
 import com.sbro.emucorer.ui.common.premiumFilterChipColors
 import com.sbro.emucorer.ui.common.rememberAppliedControlSkin
 import com.sbro.emucorer.ui.common.tvFocusGroup
-import com.sbro.emucorer.ui.common.tvGamepadFocusableCard
 import com.sbro.emucorer.ui.customization.HomeBackgroundMedia
 import com.sbro.emucorer.ui.home.calculateHomeGridColumnCount
 import com.sbro.emucorer.ui.store.StoreEntryButton
@@ -339,7 +344,7 @@ private fun HomeBackgroundSection(state: SettingsUiState, viewModel: SettingsVie
             color = MaterialTheme.colorScheme.onSurface
         )
         FadingLazyRow(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tvFocusGroup(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -605,7 +610,7 @@ private fun DrawerSection(state: SettingsUiState, viewModel: SettingsViewModel) 
 
 @Composable
 private fun TouchControlLooksSection(state: SettingsUiState, viewModel: SettingsViewModel, actions: SettingsActions) {
-    SettingsSection(title = stringResource(R.string.settings_customization_touch_controls_section)) {
+    if (touchSettingsShown()) SettingsSection(title = stringResource(R.string.settings_customization_touch_controls_section)) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -909,7 +914,7 @@ private fun SideArtworkPicker(
     onSelect: (Int) -> Unit,
     helpText: String
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    NameAndChoices(8.dp) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -937,13 +942,9 @@ private fun SideArtworkPicker(
                 Surface(
                     onClick = { onSelect(value) },
                     modifier = Modifier
+                        .tvChosen(selected)
                         .width(156.dp)
-                        .aspectRatio(16f / 9f)
-                        .tvGamepadFocusableCard(
-                            shape = neonShape(14.dp),
-                            interactionSource = interactionSource,
-                            addFocusTarget = false
-                        ),
+                        .aspectRatio(16f / 9f),
                     shape = neonShape(14.dp),
                     color = Color.Black,
                     interactionSource = interactionSource,
@@ -992,7 +993,7 @@ private fun CustomControlsQuickSelector(
     onEnabledChange: (controlId: String, enabled: Boolean) -> Unit
 ) {
     val controls = library.sanitized().controls
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    NameAndChoices(8.dp) {
         Text(
             text = stringResource(R.string.touch_control_creator_library),
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
@@ -1012,11 +1013,6 @@ private fun CustomControlsQuickSelector(
             ) { control ->
                 val interactionSource = remember { MutableInteractionSource() }
                 FilterChip(
-                    modifier = Modifier.tvGamepadFocusableCard(
-                        shape = neonShape(16.dp),
-                        interactionSource = interactionSource,
-                        addFocusTarget = false
-                    ),
                     shape = neonChipShape(),
                     selected = control.enabled,
                     onClick = { onEnabledChange(control.id, !control.enabled) },
@@ -1135,15 +1131,31 @@ private fun DrawerItemEditorRow(
     required: Boolean,
     onVisibleChange: (Boolean) -> Unit
 ) {
+    // With a remote the whole row is the switch.
+    val rowSwitch = LocalTvUiEnvironment.current.enabled && !required
+    val shape = neonShape(18.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = neonShape(18.dp),
+            .padding(horizontal = 16.dp)
+            .then(
+                if (rowSwitch) {
+                    Modifier.focusFrame(shape).toggleable(
+                        value = visible,
+                        interactionSource = null,
+                        indication = null,
+                        role = Role.Switch,
+                        onValueChange = onVisibleChange
+                    )
+                } else {
+                    Modifier
+                }
+            ),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = if (rowSwitch) 13.dp else 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -1169,7 +1181,7 @@ private fun DrawerItemEditorRow(
                         .size(20.dp)
                 )
             } else {
-                Switch(checked = visible, onCheckedChange = onVisibleChange)
+                Switch(checked = visible, onCheckedChange = onVisibleChange.takeUnless { rowSwitch })
             }
         }
     }

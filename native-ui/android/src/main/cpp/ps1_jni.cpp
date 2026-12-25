@@ -666,6 +666,12 @@ Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeSetTouchMode(
 }
 
 JNIEXPORT void JNICALL
+Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeSetTvMode(
+    JNIEnv* /*env*/, jobject /*thiz*/, jboolean tv, jboolean remote) {
+    if (g_renderer) g_renderer->SetTvMode(tv == JNI_TRUE, remote == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
 Java_com_sbro_emucorer_ps1ui_Ps1ShellNative_nativeSetGamesLoading(
     JNIEnv* /*env*/, jobject /*thiz*/, jboolean loading) {
     if (g_renderer) g_renderer->SetGamesLoading(loading == JNI_TRUE);

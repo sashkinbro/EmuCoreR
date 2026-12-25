@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.formats
 
+import com.sbro.emucorer.ui.common.tvReadable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.BorderStroke
@@ -137,7 +138,7 @@ private fun FormatGroupCard(
     formats: List<String>
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().tvReadable(neonShape(20.dp)),
         shape = neonShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,

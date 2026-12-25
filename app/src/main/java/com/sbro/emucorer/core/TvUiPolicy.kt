@@ -20,6 +20,7 @@ enum class TvInterfaceMode(val preferenceValue: Int) {
 }
 
 data class TvUiEnvironment(
+    val launchedFromTv: Boolean = false,
     val enabled: Boolean = false
 )
 
@@ -31,6 +32,7 @@ object TvUiPolicy {
     ): TvUiEnvironment {
         val systemTelevision = isSystemTelevision(context)
         return TvUiEnvironment(
+            launchedFromTv = launchedFromTv,
             enabled = shouldUseTvInterface(mode, systemTelevision, launchedFromTv)
         )
     }
@@ -55,17 +57,25 @@ object TvUiPolicy {
     }
 }
 
-/** TV layout dimensions. Screens provide their own content padding; no global overscan crop. */
+/** TV layout dimensions. */
 object TvUiMetrics {
-    fun safeHorizontalDp(): Int = 0
+    /** Kept free at the sides: some TVs still cut the edges of the picture. */
+    fun safeHorizontalDp(screenWidthDp: Int): Int =
+        (screenWidthDp.coerceAtLeast(1) * 0.03f).roundToInt().coerceIn(16, 48)
 
-    fun safeVerticalDp(): Int = 0
+    fun safeVerticalDp(screenHeightDp: Int): Int =
+        (screenHeightDp.coerceAtLeast(1) * 0.03f).roundToInt().coerceIn(10, 27)
 
-    fun navigationWidthDp(screenWidthDp: Int): Int =
-        (screenWidthDp.coerceAtLeast(1) * 0.30f).roundToInt().coerceIn(248, 360)
+    /** The strip of icons beside a page. */
+    @Suppress("UNUSED_PARAMETER")
+    fun navigationWidthDp(screenWidthDp: Int): Int = 76
+
+    /** The menu the strip opens into, over the page. */
+    fun navigationExpandedWidthDp(screenWidthDp: Int): Int =
+        (screenWidthDp.coerceAtLeast(1) * 0.32f).roundToInt().coerceIn(260, 380)
 
     fun contentReservedWidthDp(screenWidthDp: Int): Int =
-        safeHorizontalDp() * 2 + navigationWidthDp(screenWidthDp)
+        safeHorizontalDp(screenWidthDp) + navigationWidthDp(screenWidthDp)
 }
 
 val LocalTvUiEnvironment = staticCompositionLocalOf { TvUiEnvironment() }

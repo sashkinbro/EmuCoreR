@@ -28,7 +28,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.sbro.emucorer.ui.theme.style.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -294,7 +294,8 @@ private fun QuickActions(state: EmulationUiState, actions: GameMenuActions) {
                 onClick = actions.save,
                 enabled = !state.isActionInProgress,
                 showProgress = state.actionLabel == "saving",
-                containerColor = color
+                containerColor = color,
+                label = stringResource(R.string.emulation_quick_save)
             )
         }
         Box(modifier = Modifier.weight(1f)) {
@@ -304,7 +305,8 @@ private fun QuickActions(state: EmulationUiState, actions: GameMenuActions) {
                 onClick = actions.load,
                 enabled = !state.isActionInProgress,
                 showProgress = state.actionLabel == "loading",
-                containerColor = color
+                containerColor = color,
+                label = stringResource(R.string.emulation_quick_load)
             )
         }
     }

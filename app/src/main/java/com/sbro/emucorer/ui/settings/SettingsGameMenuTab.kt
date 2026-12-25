@@ -29,7 +29,7 @@ import androidx.compose.material.icons.rounded.SettingsSuggest
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.sbro.emucorer.ui.theme.style.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,7 +71,7 @@ private fun GameMenuLookSection(state: SettingsUiState, viewModel: SettingsViewM
             onSelect = viewModel::setGameMenuLayoutStyle
         )
         GameMenuMotionPicker()
-        GameMenuEdgeHandleToggle()
+        if (touchSettingsShown()) GameMenuEdgeHandleToggle()
     }
 }
 

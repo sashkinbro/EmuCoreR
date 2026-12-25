@@ -1,5 +1,11 @@
 package com.sbro.emucorer.ui.emulation
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import com.sbro.emucorer.core.LocalTvUiEnvironment
+import com.sbro.emucorer.tv.TvBringIntoView
+import com.sbro.emucorer.ui.common.tvChosen
+import com.sbro.emucorer.ui.common.tvPane
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -73,6 +79,9 @@ import com.sbro.emucorer.ui.theme.neon.neonShapeCorners
 import com.sbro.emucorer.ui.theme.style.Surface
 import com.sbro.emucorer.ui.theme.style.themePattern
 
+/** The tabs of the game menu with their names, on a TV. */
+private val TV_RAIL_WIDTH = 196.dp
+
 /** Below it (a phone held upright) the names of the tabs would leave too little for the settings. */
 private val DASHBOARD_LABELS_MIN_WIDTH = 560.dp
 
@@ -138,14 +147,17 @@ internal fun GameMenuLayoutHost(
                     content = content
                 )
                 Spacer(modifier = Modifier.width(12.dp))
+                // From a sofa an icon alone does not tell what a tab holds.
+                val named = LocalTvUiEnvironment.current.enabled
                 GameMenuVerticalNavigation(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .width(74.dp),
+                        .width(if (named) TV_RAIL_WIDTH else 74.dp),
                     menuTabs = menuTabs,
                     selectedMenuTab = selectedMenuTab,
                     railFocusRequesters = railFocusRequesters,
-                    showLabels = false,
+                    showLabels = named,
+                    inPanel = false,
                     onSelectTab = onSelectTab,
                     onClose = onClose
                 )
@@ -316,15 +328,17 @@ private fun GameMenuContentColumn(
     verticalPadding: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(
+    val scrolling = if (LocalTvUiEnvironment.current.enabled) TvBringIntoView else LocalBringIntoViewSpec.current
+    CompositionLocalProvider(LocalBringIntoViewSpec provides scrolling) { Column(
         modifier = modifier
             .fillMaxSize()
+            .tvPane(scrollState)
             .verticalScroll(scrollState)
             .padding(horizontal = horizontalPadding, vertical = verticalPadding)
             .padding(bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(sectionSpacing),
         content = content
-    )
+    ) }
 }
 
 @Composable
@@ -334,15 +348,16 @@ private fun GameMenuVerticalNavigation(
     selectedMenuTab: EmulationMenuTab,
     railFocusRequesters: Map<EmulationMenuTab, FocusRequester>,
     showLabels: Boolean,
+    inPanel: Boolean = showLabels,
     onSelectTab: (EmulationMenuTab) -> Unit,
     onClose: () -> Unit
 ) {
-    val railShape = if (showLabels) neonShapeCorners(topStart = 24.dp, bottomStart = 24.dp) else neonShape(24.dp)
+    val railShape = if (inPanel) neonShapeCorners(topStart = 24.dp, bottomStart = 24.dp) else neonShape(24.dp)
     Surface(
         // Inside the dashboard panel (with labels) the panel's own pattern already covers the rail.
-        modifier = if (showLabels) modifier else modifier.themePattern(railShape),
+        modifier = if (inPanel) modifier else modifier.themePattern(railShape),
         shape = railShape,
-        color = if (showLabels) {
+        color = if (inPanel) {
             MaterialTheme.colorScheme.surfaceContainerLow
         } else {
             MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
@@ -353,15 +368,16 @@ private fun GameMenuVerticalNavigation(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .tvFocusGroup(side = true)
                 .verticalScroll(railScrollState)
                 .padding(vertical = 16.dp, horizontal = if (showLabels) 12.dp else 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(if (LocalTvUiEnvironment.current.enabled) 5.dp else 10.dp)
         ) {
             menuTabs.forEach { tab ->
                 if (showLabels) {
                     GameMenuNavigationTile(
-                        modifier = Modifier.focusRequester(railFocusRequesters.getValue(tab)),
+                        modifier = Modifier.focusRequester(railFocusRequesters.getValue(tab)).tvChosen(selectedMenuTab == tab),
                         tab = tab,
                         selected = selectedMenuTab == tab,
                         iconOnly = false,
@@ -369,7 +385,7 @@ private fun GameMenuVerticalNavigation(
                     )
                 } else {
                     EmulationMenuRailButton(
-                        modifier = Modifier.focusRequester(railFocusRequesters.getValue(tab)),
+                        modifier = Modifier.focusRequester(railFocusRequesters.getValue(tab)).tvChosen(selectedMenuTab == tab),
                         icon = gameMenuTabIcon(tab),
                         contentDescription = gameMenuTabLabel(tab),
                         selected = selectedMenuTab == tab,
@@ -420,14 +436,13 @@ private fun GameMenuHorizontalNavigation(
         }
     }
     if (pinClose) {
+        val tv = LocalTvUiEnvironment.current.enabled
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tvFocusGroup(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             FadingLazyRow(
-                modifier = Modifier
-                    .weight(1f)
-                    .tvFocusGroup(),
+                modifier = Modifier.weight(1f),
                 state = rowState,
                 contentPadding = PaddingValues(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -435,10 +450,11 @@ private fun GameMenuHorizontalNavigation(
             ) {
                 items(menuTabs, key = { it.name }) { tab ->
                     GameMenuNavigationTile(
-                        modifier = Modifier.focusRequester(railFocusRequesters.getValue(tab)),
+                        modifier = Modifier.focusRequester(railFocusRequesters.getValue(tab)).tvChosen(selectedMenuTab == tab),
                         tab = tab,
                         selected = selectedMenuTab == tab,
-                        iconOnly = iconOnly,
+                        // From a sofa an icon alone does not tell which tab is open.
+                        iconOnly = iconOnly && !(tv && selectedMenuTab == tab),
                         fillWidth = false,
                         onClick = { onSelectTab(tab) }
                     )
@@ -469,7 +485,7 @@ private fun GameMenuHorizontalNavigation(
     ) {
         items(menuTabs, key = { it.name }) { tab ->
             GameMenuNavigationTile(
-                modifier = Modifier.focusRequester(railFocusRequesters.getValue(tab)),
+                modifier = Modifier.focusRequester(railFocusRequesters.getValue(tab)).tvChosen(selectedMenuTab == tab),
                 tab = tab,
                 selected = selectedMenuTab == tab,
                 iconOnly = iconOnly,
@@ -532,7 +548,12 @@ private fun GameMenuNavigationTile(
         Row(
             modifier = Modifier.padding(
                 horizontal = if (iconOnly) 13.dp else 14.dp,
-                vertical = if (iconOnly) 12.dp else 13.dp
+                vertical = when {
+                    iconOnly -> 12.dp
+                    // All the tabs fit the height of a TV, in the languages with tall letters too.
+                    LocalTvUiEnvironment.current.enabled -> 9.dp
+                    else -> 13.dp
+                }
             ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically

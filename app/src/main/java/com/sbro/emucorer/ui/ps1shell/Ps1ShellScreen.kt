@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +51,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sbro.emucorer.BuildConfig
 import com.sbro.emucorer.R
+import com.sbro.emucorer.core.LocalTvUiEnvironment
 import com.sbro.emucorer.core.BiosValidator
 import com.sbro.emucorer.core.UiSoundManager
 import com.sbro.emucorer.data.AppPreferences
@@ -105,6 +107,7 @@ private data class Ps1MemoryCardBundle(
 
 private data class Ps1SystemSnapshot(
     val batteryLevel: Int = 100,
+    val batteryPresent: Boolean = true,
     val batteryCharging: Boolean = false,
     val wifiConnected: Boolean = false,
     val bluetoothConnected: Boolean = false,
@@ -148,6 +151,7 @@ private val PS1_STRING_BINDINGS: List<Pair<String, Int>> = listOf(
     "ps1ui_hint_select" to R.string.ps1ui_hint_select,
     "ps1ui_hint_exit" to R.string.ps1ui_hint_exit,
     "ps1ui_hint_back" to R.string.ps1ui_hint_back,
+    "ps1ui_hint_hold_ok" to R.string.ps1ui_hint_hold_ok,
     "ps1ui_hint_tab" to R.string.ps1ui_hint_tab,
     "ps1ui_hint_change" to R.string.ps1ui_hint_change,
     "ps1ui_btn_start" to R.string.ps1ui_btn_start,
@@ -333,6 +337,7 @@ private fun readSystemSnapshot(context: Context, biosValid: Boolean): Ps1SystemS
 
     return Ps1SystemSnapshot(
         batteryLevel = pct,
+        batteryPresent = batteryIntent?.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true) ?: false,
         batteryCharging = charging,
         wifiConnected = wifiConnected,
         bluetoothConnected = btEnabled && btAudio,
@@ -390,9 +395,9 @@ private fun pushSavesToNative(
     Ps1ShellNative.nativeSetSaves(titles, slots, slotNums, dates, sizes, serials, previews, savePaths, gamePaths)
 }
 
-private fun pushSystemSnapshotToNative(snap: Ps1SystemSnapshot) {
+private fun pushSystemSnapshotToNative(snap: Ps1SystemSnapshot, tv: Boolean) {
     Ps1ShellNative.nativeSetSystemStatus(
-        batteryLevel = snap.batteryLevel,
+        batteryLevel = if (tv && !snap.batteryPresent) -1 else snap.batteryLevel,
         batteryCharging = snap.batteryCharging,
         wifiConnected = snap.wifiConnected,
         bluetoothConnected = snap.bluetoothConnected,
@@ -641,6 +646,10 @@ private fun Ps1Shell(
     }
     val currentBiosValid = rememberUpdatedState(biosValidState)
 
+    val tv = LocalTvUiEnvironment.current.enabled
+    // Until a key is pressed: a remote, unless a gamepad is connected.
+    val remoteInUse = remember { booleanArrayOf(tv && !hasPhysicalGamepadConnected()) }
+
     fun applyHostSettings(
         keyTone: Boolean,
         ambientSound: Boolean,
@@ -688,7 +697,7 @@ private fun Ps1Shell(
     }
 
     fun pushSystemStatusOnGlThread() {
-        pushSystemSnapshotToNative(Ps1ShellSessionCache.lastSystemSnapshot)
+        pushSystemSnapshotToNative(Ps1ShellSessionCache.lastSystemSnapshot, tv)
     }
 
     // Set once the renderer is up, which gets everything there is by itself. What GLSurfaceView runs before
@@ -700,7 +709,7 @@ private fun Ps1Shell(
         coroutineScope.launch(Dispatchers.IO) {
             val snap = readSystemSnapshot(context, currentBiosValid.value)
             Ps1ShellSessionCache.lastSystemSnapshot = snap
-            targetSurface.onShell { pushSystemSnapshotToNative(snap) }
+            targetSurface.onShell { pushSystemSnapshotToNative(snap, tv) }
         }
     }
 
@@ -710,7 +719,7 @@ private fun Ps1Shell(
         // Without a pad the touch is the only way out of here, whatever the setting says.
         val pad = hasPhysicalGamepadConnected()
         touchAccepted.set(touchEnabled || !pad)
-        val touchActive = !pad
+        val touchActive = !pad && !tv
         val tutorialShown = shellPrefs.getBoolean("touch_tutorial_shown", false)
         val showGuide = touchActive && !tutorialShown
         if (showGuide) {
@@ -759,6 +768,7 @@ private fun Ps1Shell(
             preserveEGLContextOnPause = true
             setRenderer(
                 Ps1ShellSurfaceRenderer(context) {
+                    if (tv) Ps1ShellNative.nativeSetTvMode(true, remoteInUse[0])
                     pushStringsToNative(context)
                     pushSettingsToNativeOnGlThread()
                     pushSystemStatusOnGlThread()
@@ -1010,6 +1020,12 @@ private fun Ps1Shell(
             currentExit.value()
         }
 
+        if (tv) {
+            Ps1ShellHost.setRemoteListener { remote ->
+                remoteInUse[0] = remote
+                surface.onShell { Ps1ShellNative.nativeSetTvMode(true, remote) }
+            }
+        }
         Ps1ShellHost.setKeyListener { code ->
             surface.onShell { Ps1ShellNative.nativeKey(code) }
         }
@@ -1074,6 +1090,7 @@ private fun Ps1Shell(
             Ps1ShellHost.setSettingsListener(null)
             Ps1ShellHost.setExitListener(null)
             Ps1ShellHost.setKeyListener(null)
+            Ps1ShellHost.setRemoteListener(null)
         }
     }
 
@@ -1123,6 +1140,19 @@ private fun Ps1Shell(
 
     LaunchedEffect(biosValidState) {
         refreshSystemStatusAsync(surface)
+    }
+
+    // Opened with a remote nothing else may move on the screen: the surface needs one more frame to appear, and one
+    // after the page has come in, or it stays as small as it was on the way.
+    if (tv) {
+        LaunchedEffect(surface) {
+            repeat(12) {
+                withFrameNanos { }
+                surface.requestLayout()
+                surface.invalidate()
+                delay(60)
+            }
+        }
     }
 
     // Black, like the shell's own start, until the surface has its first frame.

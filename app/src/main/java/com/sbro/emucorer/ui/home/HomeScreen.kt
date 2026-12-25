@@ -1,5 +1,12 @@
 package com.sbro.emucorer.ui.home
 
+import com.sbro.emucorer.tv.LocalTvFilePicker
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.withFrameNanos
+import com.sbro.emucorer.tv.tvBackToTop
 import com.sbro.emucorer.ui.common.safeLaunch
 import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
 import com.sbro.emucorer.ui.common.FadingLazyRow
@@ -82,11 +89,11 @@ import com.sbro.emucorer.ui.common.AppAlertDialog as AlertDialog
 import com.sbro.emucorer.ui.theme.style.Button
 import androidx.compose.material3.CircularProgressIndicator
 import com.sbro.emucorer.ui.theme.style.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.sbro.emucorer.ui.theme.style.DropdownMenuItem
 import com.sbro.emucorer.ui.theme.style.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.sbro.emucorer.ui.theme.style.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -202,6 +209,13 @@ fun HomeScreen(
     onOpenProSettings: () -> Unit = {},
     viewModel: HomeViewModel = viewModel()
 ) {
+    // Games sent to the TV from its menu show up without asking for a refresh.
+    val filesManaged = LocalTvFilePicker.current?.managed ?: 0
+    var filesShown by rememberSaveable { mutableIntStateOf(filesManaged) }
+    LaunchedEffect(filesManaged) {
+        if (filesShown != filesManaged) viewModel.refreshGames()
+        filesShown = filesManaged
+    }
     val uiState by viewModel.uiState.collectAsState()
     var pendingDiscAction by remember { mutableStateOf<DiscAction?>(null) }
     fun performDiscAction(game: GameItem, action: (GameItem) -> Unit) {
@@ -440,6 +454,7 @@ fun HomeScreen(
         registry = libraryFocusRegistry,
         gridState = gridState,
         enabled = shouldRequestGamepadFocus && !isShelfView && !uiState.isLoading && uiState.games.isNotEmpty(),
+        loading = uiState.isLoading,
         entryKey = standardViewMode
     )
 
@@ -561,7 +576,7 @@ fun HomeScreen(
                 biosReady = uiState.biosValid,
                 gamesReady = uiState.gameFolderSet,
                 onBiosClick = {
-                    if (tvUiEnabled) tvStorageRequest = TvStorageRequest.BIOS_FILE
+                    if (tvUiEnabled) tvStorageRequest = TvStorageRequest.BIOS_FOLDER
                     else biosPicker.safeLaunch(null) { context.showNoDocumentPickerMessage() }
                 },
                 onFolderClick = {
@@ -1064,8 +1079,10 @@ internal fun HomeHeader(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val count = stringResource(R.string.home_game_count, gamesCount)
+                    val menuHint = stringResource(R.string.tv_hold_ok_options)
                     Text(
-                        text = stringResource(R.string.home_game_count, gamesCount),
+                        text = if (LocalTvUiEnvironment.current.enabled && gamesCount > 0) "$count  ·  $menuHint" else count,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1272,6 +1289,7 @@ private fun ScrollToTopButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    if (tvBackToTop(visible, onClick)) return
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(180)) + scaleIn(tween(180)),
@@ -2097,7 +2115,10 @@ internal fun GameCardContextMenu(
             onClick = onOpenPlayTime
         )
         GameContextMenuDivider()
-        GameContextMenuItem(
+        // The home screen of a TV may have no place for shortcuts.
+        val shortcuts = !LocalTvUiEnvironment.current.enabled ||
+            remember(context) { ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
+        if (shortcuts) GameContextMenuItem(
             text = stringResource(R.string.home_game_menu_shortcut),
             icon = Icons.Rounded.Link,
             onClick = onCreateShortcut

@@ -1,5 +1,9 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.core.LocalTvUiEnvironment
+import androidx.compose.ui.platform.LocalUriHandler
+import com.sbro.emucorer.ui.common.focusFrame
+import com.sbro.emucorer.ui.common.tvReadable
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
@@ -92,11 +96,22 @@ internal fun AboutNote(
     horizontalPadding: Dp = ScreenHorizontalPadding
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    // With a remote the whole card is the link.
+    val tv = LocalTvUiEnvironment.current.enabled
+    val shape = neonShape(18.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = horizontalPadding, vertical = 4.dp),
-        shape = neonShape(18.dp),
+            .padding(horizontal = horizontalPadding, vertical = 4.dp)
+            .then(
+                if (tv && linkUrl != null) {
+                    Modifier.focusFrame(shape).clickable(interactionSource = null, indication = null) { uriHandler.openUri(linkUrl) }
+                } else {
+                    Modifier.tvReadable(shape)
+                }
+            ),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f))
     ) {
@@ -120,7 +135,7 @@ internal fun AboutNote(
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.primary,
                     textDecoration = TextDecoration.Underline,
-                    modifier = Modifier.clickable { openUriInChrome(context, linkUrl) }
+                    modifier = if (tv) Modifier else Modifier.clickable { openUriInChrome(context, linkUrl) }
                 )
             }
         }

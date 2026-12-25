@@ -25,7 +25,6 @@ constexpr size_t kMaxImageCache = 48;
 constexpr int kImageSize = 320;
 constexpr size_t kMaxImageUploadsPerFrame = 2;
 constexpr size_t kMaxDecodedImages = 6;
-constexpr int kSettingsCount = 15;
 
 float Clamp01(float v) {
     return std::max(0.0f, std::min(1.0f, v));
@@ -842,7 +841,7 @@ std::string Ps1Renderer::FormatCurrentDateText() const {
 void Ps1Renderer::DrawStatusBar(float alpha) {
     const LayoutMetrics m = ComputeMetrics();
     const std::time_t nowSec = std::time(nullptr);
-    const int clampedBat = std::clamp(status_.batteryLevel, 0, 100);
+    const int clampedBat = std::clamp(status_.batteryLevel, -1, 100);
     if (nowSec != cached_status_sec_ ||
         clampedBat != cached_status_battery_ ||
         status_.batteryCharging != cached_status_charging_ ||
@@ -858,12 +857,17 @@ void Ps1Renderer::DrawStatusBar(float alpha) {
         const std::string clockStr = FormatClockText();
         const std::string dateStr = FormatCurrentDateText();
         char statusBuf[128];
-        std::snprintf(
-            statusBuf, sizeof(statusBuf), "%s  •  %s  •  %s%d%%",
-            dateStr.c_str(),
-            clockStr.c_str(),
-            status_.batteryCharging ? "⚡ " : "",
-            clampedBat);
+        if (status_.batteryLevel < 0) {
+            // A TV has no battery.
+            std::snprintf(statusBuf, sizeof(statusBuf), "%s  •  %s", dateStr.c_str(), clockStr.c_str());
+        } else {
+            std::snprintf(
+                statusBuf, sizeof(statusBuf), "%s  •  %s  •  %s%d%%",
+                dateStr.c_str(),
+                clockStr.c_str(),
+                status_.batteryCharging ? "⚡ " : "",
+                clampedBat);
+        }
         cached_status_line_ = statusBuf;
     }
 
@@ -916,8 +920,11 @@ void Ps1Renderer::DrawBottomBar(float alpha) {
         RgbaColor badgeCol;
     };
     std::vector<HintBtn> btns;
-    const std::string confirmSym = settings_.swapConfirm ? "○" : "✕";
-    const std::string backSym = settings_.swapConfirm ? "✕" : "○";
+    const std::string confirmSym = remote_mode_ ? "OK" : settings_.swapConfirm ? "○" : "✕";
+    const std::string backSym = remote_mode_ ? "↩" : settings_.swapConfirm ? "✕" : "○";
+    const std::string holdSym = remote_mode_ ? TextOr("ps1ui_hint_hold_ok", "Hold OK") : "";
+    const std::string sideSym = "◀ ▶";
+    const float badgeMaxW = remote_mode_ ? 150.0f : 90.0f;
     const RgbaColor confirmCol = settings_.swapConfirm
         ? RgbaColor{0.96f, 0.36f, 0.44f, 1.0f}
         : RgbaColor{0.44f, 0.68f, 1.0f, 1.0f};
@@ -930,24 +937,29 @@ void Ps1Renderer::DrawBottomBar(float alpha) {
         btns.push_back({backSym, TextOr("ps1ui_hint_exit", "Exit"), KEY_BACK, backCol});
     } else if (screen_ == SCREEN_GAMES) {
         if (VisibleGameTabs().size() >= 2) {
-            btns.push_back({"L1/R1", TextOr("ps1ui_hint_tab", "Switch Tab"), KEY_NEXT_TAB, {0.58f, 0.72f, 1.0f, 1.0f}});
+            btns.push_back({remote_mode_ ? sideSym : "L1/R1", TextOr("ps1ui_hint_tab", "Switch Tab"), KEY_NEXT_TAB, {0.58f, 0.72f, 1.0f, 1.0f}});
         }
         btns.push_back({confirmSym, TextOr("ps1ui_btn_start", "Start"), KEY_CONFIRM, confirmCol});
         const int selGame = SelectedMasterGameIndex();
-        if (selGame >= 0 && games_[selGame].latestSaveSlot >= 0) {
+        // A remote finds it in the options.
+        if (!remote_mode_ && selGame >= 0 && games_[selGame].latestSaveSlot >= 0) {
             btns.push_back({"□", TextOr("ps1ui_btn_continue", "Continue"), KEY_SECONDARY, {0.88f, 0.48f, 0.92f, 1.0f}});
         }
-        btns.push_back({"△", TextOr("ps1ui_btn_options", "Options"), KEY_OPTIONS, {0.28f, 0.86f, 0.56f, 1.0f}});
+        btns.push_back({remote_mode_ ? holdSym : "△", TextOr("ps1ui_btn_options", "Options"), KEY_OPTIONS, {0.28f, 0.86f, 0.56f, 1.0f}});
+        btns.push_back({backSym, TextOr("ps1ui_hint_back", "Back"), KEY_BACK, backCol});
+    } else if (screen_ == SCREEN_MEMORY_CARD && mc_focus_pane_ == 2) {
+        btns.push_back({remote_mode_ ? sideSym : "L1/R1", TextOr("ps1ui_hint_tab", "Switch Tab"), KEY_NEXT_TAB, {0.58f, 0.72f, 1.0f, 1.0f}});
         btns.push_back({backSym, TextOr("ps1ui_hint_back", "Back"), KEY_BACK, backCol});
     } else if (screen_ == SCREEN_MEMORY_CARD) {
-        btns.push_back({"L1/R1", TextOr("ps1ui_hint_tab", "Switch Tab"), KEY_NEXT_TAB, {0.58f, 0.72f, 1.0f, 1.0f}});
+        // A remote reaches the tabs with Up.
+        btns.push_back({remote_mode_ ? "▲" : "L1/R1", TextOr("ps1ui_hint_tab", "Switch Tab"), KEY_NEXT_TAB, {0.58f, 0.72f, 1.0f, 1.0f}});
         if (mc_tab_ != 2) {
             btns.push_back({confirmSym, TextOr("ps1ui_mc_load", "Load"), KEY_CONFIRM, confirmCol});
-            btns.push_back({"□", TextOr("ps1ui_mc_delete", "Delete"), KEY_SECONDARY, {0.96f, 0.48f, 0.36f, 1.0f}});
+            btns.push_back({remote_mode_ ? holdSym : "□", TextOr("ps1ui_mc_delete", "Delete"), KEY_SECONDARY, {0.96f, 0.48f, 0.36f, 1.0f}});
         } else {
             btns.push_back({confirmSym, TextOr("ps1ui_hint_change", "Change"), KEY_CONFIRM, confirmCol});
-            btns.push_back({"□", "Swap 1↔2", KEY_SECONDARY, {0.88f, 0.48f, 0.92f, 1.0f}});
-            btns.push_back({"△", "+128K Card", KEY_OPTIONS, {0.28f, 0.86f, 0.56f, 1.0f}});
+            btns.push_back({remote_mode_ ? "▼" : "□", "Swap 1↔2", KEY_SECONDARY, {0.88f, 0.48f, 0.92f, 1.0f}});
+            btns.push_back({remote_mode_ ? holdSym : "△", "+128K Card", KEY_OPTIONS, {0.28f, 0.86f, 0.56f, 1.0f}});
         }
         btns.push_back({backSym, TextOr("ps1ui_hint_back", "Back"), KEY_BACK, backCol});
     } else if (screen_ == SCREEN_SETTINGS) {
@@ -959,7 +971,7 @@ void Ps1Renderer::DrawBottomBar(float alpha) {
     float totalW = 0.0f;
     for (const auto& b : btns) {
         float bw = 0, bh = 0, lw = 0, lh = 0;
-        MeasureText(b.badge, 15.0f, STYLE_MONO, 90.0f, 1, bw, bh);
+        MeasureText(b.badge, 15.0f, STYLE_MONO, badgeMaxW, 1, bw, bh);
         MeasureText(b.label, 15.5f, STYLE_BODY_BOLD, 180.0f, 1, lw, lh);
         float w = bw + lw + 38.0f;
         widths.push_back(w);
@@ -980,11 +992,11 @@ void Ps1Renderer::DrawBottomBar(float alpha) {
             PanelBorderColor((touchInteractive ? 0.78f : 0.45f) * alpha));
 
         float bw = 0, bh = 0, lw = 0, lh = 0;
-        MeasureText(btns[i].badge, 15.0f, STYLE_MONO, 90.0f, 1, bw, bh);
+        MeasureText(btns[i].badge, 15.0f, STYLE_MONO, badgeMaxW, 1, bw, bh);
         MeasureText(btns[i].label, 15.5f, STYLE_BODY_BOLD, 180.0f, 1, lw, lh);
         RgbaColor badgeFg = btns[i].badgeCol;
         badgeFg.a *= alpha;
-        DrawText(btns[i].badge, curX + 13.0f, barY + (barH - bh) * 0.5f, 15.0f, STYLE_MONO, badgeFg, 90.0f, 1, 0);
+        DrawText(btns[i].badge, curX + 13.0f, barY + (barH - bh) * 0.5f, 15.0f, STYLE_MONO, badgeFg, badgeMaxW, 1, 0);
         DrawText(btns[i].label, curX + 20.0f + bw, barY + (barH - lh) * 0.5f, 15.5f, STYLE_BODY_BOLD,
                  PrimaryTextColor(alpha), 180.0f, 1, 0);
 
@@ -1789,6 +1801,10 @@ void Ps1Renderer::DrawMemoryCardScreen(float alpha) {
     for (int t = 0; t < 3; ++t) {
         const float tx = m.padX + static_cast<float>(t) * (tabW + tabGap);
         const bool active = (mc_tab_ == t);
+        if (active && mc_focus_pane_ == 2) {
+            DrawPanel(tx - 3.0f, tabY - 3.0f, tabW + 6.0f, tabH + 6.0f, 9.0f, 2.4f,
+                      {0, 0, 0, 0}, {0, 0, 0, 0}, {1, 1, 1, alpha});
+        }
         DrawPanel(
             tx, tabY, tabW, tabH, 7.0f, active ? 1.6f : 1.0f,
             active ? AccentColor(0.92f * alpha) : PanelTopColor(0.68f * alpha),
@@ -1836,7 +1852,7 @@ void Ps1Renderer::DrawMemoryCardScreen(float alpha) {
         };
         for (int s = 0; s < 2; ++s) {
             const float sx = m.padX + static_cast<float>(s) * (slotW + cardGap);
-            const bool focused = (mc_card_slot_idx_ == s);
+            const bool focused = (mc_card_slot_idx_ == s && mc_focus_pane_ != 2);
             DrawPanel(
                 sx, paneTop, slotW, slotH, 10.0f, focused ? 2.0f : 1.4f,
                 PanelTopColor(0.88f * alpha), PanelBotColor(0.94f * alpha),
@@ -2167,6 +2183,9 @@ void Ps1Renderer::DrawSettingsScreen(float alpha) {
         {TextOr("ps1ui_set_sysinfo", "System Information"), TextOr("ps1ui_view", "View"), false},
         {TextOr("ps1ui_set_restore", "Restore Defaults"), TextOr("ps1ui_reset", "Reset"), false},
     };
+
+    // The two touch rows are left out on a TV.
+    if (tv_mode_) rows.erase(rows.begin() + kTouchSettingsRow, rows.begin() + kTouchSettingsRow + kTouchSettingsRows);
 
     const float listTop = py + 10.0f;
     const float listH = ph - 20.0f;
@@ -2922,10 +2941,19 @@ void Ps1Renderer::ClampSelectionIndices() {
         game_index_ = 0;
     }
     mc_slot_index_ = std::clamp(mc_slot_index_, 0, 14);
-    settings_index_ = std::clamp(settings_index_, 0, kSettingsCount - 1);
+    settings_index_ = std::clamp(settings_index_, 0, SettingsShown() - 1);
+}
+
+// What a held OK does: the options of a game, the deletion of a save, a new memory card, else the same as OK.
+int Ps1Renderer::KeyForHeldConfirm() const {
+    if (overlay_ != OVERLAY_NONE) return KEY_CONFIRM;
+    if (screen_ == SCREEN_GAMES) return KEY_OPTIONS;
+    if (screen_ == SCREEN_MEMORY_CARD && mc_focus_pane_ == 0) return mc_tab_ == 2 ? KEY_OPTIONS : KEY_SECONDARY;
+    return KEY_CONFIRM;
 }
 
 void Ps1Renderer::OnKey(int key) {
+    if (key == KEY_HOLD_CONFIRM) key = KeyForHeldConfirm();
     fling_velocity_ = 0.0f;
     if (launching_) return;
     if (boot_active_) {
@@ -3172,7 +3200,7 @@ void Ps1Renderer::OnKey(int key) {
     // Memory Card Screen
     if (screen_ == SCREEN_MEMORY_CARD) {
         if (key == KEY_BACK) {
-            if (mc_focus_pane_ == 1) {
+            if (mc_focus_pane_ != 0) {
                 mc_focus_pane_ = 0;
                 HostPlaySfx(SFX_CANCEL);
             } else {
@@ -3195,7 +3223,29 @@ void Ps1Renderer::OnKey(int key) {
             HostPlaySfx(SFX_MOVE);
             return;
         }
+        // A remote has no L1 and R1: Up from the first row leads to the tabs.
+        if (tv_mode_ && mc_focus_pane_ == 2) {
+            if (key == KEY_LEFT || key == KEY_RIGHT) {
+                const int nextTab = std::clamp(mc_tab_ + (key == KEY_LEFT ? -1 : 1), 0, 2);
+                if (nextTab != mc_tab_) {
+                    mc_tab_ = nextTab;
+                    mc_page_ = 0;
+                    mc_slot_index_ = 0;
+                    HostPlaySfx(SFX_MOVE);
+                }
+            } else if (key == KEY_DOWN || key == KEY_CONFIRM || key == KEY_START) {
+                mc_focus_pane_ = 0;
+                HostPlaySfx(SFX_MOVE);
+            }
+            return;
+        }
         if (mc_tab_ == 2) {
+            if (tv_mode_ && key == KEY_UP) {
+                mc_focus_pane_ = 2;
+                HostPlaySfx(SFX_MOVE);
+                return;
+            }
+            if (remote_mode_ && key == KEY_DOWN) key = KEY_SECONDARY;
             if (key == KEY_LEFT || key == KEY_RIGHT) {
                 mc_card_slot_idx_ = 1 - mc_card_slot_idx_;
                 HostPlaySfx(SFX_MOVE);
@@ -3246,6 +3296,9 @@ void Ps1Renderer::OnKey(int key) {
                 } else if (mc_page_ > 0) {
                     mc_page_--;
                     mc_slot_index_ += 15 - cols;
+                    HostPlaySfx(SFX_MOVE);
+                } else if (tv_mode_) {
+                    mc_focus_pane_ = 2;
                     HostPlaySfx(SFX_MOVE);
                 }
             } else if (key == KEY_DOWN) {
@@ -3327,17 +3380,17 @@ void Ps1Renderer::OnKey(int key) {
             else if (bot > settings_scroll_target_y_ + viewH) settings_scroll_target_y_ = bot - viewH;
         };
         if (key == KEY_UP) {
-            settings_index_ = (settings_index_ - 1 + kSettingsCount) % kSettingsCount;
+            settings_index_ = (settings_index_ - 1 + SettingsShown()) % SettingsShown();
             ensureSettingVisible();
             HostPlaySfx(SFX_MOVE);
         } else if (key == KEY_DOWN) {
-            settings_index_ = (settings_index_ + 1) % kSettingsCount;
+            settings_index_ = (settings_index_ + 1) % SettingsShown();
             ensureSettingVisible();
             HostPlaySfx(SFX_MOVE);
         } else if (key == KEY_LEFT) {
-            CycleSetting(settings_index_, -1);
+            CycleSetting(SettingAt(settings_index_), -1);
         } else if (key == KEY_RIGHT || key == KEY_CONFIRM) {
-            CycleSetting(settings_index_, 1);
+            CycleSetting(SettingAt(settings_index_), 1);
         }
     }
 }
@@ -3555,13 +3608,13 @@ void Ps1Renderer::OnTouchUp(float normX, float normY) {
 
         case HIT_SETTING_LEFT:
             settings_index_ = hit->index;
-            CycleSetting(hit->index, -1);
+            CycleSetting(SettingAt(hit->index), -1);
             break;
 
         case HIT_SETTING_RIGHT:
         case HIT_SETTING_ROW:
             settings_index_ = hit->index;
-            CycleSetting(hit->index, 1);
+            CycleSetting(SettingAt(hit->index), 1);
             break;
 
         default:
@@ -3734,6 +3787,12 @@ void Ps1Renderer::SetTouchMode(bool active, bool showTutorial) {
     if (showTutorial && overlay_ == OVERLAY_NONE) {
         overlay_ = OVERLAY_TOUCH_GUIDE;
     }
+}
+
+void Ps1Renderer::SetTvMode(bool tv, bool remote) {
+    tv_mode_ = tv;
+    remote_mode_ = tv && remote;
+    settings_index_ = std::clamp(settings_index_, 0, SettingsShown() - 1);
 }
 
 void Ps1Renderer::SetGamesLoading(bool loading) {

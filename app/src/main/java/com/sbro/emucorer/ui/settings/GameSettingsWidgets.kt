@@ -1,5 +1,10 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.ui.common.NameAndChoices
+import com.sbro.emucorer.ui.common.SliderFocus
+import com.sbro.emucorer.ui.common.nameFocus
+import com.sbro.emucorer.ui.common.sliderGroup
+import com.sbro.emucorer.ui.common.sliderHelp
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
@@ -44,7 +49,6 @@ import com.sbro.emucorer.ui.common.TitleWithHelp
 import com.sbro.emucorer.ui.common.gamepadFocusableCard
 import com.sbro.emucorer.ui.common.premiumFilterChipColors
 import com.sbro.emucorer.ui.common.tvFocusGroup
-import com.sbro.emucorer.ui.common.tvGamepadFocusableCard
 import com.sbro.emucorer.ui.theme.neon.neonChipShape
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.ui.theme.style.FilterChip
@@ -159,9 +163,9 @@ internal fun SelectionRow(
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    NameAndChoices(10.dp) {
         Row(
-            modifier = Modifier.combinedClickable(
+            modifier = Modifier.nameFocus(helpText).combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {},
@@ -178,6 +182,7 @@ internal fun SelectionRow(
             TitleWithHelp(
                 text = title,
                 helpText = helpText,
+                onResetToDefault = onResetToDefault.takeIf { enabled },
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.5f),
                 modifier = Modifier.weight(1f)
@@ -195,11 +200,6 @@ internal fun SelectionRow(
                 items(options, key = { it.first }) { (value, label) ->
                     val optionInteractionSource = remember { MutableInteractionSource() }
                     FilterChip(
-                        modifier = Modifier.tvGamepadFocusableCard(
-                            shape = neonShape(16.dp),
-                            interactionSource = optionInteractionSource,
-                            addFocusTarget = false
-                        ),
                         shape = neonChipShape(),
                         selected = selectedValue == value,
                         enabled = enabled,
@@ -219,11 +219,6 @@ internal fun SelectionRow(
                 options.forEach { (value, label) ->
                     val optionInteractionSource = remember { MutableInteractionSource() }
                     FilterChip(
-                        modifier = Modifier.tvGamepadFocusableCard(
-                            shape = neonShape(16.dp),
-                            interactionSource = optionInteractionSource,
-                            addFocusTarget = false
-                        ),
                         shape = neonChipShape(),
                         selected = selectedValue == value,
                         enabled = enabled,
@@ -251,9 +246,9 @@ internal fun BitmaskSelectionRow(
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    NameAndChoices(10.dp) {
         Row(
-            modifier = Modifier.combinedClickable(
+            modifier = Modifier.nameFocus(helpText).combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {},
@@ -270,6 +265,7 @@ internal fun BitmaskSelectionRow(
             TitleWithHelp(
                 text = title,
                 helpText = helpText,
+                onResetToDefault = onResetToDefault,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
@@ -286,11 +282,6 @@ internal fun BitmaskSelectionRow(
             items(options, key = { it.first }) { (value, label) ->
                 val optionInteractionSource = remember { MutableInteractionSource() }
                 FilterChip(
-                    modifier = Modifier.tvGamepadFocusableCard(
-                        shape = neonShape(16.dp),
-                        interactionSource = optionInteractionSource,
-                        addFocusTarget = false
-                    ),
                     shape = neonChipShape(),
                     selected = selectedMask and value != 0,
                     onClick = { onToggle(value) },
@@ -347,6 +338,7 @@ internal fun ToggleRow(
             TitleWithHelp(
                 text = title,
                 helpText = helpText,
+                onResetToDefault = onResetToDefault.takeIf { enabled },
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.weight(1f),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.5f)
@@ -373,6 +365,7 @@ internal fun SliderRow(
     onResetToDefault: (() -> Unit)? = null
 ) {
     var sliderValue by remember { mutableFloatStateOf(value) }
+    val sliderFocus = remember { SliderFocus() }
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
@@ -381,10 +374,11 @@ internal fun SliderRow(
         sliderValue = value
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.sliderGroup(sliderFocus), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .nameFocus(helpText)
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -406,8 +400,9 @@ internal fun SliderRow(
                 TitleWithHelp(
                     text = title,
                     helpText = helpText,
+                    onResetToDefault = onResetToDefault,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).sliderHelp(sliderFocus),
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }

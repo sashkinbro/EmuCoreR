@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.common
 
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -12,6 +13,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import com.sbro.emucorer.core.GamepadManager
+import com.sbro.emucorer.core.LocalTvUiEnvironment
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -299,9 +301,10 @@ fun ProvideGamepadUiNavigation(
     val keyboardController = LocalSoftwareKeyboardController.current
     val view = LocalView.current
     val inputModeManager = LocalInputModeManager.current
+    val tvUiEnabled = LocalTvUiEnvironment.current.enabled
     val token = remember { Any() }
 
-    DisposableEffect(enabled, focusManager, keyboardController, view, inputModeManager, onBack) {
+    DisposableEffect(enabled, focusManager, keyboardController, view, inputModeManager, tvUiEnabled, onBack) {
         if (enabled) {
             GamepadUiInputRouter.registerNavigation(
                 token = token,
@@ -314,7 +317,8 @@ fun ProvideGamepadUiNavigation(
                     val wasTyping = view.onCheckIsTextEditor()
                     var moved = focusManager.moveFocus(direction.toFocusDirection())
                     // Leaving a text field looks the same for a moment: its session ends later.
-                    if (!wasTyping && view.onCheckIsTextEditor()) {
+                    // A TV has no touch to type with, so there the focus stops at the field.
+                    if (!tvUiEnabled && !wasTyping && view.onCheckIsTextEditor()) {
                         // A focused text field keeps the system input session alive, and Android
                         // then forwards every gamepad event to the IME (InputEventSender). Step over
                         // the field so sticks stop flooding logcat and wasting CPU while navigating.
@@ -324,7 +328,7 @@ fun ProvideGamepadUiNavigation(
                         }
                         keyboardController?.hide()
                     }
-                    moved || view.scrollPage(direction)
+                    moved || view.scrollPage(direction, leaves = tvUiEnabled)
                 },
                 onBack = onBack
             )
@@ -337,9 +341,10 @@ fun ProvideGamepadUiNavigation(
 
 /**
  * With nothing further to stop at, up and down scroll the page, or what lies past its last button
- * could not be seen. Done as a mouse wheel would, in the middle of the screen.
+ * could not be seen. Done as a mouse wheel would, in the middle of the screen. If it [leaves], the mouse
+ * goes away again, and what was under it does not stay lit.
  */
-private fun View.scrollPage(direction: GamepadUiDirection): Boolean {
+internal fun View.scrollPage(direction: GamepadUiDirection, leaves: Boolean): Boolean {
     val ticks = when (direction) {
         GamepadUiDirection.Up -> SCROLL_TICKS
         GamepadUiDirection.Down -> -SCROLL_TICKS
@@ -348,15 +353,27 @@ private fun View.scrollPage(direction: GamepadUiDirection): Boolean {
     val now = SystemClock.uptimeMillis()
     val pointer = MotionEvent.PointerProperties().apply { toolType = MotionEvent.TOOL_TYPE_MOUSE }
     val place = MotionEvent.PointerCoords().apply {
-        x = width * 0.6f
+        x = if (leaves) focusedX() ?: (width * 0.6f) else width * 0.6f
         y = height * 0.5f
         setAxisValue(MotionEvent.AXIS_VSCROLL, ticks)
     }
-    val event = MotionEvent.obtain(
-        now, now, MotionEvent.ACTION_SCROLL, 1, arrayOf(pointer), arrayOf(place),
-        0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0
-    )
-    return dispatchGenericMotionEvent(event).also { event.recycle() }
+    fun send(action: Int): Boolean {
+        val event = MotionEvent.obtain(
+            now, now, action, 1, arrayOf(pointer), arrayOf(place),
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0
+        )
+        return dispatchGenericMotionEvent(event).also { event.recycle() }
+    }
+    val scrolled = send(MotionEvent.ACTION_SCROLL)
+    if (leaves) send(MotionEvent.ACTION_HOVER_EXIT)
+    return scrolled
+}
+
+/** The middle of the control in focus: a narrow panel at the side is scrolled, not what is beside it. */
+private fun View.focusedX(): Float? {
+    val control = Rect()
+    getFocusedRect(control)
+    return control.exactCenterX().takeIf { !control.isEmpty }
 }
 
 private const val SCROLL_TICKS = 3f
@@ -427,6 +444,7 @@ fun ProvideGamepadShoulderActions(
 }
 
 fun Modifier.skipGamepadTextFieldFocus(): Modifier = composed {
+    if (LocalTvUiEnvironment.current.enabled) return@composed Modifier
     val focusRequester = remember { FocusRequester() }
     var touchFocusAllowed by remember { mutableStateOf(false) }
 
@@ -470,4 +488,13 @@ private fun GamepadUiDirection.toFocusDirection(): FocusDirection {
         GamepadUiDirection.Left -> FocusDirection.Left
         GamepadUiDirection.Right -> FocusDirection.Right
     }
+}
+
+/** On TV a field that has just been opened takes the focus by itself. */
+@Composable
+internal fun Modifier.tvFocusOnShow(): Modifier {
+    if (!LocalTvUiEnvironment.current.enabled) return this
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    return focusRequester(focus)
 }

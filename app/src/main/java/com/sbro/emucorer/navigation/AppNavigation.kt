@@ -1,5 +1,6 @@
 package com.sbro.emucorer.navigation
 
+import com.sbro.emucorer.tv.TvUnderPage
 import com.sbro.emucorer.ui.common.safeLaunch
 import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
 import android.net.Uri
@@ -46,10 +47,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
+import com.sbro.emucorer.tv.TvPage
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
@@ -590,7 +593,7 @@ onNavigateAchievements = navigateAchievements,
                 }
             }
 
-            composable<GameDetailRoute> { backStackEntry ->
+            page<GameDetailRoute> { backStackEntry ->
                 val route = backStackEntry.toRoute<GameDetailRoute>()
                 GameDetailScreen(
                     catalogGameId = route.catalogGameId,
@@ -671,6 +674,7 @@ onNavigateAchievements = navigateAchievements,
                 BackHandler(enabled = detailBackStack.isNotEmpty(), onBack = closeDetail)
 
                 Box(modifier = Modifier.fillMaxSize()) {
+                    TvUnderPage(covered = detailBackStack.isNotEmpty()) {
                     AdaptiveShell(
                         selected = PrimaryDestination.Hub,
                     isProUnlocked = settingsUiState.isProUnlocked,
@@ -739,6 +743,7 @@ onNavigateAchievements = navigateAchievements,
                             backEnabled = detailBackStack.isEmpty()
                         )
                     }
+                    }
 
                     AnimatedVisibility(
                         visible = detailBackStack.isNotEmpty(),
@@ -752,11 +757,13 @@ onNavigateAchievements = navigateAchievements,
                         ) + fadeOut(animationSpec = tween(durationMillis = 180))
                     ) {
                         detailBackStack.lastOrNull()?.let { contentId ->
-                            HubDetailScreen(
-                                contentId = contentId,
-                                onBackClick = closeDetail,
-                                onOpenArticle = openDetail
-                            )
+                            TvPage {
+                                HubDetailScreen(
+                                    contentId = contentId,
+                                    onBackClick = closeDetail,
+                                    onOpenArticle = openDetail
+                                )
+                            }
                         }
                     }
                 }
@@ -958,13 +965,13 @@ onNavigateAchievements = navigateAchievements,
                 }
             }
 
-            composable<LanguageSettingsRoute> {
+            page<LanguageSettingsRoute> {
                 LanguageSettingsScreen(
                     onBackClick = { navController.popBackStack() }
                 )
             }
 
-            composable<ThemeManagerRoute> {
+            page<ThemeManagerRoute> {
                 if (!settingsUiState.isLoaded) {
                     Box(
                         modifier = Modifier
@@ -992,7 +999,7 @@ onNavigateAchievements = navigateAchievements,
                 }
             }
 
-            composable<TouchControlCreatorRoute> {
+            page<TouchControlCreatorRoute> {
                 if (!settingsUiState.isLoaded) {
                     Box(
                         modifier = Modifier
@@ -1015,7 +1022,7 @@ onNavigateAchievements = navigateAchievements,
                 }
             }
 
-            composable<GameSettingsManagerRoute> { backStackEntry ->
+            page<GameSettingsManagerRoute> { backStackEntry ->
                 val route = backStackEntry.toRoute<GameSettingsManagerRoute>()
                 PerGameSettingsManagerScreen(
                     initialGamePath = route.gamePath,
@@ -1144,7 +1151,7 @@ onNavigateAchievements = navigateAchievements,
                 }
             }
 
-            composable<SaveManagerRoute> { backStackEntry ->
+            page<SaveManagerRoute> { backStackEntry ->
                 val route = backStackEntry.toRoute<SaveManagerRoute>()
                 SaveManagerScreen(
                     gamePath = route.gamePath,
@@ -1159,13 +1166,13 @@ onNavigateAchievements = navigateAchievements,
                 )
             }
 
-            composable<MemoryCardManagerRoute> {
+            page<MemoryCardManagerRoute> {
                 MemoryCardManagerScreen(
                     onBackClick = { navController.popBackStack() }
                 )
             }
 
-            composable<TextureManagerRoute> {
+            page<TextureManagerRoute> {
                 if (featureManagersEnabled) {
                     TextureManagerScreen(
                         onBackClick = { navController.popBackStack() }
@@ -1178,7 +1185,7 @@ onNavigateAchievements = navigateAchievements,
                 }
             }
 
-            composable<StoreInstalledRoute> {
+            page<StoreInstalledRoute> {
                 StoreInstalledScreen(
                     onBackClick = { navController.popBackStack() },
                     onOpenItem = { id ->
@@ -1189,7 +1196,7 @@ onNavigateAchievements = navigateAchievements,
                 )
             }
 
-            composable<StoreItemRoute> { backStackEntry ->
+            page<StoreItemRoute> { backStackEntry ->
                 val route = backStackEntry.toRoute<StoreItemRoute>()
                 StoreItemScreen(
                     itemId = route.id,
@@ -1380,7 +1387,7 @@ onNavigateAchievements = navigateAchievements,
                 }
             }
 
-            composable<CheatManagerRoute> {
+            page<CheatManagerRoute> {
                 if (featureManagersEnabled) {
                     CheatManagerScreen(
                         onBackClick = { navController.popBackStack() }
@@ -1442,3 +1449,8 @@ private fun isSupportedGameImage(fileName: String): Boolean {
     val extension = fileName.substringAfterLast('.', "").lowercase()
     return extension in setOf("cue", "bin", "iso", "img", "chd", "pbp", "ecm", "mds", "exe", "psexe", "cpe", "zip", "7z", "rar")
 }
+
+/** A route that opens over the whole screen, without the menu beside it. */
+private inline fun <reified T : Any> NavGraphBuilder.page(
+    noinline content: @Composable (NavBackStackEntry) -> Unit
+) = composable<T> { entry -> TvPage { content(entry) } }

@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.achievements
 
+import com.sbro.emucorer.tv.tvBackToTop
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import com.sbro.emucorer.ui.common.tvDialogContent
 import androidx.compose.material.icons.rounded.SportsEsports
 import com.sbro.emucorer.ui.theme.style.Button
 import androidx.compose.material3.Icon

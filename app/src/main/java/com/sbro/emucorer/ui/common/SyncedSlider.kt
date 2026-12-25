@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -27,6 +28,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -57,6 +60,7 @@ fun SyncedSlider(
 ) {
     val state = remember(steps, valueRange) { SliderState(value, steps, valueRange) }
     state.value = value
+    val focus = rememberControlFocus()
     val rightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
     val step by rememberUpdatedState { right: Boolean ->
         if (enabled) {
@@ -71,16 +75,32 @@ fun SyncedSlider(
         GamepadUiInputRouter.registerSlider(gamepad) { right -> step(right) }
         onDispose { GamepadUiInputRouter.unregisterSlider(gamepad) }
     }
-    val watched = modifier.onFocusEvent { focused = it.isFocused }
+    val watch = focus.watch.onFocusEvent { focused = it.isFocused }.tvChosen(true)
+    val frame = focus.border(own = null, container = Color.Unspecified, content = Color.Unspecified)
     if (LocalThemeExtras.current.shapeStyle == ThemeShapeStyle.ROUNDED) {
         Slider(
             state = state,
             onValueChange = onValueChange,
-            modifier = watched,
+            modifier = modifier.then(watch).remoteSteps { step(it) },
             enabled = enabled,
             onValueChangeFinished = onValueChangeFinished,
             colors = colors,
-            interactionSource = interactionSource
+            interactionSource = interactionSource,
+            thumb = {
+                SliderDefaults.Thumb(
+                    interactionSource = interactionSource,
+                    colors = if (frame == null) colors else colors.copy(thumbColor = MaterialTheme.colorScheme.onSurface),
+                    enabled = enabled
+                )
+            },
+            track = { sliderState ->
+                SliderDefaults.Track(
+                    sliderState = sliderState,
+                    modifier = if (frame == null) Modifier else Modifier.border(frame, CircleShape),
+                    colors = colors,
+                    enabled = enabled
+                )
+            }
         )
         return
     }
@@ -92,7 +112,7 @@ fun SyncedSlider(
     Slider(
         state = state,
         onValueChange = onValueChange,
-        modifier = watched,
+        modifier = modifier.then(watch).remoteSteps { step(it) },
         enabled = enabled,
         onValueChangeFinished = onValueChangeFinished,
         colors = colors,
@@ -102,7 +122,7 @@ fun SyncedSlider(
                 Modifier
                     .size(width = 14.dp, height = 26.dp)
                     .clip(thumbShape)
-                    .background(active, thumbShape)
+                    .background(if (frame == null) active else scheme.onSurface, thumbShape)
                     .border(1.dp, edge, thumbShape)
             )
         },
@@ -112,6 +132,7 @@ fun SyncedSlider(
                 Modifier
                     .fillMaxWidth()
                     .height(8.dp)
+                    .then(if (frame == null) Modifier else Modifier.border(frame, RectangleShape))
                     .drawBehind {
                         drawRect(inactive)
                         drawRect(active, size = Size(size.width * fraction, size.height))
@@ -122,5 +143,5 @@ fun SyncedSlider(
     )
 }
 
-/** A slider without steps of its own takes this many presses from end to end. */
+/** Presses that take a slider without steps of its own from one end to the other. */
 private const val GAMEPAD_STEPS = 50

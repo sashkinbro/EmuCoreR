@@ -132,7 +132,7 @@ internal fun rememberSettingsPickers(viewModel: SettingsViewModel, dialogs: Sett
     }
 
     val chooseBios = rememberDebouncedClick(onClick = {
-        if (television) tvRequest = TvStorageRequest.BIOS_FILE
+        if (television) tvRequest = TvStorageRequest.BIOS_FOLDER
         else bios.safeLaunch(null) { context.showNoDocumentPickerMessage() }
     })
     val chooseGames = rememberDebouncedClick(onClick = {
