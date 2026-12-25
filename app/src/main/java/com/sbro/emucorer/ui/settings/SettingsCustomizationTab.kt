@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.core.staysWhenScaled
 import com.sbro.emucorer.ui.common.tvChosen
 import androidx.compose.foundation.selection.toggleable
 import com.sbro.emucorer.core.LocalTvUiEnvironment
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -745,6 +747,22 @@ private fun AppTextSection(state: SettingsUiState, viewModel: SettingsViewModel,
                 viewModel.setAppFontScale(AppPreferences.DEFAULT_APP_FONT_SCALE)
             }
         )
+        Box(Modifier.staysWhenScaled()) {
+            SliderItem(
+                icon = Icons.Rounded.ZoomOutMap,
+                title = stringResource(R.string.settings_customization_interface_scale),
+                subtitle = "",
+                value = state.interfaceScale,
+                range = AppPreferences.MIN_INTERFACE_SCALE..AppPreferences.MAX_INTERFACE_SCALE,
+                steps = 19,
+                onValueChange = viewModel::setInterfaceScale,
+                valueLabel = { "${(it * 100).roundToInt()}%" },
+                helpText = stringResource(R.string.settings_customization_interface_scale_help),
+                onResetToDefault = {
+                    viewModel.setInterfaceScale(AppPreferences.DEFAULT_INTERFACE_SCALE)
+                }
+            )
+        }
     }
 }
 

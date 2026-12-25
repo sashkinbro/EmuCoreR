@@ -1,5 +1,7 @@
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.core.inOwnSize
+import com.sbro.emucorer.core.ownSizeDensity
 import com.sbro.emucorer.ui.common.steadyBarsPadding
 import android.app.Activity
 import com.sbro.emucorer.ui.common.clickableBackdrop

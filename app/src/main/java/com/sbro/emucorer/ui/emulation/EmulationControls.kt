@@ -1,5 +1,8 @@
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.core.inOwnSize
+import com.sbro.emucorer.core.ownSizeDensity
+import androidx.compose.ui.platform.LocalDensity
 import android.os.Build
 import android.view.InputDevice
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,7 +49,12 @@ internal fun EmulationControls(
             onPadInput = remember(padIndex, onPadInput) { { key, range, pressed -> onPadInput(padIndex, key, range, pressed) } },
             // The controls always avoid the camera cutout and the system bars, whatever the picture does.
             safeInsets = remember(insets) {
-                PaddingValues(start = insets.left, top = insets.top, end = insets.right, bottom = insets.bottom)
+                PaddingValues(
+                    start = insets.left.inOwnSize(),
+                    top = insets.top.inOwnSize(),
+                    end = insets.right.inOwnSize(),
+                    bottom = insets.bottom.inOwnSize()
+                )
             }
         )
     } else {
@@ -133,6 +141,8 @@ internal fun OnScreenControls(
 internal fun TouchPadLook(skin: ControlSkinBitmaps?, feel: TouchStickFeel, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Ltr,
+        // Their layout has its own scale and must not move when the interface gets larger.
+        LocalDensity provides ownSizeDensity(),
         LocalControlSkin provides skin,
         LocalTouchStickFeel provides feel,
         content = content

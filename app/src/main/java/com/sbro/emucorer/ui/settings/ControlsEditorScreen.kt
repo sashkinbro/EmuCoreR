@@ -1,5 +1,9 @@
 package com.sbro.emucorer.ui.settings
 
+import androidx.compose.ui.platform.LocalDensity
+import com.sbro.emucorer.core.inOwnSize
+import com.sbro.emucorer.core.ownSizeDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
@@ -89,15 +93,24 @@ fun ControlsEditorScreen(
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.34f))
             )
-            ControlsEditorPreview(
-                model = model,
-                insets = editorInsets(
-                    left = overlayLeftSafeInset,
-                    right = overlayRightSafeInset,
-                    top = overlayTopSafeInset,
-                    bottom = overlayBottomSafeInset
-                )
+            val insets = editorInsets(
+                left = overlayLeftSafeInset,
+                right = overlayRightSafeInset,
+                top = overlayTopSafeInset,
+                bottom = overlayBottomSafeInset
             )
+            // As large as in the game, whatever the scale of the interface.
+            CompositionLocalProvider(LocalDensity provides ownSizeDensity()) {
+                ControlsEditorPreview(
+                    model = model,
+                    insets = OverlaySafeInsets(
+                        left = insets.left.inOwnSize(),
+                        right = insets.right.inOwnSize(),
+                        top = insets.top.inOwnSize(),
+                        bottom = insets.bottom.inOwnSize()
+                    )
+                )
+            }
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)

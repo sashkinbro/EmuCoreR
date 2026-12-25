@@ -1,5 +1,8 @@
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.core.ownSizeDensity
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -71,6 +74,7 @@ internal fun BoxScope.PerformanceOverlay(
             )
             .zIndex(30f)
     ) {
+        CompositionLocalProvider(LocalDensity provides ownSizeDensity()) {
         if (simple) {
             SimpleFpsCounter(
                 fps = now.fps,
@@ -87,6 +91,7 @@ internal fun BoxScope.PerformanceOverlay(
                 fontScale = state.fpsOverlayScale / 100f,
                 metricsMask = state.fpsOverlayMetrics
             )
+        }
         }
     }
 }

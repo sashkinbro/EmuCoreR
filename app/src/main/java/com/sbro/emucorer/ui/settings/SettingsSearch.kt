@@ -36,6 +36,7 @@ internal fun rememberSettingsSearchEntries(hasSecondaryDisplay: Boolean): List<S
         entry(SettingsTab.Customization, R.string.settings_customization_grid_size),
         entry(SettingsTab.Customization, R.string.settings_customization_font),
         entry(SettingsTab.Customization, R.string.settings_customization_font_size),
+        entry(SettingsTab.Customization, R.string.settings_customization_interface_scale),
         entry(SettingsTab.Customization, R.string.settings_customization_music_section),
         entry(SettingsTab.Customization, R.string.settings_customization_click_sound_section),
         entry(SettingsTab.Customization, R.string.settings_customization_menu_sound_section),
