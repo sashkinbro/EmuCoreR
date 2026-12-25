@@ -494,6 +494,8 @@ private fun Ps1Shell(
     }
 
     var savesRevision by remember { mutableIntStateOf(0) }
+    // An empty list stays the same before and after it is read, so its reading has to be told apart.
+    var savesLoaded by remember { mutableStateOf(Ps1ShellSessionCache.hasLoadedSaves) }
     val saveStates by produceState<List<SaveStateEntryInfo>>(
         initialValue = Ps1ShellSessionCache.lastSaves,
         savesRevision,
@@ -538,6 +540,7 @@ private fun Ps1Shell(
         }
         Ps1ShellSessionCache.lastSaves = enriched
         Ps1ShellSessionCache.hasLoadedSaves = true
+        savesLoaded = true
         value = enriched
     }
     val currentSaves = rememberUpdatedState(saveStates)
@@ -1122,7 +1125,7 @@ private fun Ps1Shell(
         }
     }
 
-    LaunchedEffect(saveStates) {
+    LaunchedEffect(saveStates, savesLoaded) {
         val saves = saveStates
         val loading = !Ps1ShellSessionCache.hasLoadedSaves && saves.isEmpty()
         surface.onShell {
