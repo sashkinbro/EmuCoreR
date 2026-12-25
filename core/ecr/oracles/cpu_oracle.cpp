@@ -3027,6 +3027,59 @@ std::vector<SyntheticTest> BuildSuite() {
     }
     EmitDoneMagic(b, kMagicBase + 25u);
   }});
+  // Unaligned accesses over the end of the RAM. The interpreter raises exceptions that the recompiler leaves out, so what
+  // they load is thrown away: this asks that nothing beyond the RAM is touched, and that the last words are right.
+  tests.push_back({"ram_end", 6, kMagicBase + 27u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    constexpr uint32_t kPointers = 0x80022000u, kLog = 0x80010200u;
+    // The last mirror first: the others put one after the RAM where the next word is found.
+    static const uint32_t kViews[] = {0x807FFFFCu, 0x007FFFFCu, 0x801FFFFCu, 0x001FFFFCu, 0x803FFFFCu, 0x005FFFFCu, 0xA01FFFFCu};
+    b.SwImm32(0x80000000u, 0x01234567u);
+    for (uint32_t i = 0; i < std::size(kViews); i++)
+      b.SwImm32(kPointers + i * 4u, kViews[i]);
+    b.Li32(S0, 0u);
+    b.Li32(S1, 0x13579BDFu);
+    b.Li32(S2, kPointers);
+    BiosBuilder::Label loop;
+    b.Bind(loop);
+    for (uint32_t i = 0; i < std::size(kViews); i++) {
+      b.Lw(T2, static_cast<int16_t>(i * 4u), S2);
+      b.Li32(T3, 0x5A5A5A5Au);
+      b.Lw(T1, 2, T2);
+      b.Lw(T1, 3, T2);
+      b.Lh(T1, 3, T2);
+      b.Lhu(T1, 3, T2);
+      b.Li32(S7, kLog);
+      b.Sw(T3, 2, T2);
+      b.Sh(T3, 3, T2);
+      b.Li32(T1, 0x01010101u * (i + 1u));
+      b.Addu(T1, T1, S0);
+      b.Sw(T1, 0, T2);  // the word and the one after it are as they were
+      b.SwImm32(0x80000000u, 0x01234567u);
+      b.Li32(S7, kLog);
+      for (const uint32_t offset : {0u, 2u, 3u}) {
+        if (offset == 0u)
+          b.Lw(V0, 0, T2);
+        else if (offset == 2u)
+          b.Lhu(V0, 2, T2);
+        else
+          b.Lbu(V0, 3, T2);
+        b.Sll(T6, S1, 5);
+        b.Addu(S1, S1, T6);
+        b.Xor(S1, S1, V0);
+      }
+    }
+    b.Addiu(S0, S0, 1);
+    b.Li32(T5, 4u);
+    b.Bne(S0, T5, loop);
+    b.Nop();
+    for (uint32_t i = 0; i < 16u; i++)
+      b.SwImm32(kLog + i * 4u, 0u);
+    for (const uint32_t reg : {AT, V1, T9, K0, K1})  // those of the exception handler
+      b.Li32(reg, 0u);
+    b.Sw(S1, 4, S6);
+    EmitDoneMagic(b, kMagicBase + 27u);
+  }});
   tests.push_back({"idle_wait_loops", 6, kMagicBase + 17u, false, true, [](BiosBuilder& b) { BuildIdleLoopProgram(b, kMagicBase + 17u); }});
 
   for (uint32_t seed = 0; seed < 4; seed++) {
@@ -3048,6 +3101,14 @@ std::vector<SyntheticTest> BuildSuite() {
     b.Addiu(T2, T2, -1);
     b.Bne(T2, ZERO, fill);
     b.Addiu(T0, T0, 4);
+
+    // A function, so that the variable at 0x80023100 has code in its page.
+    b.SwImm32(0x80023000u, BiosBuilder::R(RA, 0u, 0u, 0u, 0x08u));
+    b.SwImm32(0x80023004u, 0u);
+    b.SwImm32(0x80023100u, 0x24681357u);
+    b.Li32(T9, 0xA0023000u);
+    b.Jalr(RA, T9);
+    b.Nop();
 
     // Twice normal, twice isolated, then normal again, always through the same code.
     b.Li32(S0, 0u);            // round
@@ -3087,12 +3148,20 @@ std::vector<SyntheticTest> BuildSuite() {
       b.Addu(S1, S1, T6);
       b.Xor(S1, S1, V1);
     }
+    b.Addu(S2, S1, S0);
+    b.Lui(A1, 0x8002u);
+    b.Sw(S2, 0x3100, A1);  // constant address, beside code; dropped while isolated
     b.Li32(T4, 0xFFFEFFFFu);
     b.Mfc0(T3, 12u);
     b.And(T3, T3, T4);
     b.Mtc0(T3, 12u);
     b.Nop();
     b.Nop();
+    b.Li32(T0, 0xA0023100u);
+    b.Lw(V1, 0, T0);
+    b.Sll(T6, S1, 3);
+    b.Addu(S1, S1, T6);
+    b.Xor(S1, S1, V1);
     b.Sll(T6, S0, 2);
     b.Addu(T6, S6, T6);
     b.Sw(S1, 4, T6);

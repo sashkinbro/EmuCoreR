@@ -33,6 +33,8 @@
 //                         without it every run is like the first after the installation
 //   --script <text>       what to press, e.g. "x:30 r+x:120 -:10": buttons and for how many frames, from the start again
 //                         when it ends. u d l r, x o s t, l1 l2 r1 r2, st, sel. The first digital pad.
+//   --lead <text>         the same for the --warmup frames, to walk from the start of the disc into the game: the code is
+//                         then as old as in a player's hands, with everything that the menus and the loading did to it
 //   --to <file>           writes the state at the end
 //   --sheet <file> <N>    a picture with every Nth frame, and the hash of each, to compare what two cores draw
 //   --hash-every <N>      the state's hash after every Nth frame, to find where two cores part
@@ -114,7 +116,7 @@ struct BenchOptions {
   std::string record;
   uint32_t hash_every = 0;
   uint32_t stuck_after = 30;
-  std::vector<std::pair<uint16_t, uint32_t>> script;
+  std::vector<std::pair<uint16_t, uint32_t>> script, lead;
   std::vector<std::pair<std::string, std::string>> overrides;
 };
 
@@ -175,7 +177,7 @@ void WatchProgress() {
 
 uint16_t g_buttons = 0;
 
-bool ParseScript(const char* text) {
+bool ParseScript(const char* text, std::vector<std::pair<uint16_t, uint32_t>>& script) {
   static const std::pair<const char*, unsigned> kNames[] = {
     {"x", ECR_DEVICE_ID_JOYPAD_B}, {"s", ECR_DEVICE_ID_JOYPAD_Y}, {"sel", ECR_DEVICE_ID_JOYPAD_SELECT},
     {"st", ECR_DEVICE_ID_JOYPAD_START}, {"u", ECR_DEVICE_ID_JOYPAD_UP}, {"d", ECR_DEVICE_ID_JOYPAD_DOWN},
@@ -198,20 +200,21 @@ bool ParseScript(const char* text) {
         start = end + 1;
       }
       if (frames == 0u) { std::fprintf(stderr, "Not a step: %s\n", word.c_str()); return false; }
-      g_options.script.emplace_back(buttons, frames);
+      script.emplace_back(buttons, frames);
       word.clear();
     }
     if (*c == '\0') return true;
   }
 }
 
-void PressForFrame(uint32_t frame) {
+void PressForFrame(uint32_t frame, bool lead = false) {
+  const auto& script = lead ? g_options.lead : g_options.script;
   uint32_t total = 0;
-  for (const auto& [buttons, frames] : g_options.script) total += frames;
+  for (const auto& [buttons, frames] : script) total += frames;
   g_buttons = 0;
   if (total == 0u) return;
   frame %= total;
-  for (const auto& [buttons, frames] : g_options.script) {
+  for (const auto& [buttons, frames] : script) {
     if (frame < frames) { g_buttons = buttons; return; }
     frame -= frames;
   }
@@ -1104,8 +1107,8 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
   const auto state_size = reinterpret_cast<size_t (*)()>(dlsym(api.handle, "ecr_serialize_size"));
   const auto save_state = reinterpret_cast<bool (*)(void*, size_t)>(dlsym(api.handle, "ecr_serialize"));
   const auto load_state = reinterpret_cast<bool (*)(const void*, size_t)>(dlsym(api.handle, "ecr_unserialize"));
-  const auto run_frame = [&](uint32_t f, bool capture) {
-    PressForFrame(f);
+  const auto run_frame = [&](uint32_t f, bool capture, bool lead = false) {
+    PressForFrame(f, lead);
     env.capture_last = capture;
     api.ecr_run();
     g_progress.fetch_add(1, std::memory_order_relaxed);
@@ -1139,7 +1142,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
       std::_Exit(1);
     }
   } else {
-    for (uint32_t f = 0; f < warmup_frames; f++) run_frame(f, false);
+    for (uint32_t f = 0; f < warmup_frames; f++) run_frame(f, false, !g_options.lead.empty());
   }
 
   // Pictures of 256x192, six in a row.
@@ -1506,7 +1509,8 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--from") == 0 && i + 1 < argc) g_options.from = argv[++i];
     else if (std::strcmp(argv[i], "--to") == 0 && i + 1 < argc) g_options.to = argv[++i];
     else if (std::strcmp(argv[i], "--plays") == 0 && i + 1 < argc) g_options.plays = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
-    else if (std::strcmp(argv[i], "--script") == 0 && i + 1 < argc) { if (!ParseScript(argv[++i])) return 2; }
+    else if (std::strcmp(argv[i], "--script") == 0 && i + 1 < argc) { if (!ParseScript(argv[++i], g_options.script)) return 2; }
+    else if (std::strcmp(argv[i], "--lead") == 0 && i + 1 < argc) { if (!ParseScript(argv[++i], g_options.lead)) return 2; }
     else if (std::strcmp(argv[i], "--sheet") == 0 && i + 2 < argc) {
       g_options.sheet = argv[++i];
       g_options.sheet_every = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));

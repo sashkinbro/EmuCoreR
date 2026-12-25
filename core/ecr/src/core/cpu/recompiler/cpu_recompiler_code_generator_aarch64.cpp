@@ -1720,27 +1720,50 @@ void CodeGenerator::EmitScratchpadAccess(HostReg address_reg, HostReg value_reg,
                 sign_extend);
 }
 
-// The usual RAM in KUSEG and KSEG0, without the mirrors. The cache must not be isolated for a store. The argument
-// registers are free here, as the slow path is a call.
+// The RAM in KUSEG and KSEG0 with its mirrors. The cache must not be isolated for a store. The argument registers are
+// free here, as the slow path is a call.
 void CodeGenerator::EmitRAMAccessInFarCode(HostReg address_reg, HostReg value_reg, RegSize size, bool store,
                                            bool sign_extend, bool add_ticks, LabelType* not_ram)
 {
   if (g_settings.cpu_fastmem_mode != CPUFastmemMode::MMap)
     return;
 
-  // Nothing is mapped after the end for an unaligned access.
   const uint32_t access_size = (size == RegSize_8) ? 1u : ((size == RegSize_16) ? 2u : 4u);
   const a64::Register offset = GetHostReg32(RARG1);
   m_emit->and_(offset, GetHostReg32(address_reg), UINT32_C(0x7FFFFFFF));
-  m_emit->Cmp(offset, Bus::g_ram_size - (access_size - 1u));
+  m_emit->cmp(offset, Bus::RAM_MIRROR_END);
   m_emit->b(not_ram, a64::hs);
+  m_emit->and_(offset, offset, Bus::g_ram_mask);
+  if (access_size > 1u)
+  {
+    // Nothing is mapped after the end for an unaligned access.
+    m_emit->Cmp(offset, Bus::g_ram_size - (access_size - 1u));
+    m_emit->b(not_ram, a64::hs);
+  }
+
+  a64::Label no_code;
   if (store)
   {
     static_assert(sizeof(Bus::m_ram_code_pages[0]) == 1);
-    m_emit->lsr(GetHostReg32(RARG2), offset, __builtin_ctz(HOST_PAGE_SIZE));
+    const a64::Register flag = GetHostReg32(RARG2);
+    m_emit->lsr(flag, offset, __builtin_ctz(HOST_PAGE_SIZE));
     EmitLoadGlobalAddress(RARG3, Bus::m_ram_code_pages.data());
-    m_emit->ldrb(GetHostReg32(RARG2), a64::MemOperand(GetHostReg64(RARG3), GetHostReg64(RARG2)));
-    m_emit->cbnz(GetHostReg32(RARG2), not_ram);
+    m_emit->ldrb(flag, a64::MemOperand(GetHostReg64(RARG3), GetHostReg64(RARG2)));
+    m_emit->cbz(flag, &no_code);
+
+    // Data beside code. The page is read-only in the fastmem region.
+    const a64::Register bit = GetHostReg32(RARG3);
+    m_emit->lsr(flag, offset, 5);
+    EmitLoadGlobalAddress(RARG3, CodeCache::GetRAMCodeWords());
+    m_emit->ldrb(flag, a64::MemOperand(GetHostReg64(RARG3), GetHostReg64(RARG2)));
+    m_emit->ubfx(bit, offset, 2, 3);
+    m_emit->lsrv(flag, flag, bit);
+    m_emit->tbnz(flag, 0, not_ram);
+    EmitLoadGlobalAddress(RARG3, Bus::g_ram);
+    EmitLoadStore(m_emit, GetHostReg32(value_reg), a64::MemOperand(GetHostReg64(RARG3), offset, a64::UXTW), size, true,
+                  false);
+    EmitBranch(GetCurrentNearCodePointer(), false);
+    m_emit->Bind(&no_code);
   }
   EmitLoadStore(m_emit, GetHostReg32(value_reg), a64::MemOperand(GetFastmemBasePtrReg(), offset, a64::UXTW), size, store,
                 sign_extend);
@@ -2073,8 +2096,22 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   // generate slowmem fallback
   bpi.host_slowmem_pc = GetCurrentFarCodePointer();
   SwitchToFarCode();
-  if (!address.IsConstant() && !g_settings.cpu_recompiler_memory_exceptions)
-    EmitMemoryAccessInFarCode(address_reg, value_in_hr.host_reg, size, true, false);
+  a64::Label slow;
+  if (!address.IsConstant())
+  {
+    if (!g_settings.cpu_recompiler_memory_exceptions)
+      EmitMemoryAccessInFarCode(address_reg, value_in_hr.host_reg, size, true, false);
+  }
+  else if ((address.constant_value & UINT32_C(0x7FFFFFFF)) < Bus::RAM_MIRROR_END &&
+           !g_settings.cpu_recompiler_memory_exceptions)
+  {
+    // a variable beside code
+    m_emit->ldr(GetHostReg32(RSCRATCH), a64::MemOperand(GetCPUPtrReg(), offsetof(State, cop0_regs.sr.bits)));
+    m_emit->tbnz(GetHostReg32(RSCRATCH), 16, &slow);
+    m_emit->Mov(GetHostReg32(RARG4), address.constant_value);
+    EmitRAMAccessInFarCode(RARG4, value_in_hr.host_reg, size, true, false, false, &slow);
+  }
+  m_emit->Bind(&slow);
 
   EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantU32(static_cast<uint32_t>(m_delayed_cycles_add)));
 

@@ -1374,33 +1374,61 @@ void CodeGenerator::EmitPGXPMemoryALU(const CodeBlockInstruction& cbi, const Val
   const bool subtract = (inst.r.funct == InstructionFunct::sub || inst.r.funct == InstructionFunct::subu);
   const uint32_t neutral = (inst.r.funct == InstructionFunct::and_) ? UINT32_MAX : 0;
   const uint32_t mask = shift ? 31u : UINT32_MAX;
-  const Value* const operands[] = {subtract ? nullptr : &lhs, shift ? nullptr : &rhs};
-  for (const Value* value : operands)
+  struct Operand
   {
-    if (value && value->IsConstant() && (static_cast<uint32_t>(value->constant_value) & mask) == neutral)
-    {
-      EmitPGXPFunctionCall(PGXP::CPU_MemoryALU, Value::FromConstantU32(inst.bits), lhs, rhs);
-      m_pgxp_known[static_cast<uint32_t>(dest)] = PGXPKnown::Nothing;
-      return;
-    }
-  }
+    const Value* value; // makes a copy of the other one if it is neutral
+    Reg other;
+    LabelType label;
+  };
+  Operand operands[] = {{shift ? nullptr : &rhs, inst.r.rs, {}}, {subtract ? nullptr : &lhs, inst.r.rt, {}}};
 
-  LabelType maybe_copy, done;
-  for (const Value* value : operands)
+  // The function finds out what to do with a precise value.
+  const auto copy_other = [&](Reg other) {
+    LabelType* const precise =
+      EmitPGXPPreciseCheck({static_cast<uint32_t>(inst.r.rs.GetValue()), static_cast<uint32_t>(inst.r.rt.GetValue())});
+    EmitPGXPCopyState(static_cast<uint32_t>(dest), static_cast<uint32_t>(other));
+    EmitPGXPFarCode(precise, [&]() {
+      EmitPGXPFunctionCall(PGXP::CPU_MemoryALU, Value::FromConstantU32(inst.bits), lhs, rhs);
+    });
+  };
+
+  const auto known = m_pgxp_known;
+  LabelType done;
+  const Operand* always = nullptr;
+  bool sometimes[std::size(operands)] = {};
+  for (size_t i = 0; i < std::size(operands) && !always; i++)
   {
-    if (!value || value->IsConstant())
+    const Value* const value = operands[i].value;
+    if (!value)
       continue;
+    if (value->IsConstant())
+    {
+      if ((static_cast<uint32_t>(value->constant_value) & mask) == neutral)
+        always = &operands[i];
+      continue;
+    }
     if (shift)
       EmitTest(value->GetHostRegister(), Value::FromConstantU32(mask));
     else
       EmitCmp(value->GetHostRegister(), Value::FromConstantU32(neutral));
-    EmitConditionalBranch(Condition::Equal, false, &maybe_copy);
+    EmitConditionalBranch(Condition::Equal, false, &operands[i].label);
+    sometimes[i] = true;
   }
-  EmitPGXPRegisterInvalidation(dest);
-  EmitBranch(&done);
-  EmitBindLabel(&maybe_copy);
-  EmitPGXPFunctionCall(PGXP::CPU_MemoryALU, Value::FromConstantU32(inst.bits), lhs, rhs);
+  if (always)
+    copy_other(always->other);
+  else
+    EmitPGXPRegisterInvalidation(dest);
+  for (size_t i = 0; i < std::size(operands); i++)
+  {
+    if (!sometimes[i])
+      continue;
+    EmitBranch(&done);
+    EmitBindLabel(&operands[i].label);
+    m_pgxp_known = known;
+    copy_other(operands[i].other);
+  }
   EmitBindLabel(&done);
+  m_pgxp_known = known;
   m_pgxp_known[static_cast<uint32_t>(dest)] = PGXPKnown::Nothing;
 }
 

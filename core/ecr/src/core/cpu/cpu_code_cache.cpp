@@ -33,9 +33,9 @@ static constexpr uint32_t RECOMPILER_CODE_CACHE_SIZE = 32 * 1024 * 1024;
 static constexpr uint32_t RECOMPILER_FAR_CODE_CACHE_SIZE = 16 * 1024 * 1024;
 #define CODE_WRITE_FAULT_THRESHOLD_FOR_SLOWMEM 10
 
-// Kept free for the next block: 256 bytes for each instruction of the longest one.
+// Kept free for the next block: 512 bytes for each instruction of the longest one.
 static constexpr uint32_t MAX_BLOCK_INSTRUCTIONS = 1024;
-static constexpr uint32_t MAX_BLOCK_CODE_SIZE = MAX_BLOCK_INSTRUCTIONS * 256;
+static constexpr uint32_t MAX_BLOCK_CODE_SIZE = MAX_BLOCK_INSTRUCTIONS * 512;
 
 static constexpr uint32_t RECOMPILER_GUARD_SIZE = HOST_PAGE_SIZE;
 alignas(Recompiler::CODE_STORAGE_ALIGNMENT) static uint8_t
@@ -809,6 +809,11 @@ bool IsCode(uint32_t ram_address, uint32_t word_count)
     word_count -= count;
   }
   return false;
+}
+
+const void* GetRAMCodeWords()
+{
+  return s_ram_code_words.data();
 }
 
 static bool HasCodeInRange(const CodeBlock* block, uint32_t word, uint32_t word_count)

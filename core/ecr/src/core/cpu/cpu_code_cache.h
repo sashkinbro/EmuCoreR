@@ -152,6 +152,9 @@ void Reinitialize();
 /// Returns true if a valid block was compiled from one of these words of RAM.
 bool IsCode(uint32_t ram_address, uint32_t word_count = 1);
 
+/// One bit for each word of the RAM, set for the words of the blocks.
+const void* GetRAMCodeWords();
+
 /// Invalidates the blocks compiled from these words of RAM, which may wrap around at its end. Blocks written to often
 /// stop being linked, unless the write is not the game's own (a loaded state).
 void InvalidateCode(uint32_t ram_address, uint32_t word_count, bool allow_frame_invalidation = true);

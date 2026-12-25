@@ -1174,6 +1174,14 @@ uint32_t CaptureGPUVertex(uint32_t address, uint32_t value)
 
 void CaptureGPUVertices(uint64_t* out, const uint32_t* words, uint32_t address, uint32_t increment, uint32_t count)
 {
+  // There are too many values for the cache, so they are fetched all at once.
+  for (uint32_t i = 0; i < count; i++)
+  {
+    const uint32_t index = ((address + i * increment) & Bus::g_ram_mask) >> 2;
+    if (s_data.memory_states[index] == static_cast<uint8_t>(ValueState::Precise))
+      __builtin_prefetch(&Mem[index]);
+  }
+
   for (uint32_t i = 0; i < count; i++)
   {
     // Most of the words are commands, colours and textures.
