@@ -252,36 +252,18 @@ private:
   uint64_t m_texture_replacement_used_counter = 0;
   GLuint m_bound_replacement_texture_gl_id = 0;
 
-  // Hardware texture page cache (Nearest only). Decoded 256x256 RGBA8 pages
-  // are uploaded straight into GL textures and sampled through the
-  // CACHED_PAGES batch shader on texture unit 1. Mutually exclusive with
-  // texture page replacements, which share the unit.
-  struct PageResource
-  {
-    // Double buffered so a re-decode writes the texture a recent in-flight
-    // draw is not sampling; uploading into the bound one makes the driver
-    // serialise against the pending draw.
-    GL::Texture textures[2];
-    uint64_t last_used_frame[2] = {0, 0};
-    uint32_t current = 0;
-  };
+  // Decoded texture pages, see GPU_HW. The CACHED_PAGES batch shaders read them from an array of RGBA8 textures on
+  // texture unit 1, where the others have the texture page replacements.
+  bool CreateTexturePageArray(uint32_t index) override;
+  void DestroyTexturePageArray(uint32_t index) override;
+  bool UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key) override;
+  // Writing to a layer that a draw on its way reads makes the driver wait. Two frames are enough for that to be over.
+  uint64_t GetTexturePageFence() const override { return m_page_frame_number; }
+  uint64_t GetCompletedTexturePageFence() const override { return m_page_frame_number - 2u; }
 
-  bool EnsurePageResource(uint32_t slot);
-  bool CPUDecodeAndUploadPage(uint32_t slot, const GPUTexturePageCache::SourceKey& key);
-  bool ShouldUsePageCache(uint32_t texture_mode) const;
-  bool IsTexturePageCacheEnabled() const override;
-  void DoTexturePageCacheState(StateWrapper& sw) override { m_texture_page_cache.DoState(sw); }
-  void SweepUnusedPageResources();
-  void DestroyPageCacheResources();
-  void OnVRAMDrawnRectangle(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom) override;
-  void OnVRAMWrittenRectangle(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom,
-                              bool shadow_is_authoritative) override;
-
-  GPUTexturePageCache m_texture_page_cache;
-  std::array<PageResource, GPUTexturePageCache::MAX_ENTRIES> m_page_resources;
-  uint64_t m_page_frame_number = 0;
-  uint32_t m_page_decodes_this_frame = 0;
-  static constexpr uint32_t MAX_PAGE_DECODES_PER_FRAME = 6;
+  static constexpr uint32_t PAGE_ARRAY_LAYERS = 64; // 16 MiB
+  std::array<GLuint, GPUTexturePageLayers::MAX_ARRAYS> m_page_array_gl_ids = {};
+  GLuint m_bound_page_array_gl_id = UINT32_MAX;
   std::vector<uint32_t> m_page_decode_scratch;
 
   // downsample texture - used for readbacks at >1xIR.
@@ -307,7 +289,7 @@ private:
   std::array<std::array<std::array<std::array<std::array<GL::Program, 2>, 2>, 9>, 4>, 7>
     m_render_programs;                                          // [filter][render_mode][texture_mode][dithering][interlacing]
   // Same dimensions as m_render_programs, for the CACHED_PAGES variants. Only
-  // the Nearest filter's cacheable texture modes are populated.
+  // the cacheable texture modes are populated.
   std::array<std::array<std::array<std::array<std::array<GL::Program, 2>, 2>, 9>, 4>, 7>
     m_cached_render_programs;
   std::array<std::array<GL::Program, 3>, 2> m_display_programs; // [depth_24][interlaced]

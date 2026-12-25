@@ -43,6 +43,7 @@
 
 // ---- Specialisation constants (body-level knobs) -------------------
 layout(constant_id = 0) const uint RESOLUTION_SCALE = 1u;
+layout(constant_id = 112) const bool DECODED_PAGES = false;
 
 // ---- Interpolation qualifier macros --------------------------------
 #if defined(INTERP_SAMPLE)
@@ -126,7 +127,7 @@ void main()
                 float((a_texcoord >> 16)     * RESOLUTION_SCALE));
   v_tex0 *= ((u_pgxp_interpolation & 1u) != 0u) ? 1.0 : pos_w;
 
-  // a_texpage is similarly packed:
+  // For a decoded page a_texpage is the layer of the array that has it. Otherwise it is similarly packed:
   //   bits  0..3   page base X  (in 64-texel native units)
   //   bit   4      page base Y  (256-texel native unit, 0 or 1)
   //   bits 16..21  CLUT X       (in 16-texel native units)
@@ -135,6 +136,8 @@ void main()
   v_texpage.y = ((a_texpage >>  4) &  1u ) * 256u * RESOLUTION_SCALE;
   v_texpage.z = ((a_texpage >> 16) & 63u ) * 16u  * RESOLUTION_SCALE;
   v_texpage.w = ((a_texpage >> 22) & 511u)        * RESOLUTION_SCALE;
+  if (DECODED_PAGES)
+    v_texpage = uvec4(a_texpage, 0u, 0u, 0u);
 
   // UV limits are sent normalised; expand to 0..255 PSX-native here.
   // Always written when textured (UV_LIMITS guard dropped at the

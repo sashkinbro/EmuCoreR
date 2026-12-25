@@ -126,6 +126,7 @@ std::string GPU_HW_ShaderGen::GenerateBatchVertexShader(bool textured)
   std::stringstream ss;
   WriteHeader(ss);
   DefineMacro(ss, "TEXTURED", textured);
+  DefineMacro(ss, "CACHED_PAGES", m_use_cached_pages);
   // UV_LIMITS used to live as a compile-time #define gating the
   // a_uv_limits vertex input + v_uv_limits varying + body
   // population in this VS. It is now routed through the batch UBO
@@ -242,11 +243,16 @@ std::string GPU_HW_ShaderGen::GenerateBatchVertexShader(bool textured)
       v_tex0 *= ((u_pgxp_interpolation & 1u) != 0u) ? 1.0 : pos_w;
     #endif
 
-    // base_x,base_y,palette_x,palette_y
-    v_texpage.x = (a_texpage & 15u) * 64u * RESOLUTION_SCALE;
-    v_texpage.y = ((a_texpage >> 4) & 1u) * 256u * RESOLUTION_SCALE;
-    v_texpage.z = ((a_texpage >> 16) & 63u) * 16u * RESOLUTION_SCALE;
-    v_texpage.w = ((a_texpage >> 22) & 511u) * RESOLUTION_SCALE;
+    #if CACHED_PAGES
+      // the layer of the array that has the decoded page
+      v_texpage = uint4(a_texpage, 0u, 0u, 0u);
+    #else
+      // base_x,base_y,palette_x,palette_y
+      v_texpage.x = (a_texpage & 15u) * 64u * RESOLUTION_SCALE;
+      v_texpage.y = ((a_texpage >> 4) & 1u) * 256u * RESOLUTION_SCALE;
+      v_texpage.z = ((a_texpage >> 16) & 63u) * 16u * RESOLUTION_SCALE;
+      v_texpage.w = ((a_texpage >> 22) & 511u) * RESOLUTION_SCALE;
+    #endif
 
     // v_uv_limits is always written when textured. When u_uv_limits=0
     // at runtime the FS short-circuits and doesn't consume this
@@ -829,7 +835,7 @@ std::string GPU_HW_ShaderGen::GenerateBatchFragmentShader(GPU_HW::BatchRenderMod
   // draw never recompiles anything - only the descriptor/texture binding and
   // one cbuffer word change.
   DefineMacro(ss, "USE_TEXTURE_REPLACEMENTS", m_use_texture_replacements);
-  // CACHED_PAGES: the Nearest batch fragment shader samples a decoded 256x256
+  // CACHED_PAGES: the batch fragment shader samples a decoded 256x256
   // texture page from samp1 instead of the VRAM atlas. Purely a source-level
   // choice for the OpenGL runtime-generated shaders; the Vulkan path uses its
   // own pre-baked variant.
@@ -863,7 +869,9 @@ std::string GPU_HW_ShaderGen::GenerateBatchFragmentShader(GPU_HW::BatchRenderMod
   WriteBatchUniformBuffer(ss);
   WriteCommonFunctions(ss, true);
   DeclareTexture(ss, "samp0", 0);
-  if (m_use_texture_replacements || m_use_cached_pages)
+  if (m_use_cached_pages)
+    DeclareTextureArray(ss, "samp1", 1);
+  else if (m_use_texture_replacements)
     DeclareTexture(ss, "samp1", 1);
 
   ss << "CONSTANT int[16] s_dither_values = int[16]( ";
@@ -946,8 +954,8 @@ float4 LoadVRAMTexel(uint2 icoord)
 float4 SampleFromVRAM(uint4 texpage, float2 coords)
 {
   #if CACHED_PAGES
-  // Hardware page cache: samp1 holds the decoded 256x256 page for this
-  // batch's (page, palette, format) key. Sampling is a plain hardware read;
+  // Hardware page cache: samp1 holds decoded 256x256 pages, one in each layer,
+  // and texpage.x is the layer of this primitive. Sampling is a plain hardware read;
   // the texture window is applied in page-local space and the hardware page
   // wraps within its 256 texels. The page texture's first row is the page's
   // top row, matching the page-local coordinate the atlas path uses.
@@ -958,11 +966,9 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
     #else
       icoord = ApplyTextureWindow(FloatToIntegerCoords(coords) / uint2(RESOLUTION_SCALE, RESOLUTION_SCALE));
     #endif
-    return SAMPLE_TEXTURE_LEVEL(samp1, (float2(icoord & 0xFFu) + float2(0.5, 0.5)) / float2(256.0, 256.0), 0.0);
+    return LOAD_TEXTURE(samp1, int3(int2(icoord & 0xFFu), int(texpage.x)), 0);
   }
-  #endif
-
-  #if USE_TEXTURE_REPLACEMENTS
+  #elif USE_TEXTURE_REPLACEMENTS
   // Texture replacement: when the batch was queued with a pre-composited page,
   // samp1 holds final RGBA pixels for a 256x256 expanded-texel page (possibly
   // upscaled). Map the page-local native texel coordinates onto it; no palette

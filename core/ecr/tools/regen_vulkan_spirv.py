@@ -124,7 +124,7 @@ def _batch_fs_textured_filter_variants():
     UV_LIMITS is implicit (ShouldUseUVLimits() forces it true for any
     non-Nearest filter); PGXP_DEPTH used to be an axis but has
     been collapsed to a runtime branch on u_pgxp_depth. Cube
-    collapses to 3 x 2 = 6 blobs.
+    collapses to 3 x 2 = 6 blobs, and as many for the pages of the cache.
     """
     out = []
     interp_axes = [
@@ -133,9 +133,10 @@ def _batch_fs_textured_filter_variants():
         ("sample",   ["INTERP_SAMPLE"]),
     ]
     dual_axes  = [("nodual", []), ("dual", ["DUAL_SOURCE"])]
-    for i_name, i_defs in interp_axes:
-        for d_name, d_defs in dual_axes:
-            out.append((f"{i_name}_persp_{d_name}", i_defs + d_defs))
+    for c_name, c_defs in [("", []), ("cached_", ["CACHED_PAGES"])]:
+        for i_name, i_defs in interp_axes:
+            for d_name, d_defs in dual_axes:
+                out.append((f"{c_name}{i_name}_persp_{d_name}", c_defs + i_defs + d_defs))
     return out
 
 

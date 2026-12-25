@@ -310,58 +310,32 @@ private:
 
   bool BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
 
-  // Hardware texture page cache. A page is decoded from m_vram_shadow into an image that nothing recorded so far
-  // samples, by commands that run before those of the frame, so the render pass goes on. The image it had before is
-  // kept for reuse, and draws that are already recorded still find their contents there.
-  struct PageImage
+  // Decoded texture pages, see GPU_HW. A page is decoded from m_vram_shadow into a layer that nothing recorded so far
+  // samples, by commands that run before those of the frame, so the render pass goes on. Draws that are already recorded
+  // still find the former contents in the layer that the page had before.
+  struct PageArray
   {
     Vulkan::Texture texture;
     VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
-    uint64_t last_used_fence = 0;
-    uint64_t released_frame = 0;
   };
 
-  std::unique_ptr<PageImage> CreatePageImage();
-  // An image that the GPU is done with, or a new one.
-  std::unique_ptr<PageImage> TakePageImage();
-  void ReleasePageImage(uint32_t slot);
+  bool CreateTexturePageArray(uint32_t index) override;
+  void DestroyTexturePageArray(uint32_t index) override;
+  bool UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key) override;
+  uint64_t GetTexturePageFence() const override;
+  uint64_t GetCompletedTexturePageFence() const override;
   void DestroyPageCacheResources();
-  // Takes the images from cache slots that were compacted away, and frees those that weren't needed for long.
-  void SweepUnusedPageImages();
-  // Decodes the page and records its upload. Returns false when there is no room for it.
-  bool CPUDecodeAndUploadPage(uint32_t slot, const GPUTexturePageCache::SourceKey& key);
-  // True when the current batch may be drawn through the page cache.
-  bool ShouldUsePageCache(uint32_t texture_mode) const;
-  bool IsTexturePageCacheEnabled() const override;
-  void DoTexturePageCacheState(StateWrapper& sw) override { m_texture_page_cache.DoState(sw); }
 
-  void OnVRAMDrawnRectangle(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom) override;
-  void OnVRAMWrittenRectangle(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom,
-                              bool shadow_is_authoritative) override;
-
-  GPUTexturePageCache m_texture_page_cache;
-  std::array<std::unique_ptr<PageImage>, GPUTexturePageCache::MAX_ENTRIES> m_page_images;
-  std::deque<std::unique_ptr<PageImage>> m_free_page_images; // the one released first is at the front
+  std::array<PageArray, GPUTexturePageLayers::MAX_ARRAYS> m_page_arrays;
   Vulkan::StreamBuffer m_page_stream_buffer;
-  // Decoded page texture format. A1R5G5B5 is used when the device supports it:
-  // it stores the exact PS1 5551 word (half the VRAM and bandwidth of RGBA8).
-  VkFormat m_page_texture_format = VK_FORMAT_R8G8B8A8_UNORM;
-  bool m_page_texture_16bit = false;
-  uint64_t m_page_frame_number = 0;
-  // Decodes performed in the frame currently being ended, used to budget the
-  // decode work in DrawBatchVertices.
-  uint32_t m_page_decodes_this_frame = 0;
-  // A move that uses many new pages can queue dozens of decodes in a single
-  // frame (CPU decode + staging allocation + page texture creation). Spread
-  // them over subsequent frames and let the direct VRAM path cover the
-  // not-yet-decoded pages instead of stalling the frame.
-  static constexpr uint32_t MAX_PAGE_DECODES_PER_FRAME = 6;
-  // Room for the pages of the frames that can be in flight, also at 32 bits a texel.
+  // 16 MiB for an array. Not with 16 bits a texel: the drivers of Adreno take milliseconds to upload each page of a big
+  // array of those, and nothing is faster with them on Mali.
+  static constexpr uint32_t PAGE_ARRAY_LAYERS = 64;
+  // Room for the pages of the frames that can be in flight.
   static constexpr uint32_t PAGE_STREAM_BUFFER_SIZE = 8 * 1024 * 1024;
-  static constexpr uint32_t FREE_PAGE_IMAGE_FRAMES = 600;
 
   // Cached-page batch pipelines, same dimension order as m_batch_pipelines.
-  // Only the Nearest filter with the three plain texture formats is ever
+  // Only the plain texture formats of 4 (also for 8) and 16 bits are ever
   // filled; the remaining slots stay empty.
   DimensionalArray<std::atomic<VkPipeline>, 2, 2, 5, 9, 4, 4, 2, 2, 7> m_batch_cached_pipelines{};
   DimensionalArray<std::atomic<VkShaderModule>, 2, 2, 9, 4, 7, 2> m_batch_cached_fragment_shaders{};

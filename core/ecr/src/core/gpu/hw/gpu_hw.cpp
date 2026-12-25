@@ -40,7 +40,7 @@ ALWAYS_INLINE static uint32_t GetPGXPInterpolationFlags()
                                        (g_settings.gpu_pgxp_color_correction ? 2u : 0u)) : 0u;
 }
 
-GPU_HW::GPU_HW() : GPU()
+GPU_HW::GPU_HW(uint32_t page_array_layers) : GPU(), m_page_layers(page_array_layers)
 {
   m_vram_ptr = m_vram_shadow.data();
 }
@@ -52,6 +52,14 @@ GPU_HW::~GPU_HW()
     m_sw_renderer->Shutdown();
     m_sw_renderer.reset();
   }
+}
+
+GPUTextureFilter GPU_HW::GetTextureFilter() const
+{
+  const GPUTextureFilter filter = g_settings.gpu_texture_filter;
+  return (m_supports_dual_source_blend || !TextureFilterRequiresDualSourceBlend(filter)) ?
+           filter :
+           GPUTextureFilter::BilinearBinAlpha;
 }
 
 bool GPU_HW::Initialize(HostDisplay* host_display)
@@ -71,7 +79,7 @@ bool GPU_HW::Initialize(HostDisplay* host_display)
   m_per_sample_shading = g_settings.gpu_per_sample_shading && m_supports_per_sample_shading;
   m_true_color = g_settings.UsingTrueColor();
   m_scaled_dithering = g_settings.UsingScaledDithering() && !m_true_color;
-  m_texture_filtering = g_settings.gpu_texture_filter;
+  m_texture_filtering = GetTextureFilter();
   m_using_uv_limits = ShouldUseUVLimits();
   m_chroma_smoothing = g_settings.gpu_24bit_chroma_smoothing;
   m_downsample_mode = GetDownsampleMode(m_resolution_scale);
@@ -87,10 +95,6 @@ bool GPU_HW::Initialize(HostDisplay* host_display)
   {
     g_host_interface->AddOSDMessage(
       g_host_interface->TranslateStdString("OSDMessage", "SSAA is not supported, using MSAA instead."), 20.0f);
-  }
-  if (!m_supports_dual_source_blend && TextureFilterRequiresDualSourceBlend(m_texture_filtering))
-  {
-    m_texture_filtering = GPUTextureFilter::Nearest;
   }
   if (!m_supports_adaptive_downsampling && g_settings.gpu_resolution_scale > 1 &&
       g_settings.gpu_downsample_mode == GPUDownsampleMode::Adaptive)
@@ -138,10 +142,7 @@ void GPU_HW::Reset(bool clear_vram)
 
   m_batch = {};
   m_batch_ubo_data = {};
-  m_batch_texture_page_x = UINT32_MAX;
-  m_batch_texture_page_y = UINT32_MAX;
-  m_batch_texture_palette_x = UINT32_MAX;
-  m_batch_texture_palette_y = UINT32_MAX;
+  m_batch_page_array = GPUTexturePageLayers::NO_ARRAY;
 
   // Re-seed the per-session cbuffer fields that the line above just
   // zeroed. These three settings live in the batch UBO but are owned
@@ -197,7 +198,7 @@ bool GPU_HW::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool u
     }
     sw.DoBytes(m_vram_shadow.data(), VRAM_WIDTH * VRAM_HEIGHT * sizeof(uint16_t));
     sw.Do(&m_vram_shadow_dirty_pages);
-    DoTexturePageCacheState(sw);
+    m_texture_page_cache.DoState(sw);
     if (sw.HasError())
       return false;
     if (m_sw_renderer && sw.IsReading())
@@ -234,10 +235,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   const bool per_sample_shading = g_settings.gpu_per_sample_shading && m_supports_per_sample_shading;
   const GPUDownsampleMode downsample_mode = GetDownsampleMode(resolution_scale);
   const bool use_uv_limits = ShouldUseUVLimits();
-  const GPUTextureFilter texture_filter =
-    (!m_supports_dual_source_blend && TextureFilterRequiresDualSourceBlend(g_settings.gpu_texture_filter)) ?
-      GPUTextureFilter::Nearest :
-      g_settings.gpu_texture_filter;
+  const GPUTextureFilter texture_filter = GetTextureFilter();
 
   *framebuffer_changed =
     (m_resolution_scale != resolution_scale || m_multisamples != multisamples ||
@@ -810,7 +808,9 @@ void GPU_HW::LoadVertices()
 
   const uint32_t* words = m_draw_words;
   const GPURenderCommand rc{m_render_command.bits};
-  const uint32_t texpage = static_cast<uint32_t>(m_draw_mode.mode_reg.bits) | (static_cast<uint32_t>(m_draw_mode.palette_reg) << 16);
+  const uint32_t texpage = (m_batch_page_array != GPUTexturePageLayers::NO_ARRAY) ?
+                             m_found_page.layer :
+                             (static_cast<uint32_t>(m_draw_mode.mode_reg.bits) | (static_cast<uint32_t>(m_draw_mode.palette_reg) << 16));
   const float depth = m_pgxp_depth_buffer ? 1.f : GetCurrentNormalizedVertexDepth();
 
   switch (rc.primitive)
@@ -1497,6 +1497,10 @@ void GPU_HW::CheckTexturePageOverwritten(const Common::Rectangle<uint32_t>& rect
 
 void GPU_HW::CheckTexelsOverwritten(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v)
 {
+  // Nothing was drawn to the page and the palette of a decoded page, or it wouldn't have been found for this primitive.
+  if (m_batch_page_array != GPUTexturePageLayers::NO_ARRAY)
+    return;
+
   const Common::Rectangle<uint32_t> page = m_draw_mode.mode_reg.GetTexturePageRectangle();
   const Common::Rectangle<uint32_t> palette =
     m_draw_mode.mode_reg.IsUsingPalette() ? m_draw_mode.GetTexturePaletteRectangle() : Common::Rectangle<uint32_t>();
@@ -1878,15 +1882,37 @@ void GPU_HW::DispatchRenderCommand()
     PrepareMaskDepth();
 
   GPUTextureMode texture_mode;
+  uint32_t page_array = GPUTexturePageLayers::NO_ARRAY;
   if (rc.IsTexturingEnabled())
   {
+    texture_mode = m_draw_mode.mode_reg.texture_mode;
+    if (rc.raw_texture_enable)
+    {
+      texture_mode =
+        static_cast<GPUTextureMode>(static_cast<uint8_t>(texture_mode) | static_cast<uint8_t>(GPUTextureMode::RawTextureBit));
+    }
+
+    // If this draw now uses a different composited texture page, flush the
+    // pending vertices first so they keep the binding they were queued with.
+    UpdateTextureReplacement(texture_mode);
+
+    page_array = FindTexturePage(texture_mode).array;
+
     // The page can stay the same while untextured primitives draw over it. Textured ones that draw over their own page
     // are looked at one by one in CheckTexelsOverwritten().
     if (m_batch.texture_mode == GPUTextureMode::Disabled)
       CheckTexturePageOverwritten(m_batch_drawn_rect);
 
+    if (page_array != GPUTexturePageLayers::NO_ARRAY)
+    {
+      // Decoded pages are all the same, whatever number of bits they had.
+      if (texture_mode == GPUTextureMode::Palette8Bit)
+        texture_mode = GPUTextureMode::Palette4Bit;
+      else if (texture_mode == GPUTextureMode::RawPalette8Bit)
+        texture_mode = GPUTextureMode::RawPalette4Bit;
+    }
     // texture page changed - check that the new page doesn't intersect the drawing area
-    if (m_draw_mode.IsTexturePageChanged())
+    else if (m_draw_mode.IsTexturePageChanged())
     {
       const uint8_t needed = GetDirtyVRAMReadRects(
         m_draw_mode.mode_reg.GetTexturePageRectangle(),
@@ -1900,17 +1926,11 @@ void GPU_HW::DispatchRenderCommand()
       // after the flush, which can set it for what it has just drawn
       m_draw_mode.ClearTexturePageChangedFlag();
     }
-
-    texture_mode = m_draw_mode.mode_reg.texture_mode;
-    if (rc.raw_texture_enable)
-    {
-      texture_mode =
-        static_cast<GPUTextureMode>(static_cast<uint8_t>(texture_mode) | static_cast<uint8_t>(GPUTextureMode::RawTextureBit));
-    }
   }
   else
   {
     texture_mode = GPUTextureMode::Disabled;
+    UpdateTextureReplacement(texture_mode);
   }
 
   // has any state changed which requires a new batch?
@@ -1919,41 +1939,13 @@ void GPU_HW::DispatchRenderCommand()
   const bool dithering_enable = (!m_true_color && rc.IsDitheringEnabled()) ? m_GPUSTAT.dither_enable : false;
   // The display can go to another mode or field between two primitives of a batch.
   const bool interlacing = IsInterlacedRenderingEnabled();
-  if (texture_mode != m_batch.texture_mode || transparency_mode != m_batch.transparency_mode ||
+  if (texture_mode != m_batch.texture_mode || page_array != m_batch_page_array ||
+      transparency_mode != m_batch.transparency_mode ||
       dithering_enable != m_batch.dithering ||
       interlacing != m_batch.interlacing ||
       (interlacing && m_batch_ubo_data.u_interlaced_displayed_field != GetActiveLineLSB()))
   {
     FlushRender();
-  }
-
-  // If this draw now uses a different composited texture page, flush the
-  // pending vertices first so they keep the binding they were queued with.
-  UpdateTextureReplacement(texture_mode);
-
-  // The page cache binds one decoded page per draw, so a batch must not span
-  // texture pages or palettes. The legacy VRAM path carries the page in the
-  // vertex stream and can batch across them; break only when the cache is in
-  // use.
-  if (IsTexturePageCacheEnabled() && texture_mode != GPUTextureMode::Disabled)
-  {
-    const GPUTextureMode cached_mode =
-      static_cast<GPUTextureMode>(static_cast<uint8_t>(texture_mode) &
-                                  ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit));
-    const bool paletted = (cached_mode == GPUTextureMode::Palette4Bit ||
-                           cached_mode == GPUTextureMode::Palette8Bit);
-    const bool page_changed =
-      (m_draw_mode.texture_page_x != m_batch_texture_page_x || m_draw_mode.texture_page_y != m_batch_texture_page_y ||
-       (paletted && (m_draw_mode.texture_palette_x != m_batch_texture_palette_x ||
-                     m_draw_mode.texture_palette_y != m_batch_texture_palette_y)));
-    if (page_changed)
-    {
-      FlushRender();
-      m_batch_texture_page_x = m_draw_mode.texture_page_x;
-      m_batch_texture_page_y = m_draw_mode.texture_page_y;
-      m_batch_texture_palette_x = m_draw_mode.texture_palette_x;
-      m_batch_texture_palette_y = m_draw_mode.texture_palette_y;
-    }
   }
 
   // Can we fit these vertices in the current depth buffer range? The depth is the one from PGXP with its buffer. Not later
@@ -2008,6 +2000,7 @@ void GPU_HW::DispatchRenderCommand()
 
   // update state
   m_batch.texture_mode = texture_mode;
+  m_batch_page_array = page_array;
   m_batch.transparency_mode = transparency_mode;
   m_batch.dithering = dithering_enable;
   // Push the new dithering bit to the batch UBO so the next
@@ -2049,6 +2042,131 @@ void GPU_HW::DispatchRenderCommand()
   }
 
   LoadVertices();
+}
+
+const GPUTexturePageLayers::Page& GPU_HW::FindTexturePage(GPUTextureMode texture_mode)
+{
+  static constexpr GPUTexturePageLayers::Page NO_PAGE;
+
+  const GPUTextureMode mode =
+    static_cast<GPUTextureMode>(static_cast<uint8_t>(texture_mode) & ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit));
+  if (!IsTexturePageCacheEnabled() || m_batch_ubo_data.u_replacement_enabled != 0 ||
+      !GPUTexturePageCache::IsCacheableTextureMode(mode))
+  {
+    return NO_PAGE;
+  }
+
+  static_assert(GPUDrawModeReg::TEXTURE_PAGE_MASK < 0x100u);
+  const uint32_t source = (m_draw_mode.mode_reg.bits & GPUDrawModeReg::TEXTURE_PAGE_MASK) |
+                          (static_cast<uint32_t>(mode) << 8) |
+                          (static_cast<uint32_t>(m_draw_mode.palette_reg) << 16);
+  FoundPage& found = m_found_pages[(source * 0x9E3779B1u) >> 26];
+  if (found.source != source || found.changes != m_texture_page_cache.GetNumChanges())
+  {
+    LookUpTexturePage(mode);
+    found = {source, m_texture_page_cache.GetNumChanges(), m_found_page};
+  }
+  else
+  {
+    m_found_page = found.page;
+  }
+  return m_found_page;
+}
+
+void GPU_HW::LookUpTexturePage(GPUTextureMode mode)
+{
+  m_found_page = {};
+
+  GPUTexturePageCache::SourceKey key;
+  key.page_x = static_cast<uint16_t>(m_draw_mode.texture_page_x);
+  key.page_y = static_cast<uint16_t>(m_draw_mode.texture_page_y);
+  // 16-bit pages have no palette, and are the same with any.
+  if (mode != GPUTextureMode::Direct16Bit)
+  {
+    key.palette_x = static_cast<uint16_t>(m_draw_mode.texture_palette_x);
+    key.palette_y = static_cast<uint16_t>(m_draw_mode.texture_palette_y);
+  }
+  key.mode = mode;
+
+  const GPUTexturePageCache::LookupResult lookup =
+    m_texture_page_cache.Lookup(key, m_vram_shadow.data(), m_page_frame_number);
+  if (lookup.slot == GPUTexturePageCache::NO_SLOT)
+    return;
+
+  GPUTexturePageLayers::Page& decoded = m_decoded_pages[lookup.slot];
+  if (lookup.valid)
+  {
+    m_found_page = decoded;
+    return;
+  }
+  if (m_page_decodes_this_frame >= MAX_PAGE_DECODES_PER_FRAME)
+    return;
+
+  const uint64_t completed_fence = GetCompletedTexturePageFence();
+  GPUTexturePageLayers::Page page = m_page_layers.Take(completed_fence);
+  if (!page.IsValid())
+  {
+    if (!m_page_layers.CanAddArray() || !CreateTexturePageArray(m_page_layers.GetNumArrays()))
+      return;
+    m_page_layers.AddArray(m_page_frame_number);
+    page = m_page_layers.Take(completed_fence);
+  }
+
+  if (!UploadTexturePage(page, key))
+  {
+    m_page_layers.Release(page, GetTexturePageFence(), m_page_frame_number);
+    return;
+  }
+
+  if (decoded.IsValid())
+  {
+    // Before its layer gets the fence of the last draw that has it.
+    if (GetBatchVertexCount() > 0)
+      FlushRender();
+    m_page_layers.Release(decoded, GetTexturePageFence(), m_page_frame_number);
+    m_found_pages.fill({});
+  }
+  decoded = page;
+  m_texture_page_cache.MarkDecoded(lookup.slot);
+  m_page_decodes_this_frame++;
+  m_found_page = page;
+}
+
+void GPU_HW::AgeTexturePages()
+{
+  m_page_decodes_this_frame = 0;
+  m_page_frame_number++;
+  m_texture_page_cache.Compact(m_page_frame_number);
+  if (m_texture_page_cache.TakeHasFreedSlots())
+  {
+    for (uint32_t slot = 0; slot < GPUTexturePageCache::MAX_ENTRIES; slot++)
+    {
+      GPUTexturePageLayers::Page& page = m_decoded_pages[slot];
+      if (!page.IsValid() || m_texture_page_cache.IsSlotAllocated(slot))
+        continue;
+      m_page_layers.Release(page, GetTexturePageFence(), m_page_frame_number);
+      page = {};
+    }
+  }
+
+  if (m_page_layers.IsLastArrayUnused(GetCompletedTexturePageFence(), m_page_frame_number))
+  {
+    m_page_layers.RemoveLastArray();
+    DestroyTexturePageArray(m_page_layers.GetNumArrays());
+  }
+}
+
+void GPU_HW::DestroyTexturePages()
+{
+  m_texture_page_cache.InvalidateAll();
+  m_decoded_pages.fill({});
+  m_found_pages.fill({});
+  m_found_page = {};
+  while (m_page_layers.GetNumArrays() > 0)
+  {
+    m_page_layers.RemoveLastArray();
+    DestroyTexturePageArray(m_page_layers.GetNumArrays());
+  }
 }
 
 void GPU_HW::FlushRender()

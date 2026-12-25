@@ -66,11 +66,6 @@ layout(constant_id = 106) const bool TRUE_COLOR                    = false;
 layout(constant_id = 107) const bool PALETTE_4_BIT                 = false;
 layout(constant_id = 108) const bool PALETTE_8_BIT                 = false;
 layout(constant_id = 109) const bool RAW_TEXTURE                   = false;
-// Cached page textures may be stored as A1R5G5B5 instead of RGBA8. The
-// hardware format keeps the exact 5551 word, so the shader rebuilds the
-// RGBA8 encoding the rest of the pipeline expects with the same 5-bit
-// expansions the CPU decoder uses.
-layout(constant_id = 111) const bool CACHED_PAGE_RGB5A1            = false;
 
 // ---- Interpolation qualifier macros --------------------------------
 #if defined(INTERP_SAMPLE)
@@ -109,7 +104,11 @@ layout(std140, set = 0, binding = 0) uniform BatchUBOData {
 };
 
 // ---- VRAM atlas sampler --------------------------------------------
+#if defined(CACHED_PAGES)
+layout(set = 0, binding = 1) uniform sampler2DArray samp0;
+#else
 layout(set = 0, binding = 1) uniform sampler2D samp0;
+#endif
 
 // ---- Inputs from the batch VS --------------------------------------
 // v_uv_limits is always declared - the batch VS always emits it when
@@ -201,18 +200,20 @@ uint RGBA8ToRGBA5551(vec4 v)
 // occurs.  At >1x the upscaled VRAM atlas is also addressed with integer
 // coordinates (texpage + index * RESOLUTION_SCALE), so texelFetch is equally
 // correct there.
+#if !defined(CACHED_PAGES)
 vec4 LoadVRAMTexel(uvec2 icoord)
 {
   return texelFetch(samp0, ivec2(icoord), 0);
 }
+#endif
 
 vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
 {
   bool palette = PALETTE_4_BIT || PALETTE_8_BIT;
 
 #if defined(CACHED_PAGES)
-  // Hardware texture page cache: binding 1 holds the decoded 256x256 page for
-  // this batch's (page, palette, format) key, so sampling is a plain hardware
+  // Hardware texture page cache: binding 1 holds decoded 256x256 pages, one in
+  // each layer, and texpage.x is the layer of this primitive. Sampling is a plain hardware
   // texture read instead of a per-fragment VRAM fetch plus palette decode.
   // Coordinates are page-local texels; the texture window is applied here and
   // the hardware page wraps within its 256 texels.
@@ -222,7 +223,7 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
   else
     icoord = ApplyTextureWindow(FloatToIntegerCoords(coords) / RESOLUTION_SCALE);
 
-  return texelFetch(samp0, ivec2(icoord & 0xFFu), 0);
+  return texelFetch(samp0, ivec3(icoord & 0xFFu, texpage.x), 0);
 #else
   // Texture replacement: when enabled, binding 1 holds a pre-composited RGBA
   // page (256x256 expanded texels for every mode, possibly upscaled) instead of
@@ -289,10 +290,6 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
 // 0 to 255 in each channel.
 vec3 GetTexelColor(vec4 texel)
 {
-#if defined(CACHED_PAGES)
-  if (CACHED_PAGE_RGB5A1)
-    return floor(roundEven(texel.rgb * 31.0) * 8.25); // c << 3 | c >> 2
-#endif
   return trunc(texel.rgb * 255.0);
 }
 

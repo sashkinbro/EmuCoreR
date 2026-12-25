@@ -50,7 +50,11 @@ layout(std140, set = 0, binding = 0) uniform BatchUBOData {
   layout(offset = 68) uint u_pgxp_interpolation;
 };
 
+#if defined(CACHED_PAGES)
+layout(set = 0, binding = 1) uniform sampler2DArray samp0;
+#else
 layout(set = 0, binding = 1) uniform sampler2D samp0;
+#endif
 
 layout(location = 0) in VertexData {
   INTERP vec4  v_col0;
@@ -122,6 +126,7 @@ uint RGBA8ToRGBA5551(vec4 v)
 // occurs.  At >1x the upscaled VRAM atlas is also addressed with integer
 // coordinates (texpage + index * RESOLUTION_SCALE), so texelFetch is equally
 // correct there.
+#if !defined(CACHED_PAGES)
 vec4 LoadVRAMTexel(uvec2 icoord)
 {
   vec4 texel = texelFetch(samp0, ivec2(icoord), 0);
@@ -129,9 +134,18 @@ vec4 LoadVRAMTexel(uvec2 icoord)
   texel.a = (texel.a != 0.0) ? 1.0 : 0.0;
   return texel;
 }
+#endif
 
 vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
 {
+#if defined(CACHED_PAGES)
+  // Binding 1 holds decoded 256x256 pages, one in each layer, and texpage.x is the layer of this primitive. One texel
+  // is one read here, while with a palette VRAM takes two. The texels are the same ones that VRAM would give.
+  uvec2 icoord = FloatToIntegerCoords(coords);
+  if (!(PALETTE_4_BIT || PALETTE_8_BIT))
+    icoord /= RESOLUTION_SCALE;
+  return texelFetch(samp0, ivec3(ApplyTextureWindow(icoord) & 0xFFu, texpage.x), 0);
+#else
   const vec2 rcp_vram_size = vec2(1.0) / vec2(uvec2(1024u, 512u) * RESOLUTION_SCALE);
   bool palette = PALETTE_4_BIT || PALETTE_8_BIT;
 
@@ -188,6 +202,7 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
     uvec2 direct_icoord = uvec2(texpage.x + icoord.x, texpage.y + icoord.y);
     return LoadVRAMTexel(direct_icoord);
   }
+#endif
 }
 
 // ---- xBR helpers ---------------------------------------------------

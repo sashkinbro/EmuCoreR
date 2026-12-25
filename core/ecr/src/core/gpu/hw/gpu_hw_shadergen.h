@@ -49,7 +49,7 @@ private:
   // atlas. Only the OpenGL backend consumes the generated source at runtime;
   // Vulkan runs pre-baked shaders with their own wire-up.
   bool m_use_texture_replacements;
-  // When set, the Nearest batch fragment shader samples a decoded 256x256
+  // When set, the batch fragment shader samples a decoded 256x256
   // texture page from samp1 instead of the VRAM atlas. The page is uploaded
   // by the OpenGL backend's hardware page cache.
   bool m_use_cached_pages;

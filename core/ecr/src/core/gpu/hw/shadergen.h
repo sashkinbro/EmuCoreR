@@ -32,6 +32,7 @@ protected:
   // it).
   void DeclareUniformBuffer(std::stringstream& ss, const std::vector<const char*>& members);
   void DeclareTexture(std::stringstream& ss, const char* name, uint32_t index, bool multisampled = false);
+  void DeclareTextureArray(std::stringstream& ss, const char* name, uint32_t index);
   void DeclareTextureBuffer(std::stringstream& ss, const char* name, uint32_t index, bool is_int, bool is_unsigned);
   void DeclareVertexEntryPoint(std::stringstream& ss, const std::initializer_list<const char*>& attributes,
                                uint32_t num_color_outputs, uint32_t num_texcoord_outputs,

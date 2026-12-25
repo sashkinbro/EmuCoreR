@@ -53,6 +53,7 @@ add_library(core
   gpu/hw/gpu_hw_shadergen.h
   gpu/hw/gpu_hw_texture_cache.cpp
   gpu/hw/gpu_hw_texture_cache.h
+  gpu/hw/gpu_hw_texture_layers.h
   gpu/hw/gpu_hw_vulkan.cpp
   gpu/hw/gpu_hw_vulkan.h
   gpu/hw/gpu_threaded.cpp

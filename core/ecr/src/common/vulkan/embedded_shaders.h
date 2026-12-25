@@ -280,31 +280,34 @@ const EmbeddedShaderBlob& GetBatchTexturedNearestCachedFragmentShaderBlob(bool m
 //   - Input interpolation qualifier (none / centroid / sample). 3.
 //   - Dual-source output. 2.
 //
-// 3 x 2 = 6 blobs. The Bilinear vs BilinearBinAlpha distinction
+// 3 x 2 = 6 blobs, and as many that read the decoded pages of the texture cache. The Bilinear vs BilinearBinAlpha distinction
 // is folded into a per-call BINALPHA specialisation constant (id=110).
-extern const EmbeddedShaderBlob k_batch_textured_bilinear_fs_blobs[6];
+extern const EmbeddedShaderBlob k_batch_textured_bilinear_fs_blobs[12];
 
 const EmbeddedShaderBlob& GetBatchTexturedBilinearFragmentShaderBlob(bool msaa,
                                                                      bool per_sample_shading,
-                                                                     bool dual_source);
+                                                                     bool dual_source,
+                                                                     bool cached_pages);
 
 // Batch FS, textured-with-JINC2 / JINC2BinAlpha-filter slice. Same
-// structural cube as the Bilinear family (2 axes, 6 blobs). JINC2 vs
+// structural cube as the Bilinear family (12 blobs). JINC2 vs
 // JINC2BinAlpha collapsed via the BINALPHA spec const.
-extern const EmbeddedShaderBlob k_batch_textured_jinc2_fs_blobs[6];
+extern const EmbeddedShaderBlob k_batch_textured_jinc2_fs_blobs[12];
 
 const EmbeddedShaderBlob& GetBatchTexturedJINC2FragmentShaderBlob(bool msaa,
                                                                   bool per_sample_shading,
-                                                                  bool dual_source);
+                                                                  bool dual_source,
+                                                                  bool cached_pages);
 
 // Batch FS, textured-with-xBR / xBRBinAlpha-filter slice. Same
-// structural cube as the Bilinear / JINC2 families (2 axes, 6 blobs).
+// structural cube as the Bilinear / JINC2 families (12 blobs).
 // xBR vs xBRBinAlpha collapsed via the BINALPHA spec const.
-extern const EmbeddedShaderBlob k_batch_textured_xbr_fs_blobs[6];
+extern const EmbeddedShaderBlob k_batch_textured_xbr_fs_blobs[12];
 
 const EmbeddedShaderBlob& GetBatchTexturedXBRFragmentShaderBlob(bool msaa,
                                                                 bool per_sample_shading,
-                                                                bool dual_source);
+                                                                bool dual_source,
+                                                                bool cached_pages);
 
 // Create a VkShaderModule directly from a pre-compiled SPIR-V blob.
 //

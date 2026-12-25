@@ -146,6 +146,7 @@ void ShaderGen::WriteHeader(std::stringstream& ss)
     ss << "precision highp float;\n";
     ss << "precision highp int;\n";
     ss << "precision highp sampler2D;\n";
+    ss << "precision highp sampler2DArray;\n";
 
     if (GLAD_GL_ES_VERSION_3_1)
       ss << "precision highp sampler2DMS;\n";
@@ -233,6 +234,14 @@ void ShaderGen::DeclareTexture(std::stringstream& ss, const char* name, uint32_t
     ss << "layout(binding = " << index << ") ";
 
   ss << "uniform " << (multisampled ? "sampler2DMS " : "sampler2D ") << name << ";\n";
+}
+
+void ShaderGen::DeclareTextureArray(std::stringstream& ss, const char* name, uint32_t index)
+{
+  if (m_use_glsl_binding_layout)
+    ss << "layout(binding = " << index << ") ";
+
+  ss << "uniform sampler2DArray " << name << ";\n";
 }
 
 void ShaderGen::DeclareTextureBuffer(std::stringstream& ss, const char* name, uint32_t index, bool is_int, bool is_unsigned)

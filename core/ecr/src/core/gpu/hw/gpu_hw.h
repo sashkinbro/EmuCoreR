@@ -1,6 +1,8 @@
 #pragma once
 #include "common/util/heap_array.h"
 #include "core/gpu/gpu.h"
+#include "core/gpu/hw/gpu_hw_texture_cache.h"
+#include "core/gpu/hw/gpu_hw_texture_layers.h"
 #include "core/system/host_display.h"
 #include <cstddef>
 #include <cstring>
@@ -30,7 +32,7 @@ public:
     SeparateFields
   };
 
-  GPU_HW();
+  explicit GPU_HW(uint32_t page_array_layers);
   virtual ~GPU_HW();
 
   virtual bool Initialize(HostDisplay* host_display) override;
@@ -446,11 +448,15 @@ protected:
   }
 
   /// Returns true if the specified texture filtering mode requires dual-source blending.
-  ALWAYS_INLINE bool TextureFilterRequiresDualSourceBlend(GPUTextureFilter filter)
+  ALWAYS_INLINE static bool TextureFilterRequiresDualSourceBlend(GPUTextureFilter filter)
   {
     return (filter == GPUTextureFilter::Bilinear || filter == GPUTextureFilter::JINC2 ||
             filter == GPUTextureFilter::xBR);
   }
+
+  /// The filter to draw with. Without dual-source blending (Mali) the ones that need it are replaced by one that doesn't
+  /// and that any GPU is fast enough for: JINC2 and xBR take ten times as long.
+  GPUTextureFilter GetTextureFilter() const;
 
   /// Returns true if alpha blending should be enabled for drawing the current batch.
   ALWAYS_INLINE bool UseAlphaBlending(GPUTransparencyMode transparency_mode, BatchRenderMode render_mode) const
@@ -732,28 +738,67 @@ protected:
   BatchConfig m_batch;
   BatchUBOData m_batch_ubo_data = {};
 
-  // Texture page / palette the vertices currently queued in the batch were
-  // submitted with. Only meaningful while IsTexturePageCacheEnabled(); a
-  // mismatch forces a flush so each batch maps to exactly one decoded page.
-  uint32_t m_batch_texture_page_x = UINT32_MAX;
-  uint32_t m_batch_texture_page_y = UINT32_MAX;
-  uint32_t m_batch_texture_palette_x = UINT32_MAX;
-  uint32_t m_batch_texture_palette_y = UINT32_MAX;
+  // Texture pages that are decoded on the CPU are layers of texture arrays. The vertices have the number of the layer
+  // in place of the page and the palette, so a batch goes on when these change. A batch reads either decoded pages of
+  // one array, or VRAM itself: what was drawn there, and pages that are not decoded yet.
+  GPUTexturePageCache m_texture_page_cache;
+  GPUTexturePageLayers m_page_layers;
+  std::array<GPUTexturePageLayers::Page, GPUTexturePageCache::MAX_ENTRIES> m_decoded_pages; // for each entry of the cache
+  uint32_t m_batch_page_array = GPUTexturePageLayers::NO_ARRAY; // none when it reads VRAM
 
-  // True when the backend draws textured primitives from decoded page
-  // textures, which requires batches to stay within a single page/palette.
-  virtual bool IsTexturePageCacheEnabled() const { return false; }
-  virtual void DoTexturePageCacheState(StateWrapper& sw) {}
+  // What FindTexturePage() has found, each at a place that depends on the page and the palette. Games go back and forth
+  // between a few of them.
+  struct FoundPage
+  {
+    uint32_t source = 0;
+    uint32_t changes = 0; // GPUTexturePageCache::GetNumChanges() starts above
+    GPUTexturePageLayers::Page page;
+  };
+  std::array<FoundPage, 64> m_found_pages;
+  GPUTexturePageLayers::Page m_found_page; // the last one
 
-  // Rect-based texture cache notifications. Called by GPU_HW when VRAM is
-  // modified by CPU writes or GPU draws. The backend overrides these to
-  // forward to GPUTexturePageCache::AddWrittenRectangle/AddDrawnRectangle.
+  uint64_t m_page_frame_number = 2; // see the fences of the OpenGL backend
+  uint32_t m_page_decodes_this_frame = 0;
+
+  // A move that uses many new pages can queue dozens of decodes in a single frame. They are spread over the following
+  // frames, and until then VRAM is read directly.
+  static constexpr uint32_t MAX_PAGE_DECODES_PER_FRAME = 6;
+
+  // The cache decodes from m_vram_shadow, which isn't kept up to date with the software renderer for readbacks.
+  bool IsTexturePageCacheEnabled() const
+  {
+    return m_sw_renderer == nullptr;
+  }
+
+  /// The decoded page for the current page and palette of the draw mode. Not valid if VRAM has to be read.
+  const GPUTexturePageLayers::Page& FindTexturePage(GPUTextureMode texture_mode);
+  void LookUpTexturePage(GPUTextureMode mode);
+
+  /// At the end of a frame: gives up pages and arrays that weren't needed for long.
+  void AgeTexturePages();
+  void DestroyTexturePages();
+
+  /// Decodes the page into this layer.
+  virtual bool UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key) = 0;
+  /// Makes or destroys the last of the texture arrays.
+  virtual bool CreateTexturePageArray(uint32_t index) = 0;
+  virtual void DestroyTexturePageArray(uint32_t index) = 0;
+  /// Of the commands that are being recorded, and of the last ones that the GPU has finished.
+  virtual uint64_t GetTexturePageFence() const = 0;
+  virtual uint64_t GetCompletedTexturePageFence() const = 0;
+
+  // Rect-based texture cache notifications, for VRAM that is modified by CPU writes or GPU draws.
   // shadow_is_authoritative is false for check_mask writes and GPU-driven
   // copies: their result depends on GPU state the CPU shadow does not track,
   // so such rectangles are treated like draws by the cache.
-  virtual void OnVRAMDrawnRectangle(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom) {}
-  virtual void OnVRAMWrittenRectangle(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom,
-                                      bool shadow_is_authoritative) {}
+  void OnVRAMDrawnRectangle(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom)
+  {
+    m_texture_page_cache.AddDrawnRectangle(left, top, right, bottom);
+  }
+  void OnVRAMWrittenRectangle(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom, bool shadow_is_authoritative)
+  {
+    m_texture_page_cache.AddWrittenRectangle(left, top, right, bottom, shadow_is_authoritative);
+  }
 
   // Bounding box of VRAM area that the GPU has drawn into.
   std::array<Common::Rectangle<uint32_t>, NUM_VRAM_DIRTY_KINDS> m_vram_dirty_rects;

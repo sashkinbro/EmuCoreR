@@ -25,12 +25,24 @@ namespace Vulkan::EmbeddedShaders {
 #include "common/vulkan/embedded_spirv/batch_textured_bilinear_fs_none_persp_nodual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_bilinear_fs_sample_persp_dual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_bilinear_fs_sample_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_bilinear_fs_cached_centroid_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_bilinear_fs_cached_centroid_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_bilinear_fs_cached_none_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_bilinear_fs_cached_none_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_bilinear_fs_cached_sample_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_bilinear_fs_cached_sample_persp_nodual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_centroid_persp_dual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_centroid_persp_nodual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_none_persp_dual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_none_persp_nodual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_sample_persp_dual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_sample_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_cached_centroid_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_cached_centroid_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_cached_none_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_cached_none_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_cached_sample_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_jinc2_fs_cached_sample_persp_nodual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_centroid_persp_dual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_centroid_persp_dual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_nearest_fs_cached_centroid_persp_nodual.inc"
@@ -61,6 +73,12 @@ namespace Vulkan::EmbeddedShaders {
 #include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_none_persp_nodual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_sample_persp_dual.inc"
 #include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_sample_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_cached_centroid_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_cached_centroid_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_cached_none_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_cached_none_persp_nodual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_cached_sample_persp_dual.inc"
+#include "common/vulkan/embedded_spirv/batch_textured_xbr_fs_cached_sample_persp_nodual.inc"
 #include "common/vulkan/embedded_spirv/batch_untextured_fs_centroid_persp_dual.inc"
 #include "common/vulkan/embedded_spirv/batch_untextured_fs_centroid_persp_dual_nodepth.inc"
 #include "common/vulkan/embedded_spirv/batch_untextured_fs_centroid_persp_nodual.inc"
@@ -248,27 +266,36 @@ const EmbeddedShaderBlob& GetBatchTexturedNearestCachedFragmentShaderBlob(bool m
 //
 //   index  = interp*2 + dual                            (0..5)
 //
+// Those for the decoded pages of the texture cache come after them. The other filters have the same table.
+//
 // BINALPHA (id=110) is a per-call spec constant, not a structural
 // axis - it just toggles the final ialpha quantisation step.
 #define BLOB(name) { k_##name, k_##name##_size_bytes }
-const EmbeddedShaderBlob k_batch_textured_bilinear_fs_blobs[6] = {
+const EmbeddedShaderBlob k_batch_textured_bilinear_fs_blobs[12] = {
   BLOB(batch_textured_bilinear_fs_none_persp_nodual), // [0]
   BLOB(batch_textured_bilinear_fs_none_persp_dual), // [1]
   BLOB(batch_textured_bilinear_fs_centroid_persp_nodual), // [2]
   BLOB(batch_textured_bilinear_fs_centroid_persp_dual), // [3]
   BLOB(batch_textured_bilinear_fs_sample_persp_nodual), // [4]
   BLOB(batch_textured_bilinear_fs_sample_persp_dual), // [5]
+  BLOB(batch_textured_bilinear_fs_cached_none_persp_nodual), // [6]
+  BLOB(batch_textured_bilinear_fs_cached_none_persp_dual), // [7]
+  BLOB(batch_textured_bilinear_fs_cached_centroid_persp_nodual), // [8]
+  BLOB(batch_textured_bilinear_fs_cached_centroid_persp_dual), // [9]
+  BLOB(batch_textured_bilinear_fs_cached_sample_persp_nodual), // [10]
+  BLOB(batch_textured_bilinear_fs_cached_sample_persp_dual), // [11]
 };
 #undef BLOB
 
 const EmbeddedShaderBlob& GetBatchTexturedBilinearFragmentShaderBlob(bool msaa,
                                                                bool per_sample_shading,
-                                                               bool dual_source)
+                                                               bool dual_source,
+                                                               bool cached_pages)
 {
   const unsigned interp = per_sample_shading ? 2u : (msaa ? 1u : 0u);
   const unsigned dual   = dual_source ? 1u : 0u;
   const unsigned index  = interp * 2u + dual;
-  return k_batch_textured_bilinear_fs_blobs[index];
+  return k_batch_textured_bilinear_fs_blobs[index + (cached_pages ? 6u : 0u)];
 }
 
 // Batch FS textured-JINC2 / JINC2BinAlpha blob table. Index encoding (same as
@@ -279,24 +306,31 @@ const EmbeddedShaderBlob& GetBatchTexturedBilinearFragmentShaderBlob(bool msaa,
 //
 //   index  = interp*2 + dual                            (0..5)
 #define BLOB(name) { k_##name, k_##name##_size_bytes }
-const EmbeddedShaderBlob k_batch_textured_jinc2_fs_blobs[6] = {
+const EmbeddedShaderBlob k_batch_textured_jinc2_fs_blobs[12] = {
   BLOB(batch_textured_jinc2_fs_none_persp_nodual), // [0]
   BLOB(batch_textured_jinc2_fs_none_persp_dual), // [1]
   BLOB(batch_textured_jinc2_fs_centroid_persp_nodual), // [2]
   BLOB(batch_textured_jinc2_fs_centroid_persp_dual), // [3]
   BLOB(batch_textured_jinc2_fs_sample_persp_nodual), // [4]
   BLOB(batch_textured_jinc2_fs_sample_persp_dual), // [5]
+  BLOB(batch_textured_jinc2_fs_cached_none_persp_nodual), // [6]
+  BLOB(batch_textured_jinc2_fs_cached_none_persp_dual), // [7]
+  BLOB(batch_textured_jinc2_fs_cached_centroid_persp_nodual), // [8]
+  BLOB(batch_textured_jinc2_fs_cached_centroid_persp_dual), // [9]
+  BLOB(batch_textured_jinc2_fs_cached_sample_persp_nodual), // [10]
+  BLOB(batch_textured_jinc2_fs_cached_sample_persp_dual), // [11]
 };
 #undef BLOB
 
 const EmbeddedShaderBlob& GetBatchTexturedJINC2FragmentShaderBlob(bool msaa,
                                                                bool per_sample_shading,
-                                                               bool dual_source)
+                                                               bool dual_source,
+                                                               bool cached_pages)
 {
   const unsigned interp = per_sample_shading ? 2u : (msaa ? 1u : 0u);
   const unsigned dual   = dual_source ? 1u : 0u;
   const unsigned index  = interp * 2u + dual;
-  return k_batch_textured_jinc2_fs_blobs[index];
+  return k_batch_textured_jinc2_fs_blobs[index + (cached_pages ? 6u : 0u)];
 }
 
 // Batch FS textured-xBR / xBRBinAlpha blob table. Index encoding (same as
@@ -307,24 +341,31 @@ const EmbeddedShaderBlob& GetBatchTexturedJINC2FragmentShaderBlob(bool msaa,
 //
 //   index  = interp*2 + dual                            (0..5)
 #define BLOB(name) { k_##name, k_##name##_size_bytes }
-const EmbeddedShaderBlob k_batch_textured_xbr_fs_blobs[6] = {
+const EmbeddedShaderBlob k_batch_textured_xbr_fs_blobs[12] = {
   BLOB(batch_textured_xbr_fs_none_persp_nodual), // [0]
   BLOB(batch_textured_xbr_fs_none_persp_dual), // [1]
   BLOB(batch_textured_xbr_fs_centroid_persp_nodual), // [2]
   BLOB(batch_textured_xbr_fs_centroid_persp_dual), // [3]
   BLOB(batch_textured_xbr_fs_sample_persp_nodual), // [4]
   BLOB(batch_textured_xbr_fs_sample_persp_dual), // [5]
+  BLOB(batch_textured_xbr_fs_cached_none_persp_nodual), // [6]
+  BLOB(batch_textured_xbr_fs_cached_none_persp_dual), // [7]
+  BLOB(batch_textured_xbr_fs_cached_centroid_persp_nodual), // [8]
+  BLOB(batch_textured_xbr_fs_cached_centroid_persp_dual), // [9]
+  BLOB(batch_textured_xbr_fs_cached_sample_persp_nodual), // [10]
+  BLOB(batch_textured_xbr_fs_cached_sample_persp_dual), // [11]
 };
 #undef BLOB
 
 const EmbeddedShaderBlob& GetBatchTexturedXBRFragmentShaderBlob(bool msaa,
                                                                bool per_sample_shading,
-                                                               bool dual_source)
+                                                               bool dual_source,
+                                                               bool cached_pages)
 {
   const unsigned interp = per_sample_shading ? 2u : (msaa ? 1u : 0u);
   const unsigned dual   = dual_source ? 1u : 0u;
   const unsigned index  = interp * 2u + dual;
-  return k_batch_textured_xbr_fs_blobs[index];
+  return k_batch_textured_xbr_fs_blobs[index + (cached_pages ? 6u : 0u)];
 }
 
 VkShaderModule CreateShaderModule(const uint32_t* spv, size_t spv_size_bytes)

@@ -13,17 +13,6 @@
 
 static constexpr uint64_t HASH_CHAIN_MULTIPLIER = UINT64_C(0x9E3779B185EBCA87); // odd, so nothing gets lost
 
-// VK_FORMAT_A1R5G5B5_UNORM_PACK16 stores R in bits 14..10 and B in bits 4..0,
-// while PS1 5551 words store B in bits 14..10 and R in bits 4..0. Swap the two
-// colour fields so a raw PS1 word sampled through the hardware format yields
-// the intended colour; the STP/mask bit in bit 15 stays where the shader's
-// alpha test expects it.
-static ALWAYS_INLINE uint16_t SwapRedBlue5551(uint16_t word)
-{
-  return static_cast<uint16_t>((word & 0x8000u) | ((word & 0x001Fu) << 10) | (word & 0x03E0u) |
-                               ((word >> 10) & 0x001Fu));
-}
-
 GPUTexturePageCache::GPUTexturePageCache() : m_use_counter(0)
 {
   for (Entry& entry : m_entries)
@@ -241,22 +230,6 @@ uint32_t GPUTexturePageCache::VRAM16ToRGBA8(uint16_t pixel)
 }
 
 /// A row of a 4-bit page, whose palette has one table for each byte of a pixel.
-static ALWAYS_INLINE void DecodeRow4Bit(const uint16_t* src, const uint8x16x2_t& palette, uint16_t* dst)
-{
-  for (uint32_t x = 0; x < GPUTexturePageCache::PAGE_TEXELS; x += 32u)
-  {
-    const uint8x16_t packed = vld1q_u8(reinterpret_cast<const uint8_t*>(&src[x / 4u]));
-    const uint8x16_t even = vandq_u8(packed, vdupq_n_u8(0x0F));
-    const uint8x16_t odd = vshrq_n_u8(packed, 4);
-    for (uint32_t half = 0; half < 2u; half++)
-    {
-      const uint8x16_t index = half ? vzip2q_u8(even, odd) : vzip1q_u8(even, odd);
-      const uint8x16x2_t pixels = {{vqtbl1q_u8(palette.val[0], index), vqtbl1q_u8(palette.val[1], index)}};
-      vst2q_u8(reinterpret_cast<uint8_t*>(&dst[x + half * 16u]), pixels);
-    }
-  }
-}
-
 static ALWAYS_INLINE void DecodeRow4Bit(const uint16_t* src, const uint8x16x4_t& palette, uint32_t* dst)
 {
   for (uint32_t x = 0; x < GPUTexturePageCache::PAGE_TEXELS; x += 32u)
@@ -274,68 +247,56 @@ static ALWAYS_INLINE void DecodeRow4Bit(const uint16_t* src, const uint8x16x4_t&
   }
 }
 
-static ALWAYS_INLINE uint8x16x2_t GetPaletteTables(const uint16_t* palette)
-{
-  return vld2q_u8(reinterpret_cast<const uint8_t*>(palette));
-}
-
-static ALWAYS_INLINE uint8x16x4_t GetPaletteTables(const uint32_t* palette)
-{
-  return vld4q_u8(reinterpret_cast<const uint8_t*>(palette));
-}
-
-template<typename OutPixel, typename ConvFn>
-static void DecodePageImpl(const GPUTexturePageCache::SourceKey& key, const uint16_t* vram_ptr, OutPixel* out,
-                           ConvFn&& convert)
+void GPUTexturePageCache::DecodePage(const SourceKey& key, const uint16_t* vram_ptr, uint32_t* rgba_out)
 {
   const uint32_t base_x = key.page_x;
   const uint32_t base_y = key.page_y;
 
   if (key.mode == GPUTextureMode::Direct16Bit)
   {
-    const bool no_x_wrap = (base_x + GPUTexturePageCache::PAGE_TEXELS) <= VRAM_WIDTH;
-    for (uint32_t y = 0; y < GPUTexturePageCache::PAGE_TEXELS; y++)
+    const bool no_x_wrap = (base_x + PAGE_TEXELS) <= VRAM_WIDTH;
+    for (uint32_t y = 0; y < PAGE_TEXELS; y++)
     {
       const uint16_t* src_row = &vram_ptr[((base_y + y) % VRAM_HEIGHT) * VRAM_WIDTH];
-      OutPixel* dst_row = &out[y * GPUTexturePageCache::PAGE_TEXELS];
+      uint32_t* dst_row = &rgba_out[y * PAGE_TEXELS];
       if (no_x_wrap)
       {
         const uint16_t* row_src = src_row + base_x;
-        for (uint32_t x = 0; x < GPUTexturePageCache::PAGE_TEXELS; x++)
-          dst_row[x] = convert(row_src[x]);
+        for (uint32_t x = 0; x < PAGE_TEXELS; x++)
+          dst_row[x] = VRAM16ToRGBA8(row_src[x]);
       }
       else
       {
-        for (uint32_t x = 0; x < GPUTexturePageCache::PAGE_TEXELS; x++)
-          dst_row[x] = convert(src_row[(base_x + x) % VRAM_WIDTH]);
+        for (uint32_t x = 0; x < PAGE_TEXELS; x++)
+          dst_row[x] = VRAM16ToRGBA8(src_row[(base_x + x) % VRAM_WIDTH]);
       }
     }
   }
   else if (key.mode == GPUTextureMode::Palette8Bit)
   {
     const uint16_t* pal_row = &vram_ptr[(key.palette_y % VRAM_HEIGHT) * VRAM_WIDTH];
-    OutPixel palette[256];
+    uint32_t palette[256];
     if (key.palette_x + 256u <= VRAM_WIDTH)
     {
       const uint16_t* pal_src = pal_row + key.palette_x;
       for (uint32_t i = 0; i < 256u; i++)
-        palette[i] = convert(pal_src[i]);
+        palette[i] = VRAM16ToRGBA8(pal_src[i]);
     }
     else
     {
       for (uint32_t i = 0; i < 256u; i++)
-        palette[i] = convert(pal_row[(key.palette_x + i) % VRAM_WIDTH]);
+        palette[i] = VRAM16ToRGBA8(pal_row[(key.palette_x + i) % VRAM_WIDTH]);
     }
 
-    const bool no_x_wrap = (base_x + (GPUTexturePageCache::PAGE_TEXELS / 2u)) <= VRAM_WIDTH;
-    for (uint32_t y = 0; y < GPUTexturePageCache::PAGE_TEXELS; y++)
+    const bool no_x_wrap = (base_x + (PAGE_TEXELS / 2u)) <= VRAM_WIDTH;
+    for (uint32_t y = 0; y < PAGE_TEXELS; y++)
     {
       const uint16_t* src_row = &vram_ptr[((base_y + y) % VRAM_HEIGHT) * VRAM_WIDTH];
-      OutPixel* dst_row = &out[y * GPUTexturePageCache::PAGE_TEXELS];
+      uint32_t* dst_row = &rgba_out[y * PAGE_TEXELS];
       if (no_x_wrap)
       {
         const uint16_t* row_src = src_row + base_x;
-        for (uint32_t x = 0; x < GPUTexturePageCache::PAGE_TEXELS; x += 2u)
+        for (uint32_t x = 0; x < PAGE_TEXELS; x += 2u)
         {
           const uint16_t packed = row_src[x >> 1];
           dst_row[x + 0] = palette[packed & 0xFFu];
@@ -344,7 +305,7 @@ static void DecodePageImpl(const GPUTexturePageCache::SourceKey& key, const uint
       }
       else
       {
-        for (uint32_t x = 0; x < GPUTexturePageCache::PAGE_TEXELS; x += 2u)
+        for (uint32_t x = 0; x < PAGE_TEXELS; x += 2u)
         {
           const uint16_t packed = src_row[(base_x + x / 2u) % VRAM_WIDTH];
           dst_row[x + 0] = palette[packed & 0xFFu];
@@ -356,32 +317,32 @@ static void DecodePageImpl(const GPUTexturePageCache::SourceKey& key, const uint
   else // Palette4Bit
   {
     const uint16_t* pal_row = &vram_ptr[(key.palette_y % VRAM_HEIGHT) * VRAM_WIDTH];
-    OutPixel palette[16];
+    uint32_t palette[16];
     if (key.palette_x + 16u <= VRAM_WIDTH)
     {
       const uint16_t* pal_src = pal_row + key.palette_x;
       for (uint32_t i = 0; i < 16u; i++)
-        palette[i] = convert(pal_src[i]);
+        palette[i] = VRAM16ToRGBA8(pal_src[i]);
     }
     else
     {
       for (uint32_t i = 0; i < 16u; i++)
-        palette[i] = convert(pal_row[(key.palette_x + i) % VRAM_WIDTH]);
+        palette[i] = VRAM16ToRGBA8(pal_row[(key.palette_x + i) % VRAM_WIDTH]);
     }
 
-    const auto tables = GetPaletteTables(palette);
-    const bool no_x_wrap = (base_x + (GPUTexturePageCache::PAGE_TEXELS / 4u)) <= VRAM_WIDTH;
-    for (uint32_t y = 0; y < GPUTexturePageCache::PAGE_TEXELS; y++)
+    const uint8x16x4_t tables = vld4q_u8(reinterpret_cast<const uint8_t*>(palette));
+    const bool no_x_wrap = (base_x + (PAGE_TEXELS / 4u)) <= VRAM_WIDTH;
+    for (uint32_t y = 0; y < PAGE_TEXELS; y++)
     {
       const uint16_t* src_row = &vram_ptr[((base_y + y) % VRAM_HEIGHT) * VRAM_WIDTH];
-      OutPixel* dst_row = &out[y * GPUTexturePageCache::PAGE_TEXELS];
+      uint32_t* dst_row = &rgba_out[y * PAGE_TEXELS];
       if (no_x_wrap)
       {
         DecodeRow4Bit(src_row + base_x, tables, dst_row);
       }
       else
       {
-        for (uint32_t x = 0; x < GPUTexturePageCache::PAGE_TEXELS; x += 4u)
+        for (uint32_t x = 0; x < PAGE_TEXELS; x += 4u)
         {
           const uint16_t packed = src_row[(base_x + x / 4u) % VRAM_WIDTH];
           dst_row[x + 0] = palette[(packed >> 0) & 0x0Fu];
@@ -392,17 +353,6 @@ static void DecodePageImpl(const GPUTexturePageCache::SourceKey& key, const uint
       }
     }
   }
-}
-
-void GPUTexturePageCache::DecodePage(const SourceKey& key, const uint16_t* vram_ptr,
-                                     uint32_t* rgba_out)
-{
-  DecodePageImpl(key, vram_ptr, rgba_out, [](uint16_t p) { return VRAM16ToRGBA8(p); });
-}
-
-void GPUTexturePageCache::DecodePage16(const SourceKey& key, const uint16_t* vram_ptr, uint16_t* out)
-{
-  DecodePageImpl(key, vram_ptr, out, [](uint16_t p) { return SwapRedBlue5551(p); });
 }
 
 GPUTexturePageCache::LookupResult GPUTexturePageCache::Lookup(const SourceKey& key,
@@ -529,6 +479,7 @@ void GPUTexturePageCache::InvalidateAll()
     {
       UnregisterEntryFromPages(i);
       m_entries[i].allocated = false;
+      m_has_freed_slots = true;
     }
   }
 
@@ -537,6 +488,7 @@ void GPUTexturePageCache::InvalidateAll()
 
 void GPUTexturePageCache::InvalidateContents(bool clear_draw_rects)
 {
+  m_num_changes++;
   for (Entry& entry : m_entries)
   {
     entry.valid = false;
@@ -695,6 +647,7 @@ void GPUTexturePageCache::AddWrittenRectangleInternal(uint16_t left, uint16_t to
     // that area in both the GPU buffer (queue order) and the shadow the cache
     // decodes from. Partially covered rects stay so GPU-produced pixels never
     // leak into a decoded page.
+    m_num_changes++;
     ClearDrawRectsInRect(left, top, right, bottom);
     InvalidateEntriesInRect(left, top, right, bottom, GetPageMask(left, top, right, bottom));
   }
@@ -808,8 +761,9 @@ void GPUTexturePageCache::AddDrawnRectangleInternal(uint16_t rleft, uint16_t rto
     }
   }
 
-  if (new_pages != 0)
-    InvalidateEntriesInRect(rleft, rtop, rright, rbottom, new_pages);
+  // More drawing never makes a page usable, so only one that was usable changes what a lookup finds.
+  if (new_pages != 0 && InvalidateEntriesInRect(rleft, rtop, rright, rbottom, new_pages) != 0)
+    m_num_changes++;
 }
 
 bool GPUTexturePageCache::AreSourcePagesDrawn(const SourceKey& key) const
@@ -853,6 +807,7 @@ bool GPUTexturePageCache::AreSourcePagesDrawn(const SourceKey& key) const
 
 void GPUTexturePageCache::Compact(uint64_t current_frame)
 {
+  m_num_changes++; // the pages that are in use have to be seen in each frame
   for (uint32_t i = 0; i < MAX_ENTRIES; i++)
   {
     Entry& entry = m_entries[i];
@@ -863,6 +818,7 @@ void GPUTexturePageCache::Compact(uint64_t current_frame)
         (current_frame - entry.last_used_frame) > COMPACT_AGE_FRAMES)
     {
       UnregisterEntryFromPages(i);
+      m_has_freed_slots = true;
       entry.allocated = false;
       entry.valid = false;
       entry.decoded = false;

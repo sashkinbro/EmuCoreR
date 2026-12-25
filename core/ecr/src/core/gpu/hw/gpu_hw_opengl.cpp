@@ -597,11 +597,11 @@ void LibecrOpenGLHostDisplay::RenderDisplay(int32_t left, int32_t bottom, int32_
   glBindSampler(0, 0);
 }
 
-GPU_HW_OpenGL::GPU_HW_OpenGL() : GPU_HW() {}
+GPU_HW_OpenGL::GPU_HW_OpenGL() : GPU_HW(PAGE_ARRAY_LAYERS) {}
 
 GPU_HW_OpenGL::~GPU_HW_OpenGL()
 {
-  DestroyPageCacheResources();
+  DestroyTexturePages();
   DestroyTextureReplacementEntries();
 
   // Destroy objects which don't have destructors to clean them up
@@ -696,7 +696,7 @@ void GPU_HW_OpenGL::Reset(bool clear_vram)
   GPU_HW::Reset(clear_vram);
 
   if (clear_vram)
-    DestroyPageCacheResources();
+    DestroyTexturePages();
   else
     m_texture_page_cache.InvalidateContents(true);
 
@@ -823,6 +823,7 @@ void GPU_HW_OpenGL::RestoreGraphicsAPIState()
 {
   glActiveTexture(GL_TEXTURE0);
   m_bound_replacement_texture_gl_id = UINT32_MAX;
+  m_bound_page_array_gl_id = UINT32_MAX;
   m_current_scissor_valid = false;
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_vram_fbo_id);
   glViewport(0, 0, m_vram_texture.GetWidth(), m_vram_texture.GetHeight());
@@ -1607,10 +1608,10 @@ bool GPU_HW_OpenGL::PrecompileBatchPrograms(ShaderCompileProgressTracker& progre
           progress.Increment();
 
           // Warm the cached-page variants too so the first texture-heavy draw
-          // does not link a program mid-frame. Only the Nearest filter's
-          // cacheable texture modes have such a variant.
+          // does not link a program mid-frame. Only the cacheable
+          // texture modes have such a variant, and the one with 4 bits is also for 8.
           const uint8_t cache_mode = texture_mode & ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit);
-          if (cur_filter == GPUTextureFilter::Nearest &&
+          if (static_cast<GPUTextureMode>(cache_mode) != GPUTextureMode::Palette8Bit &&
               GPUTexturePageCache::IsCacheableTextureMode(static_cast<GPUTextureMode>(cache_mode)))
           {
             if (!GetBatchProgram(cur_filter, render_mode, texture_mode, static_cast<bool>(dithering),
@@ -1724,179 +1725,64 @@ const GL::Program* GPU_HW_OpenGL::GetBatchProgram(GPUTextureFilter filter, uint8
   return &slot;
 }
 
-bool GPU_HW_OpenGL::ShouldUsePageCache(uint32_t texture_mode) const
+bool GPU_HW_OpenGL::CreateTexturePageArray(uint32_t index)
 {
-  if (!IsTexturePageCacheEnabled())
-    return false;
-  // Texture page replacements share texture unit 1 and their composited page
-  // is bound instead of the decoded cache page.
-  if (m_replacement_texture_gl_id != 0)
-    return false;
-  return GPUTexturePageCache::IsCacheableTextureMode(static_cast<GPUTextureMode>(texture_mode));
-}
-
-bool GPU_HW_OpenGL::IsTexturePageCacheEnabled() const
-{
-  return (m_texture_filtering == GPUTextureFilter::Nearest) && (m_sw_renderer == nullptr);
-}
-
-void GPU_HW_OpenGL::OnVRAMDrawnRectangle(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom)
-{
-  m_texture_page_cache.AddDrawnRectangle(left, top, right, bottom);
-}
-
-void GPU_HW_OpenGL::OnVRAMWrittenRectangle(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom,
-                                           bool shadow_is_authoritative)
-{
-  m_texture_page_cache.AddWrittenRectangle(left, top, right, bottom, shadow_is_authoritative);
-}
-
-bool GPU_HW_OpenGL::EnsurePageResource(uint32_t slot)
-{
-  PageResource& res = m_page_resources[slot];
-  if (res.textures[0].GetGLId() != 0 && res.textures[1].GetGLId() != 0)
-    return true;
-
+  GLuint id = 0;
+  glGenTextures(1, &id);
+  // On texture unit 1, because the batches expect VRAM on unit 0.
   glActiveTexture(GL_TEXTURE1);
-  m_bound_replacement_texture_gl_id = UINT32_MAX;
-  for (uint32_t i = 0; i < 2; i++)
-  {
-    if (!res.textures[i].Create(GPUTexturePageCache::PAGE_TEXELS, GPUTexturePageCache::PAGE_TEXELS, 1, GL_RGBA8,
-                                GL_RGBA, GL_UNSIGNED_BYTE, nullptr, false, false))
-    {
-      Log_ErrorPrintf("Failed to create GL page texture %u buffer %u", slot, i);
-      for (GL::Texture& texture : res.textures)
-        texture.Destroy();
-      glActiveTexture(GL_TEXTURE0);
-      return false;
-    }
-    res.last_used_frame[i] = 0;
-  }
+  glBindTexture(GL_TEXTURE_2D_ARRAY, id);
+  glGetError();
+  glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, GPUTexturePageCache::PAGE_TEXELS, GPUTexturePageCache::PAGE_TEXELS,
+               PAGE_ARRAY_LAYERS, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+  const GLenum error = glGetError();
+  glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 0);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, 0);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   glActiveTexture(GL_TEXTURE0);
-  res.current = 0;
+  m_bound_page_array_gl_id = id;
+  if (error != GL_NO_ERROR)
+  {
+    Log_ErrorPrintf("Failed to create a texture page array: 0x%X", error);
+    glDeleteTextures(1, &id);
+    m_bound_page_array_gl_id = UINT32_MAX;
+    return false;
+  }
+
+  m_page_array_gl_ids[index] = id;
   return true;
 }
 
-bool GPU_HW_OpenGL::CPUDecodeAndUploadPage(uint32_t slot, const GPUTexturePageCache::SourceKey& key)
+void GPU_HW_OpenGL::DestroyTexturePageArray(uint32_t index)
 {
-  PageResource& res = m_page_resources[slot];
-  const uint32_t next = res.current ^ 1u;
-  if (res.textures[next].GetGLId() == 0)
-    return false;
+  glDeleteTextures(1, &m_page_array_gl_ids[index]);
+  m_page_array_gl_ids[index] = 0;
+  m_bound_page_array_gl_id = UINT32_MAX;
+}
 
-  // Never write into the texture a recent frame may still be sampling.
-  if (res.last_used_frame[next] != 0 && res.last_used_frame[next] + 2u > m_page_frame_number)
-    return false;
-
+bool GPU_HW_OpenGL::UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key)
+{
   if (m_page_decode_scratch.empty())
     m_page_decode_scratch.resize(GPUTexturePageCache::PAGE_TEXELS * GPUTexturePageCache::PAGE_TEXELS);
   GPUTexturePageCache::DecodePage(key, m_vram_shadow.data(), m_page_decode_scratch.data());
 
-  // Upload on texture unit 1 (the page/replacement slot). Binding on whatever
-  // unit happens to be active would clobber unit 0, where the batch's VRAM
-  // atlas lives, and every following non-cached batch would sample the page
-  // texture instead of the atlas. Drop the cached unit-1 binding id so
-  // DrawBatchVertices re-binds the slot for the batch it is about to draw.
   glActiveTexture(GL_TEXTURE1);
-  res.textures[next].Bind();
+  glBindTexture(GL_TEXTURE_2D_ARRAY, m_page_array_gl_ids[page.array]);
+  m_bound_page_array_gl_id = m_page_array_gl_ids[page.array];
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, GPUTexturePageCache::PAGE_TEXELS, GPUTexturePageCache::PAGE_TEXELS, GL_RGBA,
-                  GL_UNSIGNED_BYTE, m_page_decode_scratch.data());
+  glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, static_cast<GLint>(page.layer), GPUTexturePageCache::PAGE_TEXELS,
+                  GPUTexturePageCache::PAGE_TEXELS, 1, GL_RGBA, GL_UNSIGNED_BYTE, m_page_decode_scratch.data());
   glActiveTexture(GL_TEXTURE0);
-  m_bound_replacement_texture_gl_id = UINT32_MAX;
-
-  res.current = next;
-  m_page_decodes_this_frame++;
   return true;
-}
-
-void GPU_HW_OpenGL::SweepUnusedPageResources()
-{
-  for (uint32_t i = 0; i < GPUTexturePageCache::MAX_ENTRIES; i++)
-  {
-    if (m_texture_page_cache.IsSlotAllocated(i))
-      continue;
-
-    PageResource& res = m_page_resources[i];
-    if (res.textures[0].GetGLId() == 0)
-      continue;
-
-    const uint64_t newest = std::max(res.last_used_frame[0], res.last_used_frame[1]);
-    if (newest != 0 && newest + 2u > m_page_frame_number)
-      continue;
-
-    for (uint32_t b = 0; b < 2; b++)
-    {
-      if (m_bound_replacement_texture_gl_id == res.textures[b].GetGLId())
-        m_bound_replacement_texture_gl_id = UINT32_MAX;
-      res.textures[b].Destroy();
-      res.last_used_frame[b] = 0;
-    }
-    res.current = 0;
-  }
-}
-
-void GPU_HW_OpenGL::DestroyPageCacheResources()
-{
-  m_bound_replacement_texture_gl_id = UINT32_MAX;
-  for (PageResource& res : m_page_resources)
-  {
-    for (uint32_t b = 0; b < 2; b++)
-    {
-      res.textures[b].Destroy();
-      res.last_used_frame[b] = 0;
-    }
-    res.current = 0;
-  }
-  m_texture_page_cache.InvalidateAll();
 }
 
 void GPU_HW_OpenGL::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_vertex, uint32_t num_vertices)
 {
-  // Hardware texture page cache lookup: a decoded page is bound on texture
-  // unit 1 and the CACHED_PAGES program variant samples it instead of the VRAM
-  // atlas. Uploads are budgeted per frame so a page-heavy scene cannot stall a
-  // frame; the remaining pages fall back to the atlas shader.
-  const uint8_t cache_texture_mode =
-    static_cast<uint8_t>(m_batch.texture_mode) & ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit);
-  bool used_page_cache = false;
-  GLuint page_texture_gl_id = 0;
-  if (ShouldUsePageCache(cache_texture_mode) && m_batch_texture_page_x != UINT32_MAX)
-  {
-    GPUTexturePageCache::SourceKey key{};
-    key.page_x = static_cast<uint16_t>(m_batch_texture_page_x);
-    key.page_y = static_cast<uint16_t>(m_batch_texture_page_y);
-    if (cache_texture_mode == static_cast<uint8_t>(GPUTextureMode::Palette4Bit) ||
-        cache_texture_mode == static_cast<uint8_t>(GPUTextureMode::Palette8Bit))
-    {
-      key.palette_x = static_cast<uint16_t>(m_batch_texture_palette_x);
-      key.palette_y = static_cast<uint16_t>(m_batch_texture_palette_y);
-    }
-    key.mode = static_cast<GPUTextureMode>(cache_texture_mode);
-
-    const GPUTexturePageCache::LookupResult lookup =
-      m_texture_page_cache.Lookup(key, m_vram_shadow.data(), m_page_frame_number);
-    if (lookup.slot != GPUTexturePageCache::NO_SLOT)
-    {
-      bool valid = lookup.valid;
-      if (!valid && lookup.needs_upload && m_page_decodes_this_frame < MAX_PAGE_DECODES_PER_FRAME &&
-          EnsurePageResource(lookup.slot) && CPUDecodeAndUploadPage(lookup.slot, key))
-      {
-        m_texture_page_cache.MarkDecoded(lookup.slot);
-        valid = true;
-      }
-
-      if (valid && EnsurePageResource(lookup.slot))
-      {
-        PageResource& res = m_page_resources[lookup.slot];
-        res.last_used_frame[res.current] = m_page_frame_number;
-        page_texture_gl_id = res.textures[res.current].GetGLId();
-        used_page_cache = (page_texture_gl_id != 0);
-      }
-    }
-  }
-
-  if (!used_page_cache)
+  const bool reads_decoded_pages = m_batch_page_array != GPUTexturePageLayers::NO_ARRAY;
+  if (!reads_decoded_pages)
     UpdateVRAMReadTextureForBatch();
 
   // Fetch the batch program via the lazy helper. In 'Enabled'
@@ -1913,7 +1799,7 @@ void GPU_HW_OpenGL::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
   // cubes remain valid and reachable, switching back to a previously-
   // visited filter is a slot validity check.
   const GL::Program* prog = GetBatchProgram(m_texture_filtering, static_cast<uint8_t>(render_mode), static_cast<uint8_t>(m_batch.texture_mode),
-                                            m_batch.dithering, m_batch.interlacing, used_page_cache);
+                                            m_batch.dithering, m_batch.interlacing, reads_decoded_pages);
   if (!prog)
     return;
   prog->Bind();
@@ -1930,22 +1816,28 @@ void GPU_HW_OpenGL::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
 
   SetDepthFunc();
 
-  // Bind texture unit 1: the decoded page texture for cached draws, the
-  // composited replacement for replacement draws, or the VRAM read texture as
-  // the inert filler. Page cache and replacements are mutually exclusive. The
-  // id comparison keeps this off the hot path when the same texture stays
-  // bound across batches.
-  const GLuint samp1_gl_id = used_page_cache ? page_texture_gl_id :
-                             (m_replacement_texture_gl_id != 0 ? m_replacement_texture_gl_id : 0);
-  if (m_bound_replacement_texture_gl_id != samp1_gl_id)
+  // Texture unit 1 has the decoded pages in one place, and the composited replacement or the VRAM read texture as the
+  // inert filler in another.
+  if (reads_decoded_pages)
+  {
+    const GLuint array_gl_id = m_page_array_gl_ids[m_batch_page_array];
+    if (m_bound_page_array_gl_id != array_gl_id)
+    {
+      glActiveTexture(GL_TEXTURE1);
+      glBindTexture(GL_TEXTURE_2D_ARRAY, array_gl_id);
+      glActiveTexture(GL_TEXTURE0);
+      m_bound_page_array_gl_id = array_gl_id;
+    }
+  }
+  else if (m_bound_replacement_texture_gl_id != m_replacement_texture_gl_id)
   {
     glActiveTexture(GL_TEXTURE1);
-    if (samp1_gl_id != 0)
-      glBindTexture(GL_TEXTURE_2D, samp1_gl_id);
+    if (m_replacement_texture_gl_id != 0)
+      glBindTexture(GL_TEXTURE_2D, m_replacement_texture_gl_id);
     else
       m_vram_read_texture.Bind();
     glActiveTexture(GL_TEXTURE0);
-    m_bound_replacement_texture_gl_id = samp1_gl_id;
+    m_bound_replacement_texture_gl_id = m_replacement_texture_gl_id;
   }
 
   glDrawArrays(GL_TRIANGLES, m_batch_base_vertex, num_vertices);
@@ -2362,12 +2254,7 @@ void GPU_HW_OpenGL::UpdateDisplay()
 {
   GPU_HW::UpdateDisplay();
 
-  // New frame: age out unused page cache entries and release the GL textures
-  // of the slots they occupied.
-  m_page_decodes_this_frame = 0;
-  m_page_frame_number++;
-  m_texture_page_cache.Compact(m_page_frame_number);
-  SweepUnusedPageResources();
+  AgeTexturePages();
 
   // Replacement uploads and the VRAM shadow sync run at the frame boundary,
   // after all rendering for this frame is done.

@@ -177,6 +177,17 @@ public:
   // Called once per frame. Evicts entries older than COMPACT_AGE_FRAMES.
   void Compact(uint64_t current_frame);
 
+  // Changes whenever a lookup of the same key can have another result than before.
+  uint32_t GetNumChanges() const { return m_num_changes; }
+
+  // True once after entries were given up, for the backend to look with IsSlotAllocated() which ones.
+  bool TakeHasFreedSlots()
+  {
+    const bool result = m_has_freed_slots;
+    m_has_freed_slots = false;
+    return result;
+  }
+
   // ---- Static helpers ----
 
   // True when the texture mode can be represented by a decoded page.
@@ -201,13 +212,6 @@ public:
   // at least PAGE_TEXELS * PAGE_TEXELS * 4 bytes).
   static void DecodePage(const SourceKey& key, const uint16_t* vram_ptr,
                          uint32_t* rgba_out);
-
-  // Same decode, but writes native 5551 words with the red/blue fields
-  // swapped into the layout VK_FORMAT_A1R5G5B5_UNORM_PACK16 expects. The
-  // hardware format keeps the exact PS1 word including the STP bit, so this
-  // is much cheaper than the RGBA8 expansion.
-  static void DecodePage16(const SourceKey& key, const uint16_t* vram_ptr,
-                           uint16_t* out);
 
   // True while the slot is owned by a live entry. The backend uses this to
   // release page texture resources for slots the cache has compacted away.
@@ -296,5 +300,7 @@ private:
   DrawTracker m_draw_trackers[NUM_VRAM_PAGES];
   uint64_t m_use_counter;
   uint32_t m_last_lookup_slot = NO_SLOT;
+  uint32_t m_num_changes = 1;
+  bool m_has_freed_slots = false;
   uint16_t m_slot_hints[NUM_SLOT_HINTS] = {}; // only where to look first
 };
