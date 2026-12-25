@@ -1654,6 +1654,8 @@ void CPU_MemoryALU(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
             copy_rt();
           break;
         case 0x20: case 0x21: case 0x25: case 0x26:
+          if ((instr & 63u) == 0x26 && rs(instr) == rt(instr))
+            break; // always zero, so no copy
           if ((instr & 63u) == 0x25 && rs(instr) == rt(instr))
             copy_rs();
           else if (rs(instr) == 0)
@@ -1668,7 +1670,11 @@ void CPU_MemoryALU(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
             copy_rs();
           break;
         case 0x24:
-          if (rs(instr) == rt(instr) || integer_operand(rt(instr), rtVal, 0xffffffffu))
+          if (rs(instr) == rt(instr))
+            copy_rs();
+          else if (rs(instr) == 0 || rt(instr) == 0)
+            break; // always zero too
+          else if (integer_operand(rt(instr), rtVal, 0xffffffffu))
             copy_rs();
           else if (integer_operand(rs(instr), rsVal, 0xffffffffu))
             copy_rt();
