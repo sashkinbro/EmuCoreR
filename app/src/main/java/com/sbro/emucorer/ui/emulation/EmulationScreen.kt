@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.ui.common.steadyBarsPadding
 import android.app.Activity
 import com.sbro.emucorer.ui.common.clickableBackdrop
 import android.graphics.PixelFormat
@@ -386,7 +387,7 @@ private fun GamepadHotkeys(
 @Composable
 private fun screenInsets(): ScreenInsets {
     val cutout = WindowInsets.displayCutout.asPaddingValues()
-    val bars = WindowInsets.navigationBars.asPaddingValues()
+    val bars = steadyBarsPadding(WindowInsets.navigationBars)
     return ScreenInsets(
         left = maxOf(cutout.calculateLeftPadding(LayoutDirection.Ltr), bars.calculateLeftPadding(LayoutDirection.Ltr)),
         top = maxOf(cutout.calculateTopPadding(), bars.calculateTopPadding()),

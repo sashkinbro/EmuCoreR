@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.ui.common.steadyBarsPadding
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -110,7 +111,7 @@ internal fun GameMenu(
 
     // Every tab remembers where it was scrolled to, also while the menu is closed.
     val scrollStates = EmulationMenuTab.entries.associateWith { rememberScrollState() }
-    val navigationBars = WindowInsets.navigationBars.asPaddingValues()
+    val navigationBars = steadyBarsPadding(WindowInsets.navigationBars)
     val rightInset by animateDpAsState(
         targetValue = navigationBars.calculateRightPadding(LayoutDirection.Ltr),
         animationSpec = tween(durationMillis = 220),

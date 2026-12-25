@@ -1,5 +1,6 @@
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.ui.common.steadyBarsPadding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import com.sbro.emucorer.core.LocalTvUiEnvironment
@@ -125,7 +126,7 @@ internal fun GameMenuLayoutHost(
     val menuVerticalMargin = if (LocalConfiguration.current.screenHeightDp >= 600) 28.dp else 16.dp
     val safeModifier = modifier
         .padding(WindowInsets.displayCutout.asPaddingValues())
-        .padding(WindowInsets.statusBars.asPaddingValues())
+        .padding(steadyBarsPadding(WindowInsets.statusBars))
 
     when (style) {
         GameMenuLayoutStyle.SIDEBAR -> {
