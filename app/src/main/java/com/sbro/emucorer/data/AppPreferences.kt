@@ -519,7 +519,8 @@ class AppPreferences(private val context: Context) {
         const val HOTKEY_REWIND = "rewind"
         const val HOTKEY_OPEN_MENU = "open_menu"
         const val HOTKEY_PAUSE = "pause"
-        val HOTKEY_ACTIONS = listOf(HOTKEY_QUICK_SAVE, HOTKEY_QUICK_LOAD, HOTKEY_FAST_FORWARD, HOTKEY_REWIND, HOTKEY_PAUSE, HOTKEY_OPEN_MENU)
+        const val HOTKEY_OPEN_GUIDE = "open_guide"
+        val HOTKEY_ACTIONS = listOf(HOTKEY_QUICK_SAVE, HOTKEY_QUICK_LOAD, HOTKEY_FAST_FORWARD, HOTKEY_REWIND, HOTKEY_PAUSE, HOTKEY_OPEN_MENU, HOTKEY_OPEN_GUIDE)
         /** Select + partner defaults; partners are pad keys (see PadKeys). */
         val DEFAULT_HOTKEYS: Map<String, Int> = mapOf(
             HOTKEY_QUICK_SAVE to PadKeys.R1,
@@ -527,7 +528,8 @@ class AppPreferences(private val context: Context) {
             HOTKEY_FAST_FORWARD to PadKeys.R2,
             HOTKEY_REWIND to PadKeys.L2,
             HOTKEY_PAUSE to PadKeys.SQUARE,
-            HOTKEY_OPEN_MENU to PadKeys.START
+            HOTKEY_OPEN_MENU to PadKeys.START,
+            HOTKEY_OPEN_GUIDE to PadKeys.TRIANGLE
         )
 
         /** "action:key,action:key"; null or unreadable = defaults. Unknown actions/keys are dropped. */

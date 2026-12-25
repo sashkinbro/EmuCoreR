@@ -58,6 +58,7 @@ fun actionLabel(actionId: String): String = when (actionId) {
     "start" -> stringResource(R.string.settings_gamepad_action_start)
     "pressure" -> stringResource(R.string.settings_gamepad_action_pressure)
     "walk" -> stringResource(R.string.controls_action_walk)
+    "open_guide" -> stringResource(R.string.guide_open)
     else -> actionId.uppercase()
 }
 

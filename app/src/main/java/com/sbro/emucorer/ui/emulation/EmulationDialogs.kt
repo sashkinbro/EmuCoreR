@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -25,7 +26,7 @@ import com.sbro.emucorer.ui.settings.KeyboardMouseSettingsDialog
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.ui.theme.style.TextButton
 
-internal enum class EmulationDialog { Exit, Save, Load, LoadAutomatic, GamepadMapping, KeyboardMouse }
+internal enum class EmulationDialog { Exit, Save, Load, LoadAutomatic, GamepadMapping, KeyboardMouse, Guide }
 
 /** The button of a gamepad the player is choosing now. */
 internal data class ListeningFor(val padIndex: Int, val actionId: String)
@@ -65,6 +66,7 @@ internal fun EmulationDialogsHost(
     viewModel: EmulationViewModel,
     state: EmulationUiState,
     preferences: AppPreferences,
+    gamePath: String?,
     onExit: () -> Unit
 ) {
     if (state.runtimeFailure != null) {
@@ -112,6 +114,12 @@ internal fun EmulationDialogsHost(
                 onDismiss = dialogs::close
             )
         }
+
+        EmulationDialog.Guide -> GuideReader(
+            gameKey = remember { viewModel.guideKey(gamePath) },
+            gameTitle = state.currentGameTitle,
+            onClose = dialogs::close
+        )
 
         null -> Unit
     }

@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -68,6 +69,8 @@ import com.sbro.emucorer.ui.settings.ControlsEditorScreen
 import com.sbro.emucorer.ui.settings.toControlsEditorState
 import com.sbro.emucorer.ui.theme.neon.LocalNeonTheme
 import com.sbro.emucorer.ui.theme.neon.NeonCrtOverlay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val DISC_IMAGE_TYPES = arrayOf(
     "application/octet-stream",
@@ -167,11 +170,18 @@ fun EmulationScreen(
     val togglePause = rememberDebouncedClick(onClick = viewModel::togglePause)
     val toggleControls = rememberDebouncedClick(onClick = viewModel.settings::toggleControls)
     val requestAutomaticLoad = rememberDebouncedClick(onClick = { dialogs.open = EmulationDialog.LoadAutomatic })
+    // The game was running when the guide was asked for: it stops first and goes on afterwards.
+    var guideAsked by remember { mutableStateOf(false) }
+    val openGuide: () -> Unit = {
+        val now = viewModel.uiState.value
+        if (now.showMenu || now.isPaused) dialogs.open = EmulationDialog.Guide else if (now.isRunning) guideAsked = true
+    }
     val actions = remember(viewModel) {
         GameMenuActions(
             toggleMenu = toggleMenu,
             togglePause = togglePause,
             exit = requestExit,
+            openGuide = openGuide,
             swapDisc = { discPicker.safeLaunch(DISC_IMAGE_TYPES) { context.showNoDocumentPickerMessage() } },
             save = requestSave,
             load = requestLoad,
@@ -183,6 +193,7 @@ fun EmulationScreen(
         )
     }
     PauseWhileEditing(editingControls, state.isPaused, viewModel::togglePause)
+    PauseForGuide(guideAsked, dialogs, state.isPaused, onOpened = { guideAsked = false }, viewModel::togglePause)
     BackHandler {
         when (resolveEmulationBackAction(state.backButtonExitsGame)) {
             EmulationBackAction.OpenGameMenu -> toggleMenu()
@@ -215,7 +226,7 @@ fun EmulationScreen(
         if (confirmSaves) dialogs.open = EmulationDialog.Save else viewModel.quickSave()
     }, requestLoad = {
         if (confirmSaves) dialogs.open = EmulationDialog.Load else viewModel.quickLoad()
-    })
+    }, openGuide = openGuide)
     val connectedGamepads by GamepadManager.connectedGamepadCountState.collectAsState()
     val gamepadConnected = connectedGamepads > 0
     val freePad = GamepadManager.resolveTouchPadIndex()
@@ -340,7 +351,7 @@ fun EmulationScreen(
             }
         }
     }
-    EmulationDialogsHost(dialogs, viewModel, state, preferences, onExit = exit)
+    EmulationDialogsHost(dialogs, viewModel, state, preferences, gamePath, onExit = exit)
 }
 
 /** The game stands still while its controls are being moved around. */
@@ -359,12 +370,43 @@ private fun PauseWhileEditing(editing: Boolean, paused: Boolean, togglePause: ()
     }
 }
 
+/** The game stands still while its guide is read, and goes on when the guide is closed. */
+@Composable
+private fun PauseForGuide(
+    asked: Boolean,
+    dialogs: EmulationDialogs,
+    paused: Boolean,
+    onOpened: () -> Unit,
+    togglePause: () -> Unit
+) {
+    var resumeAfter by remember { mutableStateOf(false) }
+    val isPaused by rememberUpdatedState(paused)
+    LaunchedEffect(asked) {
+        if (!asked) return@LaunchedEffect
+        if (!isPaused) togglePause()
+        // Achievements in Hardcore mode may forbid a pause for a while.
+        if (withTimeoutOrNull(1_500) { snapshotFlow { isPaused }.first { it } } != null) {
+            resumeAfter = true
+            dialogs.open = EmulationDialog.Guide
+        }
+        onOpened()
+    }
+    val reading = dialogs.open == EmulationDialog.Guide
+    LaunchedEffect(reading) {
+        if (!reading && resumeAfter) {
+            resumeAfter = false
+            if (isPaused) togglePause()
+        }
+    }
+}
+
 @Composable
 private fun GamepadHotkeys(
     viewModel: EmulationViewModel,
     preferences: AppPreferences,
     requestSave: () -> Unit,
-    requestLoad: () -> Unit
+    requestLoad: () -> Unit,
+    openGuide: () -> Unit
 ) {
     val enabled by preferences.gamepadHotkeysEnabled.collectAsState(initial = false)
     val hotkeys by preferences.gamepadHotkeys.collectAsState(initial = AppPreferences.DEFAULT_HOTKEYS)
@@ -377,6 +419,7 @@ private fun GamepadHotkeys(
                 GamepadManager.ACTION_QUICK_LOAD -> requestLoad()
                 GamepadManager.ACTION_PAUSE -> viewModel.togglePause()
                 GamepadManager.ACTION_OPEN_MENU -> viewModel.toggleMenu()
+                GamepadManager.ACTION_OPEN_GUIDE -> openGuide()
                 GamepadManager.ACTION_FAST_FORWARD -> viewModel.settings.setFastForward(true)
                 GamepadManager.ACTION_FAST_FORWARD_RELEASE -> viewModel.settings.setFastForward(false)
                 GamepadManager.ACTION_REWIND -> viewModel.setRewinding(true)

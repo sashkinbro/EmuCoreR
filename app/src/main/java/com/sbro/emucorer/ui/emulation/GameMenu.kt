@@ -63,6 +63,7 @@ internal class GameMenuActions(
     val togglePause: () -> Unit,
     val exit: () -> Unit,
     val swapDisc: () -> Unit,
+    val openGuide: () -> Unit,
     val save: () -> Unit,
     val load: () -> Unit,
     val loadAutomatic: () -> Unit,

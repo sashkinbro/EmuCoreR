@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -105,6 +106,13 @@ internal fun SessionTab(
         onClick = actions.swapDisc,
         enabled = idle,
         showProgress = state.actionLabel == "swapping_disc",
+        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
+    )
+
+    MenuButton(
+        icon = Icons.AutoMirrored.Rounded.MenuBook,
+        text = stringResource(R.string.guide_open),
+        onClick = actions.openGuide,
         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
     )
 

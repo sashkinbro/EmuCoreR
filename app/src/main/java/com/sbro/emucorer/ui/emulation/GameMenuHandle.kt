@@ -127,7 +127,7 @@ internal fun GameMenuHandle(
                             label = quickDockLabel(id, state.isPaused),
                             enabled = when (id) {
                                 QuickDockActionId.SAVE, QuickDockActionId.LOAD -> !state.isActionInProgress
-                                QuickDockActionId.SCREENSHOT -> state.isRunning
+                                QuickDockActionId.SCREENSHOT, QuickDockActionId.GUIDE -> state.isRunning
                                 else -> true
                             },
                             active = when (id) {
@@ -142,7 +142,8 @@ internal fun GameMenuHandle(
                                 // Actions the player may repeat leave the dock open.
                                 when (id) {
                                     QuickDockActionId.SAVE, QuickDockActionId.LOAD,
-                                    QuickDockActionId.SCREENSHOT, QuickDockActionId.SWAP_SCREENS -> dockOpen = false
+                                    QuickDockActionId.SCREENSHOT, QuickDockActionId.SWAP_SCREENS,
+                                    QuickDockActionId.GUIDE -> dockOpen = false
                                     else -> Unit
                                 }
                                 when (id) {
@@ -155,6 +156,7 @@ internal fun GameMenuHandle(
                                     QuickDockActionId.CONTROLS -> actions.toggleControls()
                                     QuickDockActionId.MENU -> open(HandleTarget.MENU)
                                     QuickDockActionId.SWAP_SCREENS -> onSwapScreens?.invoke()
+                                    QuickDockActionId.GUIDE -> actions.openGuide()
                                 }
                             }
                         )

@@ -132,6 +132,7 @@ object GamepadManager {
     const val ACTION_REWIND_RELEASE = "rewind_release"
     const val ACTION_PAUSE = "pause"
     const val ACTION_OPEN_MENU = "open_menu"
+    const val ACTION_OPEN_GUIDE = "open_guide"
     private const val TURBO_ACTION_PREFIX = "turbo_"
     private const val TURBO_HALF_PERIOD_MS = 42L
     private val TURBO_BASE_ACTION_IDS = listOf("cross", "circle", "square", "triangle", "l1", "r1", "l2", "r2")
@@ -368,6 +369,7 @@ object GamepadManager {
         MappableButtonAction(ACTION_REWIND, null, emptyList()),
         MappableButtonAction(ACTION_PAUSE, null, emptyList()),
         MappableButtonAction(ACTION_OPEN_MENU, null, emptyList()),
+        MappableButtonAction(ACTION_OPEN_GUIDE, null, emptyList()),
         MappableButtonAction("turbo_cross", PadKey.Cross, emptyList()),
         MappableButtonAction("turbo_circle", PadKey.Circle, emptyList()),
         MappableButtonAction("turbo_square", PadKey.Square, emptyList()),
@@ -390,7 +392,7 @@ object GamepadManager {
         MappableButtonAction("right_stick_right", PadKey.RightStickRight, emptyList())
     )
     private val actionsById = mappableActions.associateBy { it.id }
-    private val shortcutActionIds = setOf(ACTION_QUICK_SAVE, ACTION_QUICK_LOAD, ACTION_FAST_FORWARD, ACTION_REWIND, ACTION_PAUSE, ACTION_OPEN_MENU)
+    private val shortcutActionIds = setOf(ACTION_QUICK_SAVE, ACTION_QUICK_LOAD, ACTION_FAST_FORWARD, ACTION_REWIND, ACTION_PAUSE, ACTION_OPEN_MENU, ACTION_OPEN_GUIDE)
     private val _gamepadShortcutActions = MutableSharedFlow<GamepadShortcutAction>(extraBufferCapacity = 8)
     val gamepadShortcutActions: SharedFlow<GamepadShortcutAction> = _gamepadShortcutActions
     private val _connectedGamepadCountState = MutableStateFlow(0)
@@ -839,10 +841,10 @@ object GamepadManager {
         EmulatorBridge.resetKeyStatus()
     }
 
-    /** Allows keyboard/mouse mappings to reuse the existing quick save/load flow. */
+    /** Allows keyboard/mouse mappings and touch buttons to reuse the existing shortcut flow. */
     fun triggerShortcutAction(actionId: String) {
         if (!emulationInputEnabled) return
-        if (actionId != ACTION_QUICK_SAVE && actionId != ACTION_QUICK_LOAD) return
+        if (actionId != ACTION_QUICK_SAVE && actionId != ACTION_QUICK_LOAD && actionId != ACTION_OPEN_GUIDE) return
         _gamepadShortcutActions.tryEmit(
             GamepadShortcutAction(actionId)
         )

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.sbro.emucorer.core.GamepadManager
 import com.sbro.emucorer.core.AndroidTouchHaptics
 import com.sbro.emucorer.core.AndroidTouchHaptics.ButtonPhase
 import com.sbro.emucorer.data.AppPreferences
@@ -171,6 +172,7 @@ internal fun OnScreenControls(
             "select" -> { pressed -> onPadInput(PadKey.SELECT, 0, pressed) }
             "start" -> { pressed -> onPadInput(PadKey.START, 0, pressed) }
             "walk" -> { pressed -> onPadInput(PadKey.WALK, 0, pressed) }
+            "open_guide" -> { pressed -> if (pressed) GamepadManager.triggerShortcutAction(GamepadManager.ACTION_OPEN_GUIDE) }
             "pressure" -> { pressed -> onPadInput(PadKey.PRESSURE, 0, pressed) }
             "l3" -> { pressed -> onPadInput(PadKey.L3, 0, pressed) }
             "r3" -> { pressed -> onPadInput(PadKey.R3, 0, pressed) }
