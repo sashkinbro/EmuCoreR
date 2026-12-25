@@ -1,5 +1,7 @@
 package com.sbro.emucorer.ui.settings
 
+import com.sbro.emucorer.ui.common.helpAside
+import com.sbro.emucorer.ui.common.HelpAside
 import com.sbro.emucorer.ui.common.NameAndChoices
 import com.sbro.emucorer.ui.common.SliderFocus
 import com.sbro.emucorer.ui.common.nameFocus
@@ -303,6 +305,7 @@ internal fun ToggleRow(
     onResetToDefault: (() -> Unit)? = null,
     enabled: Boolean = true
 ) {
+    val aside = remember { HelpAside() }
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
@@ -310,6 +313,7 @@ internal fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .helpAside(aside, helpText != null)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -338,6 +342,8 @@ internal fun ToggleRow(
             TitleWithHelp(
                 text = title,
                 helpText = helpText,
+                focusRequester = aside.button,
+                returnFocusRequester = aside.row,
                 onResetToDefault = onResetToDefault.takeIf { enabled },
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.weight(1f),

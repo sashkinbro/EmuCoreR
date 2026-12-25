@@ -1,5 +1,7 @@
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.ui.common.helpAside
+import com.sbro.emucorer.ui.common.HelpAside
 import com.sbro.emucorer.ui.common.tvChosen
 import com.sbro.emucorer.core.LocalTvUiEnvironment
 import com.sbro.emucorer.ui.common.NameAndChoices
@@ -109,6 +111,7 @@ internal fun SettingsToggle(
     helpText: String? = null,
     onResetToDefault: (() -> Unit)? = null
 ) {
+    val aside = remember { HelpAside() }
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
@@ -116,6 +119,7 @@ internal fun SettingsToggle(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .helpAside(aside, helpText != null)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -151,6 +155,8 @@ internal fun SettingsToggle(
                 TitleWithHelp(
                     text = title,
                     helpText = helpText,
+                    focusRequester = aside.button,
+                    returnFocusRequester = aside.row,
                     onResetToDefault = onResetToDefault.takeIf { enabled },
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     modifier = Modifier.weight(1f),
