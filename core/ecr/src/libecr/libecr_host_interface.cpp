@@ -186,6 +186,27 @@ extern "C" __attribute__((visibility("default"))) const char* EmuCoreRGetDiscGam
   return game_code.empty() ? nullptr : game_code.c_str();
 }
 
+// The patches of some games are for one revision only, and this tells the revisions apart: 16 hexadecimal digits.
+extern "C" __attribute__((visibility("default"))) const char* EmuCoreRGetDiscGameHash(const char* path)
+{
+  static thread_local std::string game_hash;
+
+  if (!path || !*path)
+    return nullptr;
+
+  Common::Error error;
+  std::unique_ptr<CDImage> image = CDImage::Open(path, CDImage::OpenFlags::None, &error);
+  if (!image)
+    return nullptr;
+
+  const std::optional<uint64_t> hash = System::GetGameHashForImage(image.get());
+  if (!hash.has_value())
+    return nullptr;
+
+  game_hash = StringUtil::StdStringFromFormat("%016" PRIX64, hash.value());
+  return game_hash.c_str();
+}
+
 // The discs the frontend serves can be asked for their game code before the first session starts.
 extern "C" __attribute__((visibility("default"))) void EmuCoreRInitFileAccess(ecr_environment_t environment)
 {

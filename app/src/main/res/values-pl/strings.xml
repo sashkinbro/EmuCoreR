@@ -1646,8 +1646,7 @@
     <string name="settings_display_crop_desc">Usuwa piksele z krawędzi obrazu przed skalowaniem. Zwiększaj wartość, aż niechciana ramka zniknie.</string>
     <string name="settings_widescreen_patches">Patche panoramiczne (Widescreen)</string>
     <string name="settings_widescreen_patches_desc">Poszerza widok w grach 3D i używa patchy panoramicznych, jeśli są dostępne</string>
-    <string name="settings_help_widescreen_patches">Poszerza pole widzenia w grach 3D z 4:3 do wybranych proporcji obrazu i wczytuje patch panoramiczny, jeśli jest dostępny dla danej gry. Zwykle jest to lepsze niż rozciąganie obrazu, ponieważ widać większą część sceny. Gry 2D i prerenderowane tła mogą wyglądać nieprawidłowo.</string>
-    <string name="settings_patches_tab">Patche</string>
+    <string name="settings_help_widescreen_patches">Poszerza pole widzenia w grach 3D z 4:3 do wybranych proporcji obrazu i wczytuje patch panoramiczny, jeśli jest dostępny dla danej gry. Zwykle jest to lepsze niż rozciąganie obrazu, ponieważ widać większą część sceny. Gry 2D i prerenderowane tła mogą wyglądać nieprawidłowo. Przy automatycznych proporcjach obraz będzie miał format 16:9.</string>
     <string name="settings_patches_download">Pobierz patche</string>
     <string name="settings_patches_download_desc">Pobierz społecznościową bazę patchy</string>
     <string name="settings_patches_download_success">Baza patchy zaktualizowana: %1$d plików</string>

@@ -7,6 +7,7 @@ import com.sbro.emucorer.core.NativeApp
 import com.sbro.emucorer.data.CheatBlock
 import com.sbro.emucorer.data.CheatRepository
 import com.sbro.emucorer.data.GamePatchRepository
+import com.sbro.emucorer.data.GamePatches
 import com.sbro.emucorer.data.InstalledCheatPack
 import com.sbro.emucorer.data.RemoteCheatPack
 import com.sbro.emucorer.data.RemoteContentCatalogRepository
@@ -20,6 +21,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+/** Automatic (16:9 with a wide view), stretched and 16:9. */
+private val WIDE_ASPECT_RATIOS = setOf(0, 1, 3)
 
 /** The cheats installed for the running game. */
 internal data class GameCheats(val gameKey: String? = null, val blocks: List<CheatBlock> = emptyList())
@@ -105,23 +109,35 @@ internal class EmulationCheats(
     /** Gives the core the cheats and patches that are on now. */
     suspend fun sync() = mutex.withLock { syncLocked() }
 
-    fun userPatchCount(): Int =
-        runCatching { patches.countUserPatches(game().serialOrNull) }.getOrDefault(0)
+    /** How many patches the core got the last time. */
+    @Volatile var activePatchCount: Int = 0
+        private set
 
     private fun syncLocked() {
         val state = settings()
         val serial = game().serialOrNull
         val gameKey = _installed.value.gameKey ?: serial ?: "game"
-        val directives = patches.resolveDirectives(serial = serial, widescreen = state.widescreenPatches)
-        if (directives.disableWidescreenHack) NativeApp.applyCoreOption("ecr_GPU_WidescreenHack", "false")
-        if (directives.aspectRatioOverride?.equals("16:9", ignoreCase = true) == true) {
-            NativeApp.applyCoreOption("ecr_Display_AspectRatio", "16:9")
-        }
+        // On a picture of 4:3 a wide view would only be narrow.
+        val wide = state.widescreenPatches && state.aspectRatio in WIDE_ASPECT_RATIOS
+        val gamePatches = if (!wide) GamePatches() else runCatching {
+            patches.widescreenPatches(
+                serial = serial,
+                bigMemory = NativeApp.getCoreOption("ecr_Console_Enable8MBRAM").toBoolean() ||
+                    state.perGameCoreOptions["ecr_Console_Enable8MBRAM"].toBoolean(),
+                hardcore = !allowed(),
+                gameHash = NativeApp::getRunningGameHash
+            )
+        }.getOrDefault(GamePatches())
+        activePatchCount = gamePatches.blocks.size
+        NativeApp.applyCoreOption(
+            "ecr_GPU_WidescreenHack",
+            (state.widescreenPatches && !gamePatches.replacesCoreWidescreen).toString()
+        )
         repository.syncActiveCheats(
             gameKey = gameKey,
             serial = serial,
             includeCheats = state.enableCheats && allowed(),
-            patchBlocks = patches.buildPatchBlocks(serial = serial, widescreen = state.widescreenPatches)
+            patchBlocks = gamePatches.blocks
         )
         val file = repository.activeCoreCheatFile(gameKey, serial)
         if (file != null) NativeApp.loadCheats(file.absolutePath) else NativeApp.clearCheats()

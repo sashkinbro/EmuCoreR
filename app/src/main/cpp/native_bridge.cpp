@@ -1848,6 +1848,7 @@ extern void EmuCoreRSaveCardsWhilePaused();
 
 // Implemented by the core: reads the game serial from a disc image.
 extern const char* EmuCoreRGetDiscGameCode(const char* path);
+extern const char* EmuCoreRGetDiscGameHash(const char* path);
 extern void EmuCoreRInitFileAccess(ecr_environment_t environment);
 
 // Implemented by achievements_bridge.cpp: rcheevos client hooks.
@@ -2456,6 +2457,14 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_getDiscMetadata(JNIEnv* env, jobjec
     if (serial.empty()) return nullptr;
     const std::string payload = serial + "\n" + serial + "\n" + serial;
     return emucorer::jni::NewString(env, payload);
+}
+
+// Only for the disc of a running game, whose files can be opened by now.
+JNIEXPORT jstring JNICALL
+Java_com_sbro_emucorer_core_NativeCoreBridge_getDiscHash(JNIEnv* env, jobject, jstring path) {
+    if (path == nullptr) return nullptr;
+    const char* hash = EmuCoreRGetDiscGameHash(emucorer::jni::ToString(env, path).c_str());
+    return hash != nullptr ? emucorer::jni::NewString(env, hash) : nullptr;
 }
 
 // ---------------------------------------------------------------------------

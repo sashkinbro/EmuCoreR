@@ -1639,8 +1639,7 @@
     <string name="settings_display_crop_desc">Memangkas piksel dari tepi gambar sebelum penskalaan. Tingkatkan nilai hingga tepi yang tidak diinginkan hilang.</string>
     <string name="settings_widescreen_patches">Patch Layar Lebar</string>
     <string name="settings_widescreen_patches_desc">Perluas pandangan di game 3D dan gunakan patch layar lebar jika tersedia</string>
-    <string name="settings_help_widescreen_patches">Memperluas bidang pandang game 3D dari 4:3 ke rasio aspek yang dipilih, dan memuat patch layar lebar jika tersedia untuk game saat ini. Ini biasanya lebih baik daripada meregangkan gambar karena lebih banyak bagian adegan yang ditampilkan. Game 2D dan latar yang dirender sebelumnya mungkin tidak tampil dengan benar.</string>
-    <string name="settings_patches_tab">Patch</string>
+    <string name="settings_help_widescreen_patches">Memperluas bidang pandang game 3D dari 4:3 ke rasio aspek yang dipilih, dan memuat patch layar lebar jika tersedia untuk game saat ini. Ini biasanya lebih baik daripada meregangkan gambar karena lebih banyak bagian adegan yang ditampilkan. Game 2D dan latar yang dirender sebelumnya mungkin tidak tampil dengan benar. Dengan rasio aspek otomatis, gambar menjadi 16:9.</string>
     <string name="settings_patches_download">Unduh patch</string>
     <string name="settings_patches_download_desc">Unduh basis data patch komunitas</string>
     <string name="settings_patches_download_success">Basis data patch diperbarui: %1$d berkas</string>

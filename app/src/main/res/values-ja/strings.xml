@@ -1624,8 +1624,7 @@
     <string name="settings_display_crop_desc">拡大縮小の前に画像の端からピクセルを削除します。不要な枠が消えるまで値を増やしてください。</string>
     <string name="settings_widescreen_patches">ワイドスクリーンパッチ</string>
     <string name="settings_widescreen_patches_desc">3Dゲームの視野を広げ、利用可能な場合はワイドスクリーンパッチを使用します</string>
-    <string name="settings_help_widescreen_patches">3Dゲームの視野を4:3から選択したアスペクト比に広げ、現在のゲームにワイドスクリーンパッチがある場合はそれも読み込みます。シーンがより広く描画されるため、通常は画像を引き伸ばすよりも優れています。2Dゲームやプリレンダリング背景は正しく表示されないことがあります。</string>
-    <string name="settings_patches_tab">パッチ</string>
+    <string name="settings_help_widescreen_patches">3Dゲームの視野を4:3から選択したアスペクト比に広げ、現在のゲームにワイドスクリーンパッチがある場合はそれも読み込みます。シーンがより広く描画されるため、通常は画像を引き伸ばすよりも優れています。2Dゲームやプリレンダリング背景は正しく表示されないことがあります。アスペクト比が自動の場合、画面は16:9になります。</string>
     <string name="settings_patches_download">パッチをダウンロード</string>
     <string name="settings_patches_download_desc">コミュニティのパッチデータベースをダウンロード</string>
     <string name="settings_patches_download_success">パッチデータベースを更新しました: %1$d 件</string>

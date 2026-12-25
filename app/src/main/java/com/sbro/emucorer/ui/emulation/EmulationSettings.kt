@@ -67,7 +67,14 @@ internal class EmulationSettings(
     }
 
     fun setAspectRatio(value: Int) =
-        change({ setAspectRatio(value) }, { EmulatorBridge.setAspectRatio(value) }) { it.copy(aspectRatio = value) }
+        change(
+            saveGlobal = { setAspectRatio(value) },
+            core = {
+                EmulatorBridge.setAspectRatio(value)
+                // The patches for a wide picture depend on it.
+                if (state.value.widescreenPatches) syncCheats()
+            }
+        ) { it.copy(aspectRatio = value) }
 
     fun setDisplayCrop(value: DisplayCrop) {
         val crop = value.sanitized()

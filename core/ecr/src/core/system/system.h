@@ -53,6 +53,9 @@ extern TickCount g_ticks_per_second;
 ConsoleRegion GetConsoleRegionForDiscRegion(DiscRegion region);
 
 std::string GetGameCodeForImage(CDImage* cdi, bool fallback_to_hash);
+
+/// Tells the revisions of a game with the same code apart.
+std::optional<uint64_t> GetGameHashForImage(CDImage* cdi);
 DiscRegion GetRegionForCode(std::string_view code);
 DiscRegion GetRegionFromSystemArea(CDImage* cdi);
 DiscRegion GetRegionForImage(CDImage* cdi);

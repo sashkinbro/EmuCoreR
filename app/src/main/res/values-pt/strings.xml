@@ -1627,8 +1627,7 @@
     <string name="settings_display_crop_desc">Remove pixels das bordas da imagem antes da escala. Aumente o valor até a borda indesejada desaparecer.</string>
     <string name="settings_widescreen_patches">Patches Widescreen</string>
     <string name="settings_widescreen_patches_desc">Ampliar a visão em jogos 3D e usar patches widescreen quando disponíveis</string>
-    <string name="settings_help_widescreen_patches">Amplia o campo de visão dos jogos 3D de 4:3 para a proporção de tela escolhida e carrega um patch widescreen quando o jogo atual tiver um. Isso costuma ser melhor do que esticar a imagem, pois uma parte maior da cena é desenhada. Jogos 2D e fundos pré-renderizados podem não aparecer corretamente.</string>
-    <string name="settings_patches_tab">Patches</string>
+    <string name="settings_help_widescreen_patches">Amplia o campo de visão dos jogos 3D de 4:3 para a proporção de tela escolhida e carrega um patch widescreen quando o jogo atual tiver um. Isso costuma ser melhor do que esticar a imagem, pois uma parte maior da cena é desenhada. Jogos 2D e fundos pré-renderizados podem não aparecer corretamente. Com a proporção de tela automática, a imagem passa a ser 16:9.</string>
     <string name="settings_patches_download">Baixar patches</string>
     <string name="settings_patches_download_desc">Baixar o banco de patches da comunidade</string>
     <string name="settings_patches_download_success">Banco de patches atualizado: %1$d arquivos</string>

@@ -1627,8 +1627,7 @@
     <string name="settings_display_crop_desc">Coupe les pixels des bords de l\'image avant la mise à l\'échelle. Augmentez la valeur jusqu\'à faire disparaître la bordure indésirable.</string>
     <string name="settings_widescreen_patches">Patchs écran large</string>
     <string name="settings_widescreen_patches_desc">Élargir la vue dans les jeux 3D et utiliser les patchs écran large disponibles</string>
-    <string name="settings_help_widescreen_patches">Élargit le champ de vision des jeux 3D du 4:3 au format d\'image choisi et charge un patch écran large lorsque le jeu actuel en a un. C\'est généralement mieux que d\'étirer l\'image, car une plus grande partie de la scène est affichée. Les jeux 2D et les arrière-plans pré-rendus peuvent s\'afficher incorrectement.</string>
-    <string name="settings_patches_tab">Patchs</string>
+    <string name="settings_help_widescreen_patches">Élargit le champ de vision des jeux 3D du 4:3 au format d\'image choisi et charge un patch écran large lorsque le jeu actuel en a un. C\'est généralement mieux que d\'étirer l\'image, car une plus grande partie de la scène est affichée. Les jeux 2D et les arrière-plans pré-rendus peuvent s\'afficher incorrectement. Avec le format d\'image automatique, l\'image passe en 16:9.</string>
     <string name="settings_patches_download">Télécharger les patchs</string>
     <string name="settings_patches_download_desc">Télécharger la base de patchs communautaire</string>
     <string name="settings_patches_download_success">Base de patchs mise à jour : %1$d fichiers</string>

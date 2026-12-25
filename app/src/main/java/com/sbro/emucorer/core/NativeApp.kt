@@ -323,6 +323,9 @@ object NativeApp {
         currentGamePath = path
         return CoreRuntime.start(path, biosOnly = path.isBlank())
     }
+    /** Tells the revisions of a game apart. Reads the disc, so not for the main thread. */
+    fun getRunningGameHash(): String? =
+        CoreRuntime.discPath?.let { path -> runCatching { CoreRuntime.bridge.getDiscHash(path) }.getOrNull() }
     @JvmStatic fun restartRenderer(renderer: Int): Boolean = CoreRuntime.restartWithRenderer(renderer)
     @JvmStatic fun changeDisc(path: String): Boolean = CoreRuntime.changeDisc(path)
     @JvmStatic fun pause() = CoreRuntime.pause()

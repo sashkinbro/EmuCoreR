@@ -81,7 +81,6 @@ static std::unique_ptr<CDImage> OpenCDImage(const char* path, Common::Error* err
 static bool ReadExecutableFromImage(ISOReader& iso, std::string* out_executable_name, std::vector<uint8_t>* out_executable_data);
 static bool ReadExecutableFromImage(CDImage* cdi, std::string* out_executable_name, std::vector<uint8_t>* out_executable_data);
 static bool ShouldCheckForImagePatches();
-static std::string GetGameHashCodeForImage(CDImage* cdi);
 static std::string GetExecutableNameForImage(CDImage* cdi);
 static void UpdatePerGameMemoryCards();
 
@@ -120,6 +119,7 @@ static std::string s_running_game_title;
 static float s_vertical_frequency = 60.0f;
 
 static std::unique_ptr<CheatList> s_cheat_list;
+static std::unique_ptr<CheatList> s_replaced_cheat_list; // until the next frame
 
 static std::deque<MemorySaveState> s_runahead_states;
 static bool s_runahead_replay_pending = false;
@@ -256,10 +256,11 @@ std::string GetGameCodeForImage(CDImage* cdi, bool fallback_to_hash)
   if (!fallback_to_hash)
     return {};
 
-  return GetGameHashCodeForImage(cdi);
+  const std::optional<uint64_t> hash = GetGameHashForImage(cdi);
+  return hash.has_value() ? StringUtil::StdStringFromFormat("HASH-%" PRIX64, hash.value()) : std::string();
 }
 
-static std::string GetGameHashCodeForImage(CDImage* cdi)
+std::optional<uint64_t> GetGameHashForImage(CDImage* cdi)
 {
   ISOReader iso;
   if (!iso.Open(cdi, 1))
@@ -280,7 +281,7 @@ static std::string GetGameHashCodeForImage(CDImage* cdi)
   XXH64_update(state, &track_1_length, sizeof(track_1_length));
   const uint64_t hash = XXH64_digest(state);
   XXH64_freeState(state);
-  return StringUtil::StdStringFromFormat("HASH-%" PRIX64, hash);
+  return hash;
 }
 
 static std::string GetExecutableNameForImage(ISOReader& iso, bool strip_subdirectories)
@@ -812,6 +813,7 @@ void Shutdown()
   s_running_game_path.clear();
   s_running_game_title.clear();
   s_cheat_list.reset();
+  s_replaced_cheat_list.reset();
   // Wipe the cheat scratch register file so leftover state from this
   // session can't leak into the next game's cheats. This complements the
   // reset in SetCheatList, which catches the path where a frontend
@@ -1404,6 +1406,14 @@ void RunFrame()
   {
     RunRewindFrame();
     return;
+  }
+
+  if (s_replaced_cheat_list)
+  {
+    // The states from before would bring the codes back.
+    if (s_replaced_cheat_list->RestoreCodesMissingFrom(s_cheat_list.get()))
+      ClearMemorySaveStates();
+    s_replaced_cheat_list.reset();
   }
 
   if (s_runahead_frames > 0)
@@ -2177,6 +2187,15 @@ void SetCheatList(std::unique_ptr<CheatList> cheats)
   // its own clean register state rather than inheriting whatever the
   // previous list left behind.
   CheatList::ResetSharedScratchRegisters();
+
+  // The codes may come back in the new list, which is filled one by one after this.
+  if (s_cheat_list && !IsShutdown())
+  {
+    if (s_replaced_cheat_list)
+      s_replaced_cheat_list->Append(std::move(*s_cheat_list));
+    else
+      s_replaced_cheat_list = std::move(s_cheat_list);
+  }
   s_cheat_list = std::move(cheats);
 }
 

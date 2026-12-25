@@ -224,5 +224,7 @@ class NativeCoreBridge {
     // layer falls back to filename-derived titles when this returns null.
     // ---------------------------------------------------------------------
     external fun getDiscMetadata(path: String): String?
+    /** 16 hexadecimal digits that differ between the revisions of a game. */
+    external fun getDiscHash(path: String): String?
 
 }

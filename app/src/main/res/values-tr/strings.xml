@@ -1625,8 +1625,7 @@
     <string name="settings_display_crop_desc">Ölçeklemeden önce görüntünün kenarlarından piksel keser. İstenmeyen kenarlık kaybolana kadar değeri artırın.</string>
     <string name="settings_widescreen_patches">Geniş Ekran Yamaları</string>
     <string name="settings_widescreen_patches_desc">3D oyunlarda görüşü genişlet ve varsa geniş ekran yamalarını kullan</string>
-    <string name="settings_help_widescreen_patches">3D oyunlarda görüş alanını 4:3\'ten seçilen en boy oranına genişletir ve mevcut oyun için varsa geniş ekran yamasını yükler. Sahnenin daha büyük bir bölümü çizildiği için bu genellikle görüntüyü uzatmaktan daha iyidir. 2D oyunlar ve önceden oluşturulmuş arka planlar doğru görünmeyebilir.</string>
-    <string name="settings_patches_tab">Yamalar</string>
+    <string name="settings_help_widescreen_patches">3D oyunlarda görüş alanını 4:3\'ten seçilen en boy oranına genişletir ve mevcut oyun için varsa geniş ekran yamasını yükler. Sahnenin daha büyük bir bölümü çizildiği için bu genellikle görüntüyü uzatmaktan daha iyidir. 2D oyunlar ve önceden oluşturulmuş arka planlar doğru görünmeyebilir. Otomatik en boy oranında görüntü 16:9 olur.</string>
     <string name="settings_patches_download">Yamaları indir</string>
     <string name="settings_patches_download_desc">Topluluk yama veritabanını indir</string>
     <string name="settings_patches_download_success">Yama veritabanı güncellendi: %1$d dosya</string>

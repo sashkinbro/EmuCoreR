@@ -593,12 +593,14 @@ internal object CoreRuntime {
         settings["EmuCoreR/Display:AspectRatio"]?.toIntOrNull()
 
     private fun pushAspectRatio(type: Int) {
+        val widescreen = settings["EmuCore:EnableWideScreenPatches"].toBoolean()
         val normalized = if (type in ASPECT_RATIO_STRETCH..ASPECT_RATIO_CUSTOM) type else ASPECT_RATIO_AUTO
         bridge.nativeSetOption(
             "ecr_Display_AspectRatio",
             when (normalized) {
                 ASPECT_RATIO_STRETCH -> "Stretch"
-                ASPECT_RATIO_AUTO -> "Auto"
+                // The core widens the view only to a ratio, and "Auto" is 4:3 for it.
+                ASPECT_RATIO_AUTO -> if (widescreen) "16:9" else "Auto"
                 ASPECT_RATIO_4_3 -> "4:3"
                 ASPECT_RATIO_16_9 -> "16:9"
                 else -> "Custom"
@@ -988,7 +990,10 @@ internal object CoreRuntime {
             }
             "EmuCore:EnableFastBoot" -> bool?.let { "ecr_BIOS_PatchFastBoot" to it.toString() }
             "EmuCore:EnableWideScreenPatches" ->
-                bool?.let { "ecr_GPU_WidescreenHack" to it.toString() }
+                bool?.let {
+                    displayAspectRatioPreference()?.let(::pushAspectRatio)
+                    "ecr_GPU_WidescreenHack" to it.toString()
+                }
             "InputSources:PadVibration" ->
                 bool?.let { "ecr_Controller_EnableRumble" to it.toString() }
             "EmuCoreR/CPU:enableIcacheEmulation" ->

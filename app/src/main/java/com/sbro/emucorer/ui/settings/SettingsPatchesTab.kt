@@ -21,7 +21,18 @@ internal fun LazyListScope.patchesTab(state: SettingsUiState, viewModel: Setting
 
 @Composable
 private fun PatchesSection(state: SettingsUiState, viewModel: SettingsViewModel, actions: SettingsActions) {
-    SettingsSection(title = stringResource(R.string.settings_patches_tab)) {
+    SettingsSection(title = stringResource(R.string.settings_widescreen_patches)) {
+        ToggleItem(
+            icon = Icons.Rounded.Tune,
+            title = stringResource(R.string.settings_widescreen_patches),
+            subtitle = stringResource(R.string.settings_widescreen_patches_desc),
+            checked = state.enableWidescreenPatches,
+            onCheckedChange = viewModel::setEnableWidescreenPatches,
+            helpText = stringResource(R.string.settings_help_widescreen_patches),
+            onResetToDefault = {
+                viewModel.setEnableWidescreenPatches(SettingsDefaults.enableWidescreenPatches)
+            }
+        )
         SettingsItem(
             icon = if (state.installedPatchCount > 0) {
                 Icons.Rounded.CheckCircle
@@ -75,17 +86,6 @@ private fun PatchesSection(state: SettingsUiState, viewModel: SettingsViewModel,
             linkUrl = PatchDatabaseDownloader.OFFICIAL_SOURCE_PAGE_URL,
             // Inside the option card: line up with the 16dp option rows around it.
             horizontalPadding = 16.dp
-        )
-        ToggleItem(
-            icon = Icons.Rounded.Tune,
-            title = stringResource(R.string.settings_widescreen_patches),
-            subtitle = stringResource(R.string.settings_widescreen_patches_desc),
-            checked = state.enableWidescreenPatches,
-            onCheckedChange = viewModel::setEnableWidescreenPatches,
-            helpText = stringResource(R.string.settings_help_widescreen_patches),
-            onResetToDefault = {
-                viewModel.setEnableWidescreenPatches(SettingsDefaults.enableWidescreenPatches)
-            }
         )
     }
 }

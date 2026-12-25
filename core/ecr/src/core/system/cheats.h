@@ -45,6 +45,10 @@ struct CheatCode
     ExtDecrement32 = 0x61,
     ExtConstantWriteIfMatch16 = 0xA6,
     ExtConstantWriteIfMatchWithRestore16 = 0xA7,
+    ExtConstantWriteIfMatchWithRestore8 = 0xA8,
+    ExtBlockWrite32 = 0xA9,
+    ExtBlockWriteIfMatchWithRestore32 = 0xAA,
+    ExtBlockWriteIfMatch32 = 0xAB,
     ExtConstantForceRange8 = 0xF0,
     ExtConstantForceRangeLimits16 = 0xF1,
     ExtConstantForceRangeRollRound16 = 0xF2,
@@ -96,9 +100,16 @@ struct CheatCode
 
   ALWAYS_INLINE bool Valid() const { return !instructions.empty() && !description.empty(); }
 
+  uint32_t GetNextInstruction(uint32_t index) const;
   uint32_t GetNextNonConditionalInstruction(uint32_t index) const;
 
   void Apply() const;
+
+  // Puts back what the codes with a restore (A7, A8 and AA) have changed.
+  // Returns false if there was nothing to put back.
+  bool Restore() const;
+
+  bool HasSameInstructions(const CheatCode& other) const;
 };
 
 class CheatList final
@@ -121,6 +132,13 @@ public:
   static void ResetSharedScratchRegisters();
 
   void Apply();
+
+  // For codes that were used until now, unless they are in new_codes too.
+  // Returns false if there was nothing to put back.
+  bool RestoreCodesMissingFrom(const CheatList* new_codes) const;
+
+  // Takes the codes of another list too.
+  void Append(CheatList&& other);
 
 private:
   std::vector<CheatCode> m_codes;

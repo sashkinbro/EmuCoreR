@@ -549,7 +549,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         val notice = ActivePatchNotice(
             widescreen = state.widescreenPatches,
             cheats = state.enableCheats,
-            userPatchCount = withContext(Dispatchers.IO) { cheats.userPatchCount() }
+            userPatchCount = cheats.activePatchCount
         )
         if (!notice.hasAnything) return
         _activePatchNotice.value = notice

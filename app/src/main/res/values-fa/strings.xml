@@ -1640,8 +1640,7 @@
     <string name="settings_display_crop_desc">پیکسل‌ها را پیش از مقیاس‌بندی از لبه‌های تصویر حذف می‌کند. مقدار را افزایش دهید تا حاشیه ناخواسته ناپدید شود.</string>
     <string name="settings_widescreen_patches">پچ‌های صفحه عریض</string>
     <string name="settings_widescreen_patches_desc">گسترش میدان دید در بازی‌های سه‌بعدی و استفاده از پچ‌های صفحه عریض در صورت وجود</string>
-    <string name="settings_help_widescreen_patches">میدان دید بازی‌های سه‌بعدی را از ۴:۳ به نسبت تصویر انتخاب‌شده گسترش می‌دهد و اگر بازی فعلی پچ صفحه عریض داشته باشد، آن را بارگذاری می‌کند. بازی‌های دوبعدی و پس‌زمینه‌های پیش‌رندرشده ممکن است درست نمایش داده نشوند.</string>
-    <string name="settings_patches_tab">پچ‌ها</string>
+    <string name="settings_help_widescreen_patches">میدان دید بازی‌های سه‌بعدی را از ۴:۳ به نسبت تصویر انتخاب‌شده گسترش می‌دهد و اگر بازی فعلی پچ صفحه عریض داشته باشد، آن را بارگذاری می‌کند. بازی‌های دوبعدی و پس‌زمینه‌های پیش‌رندرشده ممکن است درست نمایش داده نشوند. با نسبت تصویر خودکار، تصویر ۱۶:۹ می‌شود.</string>
     <string name="settings_patches_download">دانلود پچ‌ها</string>
     <string name="settings_patches_download_desc">دانلود پایگاه پچ‌های انجمن</string>
     <string name="settings_patches_download_success">پایگاه پچ به‌روزرسانی شد: %1$d فایل</string>

@@ -1627,8 +1627,7 @@
     <string name="settings_display_crop_desc">Schneidet Pixel von den Bildrändern ab, bevor skaliert wird. Wert erhöhen, bis der unerwünschte Rand verschwindet.</string>
     <string name="settings_widescreen_patches">Widescreen-Patches</string>
     <string name="settings_widescreen_patches_desc">Sichtfeld in 3D-Spielen erweitern und verfügbare Widescreen-Patches verwenden</string>
-    <string name="settings_help_widescreen_patches">Erweitert das Sichtfeld von 3D-Spielen von 4:3 auf das gewählte Seitenverhältnis und lädt einen Widescreen-Patch, wenn für das aktuelle Spiel einer verfügbar ist. Dies ist meist besser als das Bild zu strecken, da mehr von der Szene gezeichnet wird. 2D-Spiele und vorgerenderte Hintergründe werden eventuell nicht richtig dargestellt.</string>
-    <string name="settings_patches_tab">Patches</string>
+    <string name="settings_help_widescreen_patches">Erweitert das Sichtfeld von 3D-Spielen von 4:3 auf das gewählte Seitenverhältnis und lädt einen Widescreen-Patch, wenn für das aktuelle Spiel einer verfügbar ist. Dies ist meist besser als das Bild zu strecken, da mehr von der Szene gezeichnet wird. 2D-Spiele und vorgerenderte Hintergründe werden eventuell nicht richtig dargestellt. Beim automatischen Seitenverhältnis wird das Bild 16:9.</string>
     <string name="settings_patches_download">Patches herunterladen</string>
     <string name="settings_patches_download_desc">Community-Patch-Datenbank herunterladen</string>
     <string name="settings_patches_download_success">Patch-Datenbank aktualisiert: %1$d Dateien</string>

@@ -1627,8 +1627,7 @@
     <string name="settings_display_crop_desc">Elimina píxeles de los bordes de la imagen antes del escalado. Aumenta el valor hasta que desaparezca el borde no deseado.</string>
     <string name="settings_widescreen_patches">Parches panorámicos</string>
     <string name="settings_widescreen_patches_desc">Ampliar la vista en juegos 3D y usar parches panorámicos si están disponibles</string>
-    <string name="settings_help_widescreen_patches">Amplía el campo de visión de los juegos 3D de 4:3 a la relación de aspecto elegida y carga un parche panorámico cuando el juego actual tiene uno. Esto suele ser mejor que estirar la imagen porque se dibuja más parte de la escena. Los juegos 2D y los fondos prerrenderizados pueden no verse bien.</string>
-    <string name="settings_patches_tab">Parches</string>
+    <string name="settings_help_widescreen_patches">Amplía el campo de visión de los juegos 3D de 4:3 a la relación de aspecto elegida y carga un parche panorámico cuando el juego actual tiene uno. Esto suele ser mejor que estirar la imagen porque se dibuja más parte de la escena. Los juegos 2D y los fondos prerrenderizados pueden no verse bien. Con la relación de aspecto automática, la imagen pasa a 16:9.</string>
     <string name="settings_patches_download">Descargar parches</string>
     <string name="settings_patches_download_desc">Descargar la base de parches de la comunidad</string>
     <string name="settings_patches_download_success">Base de parches actualizada: %1$d archivos</string>

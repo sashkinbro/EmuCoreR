@@ -1648,8 +1648,7 @@
     <string name="settings_display_crop_desc">Odstraňuje pixely z okrajů obrazu před škálováním. Zvyšujte hodnotu, dokud nežádoucí okraj nezmizí.</string>
     <string name="settings_widescreen_patches">Širokoúhlé patche</string>
     <string name="settings_widescreen_patches_desc">Rozšířit záběr ve 3D hrách a použít širokoúhlé patche, pokud jsou k dispozici</string>
-    <string name="settings_help_widescreen_patches">Rozšiřuje zorné pole 3D her ze 4:3 na zvolený poměr stran a načte širokoúhlý patch, pokud jej má aktuální hra k dispozici. To je obvykle lepší než roztahování obrazu, protože se vykreslí větší část scény. 2D hry a předrenderovaná pozadí nemusí vypadat správně.</string>
-    <string name="settings_patches_tab">Patche</string>
+    <string name="settings_help_widescreen_patches">Rozšiřuje zorné pole 3D her ze 4:3 na zvolený poměr stran a načte širokoúhlý patch, pokud jej má aktuální hra k dispozici. To je obvykle lepší než roztahování obrazu, protože se vykreslí větší část scény. 2D hry a předrenderovaná pozadí nemusí vypadat správně. S automatickým poměrem stran bude obraz 16:9.</string>
     <string name="settings_patches_download">Stáhnout patche</string>
     <string name="settings_patches_download_desc">Stáhnout komunitní databázi patchů</string>
     <string name="settings_patches_download_success">Databáze patchů aktualizována: %1$d souborů</string>

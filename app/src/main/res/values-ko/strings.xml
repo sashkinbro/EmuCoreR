@@ -1624,8 +1624,7 @@
     <string name="settings_display_crop_desc">크기 조정 전에 화면 가장자리에서 픽셀을 잘라냅니다. 불필요한 테두리가 사라질 때까지 값을 높이세요.</string>
     <string name="settings_widescreen_patches">와이드스크린 패치</string>
     <string name="settings_widescreen_patches_desc">3D 게임의 시야를 넓히고, 와이드스크린 패치가 있으면 사용합니다.</string>
-    <string name="settings_help_widescreen_patches">3D 게임의 시야각을 4:3에서 선택한 화면비로 넓히고, 현재 게임에 와이드스크린 패치가 있으면 함께 로드합니다. 장면이 더 넓게 그려지므로 일반적으로 이미지를 늘리는 것보다 낫습니다. 2D 게임이나 미리 렌더링된 배경은 올바르게 보이지 않을 수 있습니다.</string>
-    <string name="settings_patches_tab">패치</string>
+    <string name="settings_help_widescreen_patches">3D 게임의 시야각을 4:3에서 선택한 화면비로 넓히고, 현재 게임에 와이드스크린 패치가 있으면 함께 로드합니다. 장면이 더 넓게 그려지므로 일반적으로 이미지를 늘리는 것보다 낫습니다. 2D 게임이나 미리 렌더링된 배경은 올바르게 보이지 않을 수 있습니다. 화면비가 자동이면 화면이 16:9가 됩니다.</string>
     <string name="settings_patches_download">패치 다운로드</string>
     <string name="settings_patches_download_desc">커뮤니티 패치 데이터베이스 다운로드</string>
     <string name="settings_patches_download_success">패치 데이터베이스 업데이트됨: %1$d개 파일</string>

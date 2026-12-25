@@ -5,11 +5,6 @@ import com.sbro.emucorer.core.EmulatorStorage
 import java.io.File
 import java.util.Locale
 
-enum class GamePatchKind {
-    WIDESCREEN,
-    GENERAL
-}
-
 /**
  * Patch activity that the Android UI can report on its own. The core renders no OSD for
  * patches on Android, so the frontend summarises the launch-time patch options instead.
@@ -23,133 +18,96 @@ data class ActivePatchNotice(
         get() = widescreen || cheats || userPatchCount > 0
 }
 
-data class GamePatchEntry(
-    val file: File,
-    val kind: GamePatchKind,
-    val aspectRatioOverride: String? = null,
-    val disableWidescreenHack: Boolean = false,
-    val author: String? = null
-) {
-    val hasDisplayDirectives: Boolean
-        get() = aspectRatioOverride != null || disableWidescreenHack
-}
+/** The patches of one game for a wide picture. */
+class GamePatches internal constructor(
+    val blocks: List<CheatBlock> = emptyList(),
+    /** The core must not widen the view too. */
+    val replacesCoreWidescreen: Boolean = false
+)
 
+/** The files of the patches folder: those of the community database and the player's own. */
 class GamePatchRepository(context: Context) {
     private val appContext = context.applicationContext
     private val preferences = AppPreferences(appContext)
     private val cheatRepository = CheatRepository(appContext)
 
-    fun patchesDirectory(): File =
-        EmulatorStorage.patchesDir(appContext, preferences.getEmulatorDataPathSync())
-
-    /** Counts user patch files in the patches folder that belong to the running game. */
-    fun countUserPatches(serial: String?): Int = findPatchFiles(serial).size
-
-    fun findPatchFiles(serial: String?, crc: String? = null): List<GamePatchEntry> {
-        val serialKey = serial?.let(::compactKey)?.takeIf { it.length >= 8 }
-        val crcKey = crc?.let(::compactKey)?.takeIf { it.length == 8 }
-        if (serialKey == null && crcKey == null) return emptyList()
-        return patchesDirectory()
-            .listFiles { file ->
-                file.isFile && file.extension.lowercase(Locale.US) in SUPPORTED_PATCH_EXTENSIONS
-            }
-            .orEmpty()
-            .filter { file ->
-                val key = compactKey(file.nameWithoutExtension)
-                (serialKey != null && key.startsWith(serialKey)) ||
-                    (crcKey != null && key.contains(crcKey))
-            }
-            .map { file -> entryFor(file) }
-            .sortedBy { it.file.name.lowercase(Locale.US) }
-    }
-
-    private fun entryFor(file: File): GamePatchEntry {
-        val header = runCatching {
-            file.bufferedReader().use { reader ->
-                buildString {
-                    repeat(80) {
-                        val line = reader.readLine() ?: return@repeat
-                        appendLine(line)
-                    }
-                }
-            }
-        }.getOrDefault("")
-        val aspect = Regex("(?im)^\\s*OverrideAspectRatio\\s*=\\s*(\\S+)")
-            .find(header)?.groupValues?.get(1)?.trim()
-        val disableHack = Regex("(?im)^\\s*DisableWidescreenRendering\\s*=\\s*(true|1)\\s*$")
-            .containsMatchIn(header)
-        val author = Regex("(?im)^\\s*Author\\s*=\\s*(.+)$")
-            .find(header)?.groupValues?.get(1)?.trim()
-        return GamePatchEntry(
-            file = file,
-            kind = classify(file.nameWithoutExtension),
-            aspectRatioOverride = aspect,
-            disableWidescreenHack = disableHack,
-            author = author
-        )
-    }
-
-    data class GamePatchDirectives(
-        val aspectRatioOverride: String? = null,
-        val disableWidescreenHack: Boolean = false,
-        val author: String? = null
-    )
-
-    fun resolveDirectives(serial: String?, widescreen: Boolean): GamePatchDirectives {
-        if (!widescreen) return GamePatchDirectives()
-        val entries = findPatchFiles(serial).filter { entry ->
-            when (entry.kind) {
-                GamePatchKind.WIDESCREEN -> true
-                // Unclassified files are display patches only when they declare
-                // aspect-ratio directives; everything else in the database
-                // (60 FPS, bug fixes, unused content) must not be auto-applied.
-                GamePatchKind.GENERAL -> entry.hasDisplayDirectives
-            }
-        }
-        return GamePatchDirectives(
-            aspectRatioOverride = entries.firstNotNullOfOrNull { it.aspectRatioOverride },
-            disableWidescreenHack = entries.any { it.disableWidescreenHack },
-            author = entries.firstNotNullOfOrNull { it.author }
-        )
-    }
-
-    fun buildPatchBlocks(
+    /**
+     * What to give the core for a wide picture. [gameHash] tells the revisions of a game apart; it is asked for only if
+     * there are files that need it.
+     */
+    fun widescreenPatches(
         serial: String?,
         crc: String? = null,
-        widescreen: Boolean
-    ): List<CheatBlock> {
-        if (!widescreen) return emptyList()
-        val entries = findPatchFiles(serial, crc).filter { entry ->
-            when (entry.kind) {
-                GamePatchKind.WIDESCREEN -> true
-                GamePatchKind.GENERAL -> entry.hasDisplayDirectives
-            }
+        bigMemory: Boolean = false,
+        hardcore: Boolean = false,
+        gameHash: () -> String?
+    ): GamePatches {
+        val directory = EmulatorStorage.patchesDir(appContext, preferences.getEmulatorDataPathSync())
+        val files = selectPatchFiles(directory.list().orEmpty().toList(), serial, crc, gameHash)
+        val texts = files.mapNotNull { name ->
+            File(directory, name).takeIf(File::isFile)?.let { file -> runCatching { name to file.readText() }.getOrNull() }
         }
-        val merged = linkedMapOf<String, CheatBlock>()
-        entries.forEach { entry ->
-            val blocks = runCatching { cheatRepository.parsePatchBlocks(entry.file.readText()) }
-                .getOrDefault(emptyList())
-            blocks.forEach { block ->
-                val signature = block.title.trim().lowercase(Locale.US) + "\u0000" +
-                    block.author?.trim().orEmpty() + "\u0000" +
-                    block.lines.joinToString("\n")
-                merged.putIfAbsent(signature, block)
-            }
+        texts.firstNotNullOfOrNull { (_, text) -> WidescreenPatch.read(text, bigMemory, hardcore) }
+            ?.let { return GamePatches(it.blocks, it.replacesCoreWidescreen) }
+        // A list of codes that is named as one for a wide picture. Nobody knows what is in it, so not for hardcore achievements.
+        if (!hardcore) {
+            texts.firstOrNull { (name, text) -> isNamedWidescreen(name) && !WidescreenPatch.describesItself(text) }
+                ?.let { (_, text) -> cheatRepository.parsePatchBlocks(text) }
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { return GamePatches(it) }
         }
-        return merged.values.toList()
-    }
-
-    private fun classify(baseName: String): GamePatchKind {
-        val tokens = baseName.lowercase(Locale.US).split(Regex("[^a-z0-9]+")).toSet()
-        val widescreen = tokens.any { it == "ws" || it == "wide" || it == "widescreen" } ||
-            baseName.contains("widescreen", ignoreCase = true)
-        return if (widescreen) GamePatchKind.WIDESCREEN else GamePatchKind.GENERAL
-    }
-
-    private fun compactKey(value: String): String =
-        value.uppercase(Locale.US).replace(Regex("[^A-Z0-9]"), "")
-
-    companion object {
-        private val SUPPORTED_PATCH_EXTENSIONS = setOf("pnach", "cht")
+        return texts.firstNotNullOfOrNull { (_, text) -> WidescreenPatch.readFixes(text, bigMemory, hardcore) }
+            ?.let { GamePatches(it.blocks, it.replacesCoreWidescreen) }
+            ?: GamePatches()
     }
 }
+
+private val PATCH_EXTENSIONS = setOf("pnach", "cht")
+private val REVISION = Regex("[_-]([0-9A-Fa-f]{13,16})$")
+private val WIDESCREEN_WORDS = setOf("ws", "wide", "widescreen")
+
+/**
+ * The files among [names] that are for the game, the best first. `SERIAL_HASH.cht` is for one revision of it, where the
+ * codes for another one would write over something else.
+ */
+internal fun selectPatchFiles(names: List<String>, serial: String?, crc: String?, gameHash: () -> String?): List<String> {
+    val serialKey = serial?.let(::compactKey)?.takeIf { it.length >= 8 }
+    val crcKey = crc?.let(::compactKey)?.takeIf { it.length == 8 }
+    if (serialKey == null && crcKey == null) return emptyList()
+    val hash by lazy { gameHash()?.uppercase(Locale.US)?.padStart(16, '0') }
+    val (exact, others) = names.sortedBy { it.lowercase(Locale.US) }
+        .filter { it.substringAfterLast('.', "").lowercase(Locale.US) in PATCH_EXTENSIONS }
+        .filter { name ->
+            val key = compactKey(name.substringBeforeLast('.'))
+            // SLUS-00594 isn't the beginning of another serial, which would go on with a digit.
+            val ofSerial = serialKey != null && key.startsWith(serialKey) &&
+                name.substringBeforeLast('.').let { base ->
+                    compactKey(base).length == serialKey.length || base.dropCompact(serialKey.length)?.isDigit() != true
+                }
+            ofSerial || (crcKey != null && key.contains(crcKey))
+        }
+        .partition { REVISION.containsMatchIn(it.substringBeforeLast('.')) }
+    return exact.filter { name ->
+        REVISION.find(name.substringBeforeLast('.'))?.groupValues?.get(1)?.uppercase(Locale.US)?.padStart(16, '0') == hash
+    } + others
+}
+
+/** The character that follows the first [count] letters and digits. */
+private fun String.dropCompact(count: Int): Char? {
+    var left = count
+    forEachIndexed { index, c ->
+        if (c.isLetterOrDigit() && --left == 0) return getOrNull(index + 1)
+    }
+    return null
+}
+
+/** Whether [GamePatchRepository] could use the file, for the right game. */
+internal fun isWidescreenPatchFile(name: String, text: String): Boolean =
+    WidescreenPatch.isIn(text) || (isNamedWidescreen(name) && !WidescreenPatch.describesItself(text))
+
+private fun isNamedWidescreen(name: String): Boolean {
+    val base = name.substringBeforeLast('.').lowercase(Locale.US)
+    return "widescreen" in base || base.split(Regex("[^a-z0-9]+")).any { it in WIDESCREEN_WORDS }
+}
+
+private fun compactKey(value: String): String = value.uppercase(Locale.US).replace(Regex("[^A-Z0-9]"), "")

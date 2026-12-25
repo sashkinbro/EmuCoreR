@@ -37,7 +37,7 @@ internal fun SettingsTab.label(): String {
     return when (this) {
         SettingsTab.General -> stringResource(R.string.settings_general_tab)
         SettingsTab.Graphics -> stringResource(R.string.settings_graphics_tab)
-        SettingsTab.Patches -> stringResource(R.string.settings_patches_tab)
+        SettingsTab.Patches -> stringResource(R.string.settings_widescreen_patches)
         SettingsTab.Customization -> stringResource(R.string.settings_customization_tab)
         SettingsTab.GameMenu -> stringResource(R.string.settings_game_menu_tab)
         SettingsTab.Audio -> stringResource(R.string.settings_audio_tab)

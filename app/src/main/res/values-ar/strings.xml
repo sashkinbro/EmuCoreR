@@ -1633,8 +1633,7 @@
     <string name="settings_display_crop_desc">يزيل البكسلات من حواف الصورة قبل التحجيم. زد القيمة حتى تختفي الحواف غير المرغوبة.</string>
     <string name="settings_widescreen_patches">تصحيحات الشاشة العريضة</string>
     <string name="settings_widescreen_patches_desc">توسيع مجال الرؤية في الألعاب ثلاثية الأبعاد واستخدام تصحيحات الشاشة العريضة إن وُجدت</string>
-    <string name="settings_help_widescreen_patches">يوسّع مجال الرؤية في الألعاب ثلاثية الأبعاد من 4:3 إلى نسبة العرض المختارة، ويُحمِّل تصحيح الشاشة العريضة إذا كان متاحًا للعبة الحالية. عادة ما يكون هذا أفضل من شد الصورة لأنه يعرض جزءًا أكبر من المشهد. قد لا تظهر الألعاب ثنائية الأبعاد والخلفيات المرسومة مسبقًا بشكل صحيح.</string>
-    <string name="settings_patches_tab">الترقيعات</string>
+    <string name="settings_help_widescreen_patches">يوسّع مجال الرؤية في الألعاب ثلاثية الأبعاد من 4:3 إلى نسبة العرض المختارة، ويُحمِّل تصحيح الشاشة العريضة إذا كان متاحًا للعبة الحالية. عادة ما يكون هذا أفضل من شد الصورة لأنه يعرض جزءًا أكبر من المشهد. قد لا تظهر الألعاب ثنائية الأبعاد والخلفيات المرسومة مسبقًا بشكل صحيح. مع نسبة العرض التلقائية تصبح الصورة 16:9.</string>
     <string name="settings_patches_download">تنزيل الترقيعات</string>
     <string name="settings_patches_download_desc">تنزيل قاعدة ترقيعات المجتمع</string>
     <string name="settings_patches_download_success">تم تحديث قاعدة الترقيعات: %1$d ملف</string>

@@ -5,7 +5,9 @@
 #include "core/input/controller.h"
 #include "core/system/bus.h"
 #include "core/system/system.h"
+#include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <type_traits>
 Log_SetChannel(Cheats);
 static std::array<uint32_t, 256> cht_register; // Used for D7 ,51 & 52 cheat types
@@ -232,10 +234,17 @@ static bool IsConditionalInstruction(CheatCode::InstructionCode code)
 }
 
 // How many lines an instruction takes. The ones after the first have no code of their own.
-static uint32_t GetLineCount(CheatCode::InstructionCode code)
+static uint32_t GetLineCount(const CheatCode::Instruction& inst)
 {
-  switch (code)
+  switch (inst.code)
   {
+    case CheatCode::InstructionCode::ExtBlockWrite32:
+      return 1u + (inst.value32 / 2u) + (inst.value32 % 2u);
+
+    case CheatCode::InstructionCode::ExtBlockWriteIfMatchWithRestore32:
+    case CheatCode::InstructionCode::ExtBlockWriteIfMatch32:
+      return 1u + std::min<uint32_t>(inst.value32, UINT32_C(0xFFFFFFFE));
+
     case CheatCode::InstructionCode::Slide:
     case CheatCode::InstructionCode::ExtImprovedSlide:
     case CheatCode::InstructionCode::MemoryCopy:
@@ -250,6 +259,13 @@ static uint32_t GetLineCount(CheatCode::InstructionCode code)
   }
 }
 
+uint32_t CheatCode::GetNextInstruction(uint32_t index) const
+{
+  // The number of lines comes from the code itself, which may be nonsense.
+  const uint32_t left = static_cast<uint32_t>(instructions.size()) - index;
+  return index + std::min(GetLineCount(instructions[index]), left);
+}
+
 uint32_t CheatCode::GetNextNonConditionalInstruction(uint32_t index) const
 {
   const uint32_t count = static_cast<uint32_t>(instructions.size());
@@ -258,11 +274,95 @@ uint32_t CheatCode::GetNextNonConditionalInstruction(uint32_t index) const
     if (!IsConditionalInstruction(instructions[index].code))
     {
       // we've found the first non conditional instruction in the chain, so skip over the instruction following it
-      return index + GetLineCount(instructions[index].code);
+      return GetNextInstruction(index);
     }
   }
 
   return index;
+}
+
+// Writes a block of words, if all of them have the values they should have before.
+static bool ReplaceBlock(uint32_t address, const CheatCode::Instruction* lines, uint32_t count, bool restore)
+{
+  for (uint32_t i = 0; i < count; i++)
+  {
+    if (DoMemoryRead<uint32_t>(address + (i * sizeof(uint32_t))) != (restore ? lines[i].second : lines[i].first))
+      return false;
+  }
+
+  for (uint32_t i = 0; i < count; i++)
+    DoMemoryWrite<uint32_t>(address + (i * sizeof(uint32_t)), restore ? lines[i].first : lines[i].second);
+
+  return true;
+}
+
+bool CheatCode::HasSameInstructions(const CheatCode& other) const
+{
+  return std::equal(instructions.begin(), instructions.end(), other.instructions.begin(), other.instructions.end(),
+                    [](const Instruction& lhs, const Instruction& rhs) { return lhs.bits == rhs.bits; });
+}
+
+bool CheatCode::Restore() const
+{
+  const uint32_t count = static_cast<uint32_t>(instructions.size());
+  std::vector<uint32_t> restorable;
+  for (uint32_t index = 0; index < count; index = GetNextInstruction(index))
+  {
+    const InstructionCode code = instructions[index].code;
+    if (code == InstructionCode::ExtConstantWriteIfMatchWithRestore16 ||
+        code == InstructionCode::ExtConstantWriteIfMatchWithRestore8 ||
+        (code == InstructionCode::ExtBlockWriteIfMatchWithRestore32 && instructions[index].value32 < (count - index)))
+    {
+      restorable.push_back(index);
+    }
+  }
+
+  // Backwards, for when a value has been changed more than once.
+  bool any = false;
+  for (auto it = restorable.rbegin(); it != restorable.rend(); ++it)
+  {
+    const Instruction& inst = instructions[*it];
+    if (inst.code == InstructionCode::ExtConstantWriteIfMatchWithRestore16)
+    {
+      if (DoMemoryRead<uint16_t>(inst.address) != static_cast<uint16_t>(inst.value32))
+        continue;
+
+      DoMemoryWrite<uint16_t>(inst.address, static_cast<uint16_t>(inst.value32 >> 16));
+      any = true;
+    }
+    else if (inst.code == InstructionCode::ExtConstantWriteIfMatchWithRestore8)
+    {
+      if (DoMemoryRead<uint8_t>(inst.address) != inst.value8)
+        continue;
+
+      DoMemoryWrite<uint8_t>(inst.address, static_cast<uint8_t>(inst.value32 >> 8));
+      any = true;
+    }
+    else
+    {
+      any |= ReplaceBlock(inst.address, &inst + 1, inst.value32, true);
+    }
+  }
+  return any;
+}
+
+bool CheatList::RestoreCodesMissingFrom(const CheatList* new_codes) const
+{
+  bool any = false;
+  for (auto it = m_codes.rbegin(); it != m_codes.rend(); ++it)
+  {
+    const bool still_used = new_codes && std::any_of(new_codes->m_codes.begin(), new_codes->m_codes.end(),
+                                                     [&](const CheatCode& cc) { return cc.HasSameInstructions(*it); });
+    if (!still_used)
+      any |= it->Restore();
+  }
+  return any;
+}
+
+void CheatList::Append(CheatList&& other)
+{
+  std::move(other.m_codes.begin(), other.m_codes.end(), std::back_inserter(m_codes));
+  other.m_codes.clear();
 }
 
 void CheatCode::Apply() const
@@ -475,6 +575,48 @@ void CheatCode::Apply() const
           DoMemoryWrite<uint16_t>(inst.address, newvalue);
 
         index++;
+      }
+      break;
+
+      case InstructionCode::ExtConstantWriteIfMatchWithRestore8:
+      {
+        if (DoMemoryRead<uint8_t>(inst.address) == static_cast<uint8_t>(inst.value32 >> 8))
+          DoMemoryWrite<uint8_t>(inst.address, inst.value8);
+
+        index++;
+      }
+      break;
+
+      case InstructionCode::ExtBlockWrite32:
+      {
+        const uint32_t lines = GetLineCount(inst) - 1;
+        if (lines >= (count - index))
+        {
+          Log_ErrorPrintf("Incomplete block write instruction");
+          return;
+        }
+
+        for (uint32_t i = 0; i < inst.value32; i++)
+        {
+          const Instruction& line = instructions[index + 1 + (i / 2)];
+          DoMemoryWrite<uint32_t>(inst.address + (i * sizeof(uint32_t)), (i % 2) ? line.second : line.first);
+        }
+
+        index += 1 + lines;
+      }
+      break;
+
+      case InstructionCode::ExtBlockWriteIfMatchWithRestore32:
+      case InstructionCode::ExtBlockWriteIfMatch32:
+      {
+        if (inst.value32 >= (count - index))
+        {
+          Log_ErrorPrintf("Incomplete block replace instruction");
+          return;
+        }
+
+        ReplaceBlock(inst.address, &inst + 1, inst.value32, false);
+        index += 1 + inst.value32;
       }
       break;
 
@@ -1180,7 +1322,8 @@ void CheatCode::Apply() const
                 constexpr uint64_t elseif_value = UINT64_C(0x00000000E15E1F00);
                 while (index < count)
                 {
-                  const uint64_t bits = instructions[index++].bits;
+                  const uint64_t bits = instructions[index].bits;
+                  index = GetNextInstruction(index);
                   if (bits == separator_value)
                   {
                     const uint64_t bits_ahead = instructions[index].bits;
@@ -1234,7 +1377,8 @@ void CheatCode::Apply() const
         while (index < count)
         {
           // we don't want to execute the separator instruction
-          const uint64_t bits = instructions[index++].bits;
+          const uint64_t bits = instructions[index].bits;
+          index = GetNextInstruction(index);
           if (bits == separator_value)
             break;
         }
@@ -1297,7 +1441,8 @@ void CheatCode::Apply() const
         while (index < count)
         {
           // we don't want to execute the separator instruction
-          const uint64_t bits = instructions[index++].bits;
+          const uint64_t bits = instructions[index].bits;
+          index = GetNextInstruction(index);
           if (bits == separator_value)
             break;
         }
@@ -1788,7 +1933,8 @@ void CheatCode::Apply() const
         while (index < count)
         {
           // we don't want to execute the separator instruction
-          const uint64_t bits = instructions[index++].bits;
+          const uint64_t bits = instructions[index].bits;
+          index = GetNextInstruction(index);
           if (bits == separator_value)
             break;
         }

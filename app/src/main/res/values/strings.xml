@@ -1665,9 +1665,8 @@
     <string name="settings_display_crop_desc">Trims pixels from the edges of the picture before scaling. Increase a value until the unwanted border disappears.</string>
     <string name="settings_widescreen_patches">Widescreen Patches</string>
     <string name="settings_widescreen_patches_desc">Widen the view in 3D games and use widescreen patches where available</string>
-    <string name="settings_help_widescreen_patches">Widens the field of view of 3D games from 4:3 to the chosen aspect ratio, and loads a widescreen patch when the current game has one. This is usually better than stretching the image because more of the scene is drawn. 2D games and pre-rendered backgrounds may not look right.</string>
+    <string name="settings_help_widescreen_patches">Widens the field of view of 3D games from 4:3 to the chosen aspect ratio, and loads a widescreen patch when the current game has one. This is usually better than stretching the image because more of the scene is drawn. 2D games and pre-rendered backgrounds may not look right. With the automatic aspect ratio the picture becomes 16:9.</string>
 
-    <string name="settings_patches_tab">Patches</string>
     <string name="settings_patches_download">Download patches</string>
     <string name="settings_patches_download_desc">Fetch the community patch database</string>
     <string name="settings_patches_download_success">Patch database updated: %1$d files</string>

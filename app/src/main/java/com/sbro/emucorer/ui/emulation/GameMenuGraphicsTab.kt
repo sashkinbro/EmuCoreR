@@ -115,8 +115,6 @@ private fun Display(state: EmulationUiState, settings: EmulationSettings, defaul
         onValueChange = settings::setCoreOption
     )
 
-    OverlaySubsectionLabel(stringResource(R.string.settings_patches_tab))
-
     SettingsToggle(
         title = stringResource(R.string.settings_widescreen_patches),
         checked = state.widescreenPatches,

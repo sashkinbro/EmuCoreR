@@ -1625,8 +1625,7 @@
     <string name="settings_display_crop_desc">स्केलिंग से पहले छवि के किनारों से पिक्सेल हटाता है। अवांछित बॉर्डर गायब होने तक मान बढ़ाएँ।</string>
     <string name="settings_widescreen_patches">वाइडस्क्रीन पैच</string>
     <string name="settings_widescreen_patches_desc">3D गेम में दृश्य चौड़ा करें और उपलब्ध होने पर वाइडस्क्रीन पैच का उपयोग करें</string>
-    <string name="settings_help_widescreen_patches">3D गेम के दृष्टि क्षेत्र को 4:3 से चुने गए आस्पेक्ट रेशियो तक बढ़ाता है, और वर्तमान गेम के लिए वाइडस्क्रीन पैच उपलब्ध हो तो उसे लोड करता है। यह आमतौर पर छवि को खींचने से बेहतर होता है क्योंकि दृश्य का अधिक हिस्सा दिखता है। 2D गेम और पहले से रेंडर किए गए बैकग्राउंड सही नहीं दिख सकते।</string>
-    <string name="settings_patches_tab">पैच</string>
+    <string name="settings_help_widescreen_patches">3D गेम के दृष्टि क्षेत्र को 4:3 से चुने गए आस्पेक्ट रेशियो तक बढ़ाता है, और वर्तमान गेम के लिए वाइडस्क्रीन पैच उपलब्ध हो तो उसे लोड करता है। यह आमतौर पर छवि को खींचने से बेहतर होता है क्योंकि दृश्य का अधिक हिस्सा दिखता है। 2D गेम और पहले से रेंडर किए गए बैकग्राउंड सही नहीं दिख सकते। स्वचालित आस्पेक्ट रेशियो के साथ चित्र 16:9 हो जाता है।</string>
     <string name="settings_patches_download">पैच डाउनलोड करें</string>
     <string name="settings_patches_download_desc">समुदाय का पैच डेटाबेस डाउनलोड करें</string>
     <string name="settings_patches_download_success">पैच डेटाबेस अपडेट हुआ: %1$d फ़ाइलें</string>

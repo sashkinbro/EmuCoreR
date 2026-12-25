@@ -1626,8 +1626,7 @@
     <string name="settings_display_crop_desc">在缩放前裁掉画面边缘的像素。提高数值直到多余的边框消失。</string>
     <string name="settings_widescreen_patches">宽屏幕修补程序</string>
     <string name="settings_widescreen_patches_desc">扩大 3D 游戏的视野，并在有宽屏补丁时使用</string>
-    <string name="settings_help_widescreen_patches">将 3D 游戏的视野从 4:3 扩大到所选宽高比，并在当前游戏有宽屏补丁时加载该补丁。这通常比拉伸图像更好，因为会绘制更多场景内容。2D 游戏和预渲染背景可能无法正常显示。</string>
-    <string name="settings_patches_tab">补丁</string>
+    <string name="settings_help_widescreen_patches">将 3D 游戏的视野从 4:3 扩大到所选宽高比，并在当前游戏有宽屏补丁时加载该补丁。这通常比拉伸图像更好，因为会绘制更多场景内容。2D 游戏和预渲染背景可能无法正常显示。宽高比为自动时，画面会变为 16:9。</string>
     <string name="settings_patches_download">下载补丁</string>
     <string name="settings_patches_download_desc">下载社区补丁数据库</string>
     <string name="settings_patches_download_success">补丁数据库已更新：%1$d 个文件</string>

@@ -149,6 +149,16 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
         cheatRepository.getGameConfig(gameKey, serial.orEmpty(), crc)
     }
 
+    // The game asks again when it starts: only then it is known which revision it is.
+    suspend fun patchBlocksOf(gameConfig: CheatGameConfig) =
+        if (!preferences.enableWidescreenPatches.first()) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.IO) {
+                patchRepository.widescreenPatches(gameConfig.serial, gameConfig.crc, gameHash = { null }).blocks
+            }
+        }
+
     fun syncSelectedGame(installedGameKey: String? = null, installedSerial: String? = null) {
         scope.launch {
             val loaded = if (installedGameKey != null) {
@@ -164,11 +174,7 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
             if (loaded == null) return@launch
             withContext(Dispatchers.IO) {
                 cheatWriteMutex.withLock {
-                    val patchBlocks = patchRepository.buildPatchBlocks(
-                        serial = loaded.serial,
-                        crc = loaded.crc,
-                        widescreen = preferences.enableWidescreenPatches.first()
-                    )
+                    val patchBlocks = patchBlocksOf(loaded)
                     cheatRepository.syncActiveCheats(
                         loaded.gameKey,
                         loaded.serial,
@@ -351,11 +357,7 @@ fun CheatManagerScreen(onBackClick: () -> Unit) {
                                         preferences.setEnableCheats(enabled)
                                         val currentConfig = config
                                         if (currentConfig != null) {
-                                            val patchBlocks = patchRepository.buildPatchBlocks(
-                                                serial = currentConfig.serial,
-                                                crc = currentConfig.crc,
-                                                widescreen = preferences.enableWidescreenPatches.first()
-                                            )
+                                            val patchBlocks = patchBlocksOf(currentConfig)
                                             cheatRepository.syncActiveCheats(
                                                 currentConfig.gameKey,
                                                 currentConfig.serial,

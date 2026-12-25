@@ -4,6 +4,7 @@ import android.content.Context
 import com.sbro.emucorer.core.EmulatorStorage
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -32,8 +33,8 @@ data class PatchDatabaseInstallProgress(
  * Downloads the community patch archive and caches its patch files inside the
  * emulator data `patches` directory so the core can pick them up by serial.
  *
- * Only entries from the archive's `patches/` directory are extracted; cheat
- * files are ignored. Files that were installed by a previous run but are no
+ * Only the files of the archive's `patches/` directory that have something for
+ * a wide picture are extracted (see [WidescreenPatch]). Files that were installed by a previous run but are no
  * longer present in the archive are removed, while patches added manually by
  * the user are never touched.
  */
@@ -44,10 +45,13 @@ class PatchDatabaseDownloader(private val context: Context) {
     fun patchesDirectory(): File =
         EmulatorStorage.patchesDir(context, preferences.getEmulatorDataPathSync())
 
-    fun installedPatchCount(): Int {
-        val recorded = readInstalledFiles().size
-        return if (recorded > 0) recorded else countPatchFiles()
-    }
+    /** The files with something for a wide picture. Reads them, so not for the main thread. */
+    fun installedPatchCount(): Int = patchesDirectory()
+        .listFiles { file ->
+            file.isFile && file.extension.lowercase(Locale.US) in SUPPORTED_PATCH_EXTENSIONS
+        }
+        .orEmpty()
+        .count { file -> runCatching { isWidescreenPatchFile(file.name, file.readText()) }.getOrDefault(false) }
 
     fun hasConfiguredSource(): Boolean = effectiveSourceUrl() != null
 
@@ -152,20 +156,22 @@ class PatchDatabaseDownloader(private val context: Context) {
                 require(output.canonicalFile.parentFile == directory.canonicalFile) {
                     "Unsafe archive path"
                 }
+                val content = ByteArrayOutputStream()
                 zip.getInputStream(entry).use { input ->
-                    output.outputStream().use { sink ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            extractedBytes += read
-                            require(extractedBytes <= MAX_EXTRACTED_BYTES) {
-                                "Expanded patch database is too large"
-                            }
-                            sink.write(buffer, 0, read)
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        extractedBytes += read
+                        require(content.size() + read <= MAX_FILE_BYTES && extractedBytes <= MAX_EXTRACTED_BYTES) {
+                            "Expanded patch database is too large"
                         }
+                        content.write(buffer, 0, read)
                     }
                 }
+                val bytes = content.toByteArray()
+                if (!isWidescreenPatchFile(name, bytes.toString(Charsets.UTF_8))) return@forEach
+                output.writeBytes(bytes)
                 installedFiles += name
             }
         }
@@ -176,13 +182,6 @@ class PatchDatabaseDownloader(private val context: Context) {
         writeInstalledFiles(source, installedFiles)
         return installedFiles.size
     }
-
-    private fun countPatchFiles(): Int = patchesDirectory()
-        .listFiles { file ->
-            file.isFile && file.extension.lowercase(Locale.US) in SUPPORTED_PATCH_EXTENSIONS
-        }
-        ?.size
-        ?: 0
 
     private fun readInstalledFiles(): List<String> {
         if (!stateFile.exists()) return emptyList()
@@ -217,6 +216,7 @@ class PatchDatabaseDownloader(private val context: Context) {
         private val SUPPORTED_PATCH_EXTENSIONS = setOf("cht", "pnach")
         private const val MAX_ARCHIVE_BYTES = 128L * 1024L * 1024L
         private const val MAX_EXTRACTED_BYTES = 256L * 1024L * 1024L
+        private const val MAX_FILE_BYTES = 4 * 1024 * 1024
         private const val MAX_ARCHIVE_ENTRIES = 20_000
         private const val PROGRESS_UPDATE_INTERVAL_NANOS = 100_000_000L
     }
