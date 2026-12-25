@@ -1362,7 +1362,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">关闭</string>
     <string name="ecr_choice_fastmem_mmap">MMap（最快）</string>
-    <string name="ecr_core_console_region">主机区域</string>
+    <string name="ecr_core_console_region">主机区域（重启）</string>
     <string name="ecr_core_console_region_desc">决定模拟哪个区域和硬件。「自动检测」将使用所插入光盘的区域。</string>
     <string name="ecr_core_choice_auto_detect">自动检测</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J（日本）</string>
@@ -1376,9 +1376,9 @@
     <string name="ecr_core_cdrom_readthread_desc">异步预读 CD-ROM 扇区，降低帧时间骤升的风险。</string>
     <string name="ecr_core_cdrom_loadimagepatches">应用镜像补丁（重启）</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">当补丁与光盘镜像位于同一文件夹时自动应用。目前该选项仅支持 PPF 补丁。需要重启核心才能生效。</string>
-    <string name="ecr_core_cdrom_loadimagetoram">将 CD-ROM 镜像预加载到 RAM</string>
+    <string name="ecr_core_cdrom_loadimagetoram">将 CD-ROM 镜像预加载到 RAM（重启）</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">在开始模拟前将光盘镜像加载到 RAM。若从网络共享运行，可减少卡顿，但启动时间会更长。预加载期间模拟器看起来会像卡死。</string>
-    <string name="ecr_core_cdrom_precachechd">将 CHD 镜像预缓存到 RAM</string>
+    <string name="ecr_core_cdrom_precachechd">将 CHD 镜像预缓存到 RAM（重启）</string>
     <string name="ecr_core_cdrom_precachechd_desc">将 CHD 格式的 CD-ROM 镜像预缓存到 RAM，而不解压缩。与预加载选项不同，它支持 M3U 文件。由于不解压 CHD，速度更快且占用更少 RAM。</string>
     <string name="ecr_core_main_rewind">倒带</string>
     <string name="ecr_core_main_rewind_desc">在内存中保留游戏最近 20 秒的内容（约 250 MB），可通过快捷操作按钮或手柄快捷键倒回。记忆卡不会倒带。硬核模式下不可用。</string>
@@ -1601,7 +1601,7 @@
     <string name="ecr_core_choice_8_frames">8 帧</string>
     <string name="ecr_core_choice_9_frames">9 帧</string>
     <string name="ecr_core_choice_10_frames">10 帧</string>
-    <string name="ecr_core_console_enable8mbram">启用 8MB RAM（开发机）</string>
+    <string name="ecr_core_console_enable8mbram">启用 8MB RAM（开发机）（重启）</string>
     <string name="ecr_core_console_enable8mbram_desc">增加额外的 6MB RAM，开发机上通常配备。游戏必须使用更大的堆大小才能使这些额外内存可用，并且可能会破坏依赖内存镜像的游戏，因此仅建议与兼容的 mod 一起使用。</string>
     <string name="ecr_core_hacks_oldmdecroutines">使用旧 MDEC 例程</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">选择用哪种例程解码 MDEC 内容（视频和手绘背景）。新例程的舍入方式与主机一致。替换这类内容的纹理包只匹配其中一种，通常是旧例程，因此自动检测会在启用纹理包时使用旧例程，其他情况使用新例程。仅当纹理包的图片不显示时才需要更改。</string>

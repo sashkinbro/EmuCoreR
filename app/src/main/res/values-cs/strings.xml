@@ -1384,7 +1384,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">Vyp.</string>
     <string name="ecr_choice_fastmem_mmap">MMap (nejrychlejší)</string>
-    <string name="ecr_core_console_region">Region konzole</string>
+    <string name="ecr_core_console_region">Region konzole (restart)</string>
     <string name="ecr_core_console_region_desc">Určuje, který region a hardware emulovat. «Automatická detekce» použije region vloženého disku.</string>
     <string name="ecr_core_choice_auto_detect">Automatická detekce</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (Japonsko)</string>
@@ -1398,9 +1398,9 @@
     <string name="ecr_core_cdrom_readthread_desc">Čte sektory CD-ROM asynchronně dopředu, což snižuje riziko výkyvů času snímku.</string>
     <string name="ecr_core_cdrom_loadimagepatches">Použít záplaty na obrazy (restart)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">Automaticky aplikuje záplaty na obrazy disků, pokud jsou ve stejném adresáři. Tato volba nyní podporuje pouze záplaty PPF. Změna vyžaduje restart jádra.</string>
-    <string name="ecr_core_cdrom_loadimagetoram">Přednačíst obraz CD-ROM do RAM</string>
+    <string name="ecr_core_cdrom_loadimagetoram">Přednačíst obraz CD-ROM do RAM (restart)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">Načte obraz disku do RAM před zahájením emulace. Může omezit zasekávání při práci ze síťového úložiště, ale prodlouží spuštění. Dokud se obraz nenačte, může emulátor vypadat, že zamrzl.</string>
-    <string name="ecr_core_cdrom_precachechd">Předběžně ukládat obrazy CHD do RAM</string>
+    <string name="ecr_core_cdrom_precachechd">Předběžně ukládat obrazy CHD do RAM (restart)</string>
     <string name="ecr_core_cdrom_precachechd_desc">Předběžně ukládá obrazy CD-ROM ve formátu CHD do RAM bez dekomprese. Na rozdíl od volby přednačtení podporuje soubory M3U. Je také rychlejší a spotřebovává méně RAM, protože CHD nerozbaluje.</string>
     <string name="ecr_core_main_rewind">Přetáčení zpět</string>
     <string name="ecr_core_main_rewind_desc">Uchovává v paměti posledních 20 sekund hry (asi 250 MB), aby ses mohl vrátit tlačítkem rychlých akcí nebo zkratkou na gamepadu. Paměťová karta se nepřetáčí. V režimu hardcore není k dispozici.</string>
@@ -1623,7 +1623,7 @@
     <string name="ecr_core_choice_8_frames">8 snímků</string>
     <string name="ecr_core_choice_9_frames">9 snímků</string>
     <string name="ecr_core_choice_10_frames">10 snímků</string>
-    <string name="ecr_core_console_enable8mbram">Zapnout 8 MB RAM (vývojářská konzole)</string>
+    <string name="ecr_core_console_enable8mbram">Zapnout 8 MB RAM (vývojářská konzole) (restart)</string>
     <string name="ecr_core_console_enable8mbram_desc">Přidá 6 MB RAM, obvykle přítomných na vývojářských konzolích. Aby byla tato paměť použitelná, musí hry používat větší haldu; může to rozbít hry spoléhající na zrcadlení paměti, proto ji používejte jen s kompatibilními mody.</string>
     <string name="ecr_core_hacks_oldmdecroutines">Použít staré rutiny MDEC</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">Které rutiny dekódují obsah MDEC: videa a kreslená pozadí. Nové zaokrouhlují stejně jako konzole. Balíčky textur, které tento obsah nahrazují, odpovídají jen jednomu druhu, obvykle starému, proto automatický režim používá staré rutiny při zapnutém balíčku a jinak nové. Měňte pouze tehdy, když se obrázky z balíčku nezobrazují.</string>

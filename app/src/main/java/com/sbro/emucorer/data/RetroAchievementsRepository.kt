@@ -146,6 +146,7 @@ class RetroAchievementsRepository private constructor(context: Context) {
 
     @Volatile
     private var loadedGamePath: String? = null
+    private var loadedInSession = 0
 
     @Volatile
     private var pendingGamePath: String? = null
@@ -768,11 +769,16 @@ class RetroAchievementsRepository private constructor(context: Context) {
         loadPendingGame()
     }
 
+    /** The same game may go on in a new session of the core, for example with another renderer. */
+    fun onSessionReplaced() = loadPendingGame()
+
     private fun loadPendingGame() {
         val path = synchronized(this) {
             val pending = pendingGamePath
-            if (!enabled || pending == null || loadedGamePath == pending) return
+            val session = CoreRuntime.sessionNumber
+            if (!enabled || pending == null || (loadedGamePath == pending && loadedInSession == session)) return
             loadedGamePath = pending
+            loadedInSession = session
             pending
         }
         loginAndLoadGame(path)

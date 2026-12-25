@@ -1369,7 +1369,7 @@
 
 
 
-    <string name="ecr_core_console_region">منطقة الجهاز</string>
+    <string name="ecr_core_console_region">منطقة الجهاز (إعادة تشغيل)</string>
     <string name="ecr_core_console_region_desc">يحدد المنطقة أو العتاد المراد محاكاته. «الكشف التلقائي» سيستخدم منطقة القرص المُدخل.</string>
     <string name="ecr_core_choice_auto_detect">الكشف التلقائي</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (اليابان)</string>
@@ -1383,9 +1383,9 @@
     <string name="ecr_core_cdrom_readthread_desc">يقرأ قطاعات CD-ROM مسبقًا بشكل غير متزامن، مما يقلل خطر ارتفاع زمن الإطار.</string>
     <string name="ecr_core_cdrom_loadimagepatches">تطبيق رقع الصور (إعادة تشغيل)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">يطبّق الرقع تلقائيًا على صور الأقراص عندما تكون في المجلد نفسه. يدعم هذا الخيار حاليًا رقع PPF فقط. يتطلب إعادة تشغيل النواة ليطبَّق.</string>
-    <string name="ecr_core_cdrom_loadimagetoram">تحميل صورة CD-ROM مسبقًا إلى RAM</string>
+    <string name="ecr_core_cdrom_loadimagetoram">تحميل صورة CD-ROM مسبقًا إلى RAM (إعادة تشغيل)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">يحمّل صورة القرص إلى RAM قبل بدء المحاكاة. قد يقلل التقطيع إذا كنت تشغّل من مشاركة شبكية، مقابل وقت بدء أطول. سيبدو المحاكي متجمدًا أثناء التحميل المسبق.</string>
-    <string name="ecr_core_cdrom_precachechd">تخزين صور CHD مؤقتًا في RAM</string>
+    <string name="ecr_core_cdrom_precachechd">تخزين صور CHD مؤقتًا في RAM (إعادة تشغيل)</string>
     <string name="ecr_core_cdrom_precachechd_desc">يخزّن صور CD-ROM بصيغة CHD مؤقتًا في RAM دون فك ضغطها. بخلاف خيار التحميل المسبق، يدعم ملفات M3U. كما أنه أسرع ويستهلك RAM أقل مقارنة بالتحميل المسبق لأنه لا يفك ضغط CHD.</string>
     <string name="ecr_core_main_rewind">الإرجاع للخلف</string>
     <string name="ecr_core_main_rewind_desc">يحتفظ بآخر 20 ثانية من اللعبة في الذاكرة (نحو 250 ميغابايت) لتتمكن من الرجوع بزر من الإجراءات السريعة أو باختصار على يد التحكم. لا يتم إرجاع بطاقة الذاكرة. غير متاح في وضع الهاردكور.</string>
@@ -1608,7 +1608,7 @@
     <string name="ecr_core_choice_8_frames">8 إطارات</string>
     <string name="ecr_core_choice_9_frames">9 إطارات</string>
     <string name="ecr_core_choice_10_frames">10 إطارات</string>
-    <string name="ecr_core_console_enable8mbram">تفعيل ذاكرة 8 ميجابايت (جهاز تطوير)</string>
+    <string name="ecr_core_console_enable8mbram">تفعيل ذاكرة 8 ميجابايت (جهاز تطوير) (إعادة تشغيل)</string>
     <string name="ecr_core_console_enable8mbram_desc">يضيف 6 ميجابايت إضافية من RAM، وهي موجودة عادةً في أجهزة التطوير. يجب أن تستخدم الألعاب حجم كومة أكبر حتى تكون هذه الذاكرة الإضافية قابلة للاستخدام، وقد يتعطل بعض الألعاب التي تعتمد على انعكاس الذاكرة، لذا يُستخدم فقط مع تعديلات متوافقة.</string>
     <string name="ecr_core_hacks_oldmdecroutines">استخدام إجراءات MDEC القديمة</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">الإجراءات التي تفك ترميز محتوى MDEC: مقاطع الفيديو والخلفيات المرسومة. الإجراءات الجديدة تقرّب القيم كما تفعل وحدة الألعاب. حزم القوام التي تستبدل هذا المحتوى تتوافق مع نوع واحد فقط، وهو القديم عادةً، لذلك يستخدم الاكتشاف التلقائي الإجراءات القديمة عند تفعيل حزمة قوام والجديدة في غير ذلك. غيّر هذا فقط إذا لم تظهر صور الحزمة.</string>

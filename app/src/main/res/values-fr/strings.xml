@@ -1363,7 +1363,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">Aucun</string>
     <string name="ecr_choice_fastmem_mmap">MMap (le plus rapide)</string>
-    <string name="ecr_core_console_region">Région de la console</string>
+    <string name="ecr_core_console_region">Région de la console (redémarrage)</string>
     <string name="ecr_core_console_region_desc">Détermine la région et le matériel à émuler. « Détection automatique » utilise la région du disque inséré.</string>
     <string name="ecr_core_choice_auto_detect">Détection automatique</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (Japon)</string>
@@ -1377,9 +1377,9 @@
     <string name="ecr_core_cdrom_readthread_desc">Lit les secteurs du CD-ROM en avance de façon asynchrone, ce qui réduit le risque de pics de temps de trame.</string>
     <string name="ecr_core_cdrom_loadimagepatches">Appliquer les correctifs d\'image (redémarrage)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">Applique automatiquement les correctifs aux images disque lorsqu\'ils se trouvent dans le même dossier. Actuellement, cette option ne prend en charge que les correctifs PPF. Le cœur doit être redémarré pour appliquer.</string>
-    <string name="ecr_core_cdrom_loadimagetoram">Précharger l\'image CD-ROM en RAM</string>
+    <string name="ecr_core_cdrom_loadimagetoram">Précharger l\'image CD-ROM en RAM (redémarrage)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">Charge l\'image disque en RAM avant de démarrer l\'émulation. Peut réduire les saccades si vous jouez depuis un partage réseau, au prix d\'un temps de démarrage plus long. L\'émulateur semblera figé pendant le préchargement de l\'image.</string>
-    <string name="ecr_core_cdrom_precachechd">Pré-cacher les images CHD en RAM</string>
+    <string name="ecr_core_cdrom_precachechd">Pré-cacher les images CHD en RAM (redémarrage)</string>
     <string name="ecr_core_cdrom_precachechd_desc">Pré-cache les images CD-ROM CHD en RAM sans les décompresser. Contrairement à l\'option de préchargement, elle prend en charge les fichiers M3U. Elle est aussi plus rapide et nécessite moins de RAM, car elle ne décompresse pas le CHD.</string>
     <string name="ecr_core_main_rewind">Rembobinage</string>
     <string name="ecr_core_main_rewind_desc">Garde en mémoire les 20 dernières secondes du jeu (environ 250 Mo) pour pouvoir revenir en arrière avec un bouton des actions rapides ou un raccourci de la manette. La carte mémoire n\'est pas rembobinée. Indisponible en mode hardcore.</string>
@@ -1602,7 +1602,7 @@
     <string name="ecr_core_choice_8_frames">8 trames</string>
     <string name="ecr_core_choice_9_frames">9 trames</string>
     <string name="ecr_core_choice_10_frames">10 trames</string>
-    <string name="ecr_core_console_enable8mbram">Activer 8 Mo de RAM (console de développement)</string>
+    <string name="ecr_core_console_enable8mbram">Activer 8 Mo de RAM (console de développement) (redémarrage)</string>
     <string name="ecr_core_console_enable8mbram_desc">Ajoute 6 Mo de RAM, généralement présents sur les consoles de développement. Les jeux doivent utiliser un tas plus grand pour que cette mémoire supplémentaire soit exploitable, et cela peut casser les jeux qui reposent sur le miroir de mémoire ; à n\'utiliser qu\'avec des mods compatibles.</string>
     <string name="ecr_core_hacks_oldmdecroutines">Utiliser les anciennes routines MDEC</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">Routines qui décodent le contenu MDEC : vidéos et décors dessinés. Les nouvelles arrondissent comme la console. Les packs de textures qui remplacent ce contenu ne correspondent qu\'à un seul type, en général l\'ancien : la détection automatique utilise donc les anciennes routines quand un pack est actif, et les nouvelles sinon. À modifier seulement si les images d\'un pack n\'apparaissent pas.</string>

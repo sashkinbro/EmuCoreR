@@ -29,7 +29,7 @@ object EcrCoreOptions {
         // --------------------------------------------------------------- console
         Option(
             key = "ecr_Console_Region",
-            label = "Console Region",
+            label = "Console Region (Restart)",
             description = "Determines which region/hardware to emulate. Auto-Detect will use the region of the disc inserted.",
             category = "console",
             choices = listOf(
@@ -125,7 +125,7 @@ object EcrCoreOptions {
         ),
         Option(
             key = "ecr_CDROM_LoadImageToRAM",
-            label = "Preload CD-ROM Image To RAM",
+            label = "Preload CD-ROM Image To RAM (Restart)",
             description = "Loads the disc image to RAM before starting emulation. May reduce hitching if you are running off a network share, at a cost of a greater startup time. The emulator will appear to lock up while the image is preloaded.",
             category = "console",
             choices = listOf(
@@ -136,7 +136,7 @@ object EcrCoreOptions {
         ),
         Option(
             key = "ecr_CDROM_PreCacheCHD",
-            label = "Pre-cache CHD Images To RAM",
+            label = "Pre-cache CHD Images To RAM (Restart)",
             description = "Pre-caches CHD CD-ROM images to RAM without decompressing them. Unlike the preload option, this option supports M3U files. It is also faster and requires less RAM compared to preloading as it doesn't decompress the CHD.",
             category = "console",
             choices = listOf(
@@ -4190,7 +4190,7 @@ object EcrCoreOptions {
         ),
         Option(
             key = "ecr_Console_Enable8MBRAM",
-            label = "Enable 8MB RAM (Dev Console)",
+            label = "Enable 8MB RAM (Dev Console) (Restart)",
             description = "Enabled an additional 6MB of RAM, usually present on dev consoles. Games have to use a larger heap size for this additional RAM to be usable, and may break games which rely on memory mirroring, so it should only be used with compatible mods.",
             category = "advanced",
             choices = listOf(
@@ -4263,6 +4263,12 @@ object EcrCoreOptions {
         "ecr_Audio_FastHook",
     )
 
+    /** Not shown in the general lists, but a game can have its own value: the game manager has a row for each. */
+    private val gameOptionKeys = setOf(
+        "ecr_Display_CropMode",
+        "ecr_Audio_FastHook",
+    )
+
     /** Audio options without a dedicated row of their own (CD-DA has one). */
     private val audioKeys = setOf(
         "ecr_Audio_FastHook",
@@ -4290,7 +4296,7 @@ object EcrCoreOptions {
      * core-option entry shadows the app-level value edited by the in-game menu
      * and the game manager.
      */
-    fun isManagedKey(key: String): Boolean = key in managedKeys
+    fun isManagedKey(key: String): Boolean = key in managedKeys && key !in gameOptionKeys
 
     fun forCategory(categoryKey: String): List<Option> = optionList.filter { it.category == categoryKey }
 

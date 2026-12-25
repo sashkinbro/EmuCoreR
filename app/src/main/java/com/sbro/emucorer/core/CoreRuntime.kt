@@ -42,6 +42,7 @@ internal object CoreRuntime {
     private const val TAG = "CoreRuntime"
     private const val DEFAULT_FRAME_WIDTH = 320
     private const val AUDIO_CHECK_FRAMES = 120
+    private const val SURFACE_DETACH_WAIT_MS = 1500L
     private const val DEFAULT_FRAME_HEIGHT = 240
     private const val SAVE_STATE_MAGIC = 0x54534345
     private const val SAVE_STATE_VERSION = 1
@@ -71,6 +72,11 @@ internal object CoreRuntime {
     @Volatile private var rewinding = false
     private val pauseLock = Any()
     @Volatile private var surface: Surface? = null
+    /** Another one after each start of the core, also when the same game goes on with another renderer. */
+    @Volatile var sessionNumber = 0
+        private set
+    /** The core still has a surface that Android has taken away. */
+    @Volatile private var surfaceLeft = false
     @Volatile private var surfaceWidth = 0
     @Volatile private var surfaceHeight = 0
     @Volatile private var renderedFirstFrame = false
@@ -81,6 +87,8 @@ internal object CoreRuntime {
     /** For hardcore achievements the game never runs slower than the console. */
     @Volatile var slowSpeedsAllowed = true
     @Volatile private var requestedRenderer = RendererDefaults.defaultForHardware()
+    /** What was requested when the session began. */
+    @Volatile private var runningRenderer = requestedRenderer
     @Volatile private var activeCoreRenderer = RendererDefaults.toCoreRenderer(requestedRenderer)
     @Volatile private var currentGamePath: String? = null
     @Volatile private var currentBiosOnly = false
@@ -263,19 +271,21 @@ internal object CoreRuntime {
      * Restarts the running session on [renderer] while preserving the emulated
      * state. The core only accepts a renderer change on boot, so the in-game
      * selector is served by a serialize -> restart -> unserialize cycle.
+     * False if the game doesn't run on [renderer] now, which mostly means that it goes on with the old one.
      */
     fun restartWithRenderer(renderer: Int): Boolean = lifecycleLock.withLock lock@{
         val normalized = RendererDefaults.normalizeAndroidRenderer(renderer)
-        val previousRenderer = requestedRenderer
         val gamePath = currentGamePath
         if (!isRunning() || gamePath == null) {
             requestedRenderer = normalized
             return@lock true
         }
+        // Not requestedRenderer: the setting has been changed by now.
+        val previousRenderer = runningRenderer
         val biosOnly = currentBiosOnly
-        val stateFile = context?.let { File(it.cacheDir, "renderer-switch.rstate") }
-        val statePath = stateFile?.absolutePath
-        val stateSaved = statePath != null && runOnFrameThread {
+        val stateFile = File(checkNotNull(context).cacheDir, "renderer-switch.rstate")
+        val statePath = stateFile.absolutePath
+        val stateSaved = runOnFrameThread {
             sessionLock.withLock {
                 session != 0L && bridge.saveState(session, statePath) == 0
             }
@@ -283,29 +293,46 @@ internal object CoreRuntime {
         Log.i(TAG, "Renderer restart renderer=" +
             RendererDefaults.coreRendererName(RendererDefaults.toCoreRenderer(normalized)) +
             " stateSaved=$stateSaved")
-        shutdownSession()
-        requestedRenderer = normalized
-        var started = startSession(gamePath, biosOnly, startPaused = true)
-        if (!started && normalized != previousRenderer) {
-            Log.w(TAG, "Renderer restart failed; reverting to " +
-                RendererDefaults.coreRendererName(RendererDefaults.toCoreRenderer(previousRenderer)))
+        // The game would begin anew: no space left on the device, for example.
+        if (!stateSaved) {
+            stateFile.delete()
             requestedRenderer = previousRenderer
-            started = startSession(gamePath, biosOnly, startPaused = true)
+            return@lock false
         }
-        try {
-            if (statePath != null && started && stateSaved) {
-                val restored = runOnFrameThread {
-                    sessionLock.withLock {
-                        session != 0L && bridge.loadState(session, statePath) == 0
-                    }
-                }
-                if (!restored) Log.w(TAG, "Unable to restore state after renderer switch")
+        val restored = listOf(normalized, previousRenderer).distinct().any { candidate ->
+            requestedRenderer = candidate
+            shutdownSession()
+            val name = RendererDefaults.coreRendererName(RendererDefaults.toCoreRenderer(candidate))
+            if (!startSession(gamePath, biosOnly, startPaused = true)) {
+                Log.w(TAG, "Renderer restart failed with $name")
+                return@any false
             }
-        } finally {
-            stateFile?.delete()
+            // Vulkan that doesn't work here is replaced by OpenGL, which isn't what the player has chosen now.
+            if (candidate != previousRenderer && activeCoreRenderer != RendererDefaults.toCoreRenderer(candidate)) {
+                Log.w(TAG, "$name isn't available")
+                return@any false
+            }
+            runOnFrameThread {
+                sessionLock.withLock {
+                    session != 0L && bridge.loadState(session, statePath) == 0
+                }
+            }.also { if (!it) Log.w(TAG, "Unable to restore state with $name") }
         }
-        if (started) applyWantedPause()
-        started
+        if (!restored) {
+            // Better no game than one that begins anew. What was played is kept as the automatic save.
+            shutdownSession()
+            val kept = NativeApp.getCurrentSaveStatePath(AUTO_SAVE_SLOT)?.let { path ->
+                val target = File(path)
+                target.parentFile?.mkdirs()
+                writeSaveStateFile(stateFile, target)
+            } == true
+            stateFile.delete()
+            reportFailure("The game could not go on after the change of the renderer (automatic save: $kept)")
+            return@lock false
+        }
+        stateFile.delete()
+        applyWantedPause()
+        requestedRenderer == normalized
     }
 
     private fun startSession(gamePath: String, biosOnly: Boolean, startPaused: Boolean = false): Boolean {
@@ -372,6 +399,7 @@ internal object CoreRuntime {
 
         currentGamePath = gamePath
         currentBiosOnly = biosOnly
+        runningRenderer = requestedRenderer
         running = true
         paused = true
         renderedFirstFrame = false
@@ -461,11 +489,14 @@ internal object CoreRuntime {
             adoptDisc(disc)
         }
         session = handle
+        sessionNumber++
         activeCoreRenderer = coreRenderer
+        detachLeftSurfaceLocked()
         true
     }
 
-    private val sessionCoreOptions = ConcurrentHashMap.newKeySet<String>()
+    /** What [applyCoreOption] has set for this game. */
+    private val sessionCoreOptions = ConcurrentHashMap<String, String>()
 
     private fun applyStartOptions(coreRenderer: Int) {
         // The core GPU renderer option is read while the core boots; the
@@ -543,6 +574,8 @@ internal object CoreRuntime {
         // Aspect ratio is owned by the app's display setting, so push it last so
         // it cannot be overridden by a stale EcrOptions entry.
         displayAspectRatioPreference()?.let { pushAspectRatio(it) }
+        // The options of this game win over those of the app. Many are read only while the core boots.
+        sessionCoreOptions.forEach { (key, value) -> bridge.nativeSetOption(key, value) }
     }
 
     /** Persists and forwards a single ECR core option. */
@@ -564,16 +597,17 @@ internal object CoreRuntime {
      */
     fun applyCoreOption(key: String, value: String) {
         if (EcrOptions.isRetired(key)) return
-        sessionCoreOptions.add(key)
+        sessionCoreOptions[key] = value
         bridge.nativeSetOption(key, value)
     }
 
     /**
      * Before the next game: the native side keeps options for as long as the app runs, so what
      * [applyCoreOption] set for the last game has to be taken back. A new renderer keeps them.
+     * It comes before the settings of the next game, which may set the same options.
      */
     fun dropSessionCoreOptions(onDropped: (key: String, value: String) -> Unit) {
-        sessionCoreOptions.toList().forEach { key ->
+        sessionCoreOptions.keys.toList().forEach { key ->
             sessionCoreOptions.remove(key)
             coreOptionValue(key)?.let { value ->
                 bridge.nativeSetOption(key, value)
@@ -837,7 +871,8 @@ internal object CoreRuntime {
 
     fun loadCheats(path: String) {
         lastCheatFilePath = path
-        sessionLock.withLock { runCatching { bridge.loadCheats(path) } }
+        // Without a game the core would keep them for the first frames of the next one, whichever that is.
+        sessionLock.withLock { if (session != 0L) runCatching { bridge.loadCheats(path) } }
     }
 
     fun clearCheats() {
@@ -847,7 +882,7 @@ internal object CoreRuntime {
 
     fun reloadCheats() {
         val path = lastCheatFilePath ?: return
-        sessionLock.withLock { runCatching { bridge.loadCheats(path) } }
+        sessionLock.withLock { if (session != 0L) runCatching { bridge.loadCheats(path) } }
     }
 
     fun setMemoryCardPath(slot: Int, path: String?) {
@@ -923,6 +958,7 @@ internal object CoreRuntime {
         return sessionLock.withLock {
             // Destroyed while this waited for a load or a save.
             if (surface !== value) return@withLock false
+            surfaceLeft = false
             val attached = session == 0L || bridge.setSurface(session, value, activeCoreRenderer) == 0
             if (!attached)
                 Log.e(TAG, "Failed to attach ${RendererDefaults.coreRendererName(activeCoreRenderer)} presentation surface")
@@ -930,15 +966,29 @@ internal object CoreRuntime {
         }
     }
 
+    /** On the main thread, which can't wait for a big game that is being loaded: whoever has the lock detaches it then. */
     fun detachSurface() {
-        sessionLock.withLock {
-            surface = null
-            if (session != 0L && bridge.setSurface(session, null, activeCoreRenderer) != 0)
-                Log.w(TAG, "Failed to detach presentation surface")
+        surface = null
+        surfaceLeft = true
+        if (sessionLock.tryLock(SURFACE_DETACH_WAIT_MS, TimeUnit.MILLISECONDS)) {
+            try {
+                detachLeftSurfaceLocked()
+            } finally {
+                sessionLock.unlock()
+            }
+        } else {
+            Log.w(TAG, "The presentation surface is detached later")
         }
         surfaceWidth = 0
         surfaceHeight = 0
         renderedFirstFrame = false
+    }
+
+    private fun detachLeftSurfaceLocked() {
+        if (!surfaceLeft) return
+        surfaceLeft = false
+        if (surface == null && session != 0L && bridge.setSurface(session, null, activeCoreRenderer) != 0)
+            Log.w(TAG, "Failed to detach presentation surface")
     }
 
     /** The presentation Surface, or null while detached. */
@@ -1151,6 +1201,7 @@ internal object CoreRuntime {
                 }
                 var skippedPausedFrame = false
                 sessionLock.withLock {
+                    detachLeftSurfaceLocked()
                     if (!running || session == 0L) null else if (paused) {
                         skippedPausedFrame = true
                         null
@@ -1408,6 +1459,8 @@ internal object CoreRuntime {
     private const val BIOS_BYTES = 512L * 1024L
     private const val PAD_GAME_ANALOG_BIT = 1 shl 17
     private const val FRAME_PACING_SPIN_NANOS = 300_000L
+
+    private const val AUTO_SAVE_SLOT = 0
 
     // App aspect-ratio preference values (mirrors the display settings UI).
     private const val ASPECT_RATIO_STRETCH = 0

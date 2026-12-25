@@ -46,7 +46,7 @@ class SessionSettingsKeeperTest {
     private val keeper by lazy {
         SessionSettingsKeeper(context, preferences, profiles, state, { game }, writer)
     }
-    private val settings by lazy { EmulationSettings(writer, state, keeper, { game }, syncCheats = {}) }
+    private val settings by lazy { EmulationSettings(writer, state, keeper, { game }, syncCheats = {}, onSessionReplaced = {}) }
 
     /** As the app reads it after a restart. */
     private fun stored(): PerGameSettings? =
@@ -78,6 +78,17 @@ class SessionSettingsKeeperTest {
         saved()
         assertEquals(200, stored()!!.coreOptions.size)
         assertEquals(200, state.value.perGameCoreOptions.size)
+    }
+
+    @Test
+    fun `the core options of a game are there at its next start, those with a setting of the app are not`() {
+        keeper.changeCoreOption("ecr_Display_CropMode", "None")
+        keeper.changeCoreOption("ecr_Console_Region", "PAL")
+        keeper.changeCoreOption("ecr_GPU_ResolutionScale", "9")
+        saved()
+        state.value = EmulationUiState()
+        runBlocking { withTimeout(20_000) { keeper.load(ownProfile = true) } }
+        assertEquals(mapOf("ecr_Display_CropMode" to "None", "ecr_Console_Region" to "PAL"), state.value.perGameCoreOptions)
     }
 
     @Test

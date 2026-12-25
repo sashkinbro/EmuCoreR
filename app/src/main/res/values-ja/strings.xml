@@ -1360,7 +1360,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">オフ</string>
     <string name="ecr_choice_fastmem_mmap">MMap (最速)</string>
-    <string name="ecr_core_console_region">本体リージョン</string>
+    <string name="ecr_core_console_region">本体リージョン（再起動）</string>
     <string name="ecr_core_console_region_desc">エミュレートするリージョンとハードウェアを決定します。「自動検出」は挿入されたディスクのリージョンを使用します。</string>
     <string name="ecr_core_choice_auto_detect">自動検出</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J（日本）</string>
@@ -1374,9 +1374,9 @@
     <string name="ecr_core_cdrom_readthread_desc">CD-ROMセクターを非同期で先読みし、フレームタイムの急増リスクを減らします。</string>
     <string name="ecr_core_cdrom_loadimagepatches">イメージパッチを適用（再起動）</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">パッチがディスクイメージと同じフォルダにある場合、自動的に適用します。現在、このオプションはPPFパッチのみをサポートしています。適用にはコアの再起動が必要です。</string>
-    <string name="ecr_core_cdrom_loadimagetoram">CD-ROMイメージをRAMにプリロード</string>
+    <string name="ecr_core_cdrom_loadimagetoram">CD-ROMイメージをRAMにプリロード（再起動）</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">エミュレーション開始前にディスクイメージをRAMに読み込みます。ネットワーク共有から実行している場合の引っかかりを減らせますが、起動時間が長くなります。イメージのプリロード中はエミュレーターが固まって見えます。</string>
-    <string name="ecr_core_cdrom_precachechd">CHDイメージをRAMにプリキャッシュ</string>
+    <string name="ecr_core_cdrom_precachechd">CHDイメージをRAMにプリキャッシュ（再起動）</string>
     <string name="ecr_core_cdrom_precachechd_desc">CHD形式のCD-ROMイメージを展開せずにRAMへプリキャッシュします。プリロードオプションと異なりM3Uファイルをサポートします。CHDを展開しないため、プリロードより高速でRAM使用量も少なくなります。</string>
     <string name="ecr_core_main_rewind">巻き戻し</string>
     <string name="ecr_core_main_rewind_desc">ゲームの直近20秒をメモリに保持し（約250MB）、クイックアクションのボタンやゲームパッドのショートカットで戻れるようにします。メモリーカードは巻き戻されません。ハードコアモードでは使えません。</string>
@@ -1599,7 +1599,7 @@
     <string name="ecr_core_choice_8_frames">8フレーム</string>
     <string name="ecr_core_choice_9_frames">9フレーム</string>
     <string name="ecr_core_choice_10_frames">10フレーム</string>
-    <string name="ecr_core_console_enable8mbram">8MB RAMを有効化（開発機）</string>
+    <string name="ecr_core_console_enable8mbram">8MB RAMを有効化（開発機）（再起動）</string>
     <string name="ecr_core_console_enable8mbram_desc">開発機に通常搭載されている6MBの追加RAMを加えます。この追加メモリを使うにはゲームがより大きなヒープサイズを使う必要があり、メモリミラーリングに依存するゲームは壊れる可能性があるため、互換性のあるmodでのみ使用してください。</string>
     <string name="ecr_core_hacks_oldmdecroutines">古いMDECルーチンを使用</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">MDECコンテンツ（動画と描かれた背景）をデコードするルーチンです。新しいルーチンは実機と同じ丸めを行います。このコンテンツを置き換えるテクスチャパックは片方（通常は古い方）にしか一致しないため、自動検出ではテクスチャパックが有効な間は古いルーチン、それ以外は新しいルーチンを使用します。パックの画像が表示されない場合のみ変更してください。</string>

@@ -1375,7 +1375,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">Mati</string>
     <string name="ecr_choice_fastmem_mmap">MMap (paling cepat)</string>
-    <string name="ecr_core_console_region">Wilayah konsol</string>
+    <string name="ecr_core_console_region">Wilayah konsol (mulai ulang)</string>
     <string name="ecr_core_console_region_desc">Menentukan wilayah dan perangkat keras yang diemulasi. «Deteksi otomatis» akan memakai wilayah disk yang dimasukkan.</string>
     <string name="ecr_core_choice_auto_detect">Deteksi otomatis</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (Jepang)</string>
@@ -1389,9 +1389,9 @@
     <string name="ecr_core_cdrom_readthread_desc">Membaca sektor CD-ROM di muka secara asinkron, mengurangi risiko lonjakan waktu frame.</string>
     <string name="ecr_core_cdrom_loadimagepatches">Terapkan patch citra (mulai ulang)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">Otomatis menerapkan patch ke citra disk jika ada di folder yang sama. Saat ini opsi ini hanya mendukung patch PPF. Perlu memulai ulang core agar diterapkan.</string>
-    <string name="ecr_core_cdrom_loadimagetoram">Pramuat citra CD-ROM ke RAM</string>
+    <string name="ecr_core_cdrom_loadimagetoram">Pramuat citra CD-ROM ke RAM (mulai ulang)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">Memuat citra disk ke RAM sebelum memulai emulasi. Dapat mengurangi tersendat jika menjalankan dari berbagi pakai jaringan, tetapi waktu mulai menjadi lebih lama. Emulator akan tampak macet saat citra dimuat.</string>
-    <string name="ecr_core_cdrom_precachechd">Pracache citra CHD ke RAM</string>
+    <string name="ecr_core_cdrom_precachechd">Pracache citra CHD ke RAM (mulai ulang)</string>
     <string name="ecr_core_cdrom_precachechd_desc">Pracache citra CD-ROM CHD ke RAM tanpa mendekompresinya. Berbeda dengan opsi pramuat, opsi ini mendukung berkas M3U. Juga lebih cepat dan membutuhkan lebih sedikit RAM dibanding pramuat karena tidak mendekompresi CHD.</string>
     <string name="ecr_core_main_rewind">Putar mundur</string>
     <string name="ecr_core_main_rewind_desc">Menyimpan 20 detik terakhir permainan di memori (sekitar 250 MB), sehingga kamu bisa mundur dengan tombol tindakan cepat atau pintasan gamepad. Kartu memori tidak ikut diputar mundur. Tidak tersedia dalam mode hardcore.</string>
@@ -1614,7 +1614,7 @@
     <string name="ecr_core_choice_8_frames">8 frame</string>
     <string name="ecr_core_choice_9_frames">9 frame</string>
     <string name="ecr_core_choice_10_frames">10 frame</string>
-    <string name="ecr_core_console_enable8mbram">Aktifkan RAM 8 MB (konsol pengembang)</string>
+    <string name="ecr_core_console_enable8mbram">Aktifkan RAM 8 MB (konsol pengembang) (mulai ulang)</string>
     <string name="ecr_core_console_enable8mbram_desc">Menambahkan 6 MB RAM tambahan, biasanya ada pada konsol pengembang. Game harus memakai ukuran heap yang lebih besar agar RAM tambahan ini dapat digunakan, dan ini dapat merusak game yang bergantung pada pencerminan memori, jadi hanya gunakan dengan mod yang kompatibel.</string>
     <string name="ecr_core_hacks_oldmdecroutines">Gunakan rutin MDEC lama</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">Rutin yang mendekode konten MDEC: video dan latar yang digambar. Rutin baru membulatkan seperti konsolnya. Paket tekstur yang mengganti konten ini hanya cocok dengan satu jenis, biasanya yang lama, jadi deteksi otomatis memakai rutin lama saat paket tekstur aktif dan rutin baru di luar itu. Ubah hanya jika gambar dari paket tidak muncul.</string>

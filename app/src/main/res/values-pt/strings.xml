@@ -1363,7 +1363,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">Desligado</string>
     <string name="ecr_choice_fastmem_mmap">MMap (mais rápido)</string>
-    <string name="ecr_core_console_region">Região do console</string>
+    <string name="ecr_core_console_region">Região do console (reiniciar)</string>
     <string name="ecr_core_console_region_desc">Determina qual região e hardware emular. «Detecção automática» usará a região do disco inserido.</string>
     <string name="ecr_core_choice_auto_detect">Detecção automática</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (Japão)</string>
@@ -1377,9 +1377,9 @@
     <string name="ecr_core_cdrom_readthread_desc">Lê setores do CD-ROM antecipadamente de forma assíncrona, reduzindo o risco de picos no tempo de quadro.</string>
     <string name="ecr_core_cdrom_loadimagepatches">Aplicar patches de imagem (reiniciar)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">Aplica patches automaticamente às imagens de disco quando estão na mesma pasta. Atualmente esta opção suporta apenas patches PPF. Requer reiniciar o núcleo para aplicar.</string>
-    <string name="ecr_core_cdrom_loadimagetoram">Pré-carregar imagem de CD-ROM na RAM</string>
+    <string name="ecr_core_cdrom_loadimagetoram">Pré-carregar imagem de CD-ROM na RAM (reiniciar)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">Carrega a imagem de disco na RAM antes de iniciar a emulação. Pode reduzir engasgos se você estiver executando a partir de um compartilhamento de rede, ao custo de um tempo de inicialização maior. O emulador parecerá travado enquanto a imagem é pré-carregada.</string>
-    <string name="ecr_core_cdrom_precachechd">Pré-cachear imagens CHD na RAM</string>
+    <string name="ecr_core_cdrom_precachechd">Pré-cachear imagens CHD na RAM (reiniciar)</string>
     <string name="ecr_core_cdrom_precachechd_desc">Pré-cacheia imagens de CD-ROM CHD na RAM sem descompactá-las. Diferentemente da opção de pré-carregamento, aceita arquivos M3U. Também é mais rápida e exige menos RAM do que o pré-carregamento, pois não descompacta o CHD.</string>
     <string name="ecr_core_main_rewind">Retroceder</string>
     <string name="ecr_core_main_rewind_desc">Mantém na memória os últimos 20 segundos do jogo (cerca de 250 MB), para você poder voltar com um botão das ações rápidas ou um atalho do controle. O cartão de memória não é retrocedido. Indisponível no modo hardcore.</string>
@@ -1602,7 +1602,7 @@
     <string name="ecr_core_choice_8_frames">8 frames</string>
     <string name="ecr_core_choice_9_frames">9 frames</string>
     <string name="ecr_core_choice_10_frames">10 frames</string>
-    <string name="ecr_core_console_enable8mbram">Ativar 8 MB de RAM (console de desenvolvimento)</string>
+    <string name="ecr_core_console_enable8mbram">Ativar 8 MB de RAM (console de desenvolvimento) (reiniciar)</string>
     <string name="ecr_core_console_enable8mbram_desc">Adiciona 6 MB adicionais de RAM, normalmente presentes em consoles de desenvolvimento. Os jogos precisam usar um heap maior para que essa memória adicional seja utilizável, e isso pode quebrar jogos que dependem do espelhamento de memória, então só deve ser usado com mods compatíveis.</string>
     <string name="ecr_core_hacks_oldmdecroutines">Usar rotinas MDEC antigas</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">Quais rotinas decodificam o conteúdo MDEC: vídeos e cenários desenhados. As novas arredondam como o console. Pacotes de texturas que substituem esse conteúdo só combinam com um tipo, geralmente o antigo; por isso a detecção automática usa as rotinas antigas com um pacote ativo e as novas nos demais casos. Altere somente se as imagens de um pacote não aparecerem.</string>

@@ -1361,7 +1361,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">Kapalı</string>
     <string name="ecr_choice_fastmem_mmap">MMap (en hızlı)</string>
-    <string name="ecr_core_console_region">Konsol bölgesi</string>
+    <string name="ecr_core_console_region">Konsol bölgesi (yeniden başlatma)</string>
     <string name="ecr_core_console_region_desc">Hangi bölgenin ve donanımın emüle edileceğini belirler. «Otomatik algılama» takılan diskin bölgesini kullanır.</string>
     <string name="ecr_core_choice_auto_detect">Otomatik algılama</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (Japonya)</string>
@@ -1375,9 +1375,9 @@
     <string name="ecr_core_cdrom_readthread_desc">CD-ROM sektörlerini zaman uyumsuz olarak önden okur ve kare süresi dalgalanmalarının riskini azaltır.</string>
     <string name="ecr_core_cdrom_loadimagepatches">Görüntü yamalarını uygula (yeniden başlatma)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">Aynı klasörde bulunduklarında disk görüntülerine yamaları otomatik olarak uygular. Bu seçenek şu anda yalnızca PPF yamalarını destekler. Uygulanması için çekirdeğin yeniden başlatılması gerekir.</string>
-    <string name="ecr_core_cdrom_loadimagetoram">CD-ROM görüntüsünü RAM\'e önceden yükle</string>
+    <string name="ecr_core_cdrom_loadimagetoram">CD-ROM görüntüsünü RAM\'e önceden yükle (yeniden başlatma)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">Emülasyon başlamadan önce disk görüntüsünü RAM\'e yükler. Ağ paylaşımından çalıştırıyorsanız takılmaları azaltabilir, ancak açılış süresini uzatır. Görüntü önceden yüklenirken emülatör kilitlenmiş gibi görünür.</string>
-    <string name="ecr_core_cdrom_precachechd">CHD görüntülerini RAM\'e önceden önbelleğe al</string>
+    <string name="ecr_core_cdrom_precachechd">CHD görüntülerini RAM\'e önceden önbelleğe al (yeniden başlatma)</string>
     <string name="ecr_core_cdrom_precachechd_desc">CHD CD-ROM görüntülerini açmadan RAM\'e önceden önbelleğe alır. Ön yükleme seçeneğinden farklı olarak M3U dosyalarını destekler. CHD\'yi açmadığı için ön yüklemeye göre daha hızlıdır ve daha az RAM kullanır.</string>
     <string name="ecr_core_main_rewind">Geri sarma</string>
     <string name="ecr_core_main_rewind_desc">Oyunun son 20 saniyesini bellekte tutar (yaklaşık 250 MB); böylece hızlı işlemlerdeki bir düğmeyle veya oyun kolu kısayoluyla geri gidebilirsin. Hafıza kartı geri sarılmaz. Hardcore modunda kullanılamaz.</string>
@@ -1600,7 +1600,7 @@
     <string name="ecr_core_choice_8_frames">8 kare</string>
     <string name="ecr_core_choice_9_frames">9 kare</string>
     <string name="ecr_core_choice_10_frames">10 kare</string>
-    <string name="ecr_core_console_enable8mbram">8 MB RAM\'i etkinleştir (geliştirici konsolu)</string>
+    <string name="ecr_core_console_enable8mbram">8 MB RAM\'i etkinleştir (geliştirici konsolu) (yeniden başlatma)</string>
     <string name="ecr_core_console_enable8mbram_desc">Genellikle geliştirici konsollarında bulunan ek 6 MB RAM ekler. Bu ek belleğin kullanılabilmesi için oyunların daha büyük yığın boyutu kullanması gerekir ve bellek yansımasına dayanan oyunları bozabilir; bu nedenle yalnızca uyumlu modlarla kullanılmalıdır.</string>
     <string name="ecr_core_hacks_oldmdecroutines">Eski MDEC rutinlerini kullan</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">MDEC içeriğini (videolar ve çizilmiş arka planlar) hangi rutinlerin çözeceği. Yeniler konsol gibi yuvarlar. Bu içeriği değiştiren doku paketleri yalnızca bir türle, genellikle eskiyle eşleşir; bu yüzden otomatik algılama doku paketi açıkken eski, diğer durumlarda yeni rutinleri kullanır. Yalnızca bir paketin görselleri görünmüyorsa değiştirin.</string>

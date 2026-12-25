@@ -1363,7 +1363,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">Aus</string>
     <string name="ecr_choice_fastmem_mmap">MMap (Schnellste)</string>
-    <string name="ecr_core_console_region">Konsolenregion</string>
+    <string name="ecr_core_console_region">Konsolenregion (Neustart)</string>
     <string name="ecr_core_console_region_desc">Legt fest, welche Region und Hardware emuliert wird. «Automatisch» verwendet die Region der eingelegten Disc.</string>
     <string name="ecr_core_choice_auto_detect">Automatisch</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (Japan)</string>
@@ -1377,9 +1377,9 @@
     <string name="ecr_core_cdrom_readthread_desc">Liest CD-ROM-Sektoren asynchron im Voraus und verringert so das Risiko von Frametime-Spitzen.</string>
     <string name="ecr_core_cdrom_loadimagepatches">Bild-Patches anwenden (Neustart)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">Wendet Patches automatisch auf Disc-Abbilder an, wenn sie im selben Ordner liegen. Derzeit werden mit dieser Option nur PPF-Patches unterstützt. Zum Anwenden muss der Core neu gestartet werden.</string>
-    <string name="ecr_core_cdrom_loadimagetoram">CD-ROM-Abbild in den RAM vorladen</string>
+    <string name="ecr_core_cdrom_loadimagetoram">CD-ROM-Abbild in den RAM vorladen (Neustart)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">Lädt das Disc-Abbild vor dem Start der Emulation in den RAM. Kann Ruckler bei Netzwerkfreigaben verringern, erhöht aber die Startzeit. Der Emulator wirkt während des Vorladens möglicherweise eingefroren.</string>
-    <string name="ecr_core_cdrom_precachechd">CHD-Abbilder in den RAM vorcachen</string>
+    <string name="ecr_core_cdrom_precachechd">CHD-Abbilder in den RAM vorcachen (Neustart)</string>
     <string name="ecr_core_cdrom_precachechd_desc">Cacht CHD-CD-ROM-Abbilder im RAM, ohne sie zu dekomprimieren. Im Gegensatz zur Vorladeoption werden M3U-Dateien unterstützt. Außerdem ist es schneller und benötigt weniger RAM als das Vorladen, da das CHD nicht dekomprimiert wird.</string>
     <string name="ecr_core_main_rewind">Zurückspulen</string>
     <string name="ecr_core_main_rewind_desc">Hält die letzten 20 Sekunden des Spiels im Speicher (etwa 250 MB), sodass du mit einer Taste der Schnellaktionen oder einem Gamepad-Kürzel zurückgehen kannst. Die Speicherkarte wird nicht zurückgespult. Im Hardcore-Modus nicht verfügbar.</string>
@@ -1602,7 +1602,7 @@
     <string name="ecr_core_choice_8_frames">8 Frames</string>
     <string name="ecr_core_choice_9_frames">9 Frames</string>
     <string name="ecr_core_choice_10_frames">10 Frames</string>
-    <string name="ecr_core_console_enable8mbram">8 MB RAM aktivieren (Dev-Konsole)</string>
+    <string name="ecr_core_console_enable8mbram">8 MB RAM aktivieren (Dev-Konsole) (Neustart)</string>
     <string name="ecr_core_console_enable8mbram_desc">Fügt zusätzliche 6 MB RAM hinzu, wie sie auf Dev-Konsolen üblich sind. Spiele müssen eine größere Heap-Größe verwenden, damit dieser zusätzliche Speicher nutzbar ist, und Spiele, die auf Speicher-Spiegelung setzen, können dadurch kaputtgehen. Verwende die Option daher nur mit kompatiblen Mods.</string>
     <string name="ecr_core_hacks_oldmdecroutines">Alte MDEC-Routinen verwenden</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">Welche Routinen MDEC-Inhalte dekodieren: Filme und gemalte Hintergründe. Die neuen runden wie die Konsole. Texturpakete, die solche Inhalte ersetzen, passen nur zu einer Art, meist zur alten. Die automatische Wahl nutzt daher bei aktivem Texturpaket die alten Routinen und sonst die neuen. Nur ändern, wenn die Bilder eines Pakets nicht erscheinen.</string>

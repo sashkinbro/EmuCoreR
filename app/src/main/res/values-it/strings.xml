@@ -1361,7 +1361,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">Disattivato</string>
     <string name="ecr_choice_fastmem_mmap">MMap (più veloce)</string>
-    <string name="ecr_core_console_region">Regione della console</string>
+    <string name="ecr_core_console_region">Regione della console (riavvio)</string>
     <string name="ecr_core_console_region_desc">Determina quale regione e hardware emulare. «Rilevamento automatico» userà la regione del disco inserito.</string>
     <string name="ecr_core_choice_auto_detect">Rilevamento automatico</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (Giappone)</string>
@@ -1375,9 +1375,9 @@
     <string name="ecr_core_cdrom_readthread_desc">Legge i settori del CD-ROM in anticipo in modo asincrono, riducendo il rischio di picchi nel tempo di fotogramma.</string>
     <string name="ecr_core_cdrom_loadimagepatches">Applica patch alle immagini (riavvio)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">Applica automaticamente le patch alle immagini disco quando si trovano nella stessa cartella. Attualmente questa opzione supporta solo patch PPF. Richiede il riavvio del core per essere applicata.</string>
-    <string name="ecr_core_cdrom_loadimagetoram">Precarica l\'immagine CD-ROM in RAM</string>
+    <string name="ecr_core_cdrom_loadimagetoram">Precarica l\'immagine CD-ROM in RAM (riavvio)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">Carica l\'immagine disco in RAM prima di avviare l\'emulazione. Può ridurre gli scatti se esegui da una condivisione di rete, al costo di un avvio più lungo. L\'emulatore sembrerà bloccato mentre l\'immagine viene precaricata.</string>
-    <string name="ecr_core_cdrom_precachechd">Precarica in cache le immagini CHD in RAM</string>
+    <string name="ecr_core_cdrom_precachechd">Precarica in cache le immagini CHD in RAM (riavvio)</string>
     <string name="ecr_core_cdrom_precachechd_desc">Mette in cache le immagini CD-ROM CHD in RAM senza decomprimerle. A differenza dell\'opzione di precaricamento, supporta i file M3U. È anche più veloce e richiede meno RAM rispetto al precaricamento, perché non decomprime il CHD.</string>
     <string name="ecr_core_main_rewind">Riavvolgimento</string>
     <string name="ecr_core_main_rewind_desc">Tiene in memoria gli ultimi 20 secondi del gioco (circa 250 MB), così puoi tornare indietro con un pulsante delle azioni rapide o una scorciatoia del gamepad. La memory card non viene riavvolta. Non disponibile in modalità hardcore.</string>
@@ -1600,7 +1600,7 @@
     <string name="ecr_core_choice_8_frames">8 frame</string>
     <string name="ecr_core_choice_9_frames">9 frame</string>
     <string name="ecr_core_choice_10_frames">10 frame</string>
-    <string name="ecr_core_console_enable8mbram">Attiva 8 MB di RAM (console di sviluppo)</string>
+    <string name="ecr_core_console_enable8mbram">Attiva 8 MB di RAM (console di sviluppo) (riavvio)</string>
     <string name="ecr_core_console_enable8mbram_desc">Aggiunge 6 MB di RAM, di solito presenti sulle console di sviluppo. I giochi devono usare una dimensione dell\'heap maggiore perché questa memoria aggiuntiva sia utilizzabile e ciò può rompere i giochi che si affidano al mirroring della memoria, quindi va usata solo con mod compatibili.</string>
     <string name="ecr_core_hacks_oldmdecroutines">Usa vecchie routine MDEC</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">Quali routine decodificano i contenuti MDEC: filmati e sfondi disegnati. Le nuove arrotondano come la console. I pacchetti di texture che sostituiscono questi contenuti corrispondono a un solo tipo, di solito il vecchio, quindi il rilevamento automatico usa le vecchie routine con un pacchetto attivo e le nuove negli altri casi. Modifica solo se le immagini di un pacchetto non compaiono.</string>

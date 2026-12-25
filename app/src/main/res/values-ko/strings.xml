@@ -1360,7 +1360,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">꺼짐</string>
     <string name="ecr_choice_fastmem_mmap">MMap (가장 빠름)</string>
-    <string name="ecr_core_console_region">콘솔 지역</string>
+    <string name="ecr_core_console_region">콘솔 지역 (재시작)</string>
     <string name="ecr_core_console_region_desc">에뮬레이션할 지역과 하드웨어를 결정합니다. «자동 감지»는 삽입된 디스크의 지역을 사용합니다.</string>
     <string name="ecr_core_choice_auto_detect">자동 감지</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (일본)</string>
@@ -1374,9 +1374,9 @@
     <string name="ecr_core_cdrom_readthread_desc">CD-ROM 섹터를 비동기로 미리 읽어 프레임 시간 급등 위험을 줄입니다.</string>
     <string name="ecr_core_cdrom_loadimagepatches">이미지 패치 적용 (재시작)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">디스크 이미지와 같은 폴더에 패치가 있으면 자동으로 적용합니다. 현재 이 옵션은 PPF 패치만 지원합니다. 적용하려면 코어를 다시 시작해야 합니다.</string>
-    <string name="ecr_core_cdrom_loadimagetoram">CD-ROM 이미지를 RAM에 미리 로드</string>
+    <string name="ecr_core_cdrom_loadimagetoram">CD-ROM 이미지를 RAM에 미리 로드 (재시작)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">에뮬레이션 시작 전에 디스크 이미지를 RAM에 로드합니다. 네트워크 공유에서 실행할 때 끊김을 줄일 수 있지만 시작 시간이 길어집니다. 이미지를 미리 로드하는 동안 에뮬레이터가 멈춘 것처럼 보입니다.</string>
-    <string name="ecr_core_cdrom_precachechd">CHD 이미지를 RAM에 미리 캐시</string>
+    <string name="ecr_core_cdrom_precachechd">CHD 이미지를 RAM에 미리 캐시 (재시작)</string>
     <string name="ecr_core_cdrom_precachechd_desc">CHD CD-ROM 이미지를 압축 해제하지 않고 RAM에 미리 캐시합니다. 미리 로드 옵션과 달리 M3U 파일을 지원합니다. CHD를 압축 해제하지 않아 미리 로드보다 빠르고 RAM도 적게 사용합니다.</string>
     <string name="ecr_core_main_rewind">되감기</string>
     <string name="ecr_core_main_rewind_desc">게임의 마지막 20초를 메모리에 보관하여(약 250MB) 빠른 작업 버튼이나 게임패드 단축키로 되돌아갈 수 있습니다. 메모리 카드는 되감기지 않습니다. 하드코어 모드에서는 사용할 수 없습니다.</string>
@@ -1599,7 +1599,7 @@
     <string name="ecr_core_choice_8_frames">8프레임</string>
     <string name="ecr_core_choice_9_frames">9프레임</string>
     <string name="ecr_core_choice_10_frames">10프레임</string>
-    <string name="ecr_core_console_enable8mbram">8MB RAM 활성화 (개발 콘솔)</string>
+    <string name="ecr_core_console_enable8mbram">8MB RAM 활성화 (개발 콘솔) (재시작)</string>
     <string name="ecr_core_console_enable8mbram_desc">개발 콘솔에 일반적으로 있는 6MB의 추가 RAM을 추가합니다. 이 추가 메모리를 사용하려면 게임이 더 큰 힙 크기를 사용해야 하며, 메모리 미러링에 의존하는 게임이 깨질 수 있으므로 호환되는 모드에서만 사용하세요.</string>
     <string name="ecr_core_hacks_oldmdecroutines">이전 MDEC 루틴 사용</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">MDEC 콘텐츠(동영상과 그려진 배경)를 디코딩하는 루틴입니다. 새 루틴은 실제 콘솔과 같은 방식으로 반올림합니다. 이 콘텐츠를 교체하는 텍스처 팩은 한 종류(보통 이전 루틴)에만 맞으므로, 자동 감지는 텍스처 팩이 켜져 있으면 이전 루틴을, 그 외에는 새 루틴을 사용합니다. 팩의 이미지가 나타나지 않을 때만 변경하세요.</string>

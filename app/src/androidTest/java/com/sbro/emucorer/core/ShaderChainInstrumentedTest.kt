@@ -345,7 +345,7 @@ class ShaderChainInstrumentedTest {
         var run = 0
         while (shown < frames && run++ < frames + 10) {
             bridge.runFrame(session)
-            val deadline = System.nanoTime() + 100_000_000
+            val deadline = System.nanoTime() + 500_000_000 // the first one compiles the shaders
             while (System.nanoTime() < deadline) {
                 val frame = reader.acquireLatestImage() ?: continue
                 frame.use {

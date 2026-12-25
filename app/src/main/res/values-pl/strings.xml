@@ -1382,7 +1382,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">Wył.</string>
     <string name="ecr_choice_fastmem_mmap">MMap (najszybszy)</string>
-    <string name="ecr_core_console_region">Region konsoli</string>
+    <string name="ecr_core_console_region">Region konsoli (restart)</string>
     <string name="ecr_core_console_region_desc">Określa, który region i sprzęt emulować. «Autowykrywanie» użyje regionu włożonej płyty.</string>
     <string name="ecr_core_choice_auto_detect">Autowykrywanie</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (Japonia)</string>
@@ -1396,9 +1396,9 @@
     <string name="ecr_core_cdrom_readthread_desc">Odczytuje sektory CD-ROM asynchronicznie z wyprzedzeniem, zmniejszając ryzyko skoków czasu klatki.</string>
     <string name="ecr_core_cdrom_loadimagepatches">Stosuj łatki do obrazów (restart)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">Automatycznie stosuje łatki do obrazów płyt, jeśli znajdują się w tym samym katalogu. Obecnie ta opcja obsługuje tylko łatki PPF. Zmiana wymaga ponownego uruchomienia rdzenia.</string>
-    <string name="ecr_core_cdrom_loadimagetoram">Wczytaj obraz CD-ROM do RAM</string>
+    <string name="ecr_core_cdrom_loadimagetoram">Wczytaj obraz CD-ROM do RAM (restart)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">Wczytuje obraz płyty do RAM przed rozpoczęciem emulacji. Może zmniejszyć przycięcia przy pracy z zasobów sieciowych, ale wydłuża czas uruchamiania. Emulator może wyglądać na zawieszony, gdy obraz jest wczytywany.</string>
-    <string name="ecr_core_cdrom_precachechd">Wstępnie buforuj obrazy CHD w RAM</string>
+    <string name="ecr_core_cdrom_precachechd">Wstępnie buforuj obrazy CHD w RAM (restart)</string>
     <string name="ecr_core_cdrom_precachechd_desc">Wstępnie buforuje obrazy CD-ROM w formacie CHD w RAM bez dekompresji. W przeciwieństwie do opcji wczytywania obsługuje pliki M3U. Jest też szybsza i zużywa mniej RAM, ponieważ nie dekompresuje CHD.</string>
     <string name="ecr_core_main_rewind">Przewijanie wstecz</string>
     <string name="ecr_core_main_rewind_desc">Przechowuje w pamięci ostatnie 20 sekund gry (około 250 MB), aby można było cofnąć się przyciskiem szybkich akcji lub skrótem na padzie. Karta pamięci nie jest cofana. Niedostępne w trybie hardcore.</string>
@@ -1621,7 +1621,7 @@
     <string name="ecr_core_choice_8_frames">8 klatek</string>
     <string name="ecr_core_choice_9_frames">9 klatek</string>
     <string name="ecr_core_choice_10_frames">10 klatek</string>
-    <string name="ecr_core_console_enable8mbram">Włącz 8 MB RAM (konsola deweloperska)</string>
+    <string name="ecr_core_console_enable8mbram">Włącz 8 MB RAM (konsola deweloperska) (restart)</string>
     <string name="ecr_core_console_enable8mbram_desc">Dodaje 6 MB RAM, zwykle obecne w konsolach deweloperskich. Aby ta dodatkowa pamięć była użyteczna, gry muszą używać większego stosu; może to zepsuć gry polegające na dublowaniu pamięci, więc włączaj tylko z kompatybilnymi modami.</string>
     <string name="ecr_core_hacks_oldmdecroutines">Użyj starych procedur MDEC</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">Które procedury dekodują treści MDEC: filmy i rysowane tła. Nowe zaokrąglają tak jak konsola. Pakiety tekstur zastępujące te treści pasują tylko do jednego rodzaju, zwykle starego, dlatego tryb automatyczny używa starych procedur przy włączonym pakiecie, a nowych w pozostałych przypadkach. Zmieniaj tylko wtedy, gdy obrazy z pakietu się nie pojawiają.</string>

@@ -108,7 +108,8 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         syncCheats = {
             withContext(Dispatchers.IO) { cheats.sync() }
             if (hardcore) sayHardcoreLimits()
-        }
+        },
+        onSessionReplaced = { RetroAchievementsRepository.get(application).onSessionReplaced() }
     )
     internal val cheats: EmulationCheats = EmulationCheats(
         context = application,
@@ -361,8 +362,6 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
         applyHardcore(launch.isGame && achievements.hardcoreWanted())
         achievements.onGameStarted(launchPath)
         cheats.sync()
-        // The options of the game win over those of the app.
-        EmulatorBridge.applyCoreOptions(_uiState.value.perGameCoreOptions)
         // A DualShock stays digital until the game asks for more, and only it can vibrate.
         EmulatorBridge.setPadAnalogMode(0, true)
         EmulatorBridge.setPadAnalogMode(1, true)
@@ -403,6 +402,8 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
 
         identifyGame(launch, launchPath, config.enableCheats)
         keeper.load(ownProfile = launch.isGame)
+        // Before the core starts: it reads the region, the size of the memory and others only then.
+        EmulatorBridge.applyCoreOptions(_uiState.value.perGameCoreOptions)
         _uiState.update { it.copy(isRunning = true, isStarting = false, statusMessage = "status_starting_core") }
         EmulationCrashContext.update(_uiState.value, game, "starting", launch.path)
         saves.refresh(_uiState.value.currentSlot)

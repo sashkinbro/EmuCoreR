@@ -1361,7 +1361,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">बंद</string>
     <string name="ecr_choice_fastmem_mmap">MMap (सबसे तेज़)</string>
-    <string name="ecr_core_console_region">कंसोल क्षेत्र</string>
+    <string name="ecr_core_console_region">कंसोल क्षेत्र (पुनः आरंभ)</string>
     <string name="ecr_core_console_region_desc">तय करता है कि किस क्षेत्र/हार्डवेयर का एमुलेशन करना है। «ऑटो-डिटेक्ट» डाली गई डिस्क का क्षेत्र उपयोग करेगा।</string>
     <string name="ecr_core_choice_auto_detect">ऑटो-डिटेक्ट</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (जापान)</string>
@@ -1375,9 +1375,9 @@
     <string name="ecr_core_cdrom_readthread_desc">CD-ROM सेक्टर एसिंक रूप से आगे पढ़ता है, जिससे फ़्रेम समय में उछाल का जोखिम कम होता है।</string>
     <string name="ecr_core_cdrom_loadimagepatches">इमेज पैच लागू करें (पुनः आरंभ)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">डिस्क इमेज के साथ उसी फ़ोल्डर में होने पर पैच स्वतः लागू करता है। वर्तमान में यह विकल्प केवल PPF पैच का समर्थन करता है। लागू करने के लिए कोर को पुनः आरंभ करना आवश्यक है।</string>
-    <string name="ecr_core_cdrom_loadimagetoram">CD-ROM इमेज RAM में प्रीलोड करें</string>
+    <string name="ecr_core_cdrom_loadimagetoram">CD-ROM इमेज RAM में प्रीलोड करें (पुनः आरंभ)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">एमुलेशन शुरू करने से पहले डिस्क इमेज को RAM में लोड करता है। नेटवर्क शेयर से चलाने पर रुकावटें कम कर सकता है, लेकिन शुरू होने का समय बढ़ाता है। इमेज प्रीलोड होने तक एमुलेटर अटका हुआ लगेगा।</string>
-    <string name="ecr_core_cdrom_precachechd">CHD इमेज RAM में प्री-कैश करें</string>
+    <string name="ecr_core_cdrom_precachechd">CHD इमेज RAM में प्री-कैश करें (पुनः आरंभ)</string>
     <string name="ecr_core_cdrom_precachechd_desc">CHD CD-ROM इमेज को बिना डिकम्प्रेस किए RAM में प्री-कैश करता है। प्रीलोड विकल्प के विपरीत, यह M3U फ़ाइलों का समर्थन करता है। CHD को डिकम्प्रेस न करने के कारण यह प्रीलोड की तुलना में तेज़ है और कम RAM लेता है।</string>
     <string name="ecr_core_main_rewind">रिवाइंड</string>
     <string name="ecr_core_main_rewind_desc">गेम के आखिरी 20 सेकंड मेमोरी में रखता है (लगभग 250 MB), ताकि आप क्विक एक्शन के बटन या गेमपैड शॉर्टकट से पीछे जा सकें। मेमोरी कार्ड रिवाइंड नहीं होता। हार्डकोर मोड में उपलब्ध नहीं।</string>
@@ -1600,7 +1600,7 @@
     <string name="ecr_core_choice_8_frames">8 फ़्रेम</string>
     <string name="ecr_core_choice_9_frames">9 फ़्रेम</string>
     <string name="ecr_core_choice_10_frames">10 फ़्रेम</string>
-    <string name="ecr_core_console_enable8mbram">8 MB RAM सक्षम करें (डेव कंसोल)</string>
+    <string name="ecr_core_console_enable8mbram">8 MB RAM सक्षम करें (डेव कंसोल) (पुनः आरंभ)</string>
     <string name="ecr_core_console_enable8mbram_desc">अतिरिक्त 6 MB RAM जोड़ता है, जो आमतौर पर डेव कंसोल पर मौजूद होती है। इस अतिरिक्त RAM का उपयोग हो सके इसके लिए गेम को बड़ा हीप आकार लेना होता है, और यह मेमोरी मिररिंग पर निर्भर गेम बिगाड़ सकता है, इसलिए इसे केवल संगत मॉड के साथ ही सक्षम करें।</string>
     <string name="ecr_core_hacks_oldmdecroutines">पुराने MDEC रूटीन उपयोग करें</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">MDEC सामग्री (वीडियो और बनाए गए बैकग्राउंड) को कौन से रूटीन डिकोड करें। नए रूटीन कंसोल की तरह राउंड करते हैं। ऐसी सामग्री बदलने वाले टेक्सचर पैक केवल एक प्रकार से मेल खाते हैं, आमतौर पर पुराने से, इसलिए ऑटो-डिटेक्ट टेक्सचर पैक चालू होने पर पुराने और बाकी समय नए रूटीन उपयोग करता है। इसे तभी बदलें जब पैक की तस्वीरें न दिखें।</string>

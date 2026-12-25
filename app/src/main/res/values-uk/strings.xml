@@ -1374,7 +1374,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">Вимк.</string>
     <string name="ecr_choice_fastmem_mmap">MMap (найшвидше)</string>
-    <string name="ecr_core_console_region">Регіон консолі</string>
+    <string name="ecr_core_console_region">Регіон консолі (перезапуск)</string>
     <string name="ecr_core_console_region_desc">Визначає, який регіон/апаратне забезпечення емулювати. «Автовизначення» використовує регіон вставленого диска.</string>
     <string name="ecr_core_choice_auto_detect">Автовизначення</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (Японія)</string>
@@ -1388,9 +1388,9 @@
     <string name="ecr_core_cdrom_readthread_desc">Асинхронно читає сектори CD-ROM наперед, зменшуючи ризик стрибків часу кадру.</string>
     <string name="ecr_core_cdrom_loadimagepatches">Застосовувати патчі до образів (перезапуск)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">Автоматично застосовує патчі до образів дисків, якщо вони є в тій самій папці. Наразі ця опція підтримує лише PPF-патчі. Щоб застосувати, потрібно перезапустити ядро.</string>
-    <string name="ecr_core_cdrom_loadimagetoram">Попередньо завантажувати образ CD-ROM у RAM</string>
+    <string name="ecr_core_cdrom_loadimagetoram">Попередньо завантажувати образ CD-ROM у RAM (перезапуск)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">Завантажує образ диска в RAM перед початком емуляції. Може зменшити ривки під час роботи з мережевого сховища, але збільшує час запуску. Може здаватися, що емулятор завис, поки образ завантажується.</string>
-    <string name="ecr_core_cdrom_precachechd">Попередньо кешувати образи CHD у RAM</string>
+    <string name="ecr_core_cdrom_precachechd">Попередньо кешувати образи CHD у RAM (перезапуск)</string>
     <string name="ecr_core_cdrom_precachechd_desc">Попередньо кешує образи CD-ROM у форматі CHD у RAM без розпакування. На відміну від опції попереднього завантаження, підтримує файли M3U. Також працює швидше та потребує менше RAM, бо не розпаковує CHD.</string>
     <string name="ecr_core_main_rewind">Перемотування назад</string>
     <string name="ecr_core_main_rewind_desc">Тримає в пам\'яті останні 20 секунд гри (близько 250 МБ), щоб можна було повернутися назад кнопкою швидких дій або комбінацією на геймпаді. Карта пам\'яті не перемотується. У хардкор-режимі недоступно.</string>
@@ -1613,7 +1613,7 @@
     <string name="ecr_core_choice_8_frames">8 кадрів</string>
     <string name="ecr_core_choice_9_frames">9 кадрів</string>
     <string name="ecr_core_choice_10_frames">10 кадрів</string>
-    <string name="ecr_core_console_enable8mbram">Увімкнути 8 МБ RAM (Debug-консоль)</string>
+    <string name="ecr_core_console_enable8mbram">Увімкнути 8 МБ RAM (Debug-консоль) (перезапуск)</string>
     <string name="ecr_core_console_enable8mbram_desc">Додає 6 МБ RAM, зазвичай наявні на Debug-консолях. Щоб ця додаткова пам\'ять стала доступною, ігри мають використовувати більший розмір купи; це може зламати ігри, які покладаються на дзеркалювання пам\'яті, тому вмикайте опцію лише з сумісними модифікаціями.</string>
     <string name="ecr_core_hacks_oldmdecroutines">Використовувати старі процедури MDEC</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">Якими процедурами розкодовувати вміст MDEC: відео та мальовані фони. Нові округлюють так, як сама консоль. Набори текстур, що замінюють такий вміст, підходять лише до одних процедур, зазвичай до старих, тому автоматичний режим вмикає старі, коли набір текстур увімкнено, і нові в решті випадків. Змінюйте це, лише якщо картинки з набору не з\'являються.</string>

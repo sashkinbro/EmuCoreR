@@ -27,7 +27,9 @@ internal class EmulationSettings(
     private val keeper: SessionSettingsKeeper,
     private val game: () -> PlayedGame,
     /** Gives the core the cheats and patches that are on now. */
-    private val syncCheats: suspend () -> Unit
+    private val syncCheats: suspend () -> Unit,
+    /** The core may run the game in a new session now, which has no achievements yet. */
+    private val onSessionReplaced: () -> Unit
 ) {
     /** [core] tells the running game about the change. */
     private fun change(
@@ -53,9 +55,12 @@ internal class EmulationSettings(
     fun setRenderer(renderer: Int) {
         // Not shown before it happened: the session starts anew, and that can fail.
         scope.launch {
-            if (!EmulatorBridge.setRenderer(renderer)) return@launch
-            // The new session starts without the options of the game.
-            EmulatorBridge.applyCoreOptions(state.value.perGameCoreOptions)
+            val switched = EmulatorBridge.setRenderer(renderer)
+            // Also when it failed and the game went back to the old one: the new session starts without the
+            // achievements and cheats of the game.
+            onSessionReplaced()
+            syncCheats()
+            if (!switched) return@launch
             change({ setRenderer(renderer) }) { it.copy(renderer = renderer) }
             EmulationCrashContext.update(state.value, game())
         }

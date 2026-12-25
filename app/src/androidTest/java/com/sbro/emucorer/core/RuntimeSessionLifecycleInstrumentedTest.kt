@@ -2,12 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.sbro.emucorer.core
 
+import android.content.Context
 import android.graphics.PixelFormat
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.sbro.emucorer.data.AppPreferences
+import com.sbro.emucorer.ui.emulation.EmulationCheats
+import com.sbro.emucorer.ui.emulation.EmulationUiState
+import com.sbro.emucorer.ui.emulation.PlayedGame
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -16,7 +21,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -65,7 +75,11 @@ class RuntimeSessionLifecycleInstrumentedTest {
             assertTrue(CoreRuntime.updateSetting("Folders", "Bios", rom.parent!!))
             assertTrue(CoreRuntime.updateSetting("Filenames", "BIOS", rom.name))
             assertTrue(CoreRuntime.updateSetting("EmuCoreR/GPU", "PGXP", "false"))
+            // The checks look for things in the states.
+            CoreRuntime.applyCoreOption("ecr_Main_SaveStateCompression", "Uncompressed")
             for (restart in 0..1) {
+                // An option of this game alone which the core reads only while it starts, so after a change of the renderer too.
+                if (restart == 1) CoreRuntime.applyCoreOption("ecr_Console_Enable8MBRAM", "true")
                 assertTrue(CoreRuntime.start("", biosOnly = true))
                 for ((index, renderer) in listOf(RendererDefaults.SOFTWARE,
                     RendererDefaults.VULKAN, RendererDefaults.OPENGL).withIndex()) {
@@ -100,7 +114,10 @@ class RuntimeSessionLifecycleInstrumentedTest {
                                 CoreRuntime.setPerformanceMetricsEnabled(false, false)
                                 assertTrue("disabled metrics retained their sample", CoreRuntime.performanceMetricsSnapshot() == null)
                             }
+                            if (restart == 0 && index == 1) checkWidescreenPatch(context, check, frames)
                             assertTrue(CoreRuntime.saveState(state.absolutePath))
+                            assertEquals("memory of the console with renderer $renderer, state of ${state.length()} bytes",
+                                restart == 1, state.length() > 8L * 1024 * 1024)
                             val beforeReload = frames.get()
                             assertTrue(CoreRuntime.loadState(state.absolutePath))
                             val reloadDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
@@ -119,6 +136,22 @@ class RuntimeSessionLifecycleInstrumentedTest {
                                 assertTrue(CoreRuntime.restartWithRenderer(renderer))
                                 assertTrue(CoreRuntime.saveState(check.absolutePath))
                                 assertSameState("paused renderer restart advanced the guest", paused, check.readBytes())
+                            }
+                            if (index == 0) {
+                                // As on a full storage: the state of the game can't be kept, so the game has to go on as it is.
+                                val inTheWay = File(context.cacheDir, "renderer-switch.rstate/file")
+                                assertTrue(inTheWay.parentFile!!.mkdirs() && inTheWay.createNewFile())
+                                val session = CoreRuntime.sessionNumber
+                                try {
+                                    assertFalse(CoreRuntime.restartWithRenderer(renderer))
+                                } finally {
+                                    inTheWay.parentFile!!.deleteRecursively()
+                                }
+                                assertEquals("the session was replaced", session, CoreRuntime.sessionNumber)
+                                assertTrue(CoreRuntime.saveState(check.absolutePath))
+                                assertSameState("a refused renderer restart changed the game", paused, check.readBytes())
+                                assertTrue(CoreRuntime.restartWithRenderer(renderer))
+                                assertNotEquals("the achievements aren't told of the new session", session, CoreRuntime.sessionNumber)
                             }
                             check.writeBytes(byteArrayOf(0, 1, 2))
                             assertFalse(CoreRuntime.loadState(check.absolutePath))
@@ -182,6 +215,7 @@ class RuntimeSessionLifecycleInstrumentedTest {
         } finally {
             CoreRuntime.setPerformanceMetricsEnabled(false, false)
             CoreRuntime.shutdown()
+            CoreRuntime.dropSessionCoreOptions { _, _ -> }
             CoreRuntime.detachSurface()
             CoreRuntime.updateSetting("EmuCoreR", "Renderer", previousRenderer)
             CoreRuntime.settings.clear()
@@ -192,6 +226,56 @@ class RuntimeSessionLifecycleInstrumentedTest {
             rom.delete()
             state.delete()
             check.delete()
+        }
+    }
+
+    /** From the files of the patches folder to the memory of the console: only the part for 16:9 of the right file. */
+    private fun checkWidescreenPatch(context: Context, state: File, frames: AtomicInteger) {
+        val directory = EmulatorStorage.patchesDir(context, AppPreferences(context).getEmulatorDataPathSync())
+        fun codes(address: Int, words: List<Int>) = words.withIndex().joinToString("\n") { (index, word) ->
+            "%08X %04X".format(0x80000000.toInt() or (address + index * 2), word)
+        }
+        fun runAndSave(): ByteArray {
+            val until = frames.get() + 10
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (frames.get() < until && System.nanoTime() < deadline) Thread.sleep(5)
+            assertTrue(CoreRuntime.saveState(state.absolutePath))
+            return state.readBytes()
+        }
+        fun ByteArray.has(words: List<Int>): Boolean {
+            val bytes = words.flatMap { listOf(it.toByte(), (it shr 8).toByte()) }.toByteArray()
+            return (0..size - bytes.size).any { at -> bytes.indices.all { this[at + it] == bytes[it] } }
+        }
+        val wide = listOf(0x7A31, 0x1C95, 0x5EE7, 0x2B4D)
+        val fast = listOf(0x6D13, 0x3FA9, 0x4C71, 0x18E5)
+        val otherRevision = listOf(0x59B3, 0x2E6F, 0x7D07, 0x34C1)
+        val files = mapOf(
+            "TEST-54321.cht" to "[60 FPS]\nType = Gameshark\n${codes(0x100000, fast)}\n" +
+                "[16:9]\nType = Gameshark\nOverrideAspectRatio = 16:9\nDisableWidescreenRendering = true\n${codes(0x100100, wide)}\n",
+            "TEST-54321_0123456789ABCDEF.cht" to
+                "[16:9]\nType = Gameshark\nOverrideAspectRatio = 16:9\n${codes(0x100200, otherRevision)}\n"
+        ).mapKeys { File(directory, it.key) }
+        try {
+            directory.mkdirs()
+            files.forEach { (file, text) -> file.writeText(text) }
+            var ui = EmulationUiState(widescreenPatches = false, aspectRatio = 1)
+            val cheats = EmulationCheats(context, CoroutineScope(Dispatchers.IO), { PlayedGame(serial = "TEST-54321") },
+                { ui }, {}, { true })
+            runBlocking { cheats.sync() }
+            assertFalse("a patch while they are off", runAndSave().has(wide))
+            ui = ui.copy(widescreenPatches = true)
+            runBlocking { cheats.sync() }
+            assertEquals(1, cheats.activePatchCount)
+            val patched = runAndSave()
+            assertTrue("no patch in the memory of the console", patched.has(wide))
+            assertFalse("the patch for 60 frames a second too", patched.has(fast))
+            assertFalse("the patch of another revision too", patched.has(otherRevision))
+            ui = ui.copy(widescreenPatches = false)
+            runBlocking { cheats.sync() }
+            assertEquals(0, cheats.activePatchCount)
+        } finally {
+            files.keys.forEach { it.delete() }
+            CoreRuntime.clearCheats()
         }
     }
 

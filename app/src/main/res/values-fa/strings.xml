@@ -1376,7 +1376,7 @@
     <!-- ECR core options -->
     <string name="ecr_choice_off">خاموش</string>
     <string name="ecr_choice_fastmem_mmap">MMap (سریع‌ترین)</string>
-    <string name="ecr_core_console_region">منطقه کنسول</string>
+    <string name="ecr_core_console_region">منطقه کنسول (راه‌اندازی مجدد)</string>
     <string name="ecr_core_console_region_desc">تعیین می‌کند کدام منطقه و سخت‌افزار شبیه‌سازی شود. «تشخیص خودکار» از منطقه دیسک واردشده استفاده می‌کند.</string>
     <string name="ecr_core_choice_auto_detect">تشخیص خودکار</string>
     <string name="ecr_core_choice_ntsc_j_japan">NTSC-J (ژاپن)</string>
@@ -1390,9 +1390,9 @@
     <string name="ecr_core_cdrom_readthread_desc">بخش‌های CD-ROM را به‌صورت ناهمگام جلوتر می‌خواند و خطر جهش زمان فریم را کاهش می‌دهد.</string>
     <string name="ecr_core_cdrom_loadimagepatches">اعمال پچ‌های تصویر (راه‌اندازی مجدد)</string>
     <string name="ecr_core_cdrom_loadimagepatches_desc">وقتی پچ‌ها در همان پوشه تصویر دیسک باشند، آن‌ها را خودکار اعمال می‌کند. این گزینه در حال حاضر فقط از پچ‌های PPF پشتیبانی می‌کند. برای اعمال، هسته باید راه‌اندازی مجدد شود.</string>
-    <string name="ecr_core_cdrom_loadimagetoram">پیش‌بارگذاری تصویر CD-ROM در RAM</string>
+    <string name="ecr_core_cdrom_loadimagetoram">پیش‌بارگذاری تصویر CD-ROM در RAM (راه‌اندازی مجدد)</string>
     <string name="ecr_core_cdrom_loadimagetoram_desc">تصویر دیسک را پیش از شروع شبیه‌سازی در RAM بارگذاری می‌کند. اگر از اشتراک شبکه اجرا می‌کنید ممکن است لگ‌ها را کاهش دهد، اما زمان راه‌اندازی بیشتر می‌شود. شبیه‌ساز هنگام پیش‌بارگذاری قفل‌شده به نظر می‌رسد.</string>
-    <string name="ecr_core_cdrom_precachechd">پیش‌کش تصاویر CHD در RAM</string>
+    <string name="ecr_core_cdrom_precachechd">پیش‌کش تصاویر CHD در RAM (راه‌اندازی مجدد)</string>
     <string name="ecr_core_cdrom_precachechd_desc">تصاویر CD-ROM با فرمت CHD را بدون بازکردن فشرده‌سازی در RAM پیش‌کش می‌کند. برخلاف گزینه پیش‌بارگذاری، از فایل‌های M3U پشتیبانی می‌کند. همچنین سریع‌تر است و در مقایسه با پیش‌بارگذاری RAM کمتری می‌خواهد، چون CHD را باز نمی‌کند.</string>
     <string name="ecr_core_main_rewind">بازگشت به عقب</string>
     <string name="ecr_core_main_rewind_desc">۲۰ ثانیهٔ آخر بازی را در حافظه نگه می‌دارد (حدود ۲۵۰ مگابایت) تا بتوانید با دکمهٔ کارهای سریع یا میانبر دسته به عقب برگردید. کارت حافظه به عقب برنمی‌گردد. در حالت هاردکور در دسترس نیست.</string>
@@ -1615,7 +1615,7 @@
     <string name="ecr_core_choice_8_frames">8 فریم</string>
     <string name="ecr_core_choice_9_frames">9 فریم</string>
     <string name="ecr_core_choice_10_frames">10 فریم</string>
-    <string name="ecr_core_console_enable8mbram">فعال‌کردن ۸ مگابایت RAM (کنسول توسعه)</string>
+    <string name="ecr_core_console_enable8mbram">فعال‌کردن ۸ مگابایت RAM (کنسول توسعه) (راه‌اندازی مجدد)</string>
     <string name="ecr_core_console_enable8mbram_desc">۶ مگابایت RAM اضافی اضافه می‌کند که معمولاً در کنسول‌های توسعه وجود دارد. بازی‌ها باید اندازه هیپ بزرگ‌تری استفاده کنند تا این حافظه اضافی قابل استفاده باشد و ممکن است بازی‌هایی که به بازتاب حافظه تکیه دارند خراب شوند، پس فقط با مودهای سازگار استفاده شود.</string>
     <string name="ecr_core_hacks_oldmdecroutines">استفاده از روال‌های قدیمی MDEC</string>
     <string name="ecr_core_hacks_oldmdecroutines_desc">اینکه کدام روال‌ها محتوای MDEC (ویدیوها و پس‌زمینه‌های ترسیم‌شده) را رمزگشایی کنند. روال‌های جدید مانند خود کنسول گرد می‌کنند. بسته‌های بافتی که این محتوا را جایگزین می‌کنند فقط با یک نوع، معمولاً قدیمی، سازگارند؛ بنابراین تشخیص خودکار هنگام فعال بودن بسته بافت از روال‌های قدیمی و در غیر این صورت از روال‌های جدید استفاده می‌کند. فقط اگر تصاویر بسته ظاهر نمی‌شوند آن را تغییر دهید.</string>
