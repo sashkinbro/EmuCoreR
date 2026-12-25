@@ -2898,6 +2898,8 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
         if (f == half + 3u && !unserialize(state.data(), state.size())) std::printf("CORE ERROR: the state does not load\n"), g_core_errors++;
       }
       if (scene.real_time && with_pack) std::this_thread::sleep_for(std::chrono::milliseconds(16));
+      // The pack is on now and its pictures load in the background: a slow device is given the time to have them.
+      else if (with_pack && f == 2u) std::this_thread::sleep_for(std::chrono::milliseconds(700));
       run_frame(samples || f == scene.frames - 1u);
       if (samples) samples->push_back(env.capture);
     }
