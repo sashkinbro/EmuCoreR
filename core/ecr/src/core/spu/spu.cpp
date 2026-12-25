@@ -25,13 +25,17 @@ SPU g_spu;
 
 SPU::SPU() = default;
 
-SPU::~SPU() = default;
+SPU::~SPU()
+{
+  StopThread();
+}
 
 void SPU::Initialize()
 {
   // (X * D) / N / 768 -> (X * D) / (N * 768)
   m_cpu_ticks_per_spu_tick = System::ScaleTicksToOverclock(SYSCLK_TICKS_PER_SPU_TICK);
   m_cpu_tick_divider = static_cast<TickCount>(g_settings.cpu_overclock_numerator * SYSCLK_TICKS_PER_SPU_TICK);
+  m_ticks_to_mix_ahead = static_cast<TickCount>(FRAMES_TO_MIX_AHEAD) * m_cpu_ticks_per_spu_tick;
   m_tick_event = TimingEvents::CreateTimingEvent(
     "SPU Sample", m_cpu_ticks_per_spu_tick, m_cpu_ticks_per_spu_tick,
     [](void* param, TickCount ticks, TickCount ticks_late) {
@@ -48,19 +52,24 @@ void SPU::Initialize()
   m_audio_stream = g_host_interface->GetAudioStream();
 
   Reset();
+  if (g_settings.spu_thread)
+    StartThread();
 }
 
 void SPU::CPUClockChanged()
 {
+  FinishWork();
   // (X * D) / N / 768 -> (X * D) / (N * 768)
   m_cpu_ticks_per_spu_tick = System::ScaleTicksToOverclock(SYSCLK_TICKS_PER_SPU_TICK);
   m_cpu_tick_divider = static_cast<TickCount>(g_settings.cpu_overclock_numerator * SYSCLK_TICKS_PER_SPU_TICK);
+  m_ticks_to_mix_ahead = static_cast<TickCount>(FRAMES_TO_MIX_AHEAD) * m_cpu_ticks_per_spu_tick;
   m_ticks_carry = 0;
   UpdateEventInterval();
 }
 
 void SPU::Shutdown()
 {
+  StopThread();
   m_tick_event.reset();
   m_transfer_event.reset();
   m_audio_stream = nullptr;
@@ -68,7 +77,9 @@ void SPU::Shutdown()
 
 void SPU::Reset()
 {
+  FinishWork();
   m_ticks_carry = 0;
+  m_mix_ahead_frames = 0;
 
   m_SPUCNT.bits = 0;
   m_SPUSTAT.bits = 0;
@@ -79,6 +90,7 @@ void SPU::Reset()
   m_irq_frames = 0;
   m_irq_pages.fill(0);
   m_capture_buffer_position = 0;
+  m_capture_frames = 0;
   m_main_volume_left_reg.bits = 0;
   m_main_volume_right_reg.bits = 0;
   m_main_volume_left = {};
@@ -134,6 +146,7 @@ void SPU::Reset()
 
 bool SPU::DoState(StateWrapper& sw)
 {
+  FinishWork();
   sw.Do(&m_ticks_carry);
   sw.Do(&m_SPUCNT.bits);
   sw.Do(&m_SPUSTAT.bits);
@@ -223,6 +236,7 @@ bool SPU::DoState(StateWrapper& sw)
     m_ticks_carry %= std::max<TickCount>(m_cpu_tick_divider, SYSCLK_TICKS_PER_SPU_TICK);
 
     if (m_transfer_address >= RAM_SIZE || (m_transfer_address & 1u) != 0 ||
+        m_reverb_base_address >= RAM_SIZE / 2 || m_reverb_current_address >= RAM_SIZE / 2 ||
         static_cast<uint32_t>(m_reverb_resample_buffer_position) > 0x3F || !m_main_volume_left.IsValid() ||
         !m_main_volume_right.IsValid())
     {
@@ -237,10 +251,12 @@ bool SPU::DoState(StateWrapper& sw)
       }
     }
 
+    m_capture_frames = m_capture_buffer_position / sizeof(int16_t);
+
     // The time of the tick event is loaded with the other events.
     if (m_irq_frames > g_host_interface->GetAudioStream()->GetBufferSize())
       m_irq_frames = 0;
-    UpdateTransferEvent();
+    ScheduleTransferEvent(); // no frames before the times of the events are loaded
   }
 
   return !sw.HasError();
@@ -248,6 +264,33 @@ bool SPU::DoState(StateWrapper& sw)
 
 uint16_t SPU::ReadRegister(uint32_t offset)
 {
+  // These are never left to the other thread.
+  switch (offset)
+  {
+    case 0x1F801DA4 - SPU_BASE:
+      return m_irq_address;
+
+    case 0x1F801DA6 - SPU_BASE:
+      return m_transfer_address_reg;
+
+    case 0x1F801DA8 - SPU_BASE:
+      return UINT16_C(0xFFFF);
+
+    case 0x1F801DAA - SPU_BASE:
+      return m_SPUCNT.bits;
+
+    case 0x1F801DAC - SPU_BASE:
+      return m_transfer_control.bits;
+
+    case 0x1F801DAE - SPU_BASE:
+      GeneratePendingSamples();
+      return m_SPUSTAT.bits;
+
+    default:
+      break;
+  }
+
+  FinishWork();
   switch (offset)
   {
     case 0x1F801D80 - SPU_BASE:
@@ -262,16 +305,25 @@ uint16_t SPU::ReadRegister(uint32_t offset)
     case 0x1F801D86 - SPU_BASE:
       return m_reverb_registers.vROUT;
 
+    // The frames clear these.
     case 0x1F801D88 - SPU_BASE:
+      GeneratePendingSamples();
+      FinishWork();
       return static_cast<uint16_t>(m_key_on_register);
 
     case 0x1F801D8A - SPU_BASE:
+      GeneratePendingSamples();
+      FinishWork();
       return static_cast<uint16_t>(m_key_on_register >> 16);
 
     case 0x1F801D8C - SPU_BASE:
+      GeneratePendingSamples();
+      FinishWork();
       return static_cast<uint16_t>(m_key_off_register);
 
     case 0x1F801D8E - SPU_BASE:
+      GeneratePendingSamples();
+      FinishWork();
       return static_cast<uint16_t>(m_key_off_register >> 16);
 
     case 0x1F801D90 - SPU_BASE:
@@ -294,33 +346,16 @@ uint16_t SPU::ReadRegister(uint32_t offset)
 
     case 0x1F801D9C - SPU_BASE:
       GeneratePendingSamples();
+      FinishWork();
       return static_cast<uint16_t>(m_endx_register);
 
     case 0x1F801D9E - SPU_BASE:
       GeneratePendingSamples();
+      FinishWork();
       return static_cast<uint16_t>(m_endx_register >> 16);
 
     case 0x1F801DA2 - SPU_BASE:
       return m_reverb_registers.mBASE;
-
-    case 0x1F801DA4 - SPU_BASE:
-      return m_irq_address;
-
-    case 0x1F801DA6 - SPU_BASE:
-      return m_transfer_address_reg;
-
-    case 0x1F801DA8 - SPU_BASE:
-      return UINT16_C(0xFFFF);
-
-    case 0x1F801DAA - SPU_BASE:
-      return m_SPUCNT.bits;
-
-    case 0x1F801DAC - SPU_BASE:
-      return m_transfer_control.bits;
-
-    case 0x1F801DAE - SPU_BASE:
-      GeneratePendingSamples();
-      return m_SPUSTAT.bits;
 
     case 0x1F801DB0 - SPU_BASE:
       return m_cd_audio_volume_left;
@@ -336,10 +371,12 @@ uint16_t SPU::ReadRegister(uint32_t offset)
 
     case 0x1F801DB8 - SPU_BASE:
       GeneratePendingSamples();
+      FinishWork();
       return m_main_volume_left.current_level;
 
     case 0x1F801DBA - SPU_BASE:
       GeneratePendingSamples();
+      FinishWork();
       return m_main_volume_right.current_level;
 
     default:
@@ -354,6 +391,7 @@ uint16_t SPU::ReadRegister(uint32_t offset)
       {
         const uint32_t voice_index = (offset - (0x1F801E00 - SPU_BASE)) / 4;
         GeneratePendingSamples();
+        FinishWork();
         if (offset & 0x02)
           return m_voices[voice_index].right_volume.current_level;
         return m_voices[voice_index].left_volume.current_level;
@@ -364,129 +402,31 @@ uint16_t SPU::ReadRegister(uint32_t offset)
   }
 }
 
+bool SPU::IsFrameRegister(uint32_t offset)
+{
+  return offset < (0x1F801D9C - SPU_BASE) || offset == (0x1F801DA2 - SPU_BASE) || offset == (0x1F801DB0 - SPU_BASE) ||
+         offset == (0x1F801DB2 - SPU_BASE) ||
+         (offset >= (0x1F801DC0 - SPU_BASE) && offset < (0x1F801E00 - SPU_BASE));
+}
+
 void SPU::WriteRegister(uint32_t offset, uint16_t value)
 {
+  if (IsFrameRegister(offset))
+  {
+    GeneratePendingSamples();
+    if (IsBusy())
+      GiveWork({Work::Type::Register, static_cast<uint16_t>(offset), value});
+    else
+      WriteFrameRegister(offset, value);
+    return;
+  }
+
   switch (offset)
   {
-    case 0x1F801D80 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_main_volume_left_reg.bits = value;
-      m_main_volume_left.Reset(m_main_volume_left_reg);
-      return;
-    }
-
-    case 0x1F801D82 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_main_volume_right_reg.bits = value;
-      m_main_volume_right.Reset(m_main_volume_right_reg);
-      return;
-    }
-
-    case 0x1F801D84 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_reverb_registers.vLOUT = value;
-      return;
-    }
-
-    case 0x1F801D86 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_reverb_registers.vROUT = value;
-      return;
-    }
-
-    case 0x1F801D88 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_key_on_register = (m_key_on_register & 0xFFFF0000) | static_cast<uint32_t>(value);
-      InvalidateRAMIRQPrediction();
-    }
-    break;
-
-    case 0x1F801D8A - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_key_on_register = (m_key_on_register & 0x0000FFFF) | (static_cast<uint32_t>(value) << 16);
-      InvalidateRAMIRQPrediction();
-    }
-    break;
-
-    case 0x1F801D8C - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_key_off_register = (m_key_off_register & 0xFFFF0000) | static_cast<uint32_t>(value);
-    }
-    break;
-
-    case 0x1F801D8E - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_key_off_register = (m_key_off_register & 0x0000FFFF) | (static_cast<uint32_t>(value) << 16);
-    }
-    break;
-
-    case 0x1F801D90 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_pitch_modulation_enable_register = (m_pitch_modulation_enable_register & 0xFFFF0000) | static_cast<uint32_t>(value);
-      InvalidateRAMIRQPrediction();
-    }
-    break;
-
-    case 0x1F801D92 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_pitch_modulation_enable_register =
-        (m_pitch_modulation_enable_register & 0x0000FFFF) | (static_cast<uint32_t>(value) << 16);
-      InvalidateRAMIRQPrediction();
-    }
-    break;
-
-    case 0x1F801D94 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_noise_mode_register = (m_noise_mode_register & 0xFFFF0000) | static_cast<uint32_t>(value);
-    }
-    break;
-
-    case 0x1F801D96 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_noise_mode_register = (m_noise_mode_register & 0x0000FFFF) | (static_cast<uint32_t>(value) << 16);
-    }
-    break;
-
-    case 0x1F801D98 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_reverb_on_register = (m_reverb_on_register & 0xFFFF0000) | static_cast<uint32_t>(value);
-    }
-    break;
-
-    case 0x1F801D9A - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_reverb_on_register = (m_reverb_on_register & 0x0000FFFF) | (static_cast<uint32_t>(value) << 16);
-    }
-    break;
-
-    case 0x1F801DA2 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_reverb_registers.mBASE = value;
-      m_reverb_base_address = static_cast<uint32_t>(value << 2) & 0x3FFFFu;
-      m_reverb_current_address = m_reverb_base_address;
-      m_reverb_places.known = false;
-      InvalidateRAMIRQPrediction();
-    }
-    break;
-
     case 0x1F801DA4 - SPU_BASE:
     {
       GeneratePendingSamples();
+      FinishWork();
       m_irq_address = value;
 
       if (IsRAMIRQTriggerable())
@@ -524,6 +464,7 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
     case 0x1F801DAA - SPU_BASE:
     {
       GeneratePendingSamples();
+      FinishWork();
 
       const SPUCNT new_value{value};
       if (new_value.ram_transfer_mode != m_SPUCNT.ram_transfer_mode &&
@@ -588,20 +529,6 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
       return;
     }
 
-    case 0x1F801DB0 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_cd_audio_volume_left = value;
-    }
-    break;
-
-    case 0x1F801DB2 - SPU_BASE:
-    {
-      GeneratePendingSamples();
-      m_cd_audio_volume_right = value;
-    }
-    break;
-
     case 0x1F801DB4 - SPU_BASE:
     {
       // External volumes aren't used, so don't bother syncing.
@@ -623,6 +550,128 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
     }
 
     default:
+      return;
+  }
+}
+
+void SPU::WriteFrameRegister(uint32_t offset, uint16_t value)
+{
+  switch (offset)
+  {
+    case 0x1F801D80 - SPU_BASE:
+    {
+      m_main_volume_left_reg.bits = value;
+      m_main_volume_left.Reset(m_main_volume_left_reg);
+      return;
+    }
+
+    case 0x1F801D82 - SPU_BASE:
+    {
+      m_main_volume_right_reg.bits = value;
+      m_main_volume_right.Reset(m_main_volume_right_reg);
+      return;
+    }
+
+    case 0x1F801D84 - SPU_BASE:
+    {
+      m_reverb_registers.vLOUT = value;
+      return;
+    }
+
+    case 0x1F801D86 - SPU_BASE:
+    {
+      m_reverb_registers.vROUT = value;
+      return;
+    }
+
+    case 0x1F801D88 - SPU_BASE:
+    {
+      m_key_on_register = (m_key_on_register & 0xFFFF0000) | static_cast<uint32_t>(value);
+      InvalidateRAMIRQPrediction();
+    }
+    break;
+
+    case 0x1F801D8A - SPU_BASE:
+    {
+      m_key_on_register = (m_key_on_register & 0x0000FFFF) | (static_cast<uint32_t>(value) << 16);
+      InvalidateRAMIRQPrediction();
+    }
+    break;
+
+    case 0x1F801D8C - SPU_BASE:
+    {
+      m_key_off_register = (m_key_off_register & 0xFFFF0000) | static_cast<uint32_t>(value);
+    }
+    break;
+
+    case 0x1F801D8E - SPU_BASE:
+    {
+      m_key_off_register = (m_key_off_register & 0x0000FFFF) | (static_cast<uint32_t>(value) << 16);
+    }
+    break;
+
+    case 0x1F801D90 - SPU_BASE:
+    {
+      m_pitch_modulation_enable_register = (m_pitch_modulation_enable_register & 0xFFFF0000) | static_cast<uint32_t>(value);
+      InvalidateRAMIRQPrediction();
+    }
+    break;
+
+    case 0x1F801D92 - SPU_BASE:
+    {
+      m_pitch_modulation_enable_register =
+        (m_pitch_modulation_enable_register & 0x0000FFFF) | (static_cast<uint32_t>(value) << 16);
+      InvalidateRAMIRQPrediction();
+    }
+    break;
+
+    case 0x1F801D94 - SPU_BASE:
+    {
+      m_noise_mode_register = (m_noise_mode_register & 0xFFFF0000) | static_cast<uint32_t>(value);
+    }
+    break;
+
+    case 0x1F801D96 - SPU_BASE:
+    {
+      m_noise_mode_register = (m_noise_mode_register & 0x0000FFFF) | (static_cast<uint32_t>(value) << 16);
+    }
+    break;
+
+    case 0x1F801D98 - SPU_BASE:
+    {
+      m_reverb_on_register = (m_reverb_on_register & 0xFFFF0000) | static_cast<uint32_t>(value);
+    }
+    break;
+
+    case 0x1F801D9A - SPU_BASE:
+    {
+      m_reverb_on_register = (m_reverb_on_register & 0x0000FFFF) | (static_cast<uint32_t>(value) << 16);
+    }
+    break;
+
+    case 0x1F801DA2 - SPU_BASE:
+    {
+      m_reverb_registers.mBASE = value;
+      m_reverb_base_address = static_cast<uint32_t>(value << 2) & 0x3FFFFu;
+      m_reverb_current_address = m_reverb_base_address;
+      m_reverb_places.known = false;
+      InvalidateRAMIRQPrediction();
+    }
+    break;
+
+    case 0x1F801DB0 - SPU_BASE:
+    {
+      m_cd_audio_volume_left = value;
+    }
+    break;
+
+    case 0x1F801DB2 - SPU_BASE:
+    {
+      m_cd_audio_volume_right = value;
+    }
+    break;
+
+    default:
     {
       if (offset < (0x1F801D80 - SPU_BASE))
       {
@@ -630,15 +679,8 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
         return;
       }
 
-      if (offset >= (0x1F801DC0 - SPU_BASE) && offset < (0x1F801E00 - SPU_BASE))
-      {
-        const uint32_t reg = (offset - (0x1F801DC0 - SPU_BASE)) / 2;
-        GeneratePendingSamples();
-        m_reverb_registers.rev[reg] = value;
-        m_reverb_places.known = false;
-        return;
-      }
-
+      m_reverb_registers.rev[(offset - (0x1F801DC0 - SPU_BASE)) / 2] = value;
+      m_reverb_places.known = false;
       return;
     }
   }
@@ -653,7 +695,10 @@ uint16_t SPU::ReadVoiceRegister(uint32_t offset)
   const Voice& voice = m_voices[voice_index];
   // The interrupt keeps all of them going.
   if (reg_index >= 6 && (voice.IsOn() || IsRAMIRQTimed() || m_key_on_register & (1u << voice_index)))
+  {
     GeneratePendingSamples();
+    FinishWork();
+  }
 
   return voice.regs.index[reg_index];
 }
@@ -665,9 +710,6 @@ void SPU::WriteVoiceRegister(uint32_t offset, uint16_t value)
   const uint32_t voice_index = (offset / 0x10);
 
   Voice& voice = m_voices[voice_index];
-  if (voice.IsOn() || IsRAMIRQTimed() || m_key_on_register & (1u << voice_index))
-    GeneratePendingSamples();
-
   switch (reg_index)
   {
     case 0x00: // volume left
@@ -781,7 +823,6 @@ void SPU::WriteToCaptureBuffers(int16_t cd_left, int16_t cd_right, int16_t voice
 
   // A frame is two bytes per channel, and the position is a power-of-two mask.
   m_capture_buffer_position = (position + sizeof(int16_t)) & (CAPTURE_BUFFER_SIZE_PER_CHANNEL - 1);
-  m_SPUSTAT.second_half_capture_buffer = m_capture_buffer_position >= (CAPTURE_BUFFER_SIZE_PER_CHANNEL / 2);
 }
 
 void ALWAYS_INLINE SPU::ExecuteFIFOReadFromRAM(TickCount& ticks)
@@ -816,10 +857,13 @@ void ALWAYS_INLINE SPU::ExecuteFIFOWriteToRAM(TickCount& ticks)
 
 void SPU::ExecuteTransfer(TickCount ticks)
 {
+  // The frames before this read the RAM as it was.
+  FinishWork();
+
   const RAMTransferMode mode = m_SPUCNT.ram_transfer_mode;
   const bool irq_timed = IsRAMIRQTimed();
 
-  // The frames before this read the RAM as it was, and write to the capture buffers that this may read.
+  // Here those that are only due now matter too, and they write to the capture buffers that this may read.
   if (irq_timed)
     ExecutePendingFrames();
 
@@ -884,6 +928,15 @@ void SPU::ManualTransferWrite(uint16_t value)
 }
 
 void SPU::UpdateTransferEvent()
+{
+  // The frames up to now have the RAM as it is before the transfer.
+  if (!m_transfer_event->IsActive())
+    ExecutePendingFrames();
+
+  ScheduleTransferEvent();
+}
+
+void SPU::ScheduleTransferEvent()
 {
   const RAMTransferMode mode = m_SPUCNT.ram_transfer_mode;
   if (mode == RAMTransferMode::Stopped)
@@ -1031,6 +1084,15 @@ void SPU::GeneratePendingSamples()
     m_transfer_event->InvokeEarly();
 
   ExecutePendingFrames();
+}
+
+void SPU::ExecuteAhead()
+{
+  // Depends on how fast the threads are, so nothing of the console may notice it: the event keeps its time, whatever
+  // reads or changes what the frames use has them done first, and so much is left that it has something to do then.
+  // While a transfer runs, that isn't so: it changes the RAM without a look at the frames.
+  if (CanUseThread() && !m_transfer_event->IsActive())
+    m_tick_event->RunPart(2 * m_cpu_ticks_per_spu_tick);
 }
 
 void SPU::ExecutePendingFrames()
@@ -2208,7 +2270,7 @@ bool SPU::FinishMix(const VoiceMix& mix, uint32_t num_frames, int16_t* output)
   static constexpr uint32_t MAX_FRAMES = VoiceMix::MAX_FRAMES;
   int16_t cd[2][MAX_FRAMES];
   for (uint32_t i = 0; i < num_frames; i++)
-    std::tie(cd[0][i], cd[1][i]) = g_cdrom.GetAudioFrame();
+    std::tie(cd[0][i], cd[1][i]) = GetCDFrame();
 
   alignas(16) int32_t sums[2][MAX_FRAMES];
   int16_t reverb_in[2][MAX_FRAMES];
@@ -2297,10 +2359,108 @@ void SPU::Execute(TickCount ticks)
     m_ticks_carry = (ticks + m_ticks_carry) % SYSCLK_TICKS_PER_SPU_TICK;
   }
 
+  if (!m_audio_stream->IsSilent())
+    m_frames_to_upload += remaining_frames;
+  m_capture_frames += remaining_frames;
+  m_SPUSTAT.second_half_capture_buffer =
+    (m_capture_frames * sizeof(int16_t)) % CAPTURE_BUFFER_SIZE_PER_CHANNEL >= (CAPTURE_BUFFER_SIZE_PER_CHANNEL / 2);
+
+  while (remaining_frames > 0)
+  {
+    const uint32_t num_frames = std::min(remaining_frames, CD_QUEUE_SIZE / 2);
+    const uint32_t num_cd_frames = std::min(num_frames, g_cdrom.GetNumAudioFrames());
+    remaining_frames -= num_frames;
+
+    // The place for them is free once the frames before are done.
+    if (num_cd_frames > 0)
+    {
+      m_cd_waiting = (IsBusy() ? m_cd_waiting : 0) + num_cd_frames;
+      if (m_cd_waiting > CD_QUEUE_SIZE)
+      {
+        FinishWork();
+        m_cd_waiting = num_cd_frames;
+      }
+      for (uint32_t i = 0; i < num_cd_frames; i++)
+      {
+        const auto [left, right] = g_cdrom.GetAudioFrame();
+        m_cd_frames[m_cd_written++ % CD_QUEUE_SIZE] =
+          static_cast<uint32_t>(static_cast<uint16_t>(left)) | (static_cast<uint32_t>(static_cast<uint16_t>(right)) << 16);
+      }
+    }
+
+    if (IsBusy() || (num_frames >= MIN_FRAMES_FOR_THREAD && CanUseThread()))
+      GiveWork({Work::Type::Frames, static_cast<uint16_t>(num_cd_frames), num_frames});
+    else
+      RunFrames(num_frames, num_cd_frames);
+  }
+}
+
+bool SPU::CanUseThread() const
+{
+  // An interrupt has to come in the frame that raises it.
+  return IsUsingThread() && !m_SPUCNT.irq9_enable && g_settings.spu_thread && g_settings.audio_fast_hook;
+}
+
+void SPU::DoWork(const Work& work)
+{
+  switch (work.type)
+  {
+    case Work::Type::Frames:
+      RunFrames(work.value, work.offset);
+      break;
+
+    case Work::Type::Register:
+      WriteFrameRegister(work.offset, static_cast<uint16_t>(work.value));
+      break;
+
+    case Work::Type::Upload:
+      m_audio_stream->UploadToFrontend(work.value != 0);
+      m_uploads_done.store(m_uploads_done.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+      break;
+  }
+}
+
+void SPU::UploadToFrontend(bool wanted)
+{
+  if (!m_audio_stream)
+    return;
+
+  m_frames_in_upload = wanted ? m_frames_to_upload : 0;
+  m_frames_to_upload = 0;
+  m_uploads_given++;
+
+  if (TakeWaited())
+    m_mix_ahead_frames = FRAMES_AFTER_WAIT;
+  else if (m_mix_ahead_frames > 0)
+    m_mix_ahead_frames--;
+
+  // The frontend resamples it, so this is worth it too, but not to wake the thread.
+  const Work work = {Work::Type::Upload, 0, wanted};
+  if (IsBusy() || (CanUseThread() && IsThreadAwake()))
+    GiveWork(work);
+  else
+    DoWork(work);
+}
+
+std::tuple<int16_t, int16_t> SPU::GetCDFrame()
+{
+  if (m_cd_frames_left == 0)
+    return {int16_t(0), int16_t(0)};
+
+  m_cd_frames_left--;
+  const uint32_t frame = m_cd_frames[m_cd_read++ % CD_QUEUE_SIZE];
+  return {static_cast<int16_t>(static_cast<uint16_t>(frame)), static_cast<int16_t>(static_cast<uint16_t>(frame >> 16))};
+}
+
+void SPU::RunFrames(uint32_t remaining_frames, uint32_t num_cd_frames)
+{
+  m_cd_frames_left = num_cd_frames;
+
 #ifndef NDEBUG
   uint32_t frames_before_irq = IsRAMIRQTimed() ? m_irq_frames : 0;
 #endif
-  m_irq_frames -= std::min(m_irq_frames, remaining_frames);
+  if (IsRAMIRQTimed())
+    m_irq_frames -= std::min(m_irq_frames, remaining_frames);
 
   while (remaining_frames > 0)
   {
@@ -2406,7 +2566,7 @@ void SPU::Execute(TickCount ticks)
       }
 
       // Mix in CD audio.
-      const auto [cd_audio_left, cd_audio_right] = g_cdrom.GetAudioFrame();
+      const auto [cd_audio_left, cd_audio_right] = GetCDFrame();
       if (m_SPUCNT.cd_audio_enable)
       {
         const int32_t cd_audio_volume_left = ApplyVolume(int32_t(cd_audio_left), m_cd_audio_volume_left);
@@ -2585,9 +2745,12 @@ void SPU::ScheduleRAMIRQ()
 
 void SPU::InvalidateRAMIRQPrediction()
 {
-  m_irq_frames = 0;
+  // Otherwise there is none, and this may be the other thread.
   if (IsRAMIRQTimed())
+  {
+    m_irq_frames = 0;
     ScheduleRAMIRQ();
+  }
 }
 
 void SPU::UpdateEventInterval()

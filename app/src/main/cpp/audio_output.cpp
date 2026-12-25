@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // AAudio output. The stream runs at the rate of the device, which its fast path requires; the samples of the console
-// are resampled on the emulation thread.
+// are resampled on the thread that mixes them.
 #include "audio_output.h"
 
 #include <aaudio/AAudio.h>
@@ -19,6 +19,9 @@
 #define LOGI(...) ((void)0)
 #endif
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+// The core: frames of sound that it is still mixing, for the emulation thread.
+extern "C" uint32_t EmuCoreRGetFramesToUpload();
 
 namespace emucorer::audio {
 namespace {
@@ -218,11 +221,21 @@ JNIEXPORT void JNICALL Java_com_sbro_emucorer_core_NativeCoreBridge_resetAudioQu
     s_queue.Clear();
 }
 
-// Frames waiting to be played, or -1 if the stream was lost.
+// Frames waiting to be played, with those that are only just being mixed, or -1 if the stream was lost. Emulation thread
+// only.
 JNIEXPORT jint JNICALL Java_com_sbro_emucorer_core_NativeCoreBridge_audioOutputBufferedFrames(JNIEnv*, jobject,
                                                                                               jlong handle) {
     Output* output = FromHandle(handle);
-    return output == nullptr || output->failed.load() ? -1 : static_cast<jint>(s_queue.Level());
+    if (output == nullptr || output->failed.load()) return -1;
+    uint32_t mixing = EmuCoreRGetFramesToUpload();
+    uint32_t level = s_queue.Level();
+    if (mixing != 0) {
+        // They may have come into the queue in between.
+        const uint32_t before = mixing;
+        mixing = EmuCoreRGetFramesToUpload();
+        if (mixing != before) level = s_queue.Level();
+    }
+    return static_cast<jint>(level + static_cast<uint64_t>(mixing) * s_output_rate.load() / kConsoleRate);
 }
 
 JNIEXPORT jint JNICALL

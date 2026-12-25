@@ -115,6 +115,7 @@ void Settings::Load(LibecrSettingsInterface& si)
   gpu_pgxp_enable = si.GetBoolValue("GPU", "PGXPEnable", false);
   gpu_pgxp_keep_with_software = si.GetBoolValue("GPU", "PGXPKeepWithSoftware", false);
   spu_irq_every_frame = si.GetBoolValue("SPU", "IRQEveryFrame", false);
+  spu_thread = si.GetBoolValue("SPU", "Thread", true);
   spu_mix_every_frame = si.GetBoolValue("SPU", "MixEveryFrame", false);
   gpu_pgxp_culling = si.GetBoolValue("GPU", "PGXPCulling", true);
   gpu_pgxp_texture_correction = si.GetBoolValue("GPU", "PGXPTextureCorrection", true);

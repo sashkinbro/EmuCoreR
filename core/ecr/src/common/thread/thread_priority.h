@@ -27,6 +27,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <cerrno>
 #include <sys/resource.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -52,5 +54,43 @@ inline bool LowerCurrentThreadPriority()
   // for every reasonable launching shell.
   return setpriority(PRIO_PROCESS, 0, 5) == 0;
 }
+
+// Gives a helper thread the priority of the thread that waits for its work. It would keep that of the thread that created
+// it otherwise, and on a busy device the more important thread would have to wait for a less important one.
+class Follower
+{
+public:
+  // On the thread that starts the helper, before that.
+  void Reset()
+  {
+    m_helper.store(0, std::memory_order_relaxed);
+    m_followed = 0;
+  }
+
+  // On the helper, first of all.
+  void SetHelper() { m_helper.store(gettid(), std::memory_order_release); }
+
+  // On the thread that gives the work. Does something only when that is another one than the last time.
+  void Follow()
+  {
+    const pid_t thread = gettid();
+    if (thread == m_followed)
+      return;
+
+    const pid_t helper = m_helper.load(std::memory_order_acquire);
+    if (helper == 0)
+      return;
+
+    m_followed = thread;
+    errno = 0;
+    const int priority = getpriority(PRIO_PROCESS, static_cast<id_t>(thread));
+    if (errno == 0)
+      setpriority(PRIO_PROCESS, static_cast<id_t>(helper), priority);
+  }
+
+private:
+  std::atomic<pid_t> m_helper{0};
+  pid_t m_followed = 0;
+};
 
 } // namespace ThreadPriority

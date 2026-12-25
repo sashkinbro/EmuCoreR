@@ -4,8 +4,6 @@
 
 void LibecrAudioStream::BeginWrite(SampleType** buffer_ptr, uint32_t* num_frames)
 {
-  // Single-threaded by design (see header); no synchronisation needed.
-  //
   // Non-blocking: tell the SPU what contiguous space is currently
   // available, capped at one slice (BUFFER_SIZE). EndWrite records the
   // count the caller actually filled. The SPU's loop in spu.cpp
@@ -57,7 +55,7 @@ void LibecrAudioStream::EndWrite(uint32_t num_frames)
   }
 }
 
-void LibecrAudioStream::UploadToFrontend()
+void LibecrAudioStream::UploadToFrontend(bool wanted)
 {
   // Drain the FIFO straight into the ECR batch callback. The FIFO
   // is a circular buffer, so up to two contiguous regions may be
@@ -83,7 +81,7 @@ void LibecrAudioStream::UploadToFrontend()
     if (num_samples == 0)
       break;
 
-    if (!g_ecr_skip_audio_this_frame)
+    if (wanted)
       g_ecr_audio_sample_batch_callback(m_buffer.GetReadPointer(),
                                           num_samples / CHANNELS);
     m_buffer.Remove(num_samples);

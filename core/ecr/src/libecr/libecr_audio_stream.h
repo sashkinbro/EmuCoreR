@@ -4,12 +4,9 @@
 
 // 16-bit signed audio for the ECR core.
 //
-// Threading: the ECR core is single-threaded by design - the SPU
-// runs on the same thread as ecr_run() driven by TimingEvents that
-// eventually calls UploadToFrontend() at end-of-frame. No
-// synchronisation primitive is needed around the FIFO. The previously
-// present mutex was always uncontended and only added per-write
-// atomic-CAS overhead (~50ns x ~300 SPU updates per frame).
+// Threading: only the SPU uses the FIFO, either on the thread of
+// ecr_run() or on its own one, and it makes sure that never both of
+// them do (see SPUThread). No synchronisation primitive is needed here.
 //
 // Inheritance: this class used to derive from a generic AudioStream
 // base. There has only ever been one runtime audio stream in the
@@ -62,7 +59,8 @@ public:
   void BeginWrite(SampleType** buffer_ptr, uint32_t* num_frames);
   void EndWrite(uint32_t num_frames);
 
-  void UploadToFrontend();
+  /// Empties the FIFO, into the ECR frontend if it wants the sound.
+  void UploadToFrontend(bool wanted);
 
   // Switch the FIFO into a "drop everything" mode used by the internal
   // runahead replay path: the SPU keeps producing samples for state
@@ -70,6 +68,7 @@ public:
   // FIFO is drained inside EndWrite so backpressure does not build up
   // across the runahead window.
   void SetSilentMode(bool silent) { m_silent_mode = silent; }
+  bool IsSilent() const { return m_silent_mode; }
 
 private:
   bool m_silent_mode = false;

@@ -7,7 +7,7 @@
 
 namespace emucorer::audio {
 
-// Queues samples of the core for the output stream. Emulation thread only.
+// Queues samples of the core for the output stream. The core never calls it on two threads at once.
 void Submit(const int16_t* data, size_t frames);
 
 }  // namespace emucorer::audio

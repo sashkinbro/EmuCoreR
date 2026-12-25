@@ -185,7 +185,7 @@ void CDROM::SoftReset(TickCount ticks_late)
   m_adpcm_muted = false;
   m_last_cdda_report_frame_nibble = 0xFF;
 
-  ResetAudioDecoder();
+  StopAudio();
 
   m_param_fifo.Clear();
   m_async_response_fifo.Clear();
@@ -1192,7 +1192,7 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
       }
 
       // Reset audio buffer here - control room cutscene audio repeats in Dino Crisis otherwise.
-      ResetAudioDecoder();
+      StopAudio();
 
       QueueCommandSecondResponse(Command::Pause, pause_time);
 
@@ -1656,7 +1656,7 @@ void CDROM::BeginReading(TickCount ticks_late /* = 0 */, bool after_seek /* = fa
   const TickCount ticks = GetTicksForRead();
   const TickCount first_sector_ticks = ticks + (after_seek ? 0 : GetTicksForSeek(m_current_lba)) - ticks_late;
 
-  ResetAudioDecoder();
+  StopAudio();
 
   // With the track of an earlier play, the auto pause would stop in the first sector.
   m_play_track_number_bcd = 0;
@@ -1706,7 +1706,7 @@ void CDROM::BeginPlaying(uint8_t track, TickCount ticks_late /* = 0 */, bool aft
   const TickCount first_sector_ticks = ticks + (after_seek ? 0 : GetTicksForSeek(m_current_lba, true)) - ticks_late;
 
   ClearSectorBuffers();
-  ResetAudioDecoder();
+  StopAudio();
 
   m_drive_state = DriveState::Playing;
   m_drive_event->SetInterval(ticks);
@@ -1731,7 +1731,7 @@ void CDROM::BeginSeeking(bool logical, bool read_after_seek, bool play_after_see
 
   m_secondary_status.SetSeeking();
   m_last_sector_header_valid = false;
-  ResetAudioDecoder();
+  StopAudio();
 
   m_drive_state = logical ? DriveState::SeekingLogical : DriveState::SeekingPhysical;
   m_drive_event->SetIntervalAndSchedule(seek_time);
@@ -2297,6 +2297,13 @@ void CDROM::ResetCurrentXAFile()
   m_xa_current_channel_number = 0;
   m_xa_current_file_number = 0;
   m_xa_current_set = false;
+}
+
+void CDROM::StopAudio()
+{
+  // The sound up to now has been heard.
+  g_spu.GeneratePendingSamples();
+  ResetAudioDecoder();
 }
 
 void CDROM::ResetAudioDecoder()

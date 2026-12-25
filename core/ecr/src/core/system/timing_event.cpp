@@ -2,6 +2,7 @@
 #include "common/io/state_wrapper.h"
 #include "core/cpu/cpu_core.h"
 #include "core/cpu/cpu_core_private.h"
+#include "core/spu/spu.h"
 #include "core/system/system.h"
 #include <limits>
 
@@ -287,6 +288,7 @@ void RunEvents()
   }
 
   s_current_event = nullptr;
+  g_spu.MixAhead();
   UpdateCPUDowncount();
 }
 
@@ -452,6 +454,16 @@ void TimingEvent::InvokeEarly(bool force /* = false */)
 
   // Since we've changed the downcount, we need to re-sort the events.
   TimingEvents::SortEvent(this);
+}
+
+void TimingEvent::RunPart(TickCount ticks_to_leave)
+{
+  const TickCount ticks_to_execute = GetTicksSinceLastExecution() - ticks_to_leave;
+  if (!m_active || ticks_to_execute <= 0)
+    return;
+
+  m_last_run_time += ticks_to_execute;
+  m_callback(m_callback_param, ticks_to_execute, 0);
 }
 
 void TimingEvent::Activate()

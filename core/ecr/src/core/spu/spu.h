@@ -1,6 +1,7 @@
 #pragma once
 #include "common/util/bitfield.h"
 #include "common/util/fifo_queue.h"
+#include "core/spu/spu_thread.h"
 #include "core/system/system.h"
 #include "core/types.h"
 #include <array>
@@ -14,7 +15,7 @@ namespace Common {
 class TimingEvent;
 class LibecrAudioStream;
 
-class SPU
+class SPU final : private SPUThread
 {
 public:
   static constexpr uint32_t RAM_SIZE = 512 * 1024, RAM_MASK = RAM_SIZE - 1;
@@ -35,11 +36,36 @@ public:
   void DMARead(uint32_t* words, uint32_t word_count);
   void DMAWrite(const uint32_t* words, uint32_t word_count);
 
-  // Executes the SPU, generating any pending samples.
+  // Executes the SPU, generating any pending samples. The other thread may still be at them afterwards.
   void GeneratePendingSamples();
 
+  /// Returns once the sound of everything so far is there. Has to come before anything that the other thread uses is
+  /// changed from outside: the settings, the audio stream.
+  void FinishPendingSamples() { FinishWork(); }
+
+  /// Gives the sound that is there to the frontend, on the thread that mixes it.
+  void UploadToFrontend(bool wanted);
+
+  /// Called often while the game runs. A game that asks how far the sound is at the start of each frame would wait for
+  /// all of the last one, so with such a game the other thread gets it in parts.
+  ALWAYS_INLINE void MixAhead()
+  {
+    if (m_mix_ahead_frames != 0 && m_tick_event->GetTicksSinceLastExecution() >= m_ticks_to_mix_ahead)
+      ExecuteAhead();
+  }
+
+  /// How much sound of the last UploadToFrontend() the frontend is still going to get, in frames.
+  uint32_t GetFramesToUpload() const
+  {
+    return (m_uploads_done.load(std::memory_order_acquire) == m_uploads_given) ? 0 : m_frames_in_upload;
+  }
+
   /// Change output stream - used for runahead.
-  ALWAYS_INLINE void SetAudioStream(LibecrAudioStream* stream) { m_audio_stream = stream; }
+  void SetAudioStream(LibecrAudioStream* stream)
+  {
+    FinishWork();
+    m_audio_stream = stream;
+  }
 
 private:
   static constexpr uint32_t SPU_BASE = 0x1F801C00;
@@ -338,6 +364,10 @@ private:
   uint16_t ReadVoiceRegister(uint32_t offset);
   void WriteVoiceRegister(uint32_t offset, uint16_t value);
 
+  /// Whether the register only matters to the frames after the write. WriteFrameRegister() is that write.
+  static bool IsFrameRegister(uint32_t offset);
+  void WriteFrameRegister(uint32_t offset, uint16_t value);
+
   ALWAYS_INLINE bool IsRAMIRQTriggerable() const { return m_SPUCNT.irq9_enable && !m_SPUSTAT.irq9_flag; }
   ALWAYS_INLINE bool CheckRAMIRQ(uint32_t address) const { return ((static_cast<uint32_t>(m_irq_address) * 8) == address); }
   void CheckForLateRAMIRQs();
@@ -414,7 +444,23 @@ private:
   void ProcessReverb(int16_t left_in, int16_t right_in, int32_t* left_out, int32_t* right_out);
   void ProcessReverb(uint32_t num_frames, const int16_t* const (&in)[2], int16_t* const (&out)[2]);
 
+  /// The part of the frames that are mixed ahead, about a quarter of what one frame of the console has.
+  static constexpr uint32_t FRAMES_TO_MIX_AHEAD = 184;
+
+  /// For how many frames of the console sound is still mixed ahead after the game has waited for it.
+  static constexpr uint32_t FRAMES_AFTER_WAIT = 120;
+
+  void ExecuteAhead();
+
+  /// Work for fewer frames is done at once: it takes less time than to hand it over.
+  static constexpr uint32_t MIN_FRAMES_FOR_THREAD = 64;
+  static constexpr uint32_t CD_QUEUE_SIZE = 4096; // a power of two, and more than one run of the event has frames
+
+  void DoWork(const Work& work) override;
+  bool CanUseThread() const;
   void Execute(TickCount ticks);
+  void RunFrames(uint32_t remaining_frames, uint32_t num_cd_frames);
+  std::tuple<int16_t, int16_t> GetCDFrame();
   void ExecutePendingFrames();
   void UpdateEventInterval();
 
@@ -429,6 +475,7 @@ private:
   void ExecuteTransfer(TickCount ticks);
   void ManualTransferWrite(uint16_t value);
   void UpdateTransferEvent();
+  void ScheduleTransferEvent();
   void UpdateDMARequest();
   void UpdateDMARequestInTransfer(TickCount* ticks);
 
@@ -436,7 +483,15 @@ private:
   std::unique_ptr<TimingEvent> m_transfer_event;
   LibecrAudioStream* m_audio_stream = nullptr;
   TickCount m_ticks_carry = 0;
+  uint32_t m_frames_to_upload = 0;
+  uint32_t m_frames_in_upload = 0;
+  uint32_t m_uploads_given = 0;
+  uint32_t m_capture_frames = 0; // where the capture buffers will be after all of the frames
+  uint32_t m_cd_written = 0;
+  uint32_t m_cd_waiting = 0; // no more than this many are still to be read
   TickCount m_cpu_ticks_per_spu_tick = 0;
+  TickCount m_ticks_to_mix_ahead = 0;
+  uint32_t m_mix_ahead_frames = 0;
   TickCount m_cpu_tick_divider = 0;
 
   SPUCNT m_SPUCNT = {};
@@ -449,6 +504,12 @@ private:
   uint16_t m_irq_address = 0;
   uint32_t m_irq_frames = 0; // the interrupt doesn't come earlier than in this one from now, 0 if not known
   std::array<uint64_t, RAM_SIZE / IRQ_PAGE_SIZE / 64> m_irq_pages{}; // RAM this was read from
+
+  // From here on the other thread works with everything while it has frames to run, except for the FIFO.
+  alignas(64) std::atomic<uint32_t> m_uploads_done{0};
+  uint32_t m_cd_read = 0;
+  uint32_t m_cd_frames_left = 0;
+  std::array<uint32_t, CD_QUEUE_SIZE> m_cd_frames;
   uint16_t m_capture_buffer_position = 0;
 
   VolumeRegister m_main_volume_left_reg = {};
@@ -482,9 +543,9 @@ private:
 
   std::array<Voice, NUM_VOICES> m_voices{};
 
-  InlineFIFOQueue<uint16_t, FIFO_SIZE_IN_HALFWORDS> m_transfer_fifo;
-
   std::array<uint8_t, RAM_SIZE> m_ram{};
+
+  alignas(64) InlineFIFOQueue<uint16_t, FIFO_SIZE_IN_HALFWORDS> m_transfer_fifo;
 };
 
 extern SPU g_spu;

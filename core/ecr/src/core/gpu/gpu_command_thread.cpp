@@ -124,12 +124,14 @@ void GPUCommandThread::WakeThread()
   if (!m_sleeping.load(std::memory_order_relaxed))
     return;
 
+  m_priority.Follow();
   m_wake_cv.notify_one();
 }
 
 void GPUCommandThread::StartThread(bool draws_frames)
 {
   m_loop_done.store(false);
+  m_priority.Reset();
   m_use_thread = true;
   m_thread = std::thread(&GPUCommandThread::Run, this, draws_frames);
 }
@@ -169,6 +171,7 @@ void GPUCommandThread::Sync(bool allow_sleep)
 void GPUCommandThread::Run(bool draws_frames)
 {
   pthread_setname_np(pthread_self(), "EmuCoreR-GPU");
+  m_priority.SetHelper();
   int thread_id = gettid();
   if (draws_frames)
     s_thread_id.store(thread_id, std::memory_order_relaxed);

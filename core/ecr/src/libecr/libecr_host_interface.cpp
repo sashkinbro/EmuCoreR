@@ -19,6 +19,7 @@
 #include "core/input/negcon_rumble.h"
 #include "core/input/pad.h"
 #include "core/input/playstation_mouse.h"
+#include "core/spu/spu.h"
 #include "core/system/bus.h"
 #include "core/system/cheats.h"
 #include "core/system/host_interface.h"
@@ -107,6 +108,13 @@ extern "C" __attribute__((visibility("default"))) bool EmuCoreRIsLoading()
 extern "C" __attribute__((visibility("default"))) uint32_t EmuCoreRGetGamePictureCount()
 {
   return System::GetGamePictureCount();
+}
+
+// EmuCoreR Android frontend hook: frames of sound that are still being mixed after ecr_run() and come to the audio
+// callback in a moment. Only for the thread that runs the frames.
+extern "C" __attribute__((visibility("default"))) uint32_t EmuCoreRGetFramesToUpload()
+{
+  return g_spu.GetFramesToUpload();
 }
 
 // EmuCoreR Android frontend hook: the game goes back in time for as long as this is on. False if that is switched off.
@@ -1241,7 +1249,7 @@ void HostInterface::ecr_run_frame()
   PresentFrame(!s_skip_video_this_frame && System::HasPictureToShow());
 
   if (g_settings.audio_fast_hook)
-    m_audio_stream->UploadToFrontend();
+    g_spu.UploadToFrontend(!g_ecr_skip_audio_this_frame);
 }
 
 void HostInterface::ShowFrame()
@@ -1685,8 +1693,9 @@ void HostInterface::LoadSettings()
 
 void HostInterface::UpdateSettings()
 {
-  // The renderer reads the settings while it draws.
+  // The renderer reads the settings while it draws, and the sound while it is mixed.
   const GPU::RendererPause pause;
+  g_spu.FinishPendingSamples();
 
   Settings old_settings(std::move(g_settings));
   LoadSettings();

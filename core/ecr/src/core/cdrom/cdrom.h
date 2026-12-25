@@ -49,6 +49,8 @@ public:
   /// Sound from the disc is heard: CD audio or XA.
   bool IsPlayingAudio() const { return m_drive_state == DriveState::Playing || !m_audio_fifo.IsEmpty(); }
 
+  uint32_t GetNumAudioFrames() const { return m_audio_fifo.GetSize(); }
+
   /// Reads a frame from the audio FIFO, used by the SPU.
   ALWAYS_INLINE std::tuple<int16_t, int16_t> GetAudioFrame()
   {
@@ -300,6 +302,7 @@ private:
   void UpdatePhysicalPosition(bool update_logical);
   void SetHoldPosition(CDImage::LBA lba, bool update_subq);
   void ResetCurrentXAFile();
+  void StopAudio();
   void ResetAudioDecoder();
   void LoadDataFIFO();
   void ClearSectorBuffers();

@@ -2289,6 +2289,7 @@ void DoRunahead()
     // ECR frontend and back-pressure does not build up. This
     // replaces the previous pointer-swap-to-NullAudioStream pattern.
     LibecrAudioStream* const audio_stream = g_host_interface->GetAudioStream();
+    g_spu.FinishPendingSamples();
     audio_stream->SetSilentMode(true);
 
     while (frames_to_run > 0)
@@ -2298,6 +2299,7 @@ void DoRunahead()
       frames_to_run--;
     }
 
+    g_spu.FinishPendingSamples();
     audio_stream->SetSilentMode(false);
   }
   else
@@ -2388,8 +2390,10 @@ void RunRewindFrame()
   if (frame < REWIND_FRAMES_TO_DRAW)
   {
     LibecrAudioStream* const audio_stream = g_host_interface->GetAudioStream();
+    g_spu.FinishPendingSamples();
     audio_stream->SetSilentMode(true);
     DoRunFrame();
+    g_spu.FinishPendingSamples();
     audio_stream->SetSilentMode(false);
   }
 }

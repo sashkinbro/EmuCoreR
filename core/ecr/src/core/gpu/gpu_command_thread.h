@@ -1,5 +1,6 @@
 #pragma once
 #include "common/thread/event.h"
+#include "common/thread/thread_priority.h"
 #include "common/util/heap_array.h"
 #include "core/gpu/gpu_types.h"
 #include <atomic>
@@ -72,6 +73,7 @@ private:
   alignas(64) std::atomic_bool m_sleeping{false}; // the other thread asks with each command
   std::atomic_bool m_loop_done{false};
   std::thread m_thread;
+  ThreadPriority::Follower m_priority;
   bool m_use_thread = false;
 
   std::mutex m_wake_mutex;

@@ -41,6 +41,9 @@ public:
   // simulate a single cycle, the callback will still be invoked, otherwise it won't be.
   void InvokeEarly(bool force = false);
 
+  // Does a part of the work now, all but the last ticks, without a change to when the event runs.
+  void RunPart(TickCount ticks_to_leave);
+
   // Deactivates the event, preventing it from firing again.
   // Do not call within a callback, return Deactivate instead.
   void Activate();

@@ -90,6 +90,8 @@ add_library(core
 
   spu/spu.cpp
   spu/spu.h
+  spu/spu_thread.cpp
+  spu/spu_thread.h
 
   system/bios.cpp
   system/bios.h
