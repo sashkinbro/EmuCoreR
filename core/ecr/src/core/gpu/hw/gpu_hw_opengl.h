@@ -185,18 +185,19 @@ private:
   // though the single-threaded GL context never reaches it with a
   // non-current filter today.
   const GL::Program* GetBatchProgram(GPUTextureFilter filter, uint8_t render_mode, uint8_t texture_mode, bool dithering, bool interlacing,
-                                     bool cached_pages = false);
+                                     bool cached_pages = false, bool larger_pages = false);
 
   void SetDepthFunc();
   void SetDepthFunc(GLenum func);
   void SetBlendMode();
 
-  bool BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
+  bool BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) override;
   void DownsampleFramebuffer(GL::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);
   void DownsampleFramebufferBoxFilter(GL::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);
 
   // Decoded texture pages, see GPU_HW. The CACHED_PAGES batch shaders read them from an array of RGBA8 textures on
   // texture unit 1.
+  void PrepareLargerPageShaders() override;
   bool CreateTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers) override;
   void DestroyTexturePageArray(uint32_t index) override;
   bool UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key) override;
@@ -236,8 +237,8 @@ private:
   std::array<std::array<std::array<std::array<std::array<GL::Program, 2>, 2>, 9>, 4>, 7>
     m_render_programs;                                          // [filter][render_mode][texture_mode][dithering][interlacing]
   // Same dimensions as m_render_programs, for the CACHED_PAGES variants. Only
-  // the cacheable texture modes are populated.
-  std::array<std::array<std::array<std::array<std::array<GL::Program, 2>, 2>, 9>, 4>, 7>
+  // the cacheable texture modes are populated, and the second half only with a texture pack of larger pages.
+  std::array<std::array<std::array<std::array<std::array<std::array<GL::Program, 2>, 2>, 9>, 4>, 7>, 2>
     m_cached_render_programs;
   std::array<std::array<GL::Program, 3>, 2> m_display_programs; // [depth_24][interlaced]
   std::array<std::array<GL::Program, 2>, 2> m_vram_fill_programs;

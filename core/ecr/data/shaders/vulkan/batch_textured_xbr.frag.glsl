@@ -26,6 +26,10 @@ layout(constant_id = 107) const bool PALETTE_4_BIT                 = false;
 layout(constant_id = 108) const bool PALETTE_8_BIT                 = false;
 layout(constant_id = 109) const bool RAW_TEXTURE                   = false;
 layout(constant_id = 110) const bool BINALPHA                      = false;
+#if defined(CACHED_PAGES)
+// The pages are of a texture pack, and larger by u_page_scale. The check of a uniform for it costs time without a pack too.
+layout(constant_id = 113) const bool LARGER_PAGES                  = false;
+#endif
 
 #if defined(INTERP_SAMPLE)
 #  define INTERP sample
@@ -44,7 +48,7 @@ layout(std140, set = 0, binding = 0) uniform BatchUBOData {
   bool  u_set_mask_while_drawing;
   layout(offset = 52) uint u_pgxp_depth;
   layout(offset = 60) uint u_render_mode;
-  // How many times larger than the page the one of a texture pack is that binding 1 has, 0 when it is as large.
+  // How many times larger than the page the one of a texture pack is that binding 1 has, only for LARGER_PAGES.
   // Offset 64 matches the C++ BatchUBOData tail.
   layout(offset = 64) uint u_page_scale;
   layout(offset = 68) uint u_pgxp_interpolation;
@@ -141,7 +145,7 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
 #if defined(CACHED_PAGES)
   // Binding 1 holds decoded 256x256 pages, one in each layer, and texpage.x is the layer of this primitive. One texel
   // is one read here, while with a palette VRAM takes two. The texels are the same ones that VRAM would give.
-  if (u_page_scale != 0u)
+  if (LARGER_PAGES)
   {
     // The page of a texture pack: each texel of the game is a square of them, and the window is of those of the game.
     float scale = float(u_page_scale);
@@ -425,7 +429,7 @@ const float COLOR_ROUNDING = 1.0 / 128.0;
 float GetTexelSize()
 {
 #if defined(CACHED_PAGES)
-  if (u_page_scale != 0u)
+  if (LARGER_PAGES)
     return float(u_page_scale);
 #endif
   // Palette textures index the VRAM atlas with native-resolution coords; direct-16bpp textures use upscaled coords.
@@ -446,7 +450,7 @@ void main()
 
   vec2 coords = v_tex0 * (((u_pgxp_interpolation & 1u) != 0u) ? 1.0 : affine_scale);
 #if defined(CACHED_PAGES)
-  if (u_page_scale != 0u)
+  if (LARGER_PAGES)
     coords *= float(u_page_scale) / float(RESOLUTION_SCALE);
   else
 #endif

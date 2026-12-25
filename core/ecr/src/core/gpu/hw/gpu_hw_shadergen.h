@@ -7,7 +7,7 @@ class GPU_HW_ShaderGen : public ShaderGen
 public:
   GPU_HW_ShaderGen(HostDisplay::RenderAPI render_api, uint32_t resolution_scale, uint32_t multisamples, bool per_sample_shading,
                    GPUTextureFilter texture_filtering, bool pgxp_depth, bool supports_dual_source_blend,
-                   bool use_cached_pages = false);
+                   bool use_cached_pages = false, bool use_larger_pages = false);
   ~GPU_HW_ShaderGen();
 
   std::string GenerateBatchVertexShader(bool textured);
@@ -48,4 +48,6 @@ private:
   // texture page from samp1 instead of the VRAM atlas. The page is uploaded
   // by the OpenGL backend's hardware page cache.
   bool m_use_cached_pages;
+  // The pages are of a texture pack, and larger by u_page_scale.
+  bool m_use_larger_pages;
 };

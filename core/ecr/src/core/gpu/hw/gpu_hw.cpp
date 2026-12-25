@@ -1909,7 +1909,7 @@ void GPU_HW::DispatchRenderCommand()
     m_batch_ubo_data.u_interlaced_displayed_field = displayed_field;
   }
 
-  const uint32_t page_scale = (IsReplacedPageArray(page_array) && m_replaced_page_scale > 1u) ? m_replaced_page_scale : 0u;
+  const uint32_t page_scale = (IsReplacedPageArray(page_array) && UsesLargerPages()) ? m_replaced_page_scale : 0u;
   m_batch_ubo_dirty |= (m_batch_ubo_data.u_page_scale != page_scale);
   m_batch_ubo_data.u_page_scale = page_scale;
 
@@ -2310,6 +2310,8 @@ void GPU_HW::UpdateReplacedPages()
       m_replaced_page_scale = scale;
       m_replaced_arrays_failed = false;
       m_num_replaced_changes++;
+      if (UsesLargerPages())
+        PrepareLargerPageShaders();
     }
   }
   else if (m_page_frame_number % 64u == 0)

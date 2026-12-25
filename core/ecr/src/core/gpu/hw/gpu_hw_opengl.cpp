@@ -1266,12 +1266,13 @@ bool GPU_HW_OpenGL::CompilePrograms()
           for (auto& slot : d)
             slot = GL::Program{};
 
-  for (auto& a : m_cached_render_programs)
-    for (auto& b : a)
-      for (auto& c : b)
-        for (auto& d : c)
-          for (auto& slot : d)
-            slot = GL::Program{};
+  for (auto& pages : m_cached_render_programs)
+    for (auto& a : pages)
+      for (auto& b : a)
+        for (auto& c : b)
+          for (auto& d : c)
+            for (auto& slot : d)
+              slot = GL::Program{};
 
   // Open the disk-backed program cache once. On subsequent calls
   // (UpdateSettings -> CompilePrograms) the instance still holds
@@ -1605,10 +1606,13 @@ bool GPU_HW_OpenGL::PrecompileBatchPrograms(ShaderCompileProgressTracker& progre
           if (static_cast<GPUTextureMode>(cache_mode) != GPUTextureMode::Palette8Bit &&
               GPUTexturePageCache::IsCacheableTextureMode(static_cast<GPUTextureMode>(cache_mode)))
           {
-            if (!GetBatchProgram(cur_filter, render_mode, texture_mode, static_cast<bool>(dithering),
-                                 static_cast<bool>(interlacing), true))
+            for (uint8_t larger_pages = 0; larger_pages <= static_cast<uint8_t>(UsesLargerPages()); larger_pages++)
             {
-              return false;
+              if (!GetBatchProgram(cur_filter, render_mode, texture_mode, static_cast<bool>(dithering),
+                                   static_cast<bool>(interlacing), true, static_cast<bool>(larger_pages)))
+              {
+                return false;
+              }
             }
           }
         }
@@ -1618,8 +1622,16 @@ bool GPU_HW_OpenGL::PrecompileBatchPrograms(ShaderCompileProgressTracker& progre
   return true;
 }
 
+void GPU_HW_OpenGL::PrepareLargerPageShaders()
+{
+  // The other ones are there already.
+  ShaderCompileProgressTracker progress("Compiling Programs", CountReachableBatchShaders());
+  if (!PrecompileBatchPrograms(progress))
+    Log_ErrorPrint("Failed to compile the programs for the pages of a texture pack");
+}
+
 const GL::Program* GPU_HW_OpenGL::GetBatchProgram(GPUTextureFilter filter, uint8_t render_mode, uint8_t texture_mode, bool dithering, bool interlacing,
-                                                 bool cached_pages)
+                                                 bool cached_pages, bool larger_pages)
 {
   // Reserved_*Direct16Bit dedup. The fragment shader source for
   // texture_mode 3 / 7 is byte-for-byte identical to 2 / 6 after
@@ -1635,9 +1647,10 @@ const GL::Program* GPU_HW_OpenGL::GetBatchProgram(GPUTextureFilter filter, uint8
                                                                                                       texture_mode;
   const uint8_t filter_idx = static_cast<uint8_t>(filter);
 
-  GL::Program& slot = (cached_pages ? m_cached_render_programs : m_render_programs)[filter_idx][render_mode][texture_mode]
-                                                                                   [static_cast<uint8_t>(dithering)]
-                                                                                   [static_cast<uint8_t>(interlacing)];
+  GL::Program& slot =
+    (cached_pages ? m_cached_render_programs[static_cast<uint8_t>(larger_pages)] :
+                    m_render_programs)[filter_idx][render_mode][texture_mode][static_cast<uint8_t>(dithering)]
+                                      [static_cast<uint8_t>(interlacing)];
   if (slot.IsValid())
     return &slot;
 
@@ -1654,7 +1667,7 @@ const GL::Program* GPU_HW_OpenGL::GetBatchProgram(GPUTextureFilter filter, uint8
   GPU_HW_ShaderGen tmp_shadergen(
     m_host_display->GetRenderAPI(), m_resolution_scale, m_multisamples, m_per_sample_shading,
     filter, m_pgxp_depth_buffer,
-    m_supports_dual_source_blend, cached_pages);
+    m_supports_dual_source_blend, cached_pages, larger_pages);
 
   const bool textured = (static_cast<GPUTextureMode>(lookup_mode) != GPUTextureMode::Disabled);
   const std::string batch_vs = tmp_shadergen.GenerateBatchVertexShader(textured);
@@ -1803,7 +1816,8 @@ void GPU_HW_OpenGL::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
   // cubes remain valid and reachable, switching back to a previously-
   // visited filter is a slot validity check.
   const GL::Program* prog = GetBatchProgram(m_texture_filtering, static_cast<uint8_t>(render_mode), static_cast<uint8_t>(m_batch.texture_mode),
-                                            m_batch.dithering, m_batch.interlacing, reads_decoded_pages);
+                                            m_batch.dithering, m_batch.interlacing, reads_decoded_pages,
+                                            reads_decoded_pages && m_batch_ubo_data.u_page_scale != 0);
   if (!prog)
     return;
   prog->Bind();

@@ -3,11 +3,12 @@
 
 GPU_HW_ShaderGen::GPU_HW_ShaderGen(HostDisplay::RenderAPI render_api, uint32_t resolution_scale, uint32_t multisamples,
                                    bool per_sample_shading, GPUTextureFilter texture_filtering, bool pgxp_depth,
-                                   bool supports_dual_source_blend, bool use_cached_pages)
+                                   bool supports_dual_source_blend, bool use_cached_pages, bool use_larger_pages)
   : ShaderGen(render_api, supports_dual_source_blend), m_resolution_scale(resolution_scale),
     m_multisamples(multisamples), m_per_sample_shading(per_sample_shading),
     m_texture_filter(texture_filtering),
-    m_pgxp_depth(pgxp_depth), m_use_cached_pages(use_cached_pages)
+    m_pgxp_depth(pgxp_depth), m_use_cached_pages(use_cached_pages),
+    m_use_larger_pages(use_larger_pages)
 {
 }
 
@@ -829,6 +830,7 @@ std::string GPU_HW_ShaderGen::GenerateBatchFragmentShader(GPU_HW::BatchRenderMod
   // choice for the OpenGL runtime-generated shaders; the Vulkan path uses its
   // own pre-baked variant.
   DefineMacro(ss, "CACHED_PAGES", m_use_cached_pages);
+  DefineMacro(ss, "LARGER_PAGES", m_use_larger_pages);
   // PGXP_DEPTH used to live as a compile-time #define driving four
   // `#if !PGXP_DEPTH / o_depth = oalpha * v_pos.z / #endif` writes in
   // the body and the depth_output argument to
@@ -947,7 +949,7 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
   // the texture window is applied in page-local space and the hardware page
   // wraps within its 256 texels. The page texture's first row is the page's
   // top row, matching the page-local coordinate the atlas path uses.
-  if (u_page_scale != 0u)
+  #if LARGER_PAGES
   {
     // The page of a texture pack: each texel of the game is a square of them, and the window is of those of the game.
     float scale = float(u_page_scale);
@@ -956,7 +958,7 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
     uint2 square = (ApplyTextureWindow(uint2(page_texel)) & 0xFFu) * u_page_scale;
     return LOAD_TEXTURE(samp1, int3(int2(square + uint2(texel - page_texel * scale)), int(texpage.x)), 0);
   }
-  else
+  #else
   {
     uint2 icoord;
     #if PALETTE
@@ -966,6 +968,7 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
     #endif
     return LOAD_TEXTURE(samp1, int3(int2(icoord & 0xFFu), int(texpage.x)), 0);
   }
+  #endif
   #endif
 
   #if PALETTE
@@ -1089,19 +1092,12 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
     #else
       float texel_size = float(RESOLUTION_SCALE);
     #endif
-    #if CACHED_PAGES
-      if (u_page_scale != 0u)
-      {
-        texel_size = float(u_page_scale);
-        coords *= texel_size / float(RESOLUTION_SCALE);
-      }
-      else
+    #if LARGER_PAGES
+      texel_size = float(u_page_scale);
+      coords *= texel_size / float(RESOLUTION_SCALE);
+    #elif PALETTE
+      coords /= float2(RESOLUTION_SCALE, RESOLUTION_SCALE);
     #endif
-    {
-      #if PALETTE
-        coords /= float2(RESOLUTION_SCALE, RESOLUTION_SCALE);
-      #endif
-    }
 
     float4 texcol;
     #if TEXTURE_FILTERING

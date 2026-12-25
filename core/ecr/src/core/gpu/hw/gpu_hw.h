@@ -803,6 +803,9 @@ protected:
   /// Makes or destroys the last of the texture arrays, or of those with replaced pages.
   virtual bool CreateTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers) = 0;
   virtual void DestroyTexturePageArray(uint32_t index) = 0;
+  /// Pages of a texture pack that are larger than those of the game have their own shaders. Called when there will be some.
+  virtual void PrepareLargerPageShaders() = 0;
+  bool UsesLargerPages() const { return m_replaced_page_scale > 1; }
   /// Of the commands that are being recorded, and of the last ones that the GPU has finished.
   virtual uint64_t GetTexturePageFence() const = 0;
   virtual uint64_t GetCompletedTexturePageFence() const = 0;

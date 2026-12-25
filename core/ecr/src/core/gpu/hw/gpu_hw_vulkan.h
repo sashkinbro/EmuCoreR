@@ -240,7 +240,7 @@ private:
   }
   VkPipeline GetBatchPipeline(BatchPipelineUse use, GPUTextureFilter filter, bool true_color, bool scaled_dithering,
                               uint8_t depth_test, uint8_t render_mode, uint8_t texture_mode, uint8_t transparency_mode,
-                              bool dithering, bool interlacing, bool cached_pages);
+                              bool dithering, bool interlacing, bool cached_pages, bool larger_pages);
   // The same with a cell of the current settings, see PackBatchCell().
   VkPipeline GetBatchPipeline(BatchPipelineUse use, uint32_t cell);
 
@@ -284,22 +284,24 @@ private:
 
   // Packs the batch pipeline dimensions into one 32-bit cell key:
   // filter(3) | depth(2) | render(2) | texture(4) | transparency(3) |
-  // dither(1) | interlacing(1) | cached_pages(1).
+  // dither(1) | interlacing(1) | cached_pages(1) | larger_pages(1).
+  static constexpr uint32_t BATCH_CELL_CACHED_PAGES = 1u << 16;
+  static constexpr uint32_t BATCH_CELL_LARGER_PAGES = 1u << 17;
   static constexpr uint32_t PackBatchCell(uint8_t filter, uint8_t depth_test, uint8_t render_mode,
                                           uint8_t texture_mode, uint8_t transparency_mode, uint8_t dithering,
-                                          uint8_t interlacing, uint8_t cached_pages)
+                                          uint8_t interlacing, bool cached_pages, bool larger_pages)
   {
     return (static_cast<uint32_t>(filter) & 0x7u) | ((static_cast<uint32_t>(depth_test) & 0x3u) << 3) |
            ((static_cast<uint32_t>(render_mode) & 0x3u) << 5) | ((static_cast<uint32_t>(texture_mode) & 0xFu) << 7) |
            ((static_cast<uint32_t>(transparency_mode) & 0x7u) << 11) |
            ((static_cast<uint32_t>(dithering) & 0x1u) << 14) | ((static_cast<uint32_t>(interlacing) & 0x1u) << 15) |
-           ((static_cast<uint32_t>(cached_pages) & 0x1u) << 16);
+           (cached_pages ? BATCH_CELL_CACHED_PAGES : 0u) | (larger_pages ? BATCH_CELL_LARGER_PAGES : 0u);
   }
 
   /// Makes room for an upload in m_texture_replacment_stream_buffer. May execute the command buffer.
   bool ReserveTextureReplacementMemory(uint32_t size);
 
-  bool BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
+  bool BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) override;
 
   // Decoded texture pages, see GPU_HW. A page is decoded from m_vram_shadow into a layer that nothing recorded so far
   // samples, by commands that run before those of the frame, so the render pass goes on. Draws that are already recorded
@@ -310,6 +312,7 @@ private:
     VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
   };
 
+  void PrepareLargerPageShaders() override;
   bool CreateTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers) override;
   void DestroyTexturePageArray(uint32_t index) override;
   bool UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key) override;
@@ -331,10 +334,10 @@ private:
   static constexpr uint32_t PAGE_STREAM_BUFFER_SIZE = 8 * 1024 * 1024;
   static constexpr uint32_t REPLACED_PAGE_STREAM_BUFFER_SIZE = 4 * MAX_REPLACED_BYTES_PER_FRAME;
 
-  // Cached-page batch pipelines, same dimension order as m_batch_pipelines.
+  // Cached-page batch pipelines, same dimension order as m_batch_pipelines, and those for larger pages in the second half.
   // Only the plain texture formats of 4 (also for 8) and 16 bits are ever
   // filled; the remaining slots stay empty.
-  DimensionalArray<std::atomic<VkPipeline>, 2, 2, 5, 9, 4, 4, 2, 2, 7> m_batch_cached_pipelines{};
+  DimensionalArray<std::atomic<VkPipeline>, 2, 2, 5, 9, 4, 4, 2, 2, 7, 2> m_batch_cached_pipelines{};
   DimensionalArray<std::atomic<VkShaderModule>, 2, 2, 9, 4, 7, 2> m_batch_cached_fragment_shaders{};
 
   void DownsampleFramebuffer(Vulkan::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);
@@ -523,6 +526,7 @@ private:
   std::condition_variable m_shader_compile_request;
   std::vector<uint32_t> m_uncached_batch_cells;
   bool m_pipeline_cache_save_requested = false;
+  std::atomic_bool m_larger_page_shaders_needed{false}; // set with the mutex
 
   DimensionalArray<std::atomic<VkShaderModule>, 2> m_batch_vertex_shaders{};              // [textured]
   DimensionalArray<std::atomic<VkShaderModule>, 2, 2, 9, 4, 7, 2> m_batch_fragment_shaders{};   // [no depth][filter][render][texture][dither][interlace]
