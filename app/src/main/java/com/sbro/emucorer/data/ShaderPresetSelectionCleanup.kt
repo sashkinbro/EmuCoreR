@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 SBRO
+// SPDX-FileCopyrightText: 2026 EmuCore Team
 // SPDX-License-Identifier: LicenseRef-EmuCoreR-Proprietary
 package com.sbro.emucorer.data
 

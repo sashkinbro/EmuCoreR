@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 EmuCore Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package com.sbro.emucorer.data
 
 private const val KEYBOARD_MOUSE_KEY = "keyboardMouse"

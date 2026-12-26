@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 EmuCore Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package com.sbro.emucorer.ui.common
 
 internal fun Int.toRgbHex(): String = "#%06X".format(this and 0x00FFFFFF)
