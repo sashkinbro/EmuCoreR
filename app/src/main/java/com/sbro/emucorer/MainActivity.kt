@@ -446,6 +446,8 @@ open class MainActivity : ComponentActivity() {
         pointerCaptureEnabled = enabled
         val decorView = window.decorView
         if (enabled && hasWindowFocus()) {
+            // Android would light up the whole window while it has the focus, and the game picture with it.
+            decorView.defaultFocusHighlightEnabled = false
             decorView.isFocusable = true
             decorView.isFocusableInTouchMode = true
             if (!decorView.hasFocus()) decorView.requestFocus()
