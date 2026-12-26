@@ -7,8 +7,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Restore
@@ -159,7 +159,7 @@ private fun FloatingQuickActionButton(
     val interactionSource = remember { MutableInteractionSource() }
     Surface(
         modifier = Modifier
-            .offset {
+            .absoluteOffset {
                 IntOffset(
                     x = (currentPosition.x * widthPx - sizePx / 2f).roundToInt(),
                     y = (currentPosition.y * heightPx - sizePx / 2f).roundToInt()

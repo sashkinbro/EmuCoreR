@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -27,12 +28,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -40,6 +43,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -66,15 +70,15 @@ internal fun BoxScope.PerformanceOverlay(
         exit = fadeOut(tween(160)),
         modifier = Modifier
             .align(state.fpsOverlayCorner.toOverlayAlignment())
-            .padding(
-                start = if (state.fpsOverlayCorner.isRightOverlayCorner()) 0.dp else insets.horizontal + 12.dp,
+            .absolutePadding(
+                left = if (state.fpsOverlayCorner.isRightOverlayCorner()) 0.dp else insets.horizontal + 12.dp,
                 top = if (state.fpsOverlayCorner.isTopOverlayCorner()) insets.top + 12.dp else 0.dp,
-                end = if (state.fpsOverlayCorner.isRightOverlayCorner()) insets.horizontal + 12.dp else 0.dp,
+                right = if (state.fpsOverlayCorner.isRightOverlayCorner()) insets.horizontal + 12.dp else 0.dp,
                 bottom = if (state.fpsOverlayCorner.isBottomOverlayCorner()) insets.bottom + 12.dp else 0.dp
             )
             .zIndex(30f)
     ) {
-        CompositionLocalProvider(LocalDensity provides ownSizeDensity()) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, LocalDensity provides ownSizeDensity()) {
         if (simple) {
             SimpleFpsCounter(
                 fps = now.fps,
@@ -281,10 +285,10 @@ private fun AnnotatedString.Builder.addLineValueStyle(
 }
 
 private fun Int.toOverlayAlignment(): Alignment = when (this) {
-    AppPreferences.FPS_OVERLAY_CORNER_TOP_LEFT -> Alignment.TopStart
-    AppPreferences.FPS_OVERLAY_CORNER_BOTTOM_LEFT -> Alignment.BottomStart
-    AppPreferences.FPS_OVERLAY_CORNER_BOTTOM_RIGHT -> Alignment.BottomEnd
-    else -> Alignment.TopEnd
+    AppPreferences.FPS_OVERLAY_CORNER_TOP_LEFT -> AbsoluteAlignment.TopLeft
+    AppPreferences.FPS_OVERLAY_CORNER_BOTTOM_LEFT -> AbsoluteAlignment.BottomLeft
+    AppPreferences.FPS_OVERLAY_CORNER_BOTTOM_RIGHT -> AbsoluteAlignment.BottomRight
+    else -> AbsoluteAlignment.TopRight
 }
 
 private fun Int.isTopOverlayCorner(): Boolean {

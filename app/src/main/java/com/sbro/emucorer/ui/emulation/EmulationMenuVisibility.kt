@@ -30,8 +30,8 @@ internal fun EmulationMenuVisibility(
     // Shutdown clears the live game metadata while AnimatedVisibility is still drawing its exit.
     AnimatedVisibility(
         visibleState = transition,
-        enter = motion.enterTransition(),
-        exit = motion.exitTransition(),
+        enter = motion.enterTransition(gameMenuSideIsRight()),
+        exit = motion.exitTransition(gameMenuSideIsRight()),
         modifier = modifier
     ) {
         content(menuState)

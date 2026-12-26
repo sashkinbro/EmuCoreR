@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
@@ -38,6 +39,7 @@ import com.sbro.emucorer.ui.common.ProvideGamepadFirstFocus
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,7 +116,7 @@ internal fun GameMenu(
     val scrollStates = EmulationMenuTab.entries.associateWith { rememberScrollState() }
     val navigationBars = steadyBarsPadding(WindowInsets.navigationBars)
     val rightInset by animateDpAsState(
-        targetValue = navigationBars.calculateRightPadding(LayoutDirection.Ltr),
+        targetValue = navigationBars.calculateEndPadding(LocalLayoutDirection.current),
         animationSpec = tween(durationMillis = 220),
         label = "game_menu_right_inset"
     )

@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -100,7 +101,7 @@ fun ControlsEditorScreen(
                 bottom = overlayBottomSafeInset
             )
             // As large as in the game, whatever the scale of the interface.
-            CompositionLocalProvider(LocalDensity provides ownSizeDensity()) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, LocalDensity provides ownSizeDensity()) {
                 ControlsEditorPreview(
                     model = model,
                     insets = OverlaySafeInsets(
