@@ -96,6 +96,7 @@ import com.sbro.emucorer.ui.settings.PerGameSettingsManagerScreen
 import com.sbro.emucorer.ui.settings.SettingsScreen
 import com.sbro.emucorer.ui.settings.SettingsViewModel
 import com.sbro.emucorer.ui.textures.TextureManagerScreen
+import com.sbro.emucorer.ui.files.FileManagerScreen
 import com.sbro.emucorer.ui.theme.ThemeManagerScreen
 import com.sbro.emucorer.ui.common.EmuCoreLoadingAnimation
 import com.sbro.emucorer.ui.common.FeatureUnavailableScreen
@@ -143,6 +144,9 @@ data class SettingsRoute(val tab: String = "general")
 
 @Serializable
 object LanguageSettingsRoute
+
+@Serializable
+object FileManagerRoute
 
 @Serializable
 object ThemeManagerRoute
@@ -952,6 +956,11 @@ onNavigateAchievements = navigateAchievements,
                                 launchSingleTop = true
                             }
                         },
+                        onOpenFileManager = {
+                            navController.navigate(FileManagerRoute) {
+                                launchSingleTop = true
+                            }
+                        },
                         onOpenThemeManager = {
                             navController.navigate(ThemeManagerRoute) {
                                 launchSingleTop = true
@@ -970,6 +979,12 @@ onNavigateAchievements = navigateAchievements,
 
             page<LanguageSettingsRoute> {
                 LanguageSettingsScreen(
+                    onBackClick = { navController.popBackStack() }
+                )
+            }
+
+            page<FileManagerRoute> {
+                FileManagerScreen(
                     onBackClick = { navController.popBackStack() }
                 )
             }

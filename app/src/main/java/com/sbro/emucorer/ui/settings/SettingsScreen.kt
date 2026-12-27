@@ -60,6 +60,7 @@ fun SettingsScreen(
     onOpenLanguageScreen: (() -> Unit)? = null,
     onOpenMemoryCardManager: (() -> Unit)? = null,
     onOpenControlsLayoutEditor: (() -> Unit)? = null,
+    onOpenFileManager: (() -> Unit)? = null,
     onOpenThemeManager: (() -> Unit)? = null,
     onOpenTouchControlCreator: (() -> Unit)? = null,
     viewModel: SettingsViewModel = viewModel()
@@ -104,7 +105,8 @@ fun SettingsScreen(
     val pickers = rememberSettingsPickers(viewModel, dialogs)
     val openLanguages = rememberDebouncedClick(onClick = { onOpenLanguageScreen?.invoke() })
     val actions = remember(
-        viewModel, dialogs, pickers, onOpenMemoryCardManager, onOpenControlsLayoutEditor, onOpenThemeManager, onOpenTouchControlCreator
+        viewModel, dialogs, pickers, onOpenMemoryCardManager, onOpenControlsLayoutEditor, onOpenFileManager, onOpenThemeManager,
+        onOpenTouchControlCreator
     ) {
         fun show(dialog: SettingsDialog): () -> Unit = { dialogs.open = dialog }
         SettingsActions(
@@ -134,6 +136,7 @@ fun SettingsScreen(
             openLanguages = openLanguages,
             openMemoryCards = onOpenMemoryCardManager,
             editControls = onOpenControlsLayoutEditor,
+            openFiles = onOpenFileManager,
             openThemes = onOpenThemeManager,
             createTouchControl = onOpenTouchControlCreator,
             openPro = { selectedTab = SettingsTab.Pro }

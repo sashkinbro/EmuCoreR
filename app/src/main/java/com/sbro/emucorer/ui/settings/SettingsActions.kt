@@ -59,6 +59,7 @@ internal class SettingsActions(
     val openLanguages: () -> Unit,
     val openMemoryCards: (() -> Unit)?,
     val editControls: (() -> Unit)?,
+    val openFiles: (() -> Unit)?,
     val openThemes: (() -> Unit)?,
     val createTouchControl: (() -> Unit)?,
     val openPro: () -> Unit

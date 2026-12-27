@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Memory
@@ -88,6 +89,13 @@ private fun PathsSection(state: SettingsUiState, viewModel: SettingsViewModel, a
             value = emulatorDataDisplayName,
             onClick = actions.chooseDataLocation,
             helpText = stringResource(R.string.emulator_data_location_description)
+        )
+        SettingsItem(
+            icon = Icons.Rounded.FolderCopy,
+            label = stringResource(R.string.files_title),
+            value = stringResource(R.string.files_desc),
+            onClick = { actions.openFiles?.invoke() },
+            helpText = stringResource(R.string.files_help)
         )
     }
 }

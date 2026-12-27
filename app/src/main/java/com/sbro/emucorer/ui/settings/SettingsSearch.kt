@@ -124,6 +124,7 @@ internal fun rememberSettingsSearchEntries(hasSecondaryDisplay: Boolean): List<S
         entry(SettingsTab.Library, R.string.settings_bios_path),
         entry(SettingsTab.Library, R.string.settings_game_path),
         entry(SettingsTab.Library, R.string.emulator_data_location_title),
+        entry(SettingsTab.Library, R.string.files_title),
         entry(SettingsTab.Library, R.string.settings_memory_cards_tab),
         entry(SettingsTab.Library, R.string.settings_cover_art_style),
         entry(SettingsTab.Library, R.string.settings_cover_download_url),
