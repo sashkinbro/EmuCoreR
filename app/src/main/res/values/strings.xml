@@ -333,7 +333,7 @@
     <string name="settings_help_cover_art_style">Chooses the default cover type used when downloading artwork. Flat covers match the classic front-box look, while 3D Box uses angled box renders when the source provides them. 3D covers can look more dramatic, but availability may be slightly worse than flat art.</string>
     <string name="settings_help_cover_download_url">Overrides the built-in cover source used for automatic downloads. The URL should point directly to a folder that contains JPG covers named by game serial, for example SLUS-00594.jpg. Change this only if you host your own mirror or want to use a different compatible cover library.</string>
     <string name="settings_help_renderer">Selects the graphics backend used for hardware rendering. Vulkan is usually the fastest on modern devices, OpenGL can be safer for compatibility on some GPUs, and Software is mainly a fallback for testing or games that break badly in hardware mode.</string>
-    <string name="settings_help_aspect_ratio">Controls how the final image is framed on your display. Auto follows the game, 4:3 keeps the original look for most PS1 titles, 16:9 suits widescreen-patched games, and Stretch should only be used if you do not mind geometric distortion.</string>
+    <string name="settings_help_aspect_ratio">Controls how the final image is framed on your display. Auto follows the game, 4:3 keeps the original look for most PS1 titles, 16:9 suits widescreen-patched games, and Fill should only be used if you do not mind geometric distortion.</string>
     <string name="settings_help_overlay_scale">Changes the size of on-screen buttons and sticks. Increase it if touch accuracy matters more than screen space; lower it if the overlay covers too much of the image.</string>
     <string name="settings_help_overlay_opacity">Controls how solid or transparent the touch controls look. Lower opacity keeps the game view cleaner, while higher opacity makes buttons easier to see in dark or busy scenes.</string>
     <string name="settings_help_racing_mode">Makes touch action buttons and shoulder buttons toggle their pressed state with a tap. This is useful for racing games where acceleration needs to stay held, while Start, Select, sticks, and the D-pad keep normal behavior.</string>
@@ -473,7 +473,7 @@
     <string name="settings_gamepad_section">Gamepad</string>
     <string name="settings_enable_cheats">Enable Cheats</string>
 
-    <string name="settings_fast_boot_desc">Skips the BIOS disc boot - disable for games that hang before starting</string>
+    <string name="settings_fast_boot_desc">Skips the BIOS disc boot — disable for games that hang before starting</string>
     <string name="settings_help_fast_boot">Skips the PlayStation BIOS startup sequence and boots the disc directly. Disable it if a game hangs on a black screen at startup or relies on the BIOS animation.</string>
 
     <string name="emulation_cheats_title">Cheats</string>
@@ -602,7 +602,7 @@
     <string name="catalog_empty_body">Try a different game name or a shorter search phrase.</string>
     <string name="formats_title">Supported Formats</string>
     <string name="formats_ps1_supported_title">Verified PS1 formats</string>
-    <string name="formats_ps1_supported_body">The current core scans and boots CUE, BIN, ISO, IMG, CHD and PBP, ECM, MDS disc images. (ZIP, 7Z, RAR)</string>
+    <string name="formats_ps1_supported_body">The current core scans and boots CUE, BIN, ISO, IMG, CHD, PBP, ECM and MDS disc images, also inside ZIP, 7Z and RAR archives.</string>
     <string name="formats_ps1_recommended_title">Recommended dump layout</string>
     <string name="formats_ps1_recommended_body">Open the CUE file when it is present so data and audio tracks keep their correct order. A standalone BIN is supported for single-track dumps.</string>
     <string name="formats_ps1_planned_title">Multi-disc playlists</string>
@@ -716,9 +716,9 @@
     <string name="memory_card_slot_cleared">%1$s is now empty.</string>
     <string name="memory_card_needs_restart">Restart the running game to use the updated card.</string>
     <string name="memory_card_saved">"%1$s" saved.</string>
-    <string name="memory_card_not_saved">Memory card \"%1$s\" could not be saved. Check the free space, the emulator keeps trying.</string>
-    <string name="memory_card_replaced">Memory card \"%1$s\" is damaged. It was kept as a .bak file and a new one was made.</string>
-    <string name="memory_card_unreadable">Memory card \"%1$s\" is damaged. Nothing will be saved to it.</string>
+    <string name="memory_card_not_saved">Memory card “%1$s” could not be saved. Check the free space; the emulator keeps trying.</string>
+    <string name="memory_card_replaced">Memory card “%1$s” is damaged. It was kept as a .bak file and a new one was made.</string>
+    <string name="memory_card_unreadable">Memory card “%1$s” is damaged. Nothing will be saved to it.</string>
     <string name="settings_memory_cards_open">Open memory card manager</string>
     <string name="settings_memory_cards_open_desc">Review slots, create new cards, and manage backups.</string>
     <string name="settings_memory_cards_summary">%1$d cards available. Slot 1: %2$s. Slot 2: %3$s.</string>
@@ -1246,7 +1246,7 @@
     <string name="settings_clear_cover_cache_action">Clear</string>
     <string name="settings_clear_cover_cache_success">Cover cache cleared. Covers will download again automatically.</string>
     <string name="settings_clear_cover_cache_partial">Some cached covers could not be removed. Try again after current downloads finish.</string>
-    <string name="hub_title">EmuCore - Hub</string>
+    <string name="hub_title">EmuCore — Hub</string>
     <string name="hub_tab_news">News</string>
     <string name="hub_tab_videos">Videos</string>
     <string name="hub_tab_history">PS1 History</string>
@@ -1419,7 +1419,7 @@
     <string name="ecr_core_cdrom_precachechd">Pre-cache CHD Images To RAM (Restart)</string>
     <string name="ecr_core_cdrom_precachechd_desc">Pre-caches CHD CD-ROM images to RAM without decompressing them. Unlike the preload option, this option supports M3U files. It is also faster and requires less RAM compared to preloading as it doesn\'t decompress the CHD.</string>
     <string name="ecr_core_main_rewind">Rewind</string>
-    <string name="ecr_core_main_rewind_desc">Keeps the last 20 seconds of the game in memory (about 250 MB), so that you can go back in it with a button of the quick actions or a gamepad shortcut. The memory card isn\'t rewound. Not available in hardcore mode.</string>
+    <string name="ecr_core_main_rewind_desc">Keeps the last 20 seconds of the game in memory (about 250 MB), so you can go back with a button in the quick actions or a gamepad shortcut. The memory card isn\'t rewound. Not available in Hardcore mode.</string>
     <string name="ecr_core_cdrom_fastloading">Fast-Forward Loading</string>
     <string name="ecr_core_cdrom_fastloading_desc">Runs the game as fast as the device can while it reads from the disc and the picture stands still. The timing inside the game doesn\'t change, so this is safer than faster reads. Sound that plays during loading is sped up too.</string>
     <string name="ecr_core_cdrom_readspeedup">CD-ROM Read Speedup</string>
@@ -1455,13 +1455,13 @@
     <string name="ecr_core_choice_16x_ssaa">16x SSAA</string>
     <string name="ecr_core_choice_32x_ssaa">32x SSAA</string>
     <string name="ecr_core_gpu_forcentsctimings">Force NTSC Timings</string>
-    <string name="ecr_core_gpu_forcentsctimings_desc">Forces PAL games to run at NTSC timings, i.e. 60hz. Some PAL games will run at their "normal" speeds, while others will break.</string>
+    <string name="ecr_core_gpu_forcentsctimings_desc">Forces PAL games to run at NTSC timings, i.e. 60 Hz. Some PAL games will run at their “normal” speed, while others will break.</string>
     <string name="ecr_core_display_force4_3for24bit">Force 4:3 For 24-Bit Display</string>
     <string name="ecr_core_display_force4_3for24bit_desc">Switches back to 4:3 display aspect ratio when displaying 24-bit content, usually FMVs.</string>
     <string name="ecr_core_gpu_chromasmoothing24bit">Chroma Smoothing For 24-Bit Display</string>
     <string name="ecr_core_gpu_chromasmoothing24bit_desc">Smooths out blockiness between colour transitions in 24-bit content, usually FMVs. Only applies to the hardware renderers.</string>
     <string name="ecr_core_gpu_texturefilter">Texture Filtering</string>
-    <string name="ecr_core_gpu_texturefilter_desc">Smooths out the blockiness of magnified textures on 3D object by using bilinear filtering. Will have a greater effect on higher resolution scales. Only applies to the hardware renderers.</string>
+    <string name="ecr_core_gpu_texturefilter_desc">Smooths out the blockiness of magnified textures on 3D objects by using bilinear filtering. Has a greater effect at higher resolution scales. Only applies to the hardware renderers.</string>
     <string name="ecr_core_choice_nearest_neighbor">Nearest-Neighbor</string>
     <string name="ecr_core_choice_bilinear_no_edge_blending">Bilinear (No Edge Blending)</string>
     <string name="ecr_core_choice_jinc2_no_edge_blending">JINC2 (No Edge Blending)</string>
@@ -1469,7 +1469,7 @@
     <string name="ecr_core_gpu_widescreenhack">Widescreen Hack</string>
     <string name="ecr_core_gpu_widescreenhack_desc">Increases the field of view from 4:3 to the chosen display aspect ratio in 3D games. For 2D games, or games which use pre-rendered backgrounds, this enhancement will not work as expected.</string>
     <string name="ecr_core_gpu_pgxpenable">PGXP Geometry Correction</string>
-    <string name="ecr_core_gpu_pgxpenable_desc">Reduces "wobbly" polygons by attempting to preserve the fractional component through memory transfers. Only works with the hardware renderers, and may not be compatible with all games.</string>
+    <string name="ecr_core_gpu_pgxpenable_desc">Reduces “wobbly” polygons by trying to keep the fractional part of the coordinates through memory transfers. Only works with the hardware renderers, and may not be compatible with all games.</string>
     <string name="ecr_core_gpu_pgxpculling">PGXP Culling Correction</string>
     <string name="ecr_core_gpu_pgxpculling_desc">Increases the precision of polygon culling, reducing the number of holes in geometry. Requires geometry correction enabled.</string>
     <string name="ecr_core_gpu_pgxptexturecorrection">PGXP Perspective Correct Textures</string>
@@ -1510,7 +1510,7 @@
     <string name="ecr_core_gpu_pgxpdepthclearthreshold">PGXP Depth Clear Threshold</string>
     <string name="ecr_core_gpu_pgxpdepthclearthreshold_desc">Sets the threshold for the PGXP Depth Buffer.</string>
     <string name="ecr_core_display_cropmode">Crop Mode</string>
-    <string name="ecr_core_display_cropmode_desc">Changes how much of the image is cropped. Some games display garbage in the overscan area which is typically hidden.</string>
+    <string name="ecr_core_display_cropmode_desc">Changes how much of the image is cropped. Some games display garbage in the overscan area, which is normally hidden.</string>
     <string name="ecr_core_choice_only_overscan_area">Only Overscan Area</string>
     <string name="ecr_core_choice_all_borders">All Borders</string>
     <string name="ecr_core_gpu_downsamplemode">Downsampling</string>
@@ -1518,13 +1518,13 @@
     <string name="ecr_core_choice_box_downsample_3d_smooth_all">Box (Downsample 3D/Smooth All)</string>
     <string name="ecr_core_choice_adaptive_preserve_3d_smooth_2d">Adaptive (Preserve 3D/Smooth 2D)</string>
     <string name="ecr_core_display_activestartoffset">Display Active Start Offset</string>
-    <string name="ecr_core_display_activestartoffset_desc">Pads or crops off lines from the left of the displayed image.</string>
+    <string name="ecr_core_display_activestartoffset_desc">Adds or crops off columns on the left of the displayed image.</string>
     <string name="ecr_core_display_activeendoffset">Display Active End Offset</string>
-    <string name="ecr_core_display_activeendoffset_desc">Pads or crops off lines from the right of the displayed image.</string>
+    <string name="ecr_core_display_activeendoffset_desc">Adds or crops off columns on the right of the displayed image.</string>
     <string name="ecr_core_display_linestartoffset">Display Line Start Offset</string>
-    <string name="ecr_core_display_linestartoffset_desc">Pads or crops off lines from the top of the displayed image.</string>
+    <string name="ecr_core_display_linestartoffset_desc">Adds or crops off lines at the top of the displayed image.</string>
     <string name="ecr_core_display_lineendoffset">Display Line End Offset</string>
-    <string name="ecr_core_display_lineendoffset_desc">Pads or crops off lines from the bottom of the displayed image.</string>
+    <string name="ecr_core_display_lineendoffset_desc">Adds or crops off lines at the bottom of the displayed image.</string>
     <string name="ecr_core_controller_analogcombo">Analog Mode Combo</string>
     <string name="ecr_core_controller_analogcombo_desc">Sets the combo used to toggle analog mode.</string>
     <string name="ecr_core_choice_l1_r1_l3_r3">L1 + R1 + L3 + R3</string>
@@ -1547,7 +1547,7 @@
     <string name="ecr_core_controller1_axisscale">Controller 1 Analog Axis Scale</string>
     <string name="ecr_core_controller1_axisscale_desc">Sets the analog stick axis scaling factor.</string>
     <string name="ecr_core_controller1_vibrationbias">Controller 1 Vibration Bias</string>
-    <string name="ecr_core_controller1_vibrationbias_desc">Applies an offset to vibration intensities, higher values will make smaller vibrations more noticable.</string>
+    <string name="ecr_core_controller1_vibrationbias_desc">Applies an offset to vibration strength; higher values make weak vibrations more noticeable.</string>
     <string name="ecr_core_controller1_xscale">Controller 1 Lightgun X Scale</string>
     <string name="ecr_core_controller1_xscale_desc">Scales X coordinates relative to the center of the screen.</string>
     <string name="ecr_core_controller1_yscale">Controller 1 Lightgun Y Scale</string>
@@ -1566,7 +1566,7 @@
     <string name="ecr_core_controller2_axisscale">Controller 2 Analog Axis Scale</string>
     <string name="ecr_core_controller2_axisscale_desc">Sets the analog stick axis scaling factor.</string>
     <string name="ecr_core_controller2_vibrationbias">Controller 2 Vibration Bias</string>
-    <string name="ecr_core_controller2_vibrationbias_desc">Applies an offset to vibration intensities, higher values will make smaller vibrations more noticable.</string>
+    <string name="ecr_core_controller2_vibrationbias_desc">Applies an offset to vibration strength; higher values make weak vibrations more noticeable.</string>
     <string name="ecr_core_controller2_xscale">Controller 2 Lightgun X Scale</string>
     <string name="ecr_core_controller2_xscale_desc">Scales X coordinates relative to the center of the screen.</string>
     <string name="ecr_core_controller2_yscale">Controller 2 Lightgun Y Scale</string>
@@ -1639,12 +1639,12 @@
     <string name="ecr_core_choice_8_frames">8 Frames</string>
     <string name="ecr_core_choice_9_frames">9 Frames</string>
     <string name="ecr_core_choice_10_frames">10 Frames</string>
-    <string name="ecr_core_console_enable8mbram">Enable 8MB RAM (Dev Console) (Restart)</string>
-    <string name="ecr_core_console_enable8mbram_desc">Enables an additional 6MB of RAM, usually present on dev consoles. Games have to use a larger heap size for this additional RAM to be usable, and may break games which rely on memory mirroring, so it should only be used with compatible mods.</string>
+    <string name="ecr_core_console_enable8mbram">8 MB RAM (Dev Console) (Restart)</string>
+    <string name="ecr_core_console_enable8mbram_desc">Adds another 6 MB of RAM, as in the consoles for developers. Games must be modified to use it, and games that rely on memory mirroring may break, so use it only with compatible mods.</string>
     <string name="ecr_core_hacks_oldmdecroutines">Use Old MDEC Routines</string>
-    <string name="ecr_core_hacks_oldmdecroutines_desc">Which routines decode MDEC content: movies and drawn backgrounds. The new ones have the rounding of the console. Texture packs that replace this content match only one kind, usually the old one, so Auto-Detect uses the old routines while a texture pack is on and the new ones otherwise. Change this only if the pictures of a pack do not appear.</string>
+    <string name="ecr_core_hacks_oldmdecroutines_desc">How MDEC content — movies and drawn backgrounds — is decoded. The new way rounds like the console does. Texture packs that replace this content match only one of the ways, usually the old one, so Auto-Detect uses the old way while a texture pack is on and the new one otherwise. Change this only if the pictures of a pack do not appear.</string>
     <string name="ecr_core_audio_fasthook">Use Per-Frame Audio Batching (Restart)</string>
-    <string name="ecr_core_audio_fasthook_desc">Drains all SPU samples to the audio output once per emulated frame, instead of pushing each chunk as the SPU produces it. This is faster and produces more even audio batching, and is the right choice for almost every game. A small number of titles (notably Formula 1 / Formula 1 \'97) hang at boot if audio is not delivered mid-frame; the core auto-disables this option for those known titles, but if a game freezes at startup with audio enabled, try disabling this manually.</string>
+    <string name="ecr_core_audio_fasthook_desc">Sends all SPU samples to the audio output once per emulated frame instead of pushing each chunk as the SPU produces it. This is faster and more even, and is the right choice for almost every game. A few titles (notably Formula 1 and Formula 1 \'97) hang at boot if audio does not arrive mid-frame; the core turns this option off for them by itself, but if another game freezes at startup, try turning it off.</string>
     <string name="ecr_core_choice_interpreter">Interpreter</string>
     <string name="ecr_core_choice_recompiler">Recompiler</string>
     <string name="ecr_core_choice_bilinear">Bilinear</string>
@@ -1744,11 +1744,11 @@
     <string name="achievement_import_debut_description">Launch a Japanese import game.</string>
     <string name="achievement_import_debut_title">Import debut</string>
     <string name="achievement_import_library_description">Play %1$d different Japanese import games.</string>
-    <string name="achievement_import_library_title">Import collector — %1$d</string>
+    <string name="achievement_import_library_title">Import collector · %1$d</string>
     <string name="achievement_import_sessions_description">Complete %1$d Japanese import sessions.</string>
-    <string name="achievement_import_sessions_title">Collector shelf — %1$d</string>
+    <string name="achievement_import_sessions_title">Collector shelf · %1$d</string>
     <string name="achievement_import_time_description">Spend %1$d minutes in Japanese import games.</string>
-    <string name="achievement_import_time_title">Import regular — %1$d min</string>
+    <string name="achievement_import_time_title">Import regular · %1$d min</string>
     <string name="achievement_library_description">Play %1$d different games.</string>
     <string name="achievement_library_title">Library milestone · %1$d</string>
     <string name="achievement_metal_gear_solid_description">Spend 2 hours in Metal Gear Solid.</string>
@@ -2254,10 +2254,10 @@
     <string name="ps1ui_info_serial">Serial</string>
     <string name="ps1ui_info_size">File Size</string>
     <string name="ps1ui_info_title">Title</string>
-    <string name="ps1ui_launching_disc">LOADING DISC...</string>
-    <string name="ps1ui_launching_save">LOADING SAVE STATE...</string>
-    <string name="ps1ui_loading_games">Scanning library...</string>
-    <string name="ps1ui_loading_saves">Loading quick saves...</string>
+    <string name="ps1ui_launching_disc">LOADING DISC…</string>
+    <string name="ps1ui_launching_save">LOADING SAVE STATE…</string>
+    <string name="ps1ui_loading_games">Scanning library…</string>
+    <string name="ps1ui_loading_saves">Loading quick saves…</string>
     <string name="ps1ui_main_menu">MAIN MENU</string>
     <string name="ps1ui_mc_available_cards">Available PS1 Memory Cards</string>
     <string name="ps1ui_mc_blocks_title">15-BLOCK CARD</string>
@@ -2549,7 +2549,7 @@
     <string name="controls_walk_percent">Stick tilt while walking</string>
     <string name="emulation_transport_fast_forward">Fast-forward</string>
     <string name="game_dock_actions_count">Shown: %1$d of %2$d</string>
-    <string name="game_dock_actions_desc">Choose what the quick-actions panel shows and in which order. \"Buttons\" hides or shows the on-screen controls.</string>
+    <string name="game_dock_actions_desc">Choose what the quick-actions panel shows and in which order. “Buttons” hides or shows the on-screen controls.</string>
     <string name="game_dock_actions_reset">Reset buttons</string>
     <string name="game_dock_actions_title">Quick-action buttons</string>
     <string name="game_dock_controls">Buttons</string>
@@ -2561,7 +2561,7 @@
     <string name="game_menu_edge_handle_open">Game menu handle</string>
     <string name="game_menu_handle_gestures">Handle gestures</string>
     <string name="game_menu_handle_gestures_dock_only">Quick actions only</string>
-    <string name="game_menu_handle_gestures_help">Quick actions is a small panel next to the handle: quick save, quick load, fast-forward, screenshot and the menu, without pausing the game. Choose which gesture opens it and which opens the full game menu. With \"Quick actions only\", the menu is one button away in the panel. Screenshots go to Pictures/EmuCoreR.</string>
+    <string name="game_menu_handle_gestures_help">Quick actions is a small panel next to the handle: quick save, quick load, fast-forward, screenshot and the menu, without pausing the game. Choose which gesture opens it and which opens the full game menu. With “Quick actions only”, the menu is one button away in the panel. Screenshots go to Pictures/EmuCoreR.</string>
     <string name="game_menu_handle_gestures_menu_only">Menu only</string>
     <string name="game_menu_handle_gestures_pull_dock">Tap: menu · Pull: quick actions</string>
     <string name="game_menu_handle_gestures_tap_dock">Tap: quick actions · Pull: menu</string>
