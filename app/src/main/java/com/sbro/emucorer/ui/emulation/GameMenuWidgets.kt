@@ -577,7 +577,7 @@ internal fun MenuButton(
                 )
             }
             if (showProgress) {
-                androidx.compose.material3.CircularProgressIndicator(
+                com.sbro.emucorer.ui.theme.style.CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
                     strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.primary
@@ -625,7 +625,7 @@ internal fun QuickIconActionButton(
             contentAlignment = Alignment.Center
         ) {
             if (showProgress) {
-                androidx.compose.material3.CircularProgressIndicator(
+                com.sbro.emucorer.ui.theme.style.CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
                     strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.primary
@@ -686,7 +686,7 @@ internal fun CompactIconActionButton(
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (showProgress) {
-                androidx.compose.material3.CircularProgressIndicator(
+                com.sbro.emucorer.ui.theme.style.CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
                     strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.primary

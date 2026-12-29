@@ -60,7 +60,6 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -149,6 +148,15 @@ import com.sbro.emucorer.ui.theme.style.FilterChip
 import com.sbro.emucorer.ui.theme.style.Surface
 import com.sbro.emucorer.ui.theme.style.Switch
 import kotlin.math.roundToInt
+import androidx.annotation.StringRes
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Swipe
+import com.sbro.emucorer.core.AnimationSpeeds
+import com.sbro.emucorer.core.MotionKind
+import com.sbro.emucorer.ui.theme.style.CircularProgressIndicator
 
 internal fun LazyListScope.customizationTab(state: SettingsUiState, viewModel: SettingsViewModel, actions: SettingsActions) {
     settingsPart("customization-pro") {
@@ -165,6 +173,7 @@ internal fun LazyListScope.customizationTab(state: SettingsUiState, viewModel: S
     settingsPart("customization-drawer") { DrawerSection(state, viewModel) }
     settingsPart("customization-touch") { TouchControlLooksSection(state, viewModel, actions) }
     settingsPart("customization-text") { AppTextSection(state, viewModel, actions) }
+    settingsPart("customization-animations") { AnimationSection(state, viewModel) }
     settingsPart("customization-music") { BackgroundMusicSection(state, viewModel, actions) }
     settingsPart("customization-click") { ClickSoundSection(state, viewModel, actions) }
     settingsPart("customization-menu-sound") { GameMenuSoundSection(state, viewModel, actions) }
@@ -761,6 +770,82 @@ private fun AppTextSection(state: SettingsUiState, viewModel: SettingsViewModel,
         }
     }
 }
+
+@Composable
+private fun AnimationSection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    SettingsSection(title = stringResource(R.string.settings_animations_section)) {
+        val names = listOf(
+            R.string.settings_animation_off, R.string.settings_animation_very_fast, R.string.settings_animation_fast,
+            R.string.settings_animation_normal, R.string.settings_animation_slow, R.string.settings_animation_very_slow
+        )
+        ChoiceSection(
+            title = stringResource(R.string.settings_animation_speed),
+            options = AnimationSpeeds.PRESETS.indices.map { it to stringResource(names[it]) },
+            selectedValue = AnimationSpeeds.PRESETS.indexOf(state.animationSpeeds.all),
+            onSelect = { viewModel.setAnimationSpeed(AnimationSpeeds.PRESETS[it]) },
+            helpText = stringResource(R.string.settings_animation_speed_help),
+            onResetToDefault = { viewModel.setAnimationSpeed(AnimationSpeeds.NORMAL) }
+        )
+        val speeds = state.animationSpeeds
+        val changed = MotionKind.entries.count { speeds.of(it) != AnimationSpeeds.NORMAL }
+        FoldingListCard(
+            key = "animation-separate",
+            icon = Icons.Rounded.Speed,
+            title = stringResource(R.string.settings_animation_separate),
+            summary = if (changed == 0) stringResource(R.string.settings_animation_separate_none)
+            else stringResource(R.string.settings_animation_separate_changed, changed)
+        ) {
+            val off = stringResource(R.string.settings_animation_off)
+            MotionKind.entries.forEach { kind ->
+                SliderItem(
+                    icon = kind.icon,
+                    title = stringResource(kind.title),
+                    subtitle = "",
+                    value = speeds.of(kind),
+                    range = 0f..AnimationSpeeds.MAX,
+                    steps = 11,
+                    onValueChange = { viewModel.setAnimationSpeed(kind, it) },
+                    valueLabel = { if (it == 0f) off else "${formatTimes(it)}x" },
+                    helpText = stringResource(kind.help),
+                    onResetToDefault = { viewModel.setAnimationSpeed(kind, AnimationSpeeds.NORMAL) }
+                )
+            }
+        }
+    }
+}
+
+private val MotionKind.icon: ImageVector
+    get() = when (this) {
+        MotionKind.SCREENS -> Icons.Rounded.Layers
+        MotionKind.PAGES -> Icons.Rounded.Swipe
+        MotionKind.WINDOWS -> Icons.AutoMirrored.Rounded.OpenInNew
+        MotionKind.GAME_MENU -> Icons.Rounded.Gamepad
+        MotionKind.DECORATIONS -> Icons.Rounded.AutoAwesome
+    }
+
+@get:StringRes
+private val MotionKind.title: Int
+    get() = when (this) {
+        MotionKind.SCREENS -> R.string.settings_animation_screens
+        MotionKind.PAGES -> R.string.settings_animation_pages
+        MotionKind.WINDOWS -> R.string.settings_animation_windows
+        MotionKind.GAME_MENU -> R.string.settings_animation_game_menu
+        MotionKind.DECORATIONS -> R.string.settings_animation_decorations
+    }
+
+@get:StringRes
+private val MotionKind.help: Int
+    get() = when (this) {
+        MotionKind.SCREENS -> R.string.settings_animation_screens_help
+        MotionKind.PAGES -> R.string.settings_animation_pages_help
+        MotionKind.WINDOWS -> R.string.settings_animation_windows_help
+        MotionKind.GAME_MENU -> R.string.settings_animation_game_menu_help
+        MotionKind.DECORATIONS -> R.string.settings_animation_decorations_help
+    }
+
+/** 1, 1.5, 0.25: no zeros that say nothing. */
+private fun formatTimes(value: Float): String =
+    ((value * 100).roundToInt() / 100.0).toBigDecimal().stripTrailingZeros().toPlainString()
 
 @Composable
 private fun BackgroundMusicSection(state: SettingsUiState, viewModel: SettingsViewModel, actions: SettingsActions) {

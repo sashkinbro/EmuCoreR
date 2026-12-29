@@ -58,7 +58,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Unarchive
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import com.sbro.emucorer.ui.theme.style.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -128,6 +127,7 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
+import com.sbro.emucorer.ui.theme.style.CircularProgressIndicator
 
 /** The app's own files: Android keeps other file managers out of this folder, but the app itself may work in it. */
 @Composable

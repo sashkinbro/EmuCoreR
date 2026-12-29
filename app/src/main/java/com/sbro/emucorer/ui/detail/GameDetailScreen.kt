@@ -132,6 +132,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import com.sbro.emucorer.ui.common.fadingVerticalScroll
+import com.sbro.emucorer.core.motionPageFling
 
 @OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("SetJavaScriptEnabled", "ConfigurationScreenWidthHeight")
@@ -980,6 +981,7 @@ private fun ScreenshotViewerOverlay(
         ) {
             HorizontalPager(
                 state = pagerState,
+                flingBehavior = motionPageFling(pagerState),
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 Box(
@@ -1088,6 +1090,7 @@ private fun VideoPlayerOverlay(
         ) {
             HorizontalPager(
                 state = pagerState,
+                flingBehavior = motionPageFling(pagerState),
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 BoxWithConstraints(

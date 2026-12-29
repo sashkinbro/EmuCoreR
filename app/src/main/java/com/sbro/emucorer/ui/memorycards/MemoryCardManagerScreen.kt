@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Save
 import com.sbro.emucorer.ui.common.AppAlertDialog as AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import com.sbro.emucorer.ui.theme.style.FilterChip
 import com.sbro.emucorer.ui.theme.style.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -86,6 +85,7 @@ import kotlinx.coroutines.withContext
 import com.sbro.emucorer.ui.common.FadingLazyColumn
 import androidx.compose.foundation.rememberScrollState
 import com.sbro.emucorer.ui.common.fadingHorizontalScroll
+import com.sbro.emucorer.ui.theme.style.CircularProgressIndicator
 
 @Composable
 fun MemoryCardManagerScreen(

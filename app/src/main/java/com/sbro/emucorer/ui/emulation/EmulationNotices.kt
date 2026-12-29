@@ -387,7 +387,7 @@ internal fun LoadingCover(state: EmulationUiState, quiet: Boolean) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    androidx.compose.material3.CircularProgressIndicator(
+                    com.sbro.emucorer.ui.theme.style.CircularProgressIndicator(
                         modifier = Modifier.size(48.dp),
                         color = MaterialTheme.colorScheme.primary,
                         strokeWidth = 4.dp
@@ -456,7 +456,7 @@ internal fun BoxScope.StatusNotice(state: EmulationUiState) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (!isRunningStatus) {
-                    androidx.compose.material3.CircularProgressIndicator(
+                    com.sbro.emucorer.ui.theme.style.CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         color = Color.White.copy(alpha = 0.85f),
                         strokeWidth = 2.dp

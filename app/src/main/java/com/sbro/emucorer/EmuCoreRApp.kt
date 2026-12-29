@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Process
 import com.sbro.emucorer.core.AppAnalytics
 import com.sbro.emucorer.core.AppIconManager
+import com.sbro.emucorer.core.AppMotion
 import com.sbro.emucorer.core.BackupSessionGate
 import com.sbro.emucorer.core.CrashLogger
 import com.sbro.emucorer.core.EmulatorBridge
@@ -49,6 +50,7 @@ class EmuCoreRApp : Application() {
         PlayTimeWrites.scope.launch {
             val _ = runCatching { PlayTimeRepository(this@EmuCoreRApp).recoverOpenSessions(processStartedAtMs) }
         }
+        AppMotion.install(this, AppPreferences(this).getAnimationSpeedsSync())
         AppAnalytics.initialize(this)
         if (DriveBackupArchive.hasPendingRecovery(this)) applicationScope.launch {
             try { BackupSessionGate.whileStopped { DriveBackupArchive(this@EmuCoreRApp).recoverPending() } }

@@ -752,7 +752,7 @@ private fun skeletonAlpha(): Float {
     val alpha by transition.animateFloat(
         initialValue = 0.09f,
         targetValue = 0.22f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(com.sbro.emucorer.core.AppMotion.loopMillis(900)), RepeatMode.Reverse),
         label = "achievements_skeleton_alpha"
     )
     return alpha

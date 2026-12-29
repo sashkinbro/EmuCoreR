@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +54,7 @@ import com.sbro.emucorer.ui.common.stickyTabTopInset
 import com.sbro.emucorer.ui.emulation.SecondaryDisplaySettingsRows
 import com.sbro.emucorer.ui.emulation.rememberSecondaryDisplay
 import com.sbro.emucorer.ui.theme.ThemeMode
+import com.sbro.emucorer.ui.theme.style.CircularProgressIndicator
 
 /** The settings of the app. Every tab is in a file of its own; the pages beside the open one are made ahead. */
 @Composable

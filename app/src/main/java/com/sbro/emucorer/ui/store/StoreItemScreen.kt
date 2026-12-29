@@ -54,7 +54,6 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import com.sbro.emucorer.ui.theme.style.LinearProgressIndicator
@@ -110,6 +109,8 @@ import com.sbro.emucorer.ui.theme.style.OutlinedButton
 import com.sbro.emucorer.ui.theme.style.Surface
 import com.sbro.emucorer.ui.theme.style.TextButton
 import com.sbro.emucorer.ui.common.fadingVerticalScroll
+import com.sbro.emucorer.core.motionPageFling
+import com.sbro.emucorer.ui.theme.style.CircularProgressIndicator
 
 @Composable
 fun StoreItemScreen(
@@ -398,6 +399,7 @@ private fun StoreGallery(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HorizontalPager(
                 state = pagerState,
+                flingBehavior = motionPageFling(pagerState),
                 pageSpacing = 10.dp,
                 modifier = Modifier.fillMaxWidth().height(height)
             ) { page ->

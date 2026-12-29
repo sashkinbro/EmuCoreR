@@ -27,6 +27,8 @@ import com.sbro.emucorer.data.QuickDockActionId
 import com.sbro.emucorer.data.QuickDockConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.sbro.emucorer.core.MotionKind
+import com.sbro.emucorer.core.motionDelay
 
 /** How long the quick actions stay open without being touched. */
 private const val QUICK_DOCK_AUTO_CLOSE_MILLIS = 5_000L
@@ -99,7 +101,7 @@ internal fun GameMenuHandle(
         val title = state.currentGameTitle
         scope.launch {
             // The dock fades first, so the message comes when the panel is gone.
-            delay(160)
+            motionDelay(MotionKind.GAME_MENU, 160)
             val saved = surface != null && captureGameScreenshot(context, surface, title)
             Toast.makeText(context, if (saved) screenshotSaved else screenshotFailed, Toast.LENGTH_SHORT).show()
         }

@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import com.sbro.emucorer.data.theme.ThemeShapeStyle
 import com.sbro.emucorer.ui.theme.LocalThemeExtras
+import com.sbro.emucorer.core.AppMotion
+import com.sbro.emucorer.core.MotionKind
 
 
 // Cyberpunk 2077 palette (identical values to the reference implementation).
@@ -228,9 +230,14 @@ fun NeonTypewriterText(
     var displayedText by remember(text) { mutableStateOf("") }
     LaunchedEffect(text) {
         displayedText = ""
-        text.forEach { char ->
+        text.forEachIndexed { index, char ->
+            val pause = (50 * AppMotion.total(MotionKind.DECORATIONS)).toLong()
+            if (pause == 0L) {
+                displayedText = text
+                return@LaunchedEffect
+            }
             displayedText += char
-            delay(50)
+            if (index < text.lastIndex) delay(pause)
         }
     }
     Text(text = "$displayedText" + "_", style = style, modifier = modifier)
@@ -246,7 +253,7 @@ fun NeonSystemBanner(
     val borderAlpha by transition.animateFloat(
         initialValue = 0.5f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(AppMotion.loopMillis(2000), easing = LinearEasing), RepeatMode.Reverse),
         label = "neon_hero_border"
     )
     // Exactly like top app bar — opposite corners 24.dp, 45°.
@@ -341,7 +348,7 @@ fun NeonCrtOverlay(modifier: Modifier = Modifier) {
     val drift = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(AppMotion.loopMillis(1500), easing = LinearEasing)),
         label = "neon_crt_drift"
     )
     Canvas(

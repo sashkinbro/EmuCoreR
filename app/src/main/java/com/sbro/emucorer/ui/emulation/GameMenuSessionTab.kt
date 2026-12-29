@@ -438,7 +438,7 @@ private fun SaveSlotPreview(
                     .background(Color.Black.copy(alpha = 0.35f)),
                 contentAlignment = Alignment.Center
             ) {
-                androidx.compose.material3.CircularProgressIndicator(
+                com.sbro.emucorer.ui.theme.style.CircularProgressIndicator(
                     modifier = Modifier.size(26.dp),
                     strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.primary

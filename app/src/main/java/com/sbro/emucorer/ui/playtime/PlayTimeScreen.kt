@@ -41,7 +41,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import com.sbro.emucorer.ui.theme.style.IconButton
@@ -83,6 +82,7 @@ import com.sbro.emucorer.ui.theme.style.Surface
 import java.text.DateFormat
 import java.util.Date
 import com.sbro.emucorer.ui.common.FadingLazyColumn
+import com.sbro.emucorer.ui.theme.style.CircularProgressIndicator
 
 private val WideContentWidth = 720.dp
 

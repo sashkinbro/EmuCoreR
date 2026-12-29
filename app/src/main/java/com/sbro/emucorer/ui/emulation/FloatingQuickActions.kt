@@ -193,7 +193,7 @@ private fun FloatingQuickActionButton(
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (showProgress) {
-                androidx.compose.material3.CircularProgressIndicator(
+                com.sbro.emucorer.ui.theme.style.CircularProgressIndicator(
                     modifier = Modifier.size(24.dp),
                     strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.primary

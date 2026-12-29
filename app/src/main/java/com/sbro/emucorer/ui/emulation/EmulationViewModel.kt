@@ -65,6 +65,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
+import com.sbro.emucorer.core.MotionKind
+import com.sbro.emucorer.core.motionDelay
 
 /**
  * A game session: its start and end, pause and menu, saved states. The settings, the cheats, the
@@ -668,7 +670,7 @@ class EmulationViewModel(application: Application) : AndroidViewModel(applicatio
     private fun resumeCore(afterMs: Long = 0L) {
         resumeJob?.cancel()
         resumeJob = viewModelScope.launch {
-            delay(afterMs)
+            motionDelay(MotionKind.GAME_MENU, afterMs)
             EmulatorBridge.resume()
         }
     }

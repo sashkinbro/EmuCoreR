@@ -79,7 +79,7 @@ internal fun AchievementsTab() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                androidx.compose.material3.CircularProgressIndicator(
+                com.sbro.emucorer.ui.theme.style.CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp
                 )

@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import com.sbro.emucorer.ui.cheats.ContentCatalogSectionTitle
 import com.sbro.emucorer.ui.cheats.ContentCompatibilityBadge
 import com.sbro.emucorer.ui.theme.style.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import com.sbro.emucorer.ui.theme.style.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +82,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.ui.theme.neon.neonButtonShape
+import com.sbro.emucorer.ui.theme.style.CircularProgressIndicator
 
 @Composable
 internal fun TextureOnlineCatalogSection(
