@@ -810,7 +810,6 @@
     </plurals>
     <string name="settings_customization_drawer_section">साइड मेनू</string>
     <string name="settings_customization_drawer_summary">चुनें कि साइड मेनू में कौन से शॉर्टकट दिखें। छिपाए गए हिस्से ऐप में दूसरी जगहों से खुल सकते हैं।</string>
-    <string name="settings_customization_drawer_other">मेनू और कम्युनिटी</string>
     <string name="settings_customization_drawer_required_note">“लाइब्रेरी” और “ऐप सेटिंग्स” हमेशा दिखती हैं, ताकि मेनू से रास्ता बंद न हो।</string>
     <string name="settings_customization_touch_style_arcade">आर्केड</string>
     <string name="settings_customization_touch_style_minimal">सादा</string>
@@ -2876,4 +2875,6 @@
     <string name="settings_section_patches_desc">वाइडस्क्रीन पैच और उन्हें कहाँ से डाउनलोड किया जाता है</string>
     <string name="settings_section_about_desc">वर्ज़न, एमुलेटर कोर और लिंक</string>
     <string name="settings_search_start_hint">किसी विकल्प या सेक्शन का नाम लिखें।</string>
+    <string name="settings_move_up">ऊपर ले जाएँ</string>
+    <string name="settings_move_down">नीचे ले जाएँ</string>
 </resources>

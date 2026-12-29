@@ -806,7 +806,6 @@
     <string name="settings_customization_library_section">Układ biblioteki</string>
     <string name="settings_customization_drawer_section">Menu boczne</string>
     <string name="settings_customization_drawer_summary">Wybierz, które pozycje pokazywać w menu bocznym. Ukryte sekcje pozostają dostępne w innych miejscach aplikacji.</string>
-    <string name="settings_customization_drawer_other">Nawigacja i społeczność</string>
     <string name="settings_customization_drawer_required_note">„Biblioteka” i „Ustawienia aplikacji” są zawsze dostępne, aby nie stracić dostępu do pozostałych sekcji.</string>
     <string name="settings_customization_grid_size">Rozmiar okładek gier</string>
     <string name="settings_customization_grid_size_help">Mniejsze okładki mieszczą więcej gier na ekranie. Siatka dopasowuje się do orientacji pionowej i poziomej, tabletów oraz urządzeń składanych.</string>
@@ -2897,4 +2896,6 @@
     <string name="settings_section_patches_desc">Łatki panoramiczne i źródło ich pobierania</string>
     <string name="settings_section_about_desc">Wersja, rdzeń emulatora i linki</string>
     <string name="settings_search_start_hint">Wpisz nazwę opcji lub sekcji.</string>
+    <string name="settings_move_up">Przesuń w górę</string>
+    <string name="settings_move_down">Przesuń w dół</string>
 </resources>

@@ -48,6 +48,8 @@ import com.sbro.emucorer.data.TouchControlVisualStyle
 import com.sbro.emucorer.data.TouchControlPressEffect
 import com.sbro.emucorer.data.GameMenuLayoutStyle
 import com.sbro.emucorer.data.DrawerVisualStyle
+import com.sbro.emucorer.data.DefaultDrawerItemOrder
+import com.sbro.emucorer.data.DrawerGroupId
 import com.sbro.emucorer.data.DrawerItemId
 import com.sbro.emucorer.data.GameMenuTabId
 import com.sbro.emucorer.data.GameMenuSectionId
@@ -123,6 +125,7 @@ data class SettingsUiState(
     val gameMenuLayoutStyle: GameMenuLayoutStyle = GameMenuLayoutStyle.SIDEBAR,
     val drawerVisualStyle: DrawerVisualStyle = DrawerVisualStyle.CLASSIC,
     val hiddenDrawerItems: Set<DrawerItemId> = emptySet(),
+    val drawerItemOrder: List<DrawerItemId> = DefaultDrawerItemOrder,
     val gameMenuTabOrder: List<GameMenuTabId> = DefaultGameMenuTabOrder,
     val hiddenGameMenuTabs: Set<GameMenuTabId> = emptySet(),
     val gameMenuSectionOrder: List<GameMenuSectionId> = DefaultGameMenuSectionOrder,
@@ -335,6 +338,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             gameMenuLayoutStyle = snapshot.gameMenuLayoutStyle,
             drawerVisualStyle = snapshot.drawerVisualStyle,
             hiddenDrawerItems = snapshot.hiddenDrawerItems,
+            drawerItemOrder = snapshot.drawerItemOrder,
             gameMenuTabOrder = snapshot.gameMenuTabOrder,
             hiddenGameMenuTabs = snapshot.hiddenGameMenuTabs,
             gameMenuSectionOrder = snapshot.gameMenuSectionOrder,
@@ -597,6 +601,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setDrawerVisualStyle(style: DrawerVisualStyle) = viewModelScope.launch {
         preferences.setDrawerVisualStyle(style)
+    }
+
+    /** Changes places with the item before or after it in its part of the drawer. */
+    fun moveDrawerItem(item: DrawerItemId, direction: Int) = viewModelScope.launch {
+        val order = _uiState.value.drawerItemOrder
+        val group = DrawerGroupId.entries.first { item in it.items }.ordered(order)
+        val other = group.getOrNull(group.indexOf(item) + direction) ?: return@launch
+        preferences.setDrawerItemOrder(order.map { if (it == item) other else if (it == other) item else it })
     }
 
     fun setDrawerItemVisible(item: DrawerItemId, visible: Boolean) = viewModelScope.launch {
@@ -920,6 +932,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         preferences.setTouchControlPressEffect(TouchControlPressEffect.GROW)
         preferences.setDrawerVisualStyle(DrawerVisualStyle.CLASSIC)
         preferences.setHiddenDrawerItems(emptySet())
+        preferences.setDrawerItemOrder(DefaultDrawerItemOrder)
         preferences.setCustomTheme(CustomThemeConfig.Default)
         _uiState.update { currentUiState -> currentUiState.copy(
             customizationMessageResId = com.sbro.emucorer.R.string.settings_customization_reset_done
