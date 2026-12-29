@@ -4,7 +4,6 @@
 package com.sbro.emucorer.ui.memorycards
 
 import android.graphics.Bitmap
-import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,20 +17,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.sbro.emucorer.core.AppMotion
+import com.sbro.emucorer.core.MotionKind
+import com.sbro.emucorer.core.motionDelay
 import com.sbro.emucorer.data.memcard.SaveIcon
-import kotlinx.coroutines.delay
 
 /** The icon of a save with its frames changing as on the console, every point of it a clean square. */
 @Composable
 internal fun SaveIconView(icon: SaveIcon, modifier: Modifier = Modifier) {
-    val resolver = LocalContext.current.contentResolver
-    val still = remember { runCatching { Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
+    val still = AppMotion.total(MotionKind.DECORATIONS) == 0f
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val pictures = remember(icon) {
         icon.frames.map { Bitmap.createBitmap(it, SaveIcon.SIDE, SaveIcon.SIDE, Bitmap.Config.ARGB_8888).asImageBitmap() }
@@ -41,7 +40,7 @@ internal fun SaveIconView(icon: SaveIcon, modifier: Modifier = Modifier) {
         LaunchedEffect(icon) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
-                    delay(icon.frameMillis)
+                    motionDelay(MotionKind.DECORATIONS, icon.frameMillis)
                     shown = (shown + 1) % pictures.size
                 }
             }
