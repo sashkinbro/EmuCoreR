@@ -120,7 +120,7 @@ fun SettingsScreen(
         if (!focusTab || television || look == SettingsLook.SECTIONS && pages.sectionOpen) return@LaunchedEffect
         snapshotFlow { tabsState.current }.collect {
             withFrameNanos { }
-            runCatching { tabFocus.requestFocus() }
+            val _ = runCatching { tabFocus.requestFocus() }
         }
     }
     RequestFocusOnResume(
@@ -130,7 +130,9 @@ fun SettingsScreen(
     fun step(by: Int) {
         val index = tabs.indexOf(tabsState.aimedAt).coerceAtLeast(0)
         // From inside a page the focus goes up first, to the tabs.
-        if (!television && look == SettingsLook.TABS) runCatching { tabFocus.requestFocus() }
+        if (!television && look == SettingsLook.TABS) {
+            val _ = runCatching { tabFocus.requestFocus() }
+        }
         openTab(tabs[(index + by + tabs.size) % tabs.size])
         search = null
     }
