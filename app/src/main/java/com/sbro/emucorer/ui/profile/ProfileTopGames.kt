@@ -98,7 +98,7 @@ internal fun LazyListScope.topGamesTab(
         RevealOnEnter(revealKey = "top-games-header") {
             TopGamesHeader(
                 snapshot = snapshot,
-                isLoading = state.isLoading,
+                isLoading = state.isLoading || !state.hasLoaded && !state.failed,
                 query = state.query,
                 onPeriodChange = onPeriodChange,
                 onQueryChange = onQueryChange,
@@ -111,7 +111,7 @@ internal fun LazyListScope.topGamesTab(
     }
     val games = rankTopGames(snapshot.entries, state.sort, state.query)
     when {
-        state.isLoading && snapshot.entries.isEmpty() ->
+        snapshot.entries.isEmpty() && (state.isLoading || !state.hasLoaded && !state.failed) ->
             items(6, key = { "top-games-skeleton-$it" }) { TopGameSkeletonRow() }
         games.isEmpty() -> item(key = "top-games-empty") {
             EmptyProfileState(
@@ -146,6 +146,10 @@ private fun TopGamesHeader(
 ) {
     var searchVisible by rememberSaveable { mutableStateOf(query.isNotBlank()) }
     val locale = LocalConfiguration.current.locales[0]
+    // Nothing is known yet: a zero or "just now" would be untrue.
+    val unknown = snapshot.updatedAtMs <= 0L
+    val pending = unknown && isLoading
+    fun total(text: () -> String): String? = if (pending) null else if (unknown) "—" else text()
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = neonShape(24.dp),
@@ -266,19 +270,21 @@ private fun TopGamesHeader(
                 }
             }
 
+            val duration = formatTopDuration(snapshot.totalPlayTimeMs)
+            val playTime = total { duration }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TopGamesTotal(
-                    value = formatCompactCount(snapshot.totalGames.toLong(), locale),
+                    value = total { formatCompactCount(snapshot.totalGames.toLong(), locale) },
                     label = stringResource(R.string.profile_top_games_label_games),
                     modifier = Modifier.weight(1f)
                 )
                 TopGamesTotal(
-                    value = formatTopDuration(snapshot.totalPlayTimeMs),
+                    value = playTime,
                     label = stringResource(R.string.play_time_open_for_game),
                     modifier = Modifier.weight(1f)
                 )
                 TopGamesTotal(
-                    value = formatCompactCount(snapshot.totalPlayers.toLong(), locale),
+                    value = total { formatCompactCount(snapshot.totalPlayers.toLong(), locale) },
                     label = stringResource(R.string.profile_top_games_label_players),
                     modifier = Modifier.weight(1f)
                 )
@@ -560,7 +566,7 @@ private fun hubChipColors() = FilterChipDefaults.filterChipColors(
 
 @Composable
 private fun TopGamesTotal(
-    value: String,
+    value: String?,
     label: String,
     modifier: Modifier = Modifier
 ) {
@@ -574,13 +580,16 @@ private fun TopGamesTotal(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Box(contentAlignment = Alignment.CenterStart) {
+                Text(
+                    text = value.orEmpty(),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (value == null) SkeletonBlock(Modifier.fillMaxWidth(0.6f).height(14.dp).clip(neonShape(6.dp)))
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,

@@ -55,6 +55,8 @@ data class TopGamesUiState(
     val query: String = "",
     val isLoading: Boolean = false,
     val hasLoaded: Boolean = false,
+    /** The last load ended in an error: there is nothing to wait for. */
+    val failed: Boolean = false,
     val devices: TopGameDevices? = null
 )
 
@@ -273,7 +275,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
 
     private fun loadTopGames(forceRefresh: Boolean = false) {
         topGamesJob?.cancel()
-        updateTopGames { it.copy(isLoading = true) }
+        updateTopGames { it.copy(isLoading = true, failed = false) }
         topGamesJob = viewModelScope.launch {
             try {
                 val snapshot = topGamesRepository.load(_uiState.value.topGames.snapshot.period, forceRefresh)
@@ -282,7 +284,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
                 throw error
             } catch (error: Exception) {
                 Log.w("ProfileViewModel", "The top games are not loaded", error)
-                updateTopGames { it.copy(isLoading = false, hasLoaded = false) }
+                updateTopGames { it.copy(isLoading = false, hasLoaded = false, failed = true) }
                 showError(R.string.profile_top_games_load_failed)
             }
         }
