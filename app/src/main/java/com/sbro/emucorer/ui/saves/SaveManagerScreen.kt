@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -367,7 +368,7 @@ fun SaveManagerScreen(
                                 backupLauncher.safeLaunch(fileName) { context.showNoDocumentPickerMessage() }
                             },
                             enabled = entries.isNotEmpty() && !isWorking,
-                            modifier = Modifier.weight(0.86f),
+                            modifier = Modifier.weight(1.12f),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
                                 contentColor = MaterialTheme.colorScheme.primary
@@ -387,7 +388,7 @@ fun SaveManagerScreen(
                                 restoreLauncher.safeLaunch(arrayOf("application/zip", "application/octet-stream", "*/*")) { context.showNoDocumentPickerMessage() }
                             },
                             enabled = !isWorking,
-                            modifier = Modifier.weight(1.14f),
+                            modifier = Modifier.weight(0.88f),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             )
@@ -748,7 +749,12 @@ private fun SaveSlotRow(
                 GameCoverArt(
                     coverPath = previewPath,
                     fallbackTitle = slotName,
-                    modifier = Modifier.width(96.dp).height(72.dp).clip(neonShape(10.dp)),
+                    modifier = Modifier
+                        .width(96.dp)
+                        .height(72.dp)
+                        .clip(neonShape(10.dp))
+                        // The black borders of a PS1 picture stay outside.
+                        .then(if (previewPath != null) Modifier.scale(1.22f) else Modifier),
                     contentScale = ContentScale.Crop
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
