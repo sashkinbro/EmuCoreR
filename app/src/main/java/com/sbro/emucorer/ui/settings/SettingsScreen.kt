@@ -97,6 +97,8 @@ fun SettingsScreen(
     }
     // Null while nothing is searched for.
     var search by remember { mutableStateOf<String?>(null) }
+    // The option a search result has just led to.
+    var searchJump by remember { mutableStateOf<SettingsJump?>(null) }
     val scope = rememberCoroutineScope()
     fun openTab(tab: SettingsTab) {
         if (television) tabsState.snapTo(tab) else tabsState.goTo(tab, scope)
@@ -319,6 +321,7 @@ fun SettingsScreen(
                     pages.openedDirectly = false
                     pages.sectionOpen = true
                 },
+                jump = searchJump,
                 focusRequester = tabFocus,
                 bottomInset = bottomInset,
                 modifier = Modifier.fillMaxSize().padding(top = stickyTabInset),
@@ -342,6 +345,7 @@ fun SettingsScreen(
                 tabsState.snapTo(entry.tab)
                 pages.sectionOpen = true
                 pages.openedDirectly = false
+                searchJump = SettingsJump(entry.tab, entry.title)
                 viewModel.rememberFoundSetting(entry.ref)
             },
             onDismiss = { search = null }

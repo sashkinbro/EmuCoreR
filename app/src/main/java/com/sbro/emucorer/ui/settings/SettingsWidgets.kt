@@ -99,7 +99,7 @@ internal fun SettingsSection(
                 letterSpacing = if (neon) 1.2.sp else MaterialTheme.typography.titleLarge.letterSpacing
             ),
             color = if (neon) LocalThemeExtras.current.accent1 else MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(horizontal = ScreenHorizontalPadding)
+            modifier = Modifier.padding(horizontal = ScreenHorizontalPadding).settingsJumpAnchor(title)
         )
         if (neon) {
             Row(
@@ -162,6 +162,7 @@ internal fun SettingsItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding)
+            .settingsJumpAnchor(label)
             .neonCornerAccent(
                 accent = neonAccentColor(label.hashCode().mod(3)),
                 markSize = 9.dp
@@ -298,6 +299,7 @@ internal fun ToggleItem(
             .fillMaxWidth()
             .helpAside(aside, helpText != null)
             .padding(horizontal = com.sbro.emucorer.ui.common.LocalSettingItemInset.current)
+            .settingsJumpAnchor(title)
             .gamepadFocusableCard(
                 enabled = enabled,
                 shape = shape,
@@ -402,6 +404,7 @@ internal fun ActionItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = com.sbro.emucorer.ui.common.LocalSettingItemInset.current)
+            .settingsJumpAnchor(title)
             .then(
                 if (tvUiEnabled && helpText != null) {
                     Modifier
@@ -517,6 +520,7 @@ internal fun SliderItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = com.sbro.emucorer.ui.common.LocalSettingItemInset.current)
+            .settingsJumpAnchor(title)
             .sliderCardFocus(sliderFocus)
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -608,7 +612,7 @@ internal fun ChoiceSection(
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    NameAndChoices(8.dp) {
+    NameAndChoices(8.dp, Modifier.settingsJumpAnchor(title, inset = 8.dp)) {
         Row(
             modifier = Modifier
                 .padding(horizontal = 16.dp)
@@ -719,7 +723,7 @@ private fun CoreStringChoiceSection(
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    NameAndChoices(8.dp) {
+    NameAndChoices(8.dp, Modifier.settingsJumpAnchor(title, inset = 8.dp)) {
         Row(
             modifier = Modifier
                 .padding(horizontal = 16.dp)
@@ -782,7 +786,7 @@ internal fun BitmaskChoiceSection(
     val interactionSource = remember { MutableInteractionSource() }
     val context = LocalContext.current
     val resetToast = stringResource(R.string.settings_reset_to_default_toast)
-    NameAndChoices(8.dp) {
+    NameAndChoices(8.dp, Modifier.settingsJumpAnchor(title, inset = 8.dp)) {
         Row(
             modifier = Modifier
                 .padding(horizontal = 16.dp)
