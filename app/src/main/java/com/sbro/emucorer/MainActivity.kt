@@ -207,10 +207,10 @@ open class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             com.sbro.emucorer.core.AgeSignalsController.publishStored(preferences)
             // Once per process, after the first frames, only while resumed (Play may show a consent prompt).
-            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-                delay(1500)
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                delay(1500.milliseconds)
                 com.sbro.emucorer.core.AgeSignalsController.run(
-                    this@MainActivity, preferences, com.sbro.emucorer.BuildConfig.DEBUG
+                    this@MainActivity, preferences, BuildConfig.DEBUG
                 )
             }
         }
@@ -603,8 +603,7 @@ open class MainActivity : ComponentActivity() {
         if (isHostPadKeyCode(event.keyCode)) return true
 
         val device = event.device ?: return false
-        if (!device.supportsSource(android.view.InputDevice.SOURCE_KEYBOARD)) return false
-        return when (event.keyCode) {
+        return device.supportsSource(android.view.InputDevice.SOURCE_KEYBOARD) && when (event.keyCode) {
             KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_HOME,
             KeyEvent.KEYCODE_APP_SWITCH,
