@@ -4,6 +4,7 @@
 package com.sbro.emucorer.ui.settings
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -25,12 +27,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -52,7 +56,7 @@ import com.sbro.emucorer.ui.emulation.SecondaryDisplaySettingsRows
 import com.sbro.emucorer.ui.emulation.rememberSecondaryDisplay
 import com.sbro.emucorer.ui.theme.ThemeMode
 
-/** The settings of the app. Every tab is in a file of its own and exists only while it is chosen. */
+/** The settings of the app. Every tab is in a file of its own; the pages beside the open one are made ahead. */
 @Composable
 fun SettingsScreen(
     initialTab: String = "general",
@@ -71,7 +75,8 @@ fun SettingsScreen(
         // The first snapshot can be lost to something else that wrote the state at the same moment.
         if (!state.isLoaded) viewModel.ensureSettingsLoaded()
     }
-    if (!state.isLoaded) {
+    val savedLook by viewModel.settingsLook.collectAsState()
+    if (!state.isLoaded || savedLook == null) {
         Box(
             modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
             contentAlignment = Alignment.Center
@@ -81,25 +86,57 @@ fun SettingsScreen(
     LaunchedEffect(Unit) { viewModel.checkMediatekCompatibilityNotice() }
 
     val secondaryDisplay = rememberSecondaryDisplay()
-    val tabs = remember(secondaryDisplay != null) {
-        SettingsTab.entries.filter { it != SettingsTab.DualScreen || secondaryDisplay != null }
+    val television = LocalTvUiEnvironment.current.enabled
+    // The pager's position is the only record of the open tab, on a TV too, where nothing is swiped.
+    val pages = rememberSettingsPagesState(initialTab.toSettingsTab(), direct = initialTab != "general")
+    val tabsState = pages.tabs
+    val look = if (television) SettingsLook.TABS else savedLook ?: SettingsLook.TABS
+    val tabs = remember(secondaryDisplay != null, tabsState) {
+        // The pages get them before they are laid out, so that a tab this device does not have never shows.
+        SettingsTab.entries.filter { it != SettingsTab.DualScreen || secondaryDisplay != null }.also(tabsState::update)
     }
-    var selectedTab by rememberSaveable(initialTab) { mutableStateOf(initialTab.toSettingsTab()) }
-    LaunchedEffect(tabs) { if (selectedTab !in tabs) selectedTab = SettingsTab.General }
     // Null while nothing is searched for.
     var search by remember { mutableStateOf<String?>(null) }
-    fun open(tab: SettingsTab) {
-        selectedTab = tab
-        search = null
+    val scope = rememberCoroutineScope()
+    fun openTab(tab: SettingsTab) {
+        if (television) tabsState.snapTo(tab) else tabsState.goTo(tab, scope)
+    }
+    /** From outside the tabs: in the list of sections it opens the section too. */
+    fun openSection(tab: SettingsTab) {
+        if (look == SettingsLook.SECTIONS && !pages.sectionOpen) {
+            tabsState.snapTo(tab)
+            pages.openedDirectly = false
+            pages.sectionOpen = true
+        } else {
+            openTab(tab)
+        }
     }
 
     val tabFocus = remember { FocusRequester() }
-    val television = LocalTvUiEnvironment.current.enabled
     val focusTab = television || remember { GamepadManager.isGamepadConnected() }
-    LaunchedEffect(selectedTab, focusTab) { if (focusTab && !television) tabFocus.requestFocus() }
-    RequestFocusOnResume(focusRequester = tabFocus, enabled = focusTab)
-    fun step(by: Int) = open(tabs[(tabs.indexOf(selectedTab).coerceAtLeast(0) + by + tabs.size) % tabs.size])
-    ProvideGamepadShoulderActions(enabled = search == null, onPrevious = { step(-1) }, onNext = { step(1) })
+    LaunchedEffect(tabsState, look, pages.sectionOpen, focusTab) {
+        if (!focusTab || television || look == SettingsLook.SECTIONS && pages.sectionOpen) return@LaunchedEffect
+        snapshotFlow { tabsState.current }.collect {
+            withFrameNanos { }
+            runCatching { tabFocus.requestFocus() }
+        }
+    }
+    RequestFocusOnResume(
+        focusRequester = tabFocus,
+        enabled = focusTab && (look == SettingsLook.TABS || !pages.sectionOpen)
+    )
+    fun step(by: Int) {
+        val index = tabs.indexOf(tabsState.aimedAt).coerceAtLeast(0)
+        // From inside a page the focus goes up first, to the tabs.
+        if (!television && look == SettingsLook.TABS) runCatching { tabFocus.requestFocus() }
+        openTab(tabs[(index + by + tabs.size) % tabs.size])
+        search = null
+    }
+    ProvideGamepadShoulderActions(
+        enabled = search == null && (look == SettingsLook.TABS || pages.sectionOpen),
+        onPrevious = { step(-1) },
+        onNext = { step(1) }
+    )
 
     val dialogs = rememberSaveable(saver = SettingsDialogs.Saver) { SettingsDialogs() }
     val pickers = rememberSettingsPickers(viewModel, dialogs)
@@ -139,29 +176,97 @@ fun SettingsScreen(
             openFiles = onOpenFileManager,
             openThemes = onOpenThemeManager,
             createTouchControl = onOpenTouchControlCreator,
-            openPro = { selectedTab = SettingsTab.Pro }
+            openPro = { openTab(SettingsTab.Pro) }
         )
     }
 
-    val listState = rememberLazyListState()
-    // Back from another page a TV shows the tab where it was left, the remote stands there.
-    var shownTab by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(selectedTab, search != null) {
-        val returned = television && search == null && shownTab == selectedTab.name
-        shownTab = selectedTab.name
-        if (!returned) listState.scrollToItem(0)
-        // A shader pack can also be downloaded from the menu of a game.
-        if (selectedTab == SettingsTab.Graphics) viewModel.refreshShaderPresets()
+    // A shader pack can also be downloaded from the menu of a game.
+    LaunchedEffect(tabsState) {
+        snapshotFlow { tabsState.settled }.collect { tab ->
+            if (tab == SettingsTab.Graphics) viewModel.refreshShaderPresets()
+        }
     }
     val stickyTabInset = stickyTabTopInset()
     val topInset = (appScreenTopPadding() - stickyTabInset).coerceAtLeast(0.dp)
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val tabsPinned = rememberStickyTabHeaderPinned(listState, "settings-tabs")
     val absentTitles = absentSettingTitles()
     val searchEntries = if (search != null) {
         rememberSettingsSearchEntries(secondaryDisplay != null).filterNot { it.titleRes in absentTitles }
     } else emptyList()
     var menuOpen by remember { mutableStateOf(false) }
+
+    // What the open tab holds, as list items.
+    val content: LazyListScope.(SettingsTab) -> Unit = { tab ->
+        when (tab) {
+            SettingsTab.General -> generalTab(state, viewModel, actions)
+            SettingsTab.Graphics -> graphicsTab(state, viewModel, actions)
+            SettingsTab.DualScreen -> if (secondaryDisplay != null) settingsPart("dual-screen") {
+                SettingsSection(title = stringResource(R.string.settings_dual_screen_tab)) {
+                    SecondaryDisplaySettingsRows(secondaryDisplay, Modifier.padding(horizontal = 16.dp))
+                }
+            }
+            SettingsTab.Patches -> patchesTab(state, viewModel, actions)
+            SettingsTab.Controls -> controlsTab(state, viewModel, actions)
+            SettingsTab.Emulation -> emulationTab(state, viewModel)
+            SettingsTab.Audio -> audioTab(state, viewModel)
+            SettingsTab.Library -> libraryTab(state, viewModel, actions)
+            SettingsTab.Customization -> customizationTab(state, viewModel, actions)
+            SettingsTab.GameMenu -> gameMenuTab(state, viewModel)
+            SettingsTab.Updates -> settingsPart("updates") {
+                AppUpdateTab(state = state.appUpdate, onLoadReleaseHistory = { viewModel.loadAppReleaseHistory(force = it) })
+            }
+            SettingsTab.Pro -> settingsPart("pro") { ProTab(state, viewModel) }
+            SettingsTab.About -> aboutTab(state)
+        }
+    }
+
+    // A section another screen led to goes back to that screen; one opened here goes back to the list.
+    val toSections = look == SettingsLook.SECTIONS && pages.sectionOpen && !pages.openedDirectly
+    val closeSection = { pages.sectionOpen = false }
+    BackHandler(enabled = toSections) { closeSection() }
+
+    val sectionList = look == SettingsLook.SECTIONS && !pages.sectionOpen
+    val topBar = @Composable {
+        SettingsCompactTopBar(
+            title = if (look == SettingsLook.SECTIONS && !sectionList) tabsState.current.label() else stringResource(R.string.settings_title),
+            subtitle = when {
+                television && search != null -> stringResource(R.string.settings_search_subtitle)
+                sectionList -> stringResource(R.string.settings_sections_hint)
+                look == SettingsLook.SECTIONS -> stringResource(R.string.settings_title)
+                else -> tabsState.current.label()
+            },
+            topInset = topInset,
+            onBackClick = if (toSections) closeSection else onBackClick,
+            menuExpanded = menuOpen,
+            onMenuExpandedChange = { menuOpen = it },
+            onResetAllSettingsClick = {
+                menuOpen = false
+                dialogs.open = SettingsDialog.ResetAll
+            },
+            // On a phone the search comes up in a sheet of its own.
+            searchEnabled = television && search != null,
+            searchQuery = search.orEmpty(),
+            onSearchEnabledChange = { search = if (it) "" else null },
+            onSearchQueryChange = { search = it },
+            menu = if (television) null else SettingsMenuActions(
+                themes = onOpenThemeManager,
+                language = openLanguages.takeIf { onOpenLanguageScreen != null },
+                backup = actions.exportBackup,
+                restore = actions.importBackup,
+                drive = actions.openCloudBackup,
+                updates = { openSection(SettingsTab.Updates) },
+                about = { openSection(SettingsTab.About) },
+                resetAll = { dialogs.open = SettingsDialog.ResetAll }
+            ),
+            look = if (television) null else look,
+            onLookChange = { chosen ->
+                // From the tabs to the list of sections, and back to the tab that was open in it.
+                pages.sectionOpen = false
+                pages.bar.show()
+                viewModel.setSettingsLook(chosen)
+            }
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -169,62 +274,77 @@ fun SettingsScreen(
             .background(MaterialTheme.colorScheme.background)
             .padding(navigationBarsHorizontalPaddingValues())
     ) {
-        FadingLazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(top = stickyTabInset)) {
-            item(key = "settings-top-bar") {
-                SettingsCompactTopBar(
-                    title = stringResource(R.string.settings_title),
-                    subtitle = if (search != null) stringResource(R.string.settings_search_subtitle) else selectedTab.label(),
-                    topInset = topInset,
-                    onBackClick = onBackClick,
-                    menuExpanded = menuOpen,
-                    onMenuExpandedChange = { menuOpen = it },
-                    onResetAllSettingsClick = {
-                        menuOpen = false
-                        dialogs.open = SettingsDialog.ResetAll
-                    },
-                    searchEnabled = search != null,
-                    searchQuery = search.orEmpty(),
-                    onSearchEnabledChange = { search = if (it) "" else null },
-                    onSearchQueryChange = { search = it }
-                )
+        if (television) {
+            val selectedTab = tabsState.current
+            val listState = rememberLazyListState()
+            // Back from another page a TV shows the tab where it was left, the remote stands there.
+            var shownTab by rememberSaveable { mutableStateOf("") }
+            LaunchedEffect(selectedTab, search != null) {
+                val returned = search == null && shownTab == selectedTab.name
+                shownTab = selectedTab.name
+                if (!returned) listState.scrollToItem(0)
             }
-            stickyHeader(key = "settings-tabs") {
-                StickyTabHeader(showDivider = tabsPinned) {
-                    SettingsTabRow(
-                        tabs = tabs,
-                        selectedTab = selectedTab,
-                        onSelected = { selectedTab = it },
-                        selectedTabFocusRequester = tabFocus
-                    )
-                }
-            }
-            item(key = "settings-top-space") { Spacer(Modifier.height(12.dp)) }
-            val query = search
-            if (!query.isNullOrBlank()) {
-                settingsPart("search-results") { SettingsSearchResults(query, searchEntries, ::open) }
-            } else when (selectedTab) {
-                SettingsTab.General -> generalTab(state, viewModel, actions)
-                SettingsTab.Graphics -> graphicsTab(state, viewModel, actions)
-                SettingsTab.DualScreen -> if (secondaryDisplay != null) settingsPart("dual-screen") {
-                    SettingsSection(title = stringResource(R.string.settings_dual_screen_tab)) {
-                        SecondaryDisplaySettingsRows(secondaryDisplay, Modifier.padding(horizontal = 16.dp))
+            val tabsPinned = rememberStickyTabHeaderPinned(listState, "settings-tabs")
+            FadingLazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(top = stickyTabInset)) {
+                item(key = "settings-top-bar") { topBar() }
+                stickyHeader(key = "settings-tabs") {
+                    StickyTabHeader(showDivider = tabsPinned) {
+                        SettingsTabRow(
+                            tabs = tabs,
+                            selectedTab = selectedTab,
+                            onSelected = ::openTab,
+                            selectedTabFocusRequester = tabFocus
+                        )
                     }
                 }
-                SettingsTab.Patches -> patchesTab(state, viewModel, actions)
-                SettingsTab.Controls -> controlsTab(state, viewModel, actions)
-                SettingsTab.Emulation -> emulationTab(state, viewModel)
-                SettingsTab.Audio -> audioTab(state, viewModel)
-                SettingsTab.Library -> libraryTab(state, viewModel, actions)
-                SettingsTab.Customization -> customizationTab(state, viewModel, actions)
-                SettingsTab.GameMenu -> gameMenuTab(state, viewModel)
-                SettingsTab.Updates -> settingsPart("updates") {
-                    AppUpdateTab(state = state.appUpdate, onLoadReleaseHistory = { viewModel.loadAppReleaseHistory(force = it) })
-                }
-                SettingsTab.Pro -> settingsPart("pro") { ProTab(state, viewModel) }
-                SettingsTab.About -> aboutTab(state)
+                item(key = "settings-top-space") { Spacer(Modifier.height(12.dp)) }
+                val query = search
+                if (!query.isNullOrBlank()) {
+                    settingsPart("search-results") {
+                        SettingsSearchResults(query, searchEntries) { tab ->
+                            openTab(tab)
+                            search = null
+                        }
+                    }
+                } else content(selectedTab)
+                item(key = "settings-bottom-space") { Spacer(Modifier.height(10.dp + bottomInset).imePadding()) }
             }
-            item(key = "settings-bottom-space") { Spacer(Modifier.height(10.dp + bottomInset).imePadding()) }
+        } else {
+            SettingsPages(
+                state = pages,
+                look = look,
+                onTab = ::openTab,
+                onOpenSection = { tab ->
+                    if (tab != tabsState.current) tabsState.snapTo(tab)
+                    pages.openedDirectly = false
+                    pages.sectionOpen = true
+                },
+                focusRequester = tabFocus,
+                bottomInset = bottomInset,
+                modifier = Modifier.fillMaxSize().padding(top = stickyTabInset),
+                topBar = topBar,
+                content = content
+            )
         }
+    }
+
+    val query = search
+    if (query != null && !television) {
+        val found by viewModel.settingsFound.collectAsState()
+        SettingsSearchSheet(
+            query = query,
+            onQueryChange = { search = it },
+            hits = remember(searchEntries, query) { if (query.isBlank()) emptyList() else findSettings(searchEntries, query) },
+            recent = found.mapNotNull { ref -> searchEntries.find { it.ref == ref } },
+            onForgetRecent = { viewModel.forgetFoundSettings() },
+            onOpen = { entry ->
+                tabsState.snapTo(entry.tab)
+                pages.sectionOpen = true
+                pages.openedDirectly = false
+                viewModel.rememberFoundSetting(entry.ref)
+            },
+            onDismiss = { search = null }
+        )
     }
 
     SettingsDialogsHost(

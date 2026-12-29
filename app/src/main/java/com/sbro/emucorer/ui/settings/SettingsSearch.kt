@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.sbro.emucorer.R
@@ -21,14 +22,23 @@ internal data class SettingsSearchEntry(
     val tab: SettingsTab,
     val title: String,
     val summary: String,
-    @param:StringRes val titleRes: Int
+    @param:StringRes val titleRes: Int,
+    /** Names the option in the list of the ones found before, whatever the language. */
+    val ref: String
 )
 
 @Composable
 internal fun rememberSettingsSearchEntries(hasSecondaryDisplay: Boolean): List<SettingsSearchEntry> {
+    val resources = LocalResources.current
     @Composable
     fun entry(tab: SettingsTab, @StringRes titleRes: Int): SettingsSearchEntry {
-        return SettingsSearchEntry(tab = tab, title = stringResource(titleRes), summary = tab.label(), titleRes = titleRes)
+        return SettingsSearchEntry(
+            tab = tab,
+            title = stringResource(titleRes),
+            summary = tab.label(),
+            titleRes = titleRes,
+            ref = "${tab.name}:${resources.getResourceEntryName(titleRes)}"
+        )
     }
     return listOfNotNull(
         entry(SettingsTab.General, R.string.settings_language),
@@ -161,13 +171,7 @@ internal fun SettingsSearchResults(
     entries: List<SettingsSearchEntry>,
     onOpen: (SettingsTab) -> Unit
 ) {
-    val normalizedQuery = remember(query) { normalizeSettingsSearchToken(query) }
-    val filtered = remember(entries, normalizedQuery) {
-        entries.filter { entry ->
-            val haystack = normalizeSettingsSearchToken("${entry.title} ${entry.summary}")
-            haystack.contains(normalizedQuery)
-        }
-    }
+    val filtered = remember(entries, query) { findSettings(entries, query) }
     SettingsSection(title = stringResource(R.string.settings_search_results_title)) {
         if (filtered.isEmpty()) {
             Box(
@@ -193,6 +197,12 @@ internal fun SettingsSearchResults(
             }
         }
     }
+}
+
+/** The options whose name or tab holds [query]. */
+internal fun findSettings(entries: List<SettingsSearchEntry>, query: String): List<SettingsSearchEntry> {
+    val wanted = normalizeSettingsSearchToken(query)
+    return entries.filter { entry -> normalizeSettingsSearchToken("${entry.title} ${entry.summary}").contains(wanted) }
 }
 
 private fun normalizeSettingsSearchToken(value: String): String {

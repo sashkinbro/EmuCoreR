@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.ButtonDefaults
-import com.sbro.emucorer.ui.theme.style.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,7 +52,9 @@ import com.sbro.emucorer.R
 import com.sbro.emucorer.ui.common.fadingHorizontalScroll
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.ui.theme.style.Button
-import com.sbro.emucorer.ui.theme.style.DropdownMenu
+import com.sbro.emucorer.ui.common.AppMenu
+import com.sbro.emucorer.ui.common.AppMenuDivider
+import com.sbro.emucorer.ui.common.AppMenuItem
 import com.sbro.emucorer.ui.theme.style.OutlinedButton
 import com.sbro.emucorer.ui.theme.style.Surface
 
@@ -254,23 +255,22 @@ private fun MoreMenu(model: ControlsEditorModel) {
             testTag = "controls_editor_more"
         )
         AppThemed {
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false }
-            ) {
+            AppMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 if (model.canRestoreLayout) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.controls_editor_layouts)) },
-                        leadingIcon = { Icon(Icons.Rounded.Bookmarks, contentDescription = null) },
+                    AppMenuItem(
+                        text = stringResource(R.string.controls_editor_layouts),
+                        icon = Icons.Rounded.Bookmarks,
                         onClick = {
                             expanded = false
                             model.dialog = EditorDialog.SavedLayouts
                         }
                     )
+                    AppMenuDivider()
                 }
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.controls_editor_reset_all)) },
-                    leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                AppMenuItem(
+                    text = stringResource(R.string.controls_editor_reset_all),
+                    icon = Icons.Rounded.Refresh,
+                    danger = true,
                     onClick = {
                         expanded = false
                         model.resetEverything()

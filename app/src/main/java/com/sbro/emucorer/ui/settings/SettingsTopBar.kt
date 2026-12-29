@@ -17,6 +17,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.foundation.text.TextAutoSize
 import com.sbro.emucorer.ui.theme.style.DropdownMenuItem
 import androidx.compose.material3.Icon
 import com.sbro.emucorer.ui.theme.style.IconButton
@@ -32,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.sbro.emucorer.R
 import com.sbro.emucorer.ui.common.NavigationBackButton
 import com.sbro.emucorer.ui.common.ScrollableFilterTabRow
@@ -53,7 +57,11 @@ internal fun SettingsCompactTopBar(
     searchEnabled: Boolean,
     searchQuery: String,
     onSearchEnabledChange: (Boolean) -> Unit,
-    onSearchQueryChange: (String) -> Unit
+    onSearchQueryChange: (String) -> Unit,
+    /** The longer menu of a phone or a tablet; without it the menu only resets. */
+    menu: SettingsMenuActions? = null,
+    look: SettingsLook? = null,
+    onLookChange: (SettingsLook) -> Unit = {}
 ) {
     HeaderSurface(
         modifier = Modifier
@@ -109,6 +117,12 @@ internal fun SettingsCompactTopBar(
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
+                        // Next to three buttons a long word is made smaller rather than cut.
+                        autoSize = if (look == null) null else TextAutoSize.StepBased(
+                            minFontSize = 13.sp,
+                            maxFontSize = MaterialTheme.typography.titleLarge.fontSize,
+                            stepSize = 1.sp
+                        ),
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -127,6 +141,18 @@ internal fun SettingsCompactTopBar(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (look != null) {
+                val other = if (look == SettingsLook.TABS) SettingsLook.SECTIONS else SettingsLook.TABS
+                IconButton(onClick = { onLookChange(other) }) {
+                    Icon(
+                        imageVector = if (other == SettingsLook.SECTIONS) Icons.Rounded.ViewAgenda else Icons.Rounded.ViewCarousel,
+                        contentDescription = stringResource(
+                            if (other == SettingsLook.SECTIONS) R.string.settings_look_sections else R.string.settings_look_tabs
+                        ),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             Box {
                 IconButton(onClick = { onMenuExpandedChange(true) }) {
                     Icon(
@@ -135,7 +161,9 @@ internal fun SettingsCompactTopBar(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                DropdownMenu(
+                if (menu != null) {
+                    SettingsMenu(expanded = menuExpanded, onDismiss = { onMenuExpandedChange(false) }, actions = menu)
+                } else DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { onMenuExpandedChange(false) },
                     shape = neonShape(20.dp)

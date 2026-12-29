@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -36,10 +37,8 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
-import com.sbro.emucorer.ui.theme.style.DropdownMenuItem
 import androidx.compose.material3.Icon
 import com.sbro.emucorer.ui.theme.style.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +50,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -63,6 +64,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.sbro.emucorer.R
+import com.sbro.emucorer.core.LocalTvUiEnvironment
+import com.sbro.emucorer.ui.common.AppMenu
+import com.sbro.emucorer.ui.common.AppMenuDivider
+import com.sbro.emucorer.ui.common.AppMenuItem
+import com.sbro.emucorer.ui.common.CollapsingHeaderLayout
+import com.sbro.emucorer.ui.common.PagedTabStrip
+import com.sbro.emucorer.ui.common.ProvideGamepadShoulderActions
+import com.sbro.emucorer.ui.common.SwipedPageList
+import com.sbro.emucorer.ui.common.SwipedPages
+import com.sbro.emucorer.ui.common.TabbedScreenState
+import com.sbro.emucorer.ui.common.rememberTabbedScreen
+import com.sbro.emucorer.ui.common.turn
 import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.GameItem
 import com.sbro.emucorer.data.PerGameSettings
@@ -88,7 +101,6 @@ import com.sbro.emucorer.ui.theme.neon.LocalNeonTheme
 import com.sbro.emucorer.ui.theme.neon.NeonSystemBanner
 import com.sbro.emucorer.ui.theme.neon.neonChipShape
 import com.sbro.emucorer.ui.theme.neon.neonShape
-import com.sbro.emucorer.ui.theme.style.DropdownMenu
 import com.sbro.emucorer.ui.theme.style.FilterChip
 import com.sbro.emucorer.ui.theme.style.Surface
 import com.sbro.emucorer.ui.theme.style.TextButton
@@ -120,7 +132,9 @@ fun PerGameSettingsManagerScreen(
     val scope = rememberCoroutineScope()
 
     var selectedGamePath by rememberSaveable { mutableStateOf(initialGamePath) }
-    var selectedTab by rememberSaveable { mutableStateOf(GameSettingsManagerTab.Core) }
+    // The pager's position is the only record of the open tab, on a TV too, where nothing is swiped.
+    val tabbed = rememberTabbedScreen(GameSettingsManagerTab.entries)
+    val television = LocalTvUiEnvironment.current.enabled
     var openingLayoutEditor by remember { mutableStateOf(false) }
     var gameToDelete by remember { mutableStateOf<PerGameSettings?>(null) }
     var askResetAll by remember { mutableStateOf(false) }
@@ -150,12 +164,9 @@ fun PerGameSettingsManagerScreen(
         }
     }
 
-    val listState = rememberLazyListState()
-    LaunchedEffect(selectedTab) { listState.scrollToItem(0) }
     val stickyTabInset = stickyTabTopInset()
     val topInset = (appScreenTopPadding() - stickyTabInset).coerceAtLeast(0.dp)
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val tabsPinned = rememberStickyTabHeaderPinned(listState, "game-settings-tabs")
     val neonThemeActive = LocalNeonTheme.current
     val profileBadge = stringResource(R.string.game_settings_manager_profile_active_short)
 
@@ -175,61 +186,39 @@ fun PerGameSettingsManagerScreen(
     }
 
     val touch = touchSettingsShown()
-    FadingLazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(navigationBarsHorizontalPaddingValues())
-            .padding(top = stickyTabInset),
-        contentPadding = PaddingValues(
-            start = ScreenHorizontalPadding,
-            end = ScreenHorizontalPadding,
-            bottom = 24.dp + bottomInset
-        ),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        item(key = "top-bar") {
-            ScreenTopBar(
-                title = stringResource(R.string.game_settings_manager_title),
-                onBackClick = onBackClick,
-                modifier = Modifier.padding(top = topInset),
-                actions = {
-                    ManagerMenu(
-                        manager = manager,
-                        onDelete = storedProfile?.let { profile -> { gameToDelete = profile } },
-                        onResetAll = { askResetAll = true }
-                    )
-                }
-            )
-        }
-        if (neonThemeActive) item(key = "neon-banner") { NeonSystemBanner() }
-        item(key = "game-title") {
-            SelectedGameTitle(selectedGame, onReset = { selectedGame?.let { manager.delete(it.path) } })
-        }
-        if (games.isEmpty()) {
-            item(key = "no-games") { NoGamesCard() }
-            return@FadingLazyColumn
-        }
-        item(key = "games") {
-            val withProfile = remember(manager.profiles) { manager.profiles.orEmpty().mapTo(HashSet()) { it.gameKey } }
-            ManagerGameSelector(
-                games = games,
-                selectedPath = selectedGamePath,
-                onSelected = { game -> selectedGamePath = game.path },
-                horizontalContentPadding = ScreenHorizontalPadding,
-                fullBleedPadding = ScreenHorizontalPadding,
-                extraBadge = { game -> if (game.path in withProfile) profileBadge else null }
-            )
-        }
-        stickyHeader(key = "game-settings-tabs") {
-            StickyTabHeader(showDivider = tabsPinned, modifier = Modifier.bleed(ScreenHorizontalPadding)) {
-                GameSettingsManagerTabRow(pinned = tabsPinned, selectedTab = selectedTab, onSelected = { selectedTab = it })
+    val topBar = @Composable {
+        ScreenTopBar(
+            title = stringResource(R.string.game_settings_manager_title),
+            onBackClick = onBackClick,
+            modifier = Modifier.padding(top = topInset),
+            actions = {
+                ManagerMenu(
+                    manager = manager,
+                    onDelete = storedProfile?.let { profile -> { gameToDelete = profile } },
+                    onResetAll = { askResetAll = true }
+                )
             }
-        }
-        if (selectedGame == null || draft == null || defaultProfile == null) return@FadingLazyColumn
-        item(key = "tab-title") { TabTitle(selectedTab) }
-        when (selectedTab) {
+        )
+    }
+    val gameTitle = @Composable {
+        SelectedGameTitle(selectedGame, onReset = { selectedGame?.let { manager.delete(it.path) } })
+    }
+    val gameSelector = @Composable {
+        val withProfile = remember(manager.profiles) { manager.profiles.orEmpty().mapTo(HashSet()) { it.gameKey } }
+        ManagerGameSelector(
+            games = games,
+            selectedPath = selectedGamePath,
+            onSelected = { game -> selectedGamePath = game.path },
+            horizontalContentPadding = ScreenHorizontalPadding,
+            fullBleedPadding = ScreenHorizontalPadding,
+            extraBadge = { game -> if (game.path in withProfile) profileBadge else null }
+        )
+    }
+    // What a tab holds, as list items.
+    val editor: LazyListScope.(GameSettingsManagerTab) -> Unit = editor@{ tab ->
+        if (selectedGame == null || draft == null || defaultProfile == null) return@editor
+        item(key = "tab-title") { TabTitle(tab) }
+        when (tab) {
             GameSettingsManagerTab.Core -> gameGraphicsTab(
                 draft = draft,
                 defaultProfile = defaultProfile,
@@ -263,6 +252,64 @@ fun PerGameSettingsManagerScreen(
         }
     }
 
+    if (!television && games.isNotEmpty()) {
+        GameSettingsPages(
+            state = tabbed,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(navigationBarsHorizontalPaddingValues())
+                .padding(top = stickyTabInset),
+            bottomInset = bottomInset,
+            header = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenHorizontalPadding).padding(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    topBar()
+                    if (neonThemeActive) NeonSystemBanner()
+                    gameTitle()
+                    gameSelector()
+                }
+            },
+            editor = editor
+        )
+    } else {
+        val selectedTab = tabbed.tabs.current
+        val listState = rememberLazyListState()
+        LaunchedEffect(selectedTab) { listState.scrollToItem(0) }
+        val tabsPinned = rememberStickyTabHeaderPinned(listState, "game-settings-tabs")
+        FadingLazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(navigationBarsHorizontalPaddingValues())
+                .padding(top = stickyTabInset),
+            contentPadding = PaddingValues(
+                start = ScreenHorizontalPadding,
+                end = ScreenHorizontalPadding,
+                bottom = 24.dp + bottomInset
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item(key = "top-bar") { topBar() }
+            if (neonThemeActive) item(key = "neon-banner") { NeonSystemBanner() }
+            item(key = "game-title") { gameTitle() }
+            if (games.isEmpty()) {
+                item(key = "no-games") { NoGamesCard() }
+                return@FadingLazyColumn
+            }
+            item(key = "games") { gameSelector() }
+            stickyHeader(key = "game-settings-tabs") {
+                StickyTabHeader(showDivider = tabsPinned, modifier = Modifier.bleed(ScreenHorizontalPadding)) {
+                    GameSettingsManagerTabRow(pinned = tabsPinned, selectedTab = selectedTab, onSelected = tabbed.tabs::snapTo)
+                }
+            }
+            editor(selectedTab)
+        }
+    }
+
     gameToDelete?.let { profile ->
         ConfirmDialog(
             title = stringResource(R.string.game_settings_manager_delete_title),
@@ -281,6 +328,59 @@ fun PerGameSettingsManagerScreen(
             onDismiss = { askResetAll = false }
         )
     }
+}
+
+/** On a phone or a tablet: the bar with the choice of a game scrolls away, the tabs stay and their pages are swiped. */
+@Composable
+private fun GameSettingsPages(
+    state: TabbedScreenState<GameSettingsManagerTab>,
+    modifier: Modifier,
+    bottomInset: Dp,
+    header: @Composable () -> Unit,
+    editor: LazyListScope.(GameSettingsManagerTab) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val selectedFocus = remember { FocusRequester() }
+    LaunchedEffect(state) { snapshotFlow { state.tabs.settled }.collect(state.tabs::rewindOthers) }
+    ProvideGamepadShoulderActions(
+        onPrevious = { state.tabs.turn(-1, scope, selectedFocus) },
+        onNext = { state.tabs.turn(1, scope, selectedFocus) }
+    )
+    CollapsingHeaderLayout(
+        state = state.bar,
+        list = { state.tabs.list(state.tabs.current) },
+        modifier = modifier,
+        bar = header,
+        strip = {
+            StickyTabHeader(showDivider = state.bar.pinned) {
+                PagedTabStrip(
+                    state = state.tabs,
+                    onSelected = { state.tabs.goTo(it, scope) },
+                    label = { stringResource(it.title) },
+                    icon = null,
+                    selectedTabFocusRequester = selectedFocus,
+                    shape = neonChipShape()
+                )
+            }
+        },
+        pages = {
+            SwipedPages(state.tabs) { tab, pageModifier ->
+                SwipedPageList(
+                    list = state.tabs.list(tab),
+                    modifier = pageModifier,
+                    contentPadding = PaddingValues(
+                        start = ScreenHorizontalPadding,
+                        end = ScreenHorizontalPadding,
+                        top = 16.dp,
+                        bottom = 24.dp + bottomInset
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    editor(tab)
+                }
+            }
+        }
+    )
 }
 
 /** The menu of the top bar: the file with all profiles, and what deletes them. */
@@ -312,15 +412,10 @@ private fun ManagerMenu(manager: GameSettingsManagerState, onDelete: (() -> Unit
 
     @Composable
     fun Entry(@StringRes title: Int, icon: ImageVector, deletes: Boolean = false, onClick: () -> Unit) {
-        DropdownMenuItem(
-            text = { Text(stringResource(title)) },
-            leadingIcon = {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (deletes) MaterialTheme.colorScheme.error else LocalContentColor.current
-                )
-            },
+        AppMenuItem(
+            text = stringResource(title),
+            icon = icon,
+            danger = deletes,
             onClick = {
                 open = false
                 onClick()
@@ -335,13 +430,14 @@ private fun ManagerMenu(manager: GameSettingsManagerState, onDelete: (() -> Unit
                 tint = MaterialTheme.colorScheme.onSurface
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        AppMenu(expanded = open, onDismissRequest = { open = false }) {
             Entry(R.string.game_settings_manager_export_title, Icons.Rounded.Save) {
                 exporter.safeLaunch("emucorer-game-settings.json") { context.showNoDocumentPickerMessage() }
             }
             Entry(R.string.game_settings_manager_import_title, Icons.Rounded.FolderOpen) {
                 importer.safeLaunch(arrayOf("application/json", "*/*")) { context.showNoDocumentPickerMessage() }
             }
+            AppMenuDivider()
             if (onDelete != null) Entry(R.string.delete, Icons.Rounded.DeleteOutline, deletes = true, onClick = onDelete)
             Entry(R.string.game_settings_manager_reset_all_title, Icons.Rounded.Restore, deletes = true, onClick = onResetAll)
         }

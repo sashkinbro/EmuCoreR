@@ -739,6 +739,8 @@ class AppPreferences(private val context: Context) {
         private val PREFER_ENGLISH_GAME_TITLES = booleanPreferencesKey("prefer_english_game_titles")
         private val RECENT_GAMES = stringPreferencesKey("recent_games")
         private val HOME_LIBRARY_VIEW_MODE = intPreferencesKey("home_library_view_mode")
+        private val SETTINGS_LOOK = intPreferencesKey("settings_look")
+        private val SETTINGS_FOUND = stringPreferencesKey("settings_found")
         private val HOME_GROUP_DISCS = booleanPreferencesKey("home_group_discs")
         private const val MAX_RECENT_GAMES = 8
         // Overlay customization
@@ -2299,6 +2301,28 @@ class AppPreferences(private val context: Context) {
         decodeRecentGames(prefs[RECENT_GAMES])
     }
 
+    suspend fun clearRecentGames() {
+        context.dataStore.edit { it.remove(RECENT_GAMES) }
+    }
+
+    /** Tabs (0) or a list of sections (1), see SettingsLook. */
+    val settingsLook: Flow<Int> = context.dataStore.data.map { prefs -> prefs[SETTINGS_LOOK] ?: 0 }.distinctUntilChanged()
+
+    suspend fun setSettingsLook(look: Int) {
+        context.dataStore.edit { it[SETTINGS_LOOK] = look }
+    }
+
+    /** The options last opened from the search of the settings, the newest first. */
+    val settingsFound: Flow<List<String>> = context.dataStore.data
+        .map { prefs -> prefs[SETTINGS_FOUND].orEmpty().split('\n').filter { it.isNotEmpty() } }
+        .distinctUntilChanged()
+
+    suspend fun setSettingsFound(refs: List<String>) {
+        context.dataStore.edit { prefs ->
+            if (refs.isEmpty()) prefs.remove(SETTINGS_FOUND) else prefs[SETTINGS_FOUND] = refs.joinToString("\n")
+        }
+    }
+
     val homeLibraryViewMode: Flow<Int> = context.dataStore.data.map { prefs ->
         prefs[HOME_LIBRARY_VIEW_MODE] ?: 0
     }
@@ -3351,6 +3375,7 @@ class AppPreferences(private val context: Context) {
             put("preferEnglishGameTitles", prefs[PREFER_ENGLISH_GAME_TITLES] ?: false)
             put("recentGames", prefs[RECENT_GAMES] ?: "[]")
             put("homeLibraryViewMode", prefs[HOME_LIBRARY_VIEW_MODE] ?: 0)
+            put("settingsLook", prefs[SETTINGS_LOOK] ?: 0)
             put("homeGroupDiscs", prefs[HOME_GROUP_DISCS] ?: true)
             put("overlayScale", prefs[OVERLAY_SCALE] ?: 100)
             put(
@@ -3732,6 +3757,7 @@ class AppPreferences(private val context: Context) {
             prefs[PREFER_ENGLISH_GAME_TITLES] = json.optBoolean("preferEnglishGameTitles", false)
             prefs[RECENT_GAMES] = json.optString("recentGames", "[]")
             prefs[HOME_LIBRARY_VIEW_MODE] = json.optInt("homeLibraryViewMode", 0).coerceIn(0, 2)
+            prefs[SETTINGS_LOOK] = json.optInt("settingsLook", 0).coerceIn(0, 1)
             prefs[HOME_GROUP_DISCS] = json.optBoolean("homeGroupDiscs", true)
             prefs[OVERLAY_SCALE] = json.optInt("overlayScale", 100)
             prefs[OVERLAY_OPACITY] = json.optInt("overlayOpacity", DEFAULT_OVERLAY_OPACITY)

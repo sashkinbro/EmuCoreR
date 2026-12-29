@@ -505,6 +505,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         publishVisibleGames()
     }
 
+    fun clearRecentGames() {
+        viewModelScope.launch { preferences.clearRecentGames() }
+    }
+
     fun toggleDiscGrouping() {
         viewModelScope.launch { preferences.setHomeGroupDiscs(!_uiState.value.groupDiscs) }
     }
