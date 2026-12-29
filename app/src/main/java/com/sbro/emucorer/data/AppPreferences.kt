@@ -819,6 +819,11 @@ class AppPreferences(private val context: Context) {
         private val RETRO_ACHIEVEMENTS_HARDCORE = booleanPreferencesKey("retro_achievements_hardcore")
         private val RETRO_ACHIEVEMENTS_UNOFFICIAL = booleanPreferencesKey("retro_achievements_unofficial")
         private val RETRO_ACHIEVEMENTS_ENCORE = booleanPreferencesKey("retro_achievements_encore")
+        private val RETRO_ACHIEVEMENTS_POPUPS = booleanPreferencesKey("retro_achievements_popups")
+        private val RETRO_ACHIEVEMENTS_LEADERBOARD_POPUPS = booleanPreferencesKey("retro_achievements_leaderboard_popups")
+        private val RETRO_ACHIEVEMENTS_INDICATORS = booleanPreferencesKey("retro_achievements_indicators")
+        private val RETRO_ACHIEVEMENTS_TRACKERS = booleanPreferencesKey("retro_achievements_trackers")
+        private val RETRO_ACHIEVEMENTS_SOUND_EFFECTS = booleanPreferencesKey("retro_achievements_sound_effects")
         private val TOUCH_HAPTICS = booleanPreferencesKey("touch_haptics")
         private val TOUCH_STICK_FLOATING_LEFT = booleanPreferencesKey("touch_stick_floating_left")
         private val TOUCH_STICK_FLOATING_RIGHT = booleanPreferencesKey("touch_stick_floating_right")
@@ -2955,6 +2960,27 @@ class AppPreferences(private val context: Context) {
         context.dataStore.edit { it[RETRO_ACHIEVEMENTS_ENCORE] = enabled }
     }
 
+    val retroAchievementsOverlay: Flow<AchievementOverlaySettings> = context.dataStore.data.map { prefs ->
+        AchievementOverlaySettings(
+            popups = prefs[RETRO_ACHIEVEMENTS_POPUPS] ?: true,
+            leaderboardPopups = prefs[RETRO_ACHIEVEMENTS_LEADERBOARD_POPUPS] ?: true,
+            indicators = prefs[RETRO_ACHIEVEMENTS_INDICATORS] ?: true,
+            trackers = prefs[RETRO_ACHIEVEMENTS_TRACKERS] ?: true,
+            soundEffects = prefs[RETRO_ACHIEVEMENTS_SOUND_EFFECTS] ?: true
+        )
+    }.distinctUntilChanged()
+
+    suspend fun setRetroAchievementsOverlayOption(option: AchievementOverlayOption, enabled: Boolean) {
+        val key = when (option) {
+            AchievementOverlayOption.POPUPS -> RETRO_ACHIEVEMENTS_POPUPS
+            AchievementOverlayOption.LEADERBOARD_POPUPS -> RETRO_ACHIEVEMENTS_LEADERBOARD_POPUPS
+            AchievementOverlayOption.INDICATORS -> RETRO_ACHIEVEMENTS_INDICATORS
+            AchievementOverlayOption.TRACKERS -> RETRO_ACHIEVEMENTS_TRACKERS
+            AchievementOverlayOption.SOUND_EFFECTS -> RETRO_ACHIEVEMENTS_SOUND_EFFECTS
+        }
+        context.dataStore.edit { it[key] = enabled }
+    }
+
     val gamepadBindingsByPad: Flow<Map<Int, Map<String, Int>>> = context.dataStore.data.map { prefs ->
         decodeGamepadBindingsByPad(prefs[GAMEPAD_BINDINGS])
     }
@@ -3530,6 +3556,11 @@ class AppPreferences(private val context: Context) {
             put("retroAchievementsHardcore", prefs[RETRO_ACHIEVEMENTS_HARDCORE] ?: false)
             put("retroAchievementsUnofficial", prefs[RETRO_ACHIEVEMENTS_UNOFFICIAL] ?: false)
             put("retroAchievementsEncore", prefs[RETRO_ACHIEVEMENTS_ENCORE] ?: false)
+            put("retroAchievementsPopups", prefs[RETRO_ACHIEVEMENTS_POPUPS] ?: true)
+            put("retroAchievementsLeaderboardPopups", prefs[RETRO_ACHIEVEMENTS_LEADERBOARD_POPUPS] ?: true)
+            put("retroAchievementsIndicators", prefs[RETRO_ACHIEVEMENTS_INDICATORS] ?: true)
+            put("retroAchievementsTrackers", prefs[RETRO_ACHIEVEMENTS_TRACKERS] ?: true)
+            put("retroAchievementsSoundEffects", prefs[RETRO_ACHIEVEMENTS_SOUND_EFFECTS] ?: true)
             put("gamepadBindings", prefs[GAMEPAD_BINDINGS])
             put("keyboardEnabled", prefs[KEYBOARD_ENABLED] ?: true)
             put("keyboardBindings", prefs[KEYBOARD_BINDINGS])
@@ -3935,6 +3966,13 @@ class AppPreferences(private val context: Context) {
             if (json.has("retroAchievementsEncore")) {
                 prefs[RETRO_ACHIEVEMENTS_ENCORE] = json.optBoolean("retroAchievementsEncore", false)
             }
+            listOf(
+                "retroAchievementsPopups" to RETRO_ACHIEVEMENTS_POPUPS,
+                "retroAchievementsLeaderboardPopups" to RETRO_ACHIEVEMENTS_LEADERBOARD_POPUPS,
+                "retroAchievementsIndicators" to RETRO_ACHIEVEMENTS_INDICATORS,
+                "retroAchievementsTrackers" to RETRO_ACHIEVEMENTS_TRACKERS,
+                "retroAchievementsSoundEffects" to RETRO_ACHIEVEMENTS_SOUND_EFFECTS
+            ).forEach { (name, key) -> if (json.has(name)) prefs[key] = json.optBoolean(name, true) }
             json.optString("gamepadBindings").takeIf { it.isNotBlank() }?.let { prefs[GAMEPAD_BINDINGS] = it } ?: prefs.remove(GAMEPAD_BINDINGS)
             prefs[KEYBOARD_ENABLED] = json.optBoolean("keyboardEnabled", true)
             json.optString("keyboardBindings").takeIf { it.isNotBlank() }?.let { prefs[KEYBOARD_BINDINGS] = it } ?: prefs.remove(KEYBOARD_BINDINGS)

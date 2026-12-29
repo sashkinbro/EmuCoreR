@@ -7,6 +7,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sbro.emucorer.data.AchievementItem
+import com.sbro.emucorer.data.AchievementOverlayOption
+import com.sbro.emucorer.data.AchievementOverlaySettings
 import com.sbro.emucorer.data.RetroAchievementsGameData
 import com.sbro.emucorer.data.RetroAchievementsLibraryGame
 import com.sbro.emucorer.data.RetroAchievementsRepository
@@ -16,8 +18,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,6 +51,9 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
 
     private val _gameDataLoading = MutableStateFlow(false)
     val gameDataLoading: StateFlow<Boolean> = _gameDataLoading.asStateFlow()
+
+    val overlaySettings: StateFlow<AchievementOverlaySettings> =
+        repository.overlayOptions.stateIn(viewModelScope, SharingStarted.Eagerly, AchievementOverlaySettings())
 
     init {
         repository.ensureInitialized()
@@ -164,6 +171,10 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
     fun setEncore(enabled: Boolean) {
         _state.value = _state.value.copy(encore = enabled)
         repository.setEncore(enabled)
+    }
+
+    fun setOverlayOption(option: AchievementOverlayOption, enabled: Boolean) {
+        repository.setOverlayOption(option, enabled)
     }
 
     private fun activeGameData(): RetroAchievementsGameData? {

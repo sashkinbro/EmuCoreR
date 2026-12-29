@@ -20,7 +20,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -45,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,20 +57,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.sbro.emucorer.R
 import com.sbro.emucorer.core.GamepadManager
 import com.sbro.emucorer.core.KeyboardMouseManager
+import com.sbro.emucorer.data.AchievementIndicator
+import com.sbro.emucorer.data.AchievementIndicatorKind
 import com.sbro.emucorer.data.ActivePatchNotice
-import com.sbro.emucorer.data.RetroAchievementsEvent
+import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.RetroAchievementsRepository
+import com.sbro.emucorer.data.achievementPollMillis
+import com.sbro.emucorer.data.achievementPopupMillis
 import com.sbro.emucorer.ui.theme.neon.neonShape
 import com.sbro.emucorer.ui.theme.style.Surface
 import kotlin.time.Duration.Companion.milliseconds
@@ -228,47 +240,75 @@ internal fun BoxScope.ToastNotice(toastMessage: String?, insets: ScreenInsets) {
     }
 }
 
-/** RetroAchievements: the game was recognised, or an achievement was unlocked. */
+/** RetroAchievements: the popups of the game, one at a time. The events are asked for here while a game runs. */
 @Composable
-internal fun BoxScope.AchievementBanner(paused: Boolean, insets: ScreenInsets) {
+internal fun BoxScope.AchievementBanner(state: EmulationUiState, insets: ScreenInsets) {
     val context = LocalContext.current
     val repository = remember(context) { RetroAchievementsRepository.get(context) }
-    var shown by remember { mutableStateOf<RetroAchievementsEvent?>(null) }
-    val isPaused by rememberUpdatedState(paused)
+    val overlay by repository.overlay.collectAsState()
+    val isPaused by rememberUpdatedState(state.isPaused)
+    val menuOpen by rememberUpdatedState(state.showMenu)
     // Never cancelled halfway: reading the events takes them out of the queue.
     LaunchedEffect(repository) {
         repository.ensureInitialized()
         while (true) {
-            val events = withContext(Dispatchers.IO) { runCatching { repository.pollEvents() }.getOrDefault(emptyList()) }
-            events.lastOrNull { it.isAchievementUnlock || it.type == "game_loaded" }?.let { shown = it }
-            // Nothing is unlocked while the game stands still; only an answer of the server may come.
-            delay(if (isPaused) 3_000L else 800L)
+            withContext(Dispatchers.IO) { runCatching { repository.pollEvents() } }
+            val live = !menuOpen && repository.overlay.value.indicators.isNotEmpty()
+            delay(achievementPollMillis(live, isPaused))
         }
     }
-    LaunchedEffect(shown) {
-        if (shown != null) {
-            delay(5_000L)
-            shown = null
-        }
+    val popup = overlay.popups.firstOrNull()
+    // Behind the menu a popup is not seen, so its time waits.
+    LaunchedEffect(popup?.serial, state.showMenu) {
+        if (popup == null || state.showMenu) return@LaunchedEffect
+        delay(achievementPopupMillis(popup.event.type))
+        repository.dismissPopup(popup.serial)
     }
-    shown?.let { banner ->
+    popup?.takeIf { !state.showMenu }?.let { shown ->
+        val banner = shown.event
         val isGameLoaded = banner.type == "game_loaded"
-        val accent = if (isGameLoaded) Color(0xFF7DDFA8) else Color(0xFFFFD35A)
+        val leaderboard = banner.type.startsWith("leaderboard")
+        val accent = when {
+            isGameLoaded -> Color(0xFF7DDFA8)
+            leaderboard -> Color(0xFF86D7FF)
+            else -> Color(0xFFFFD35A)
+        }
+        val headline = when (banner.type) {
+            "game_loaded" -> stringResource(R.string.achievements_game_loaded, banner.title)
+            "game_completed" -> stringResource(
+                if (banner.hardcore) R.string.ra_notif_game_mastered else R.string.ra_notif_game_completed
+            )
+            "leaderboard_started" -> stringResource(R.string.ra_notif_lb_started)
+            "leaderboard_failed" -> stringResource(R.string.ra_notif_lb_failed)
+            "leaderboard_submitted", "leaderboard_scoreboard" -> stringResource(R.string.ra_notif_lb_submitted)
+            else -> banner.title
+        }
+        val detail = when {
+            banner.type == "game_completed" -> banner.title
+            !leaderboard -> banner.description
+            banner.score.isBlank() -> banner.title
+            else -> {
+                val score = if (banner.rank > 0) "${banner.score} (#${banner.rank}/${banner.entries})" else banner.score
+                banner.title + "\n" + stringResource(R.string.ra_notif_lb_result, score)
+            }
+        }
+        // Out of the way of the performance numbers.
+        val right = state.showFps && state.fpsOverlayCorner == AppPreferences.FPS_OVERLAY_CORNER_TOP_LEFT
         AnimatedVisibility(
             visible = true,
             enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { height -> -height },
             exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { height -> -height },
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(
+                .align(if (right) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft)
+                .absolutePadding(
+                    left = if (right) 0.dp else insets.horizontal + 12.dp,
                     top = insets.top + 18.dp,
-                    start = insets.horizontal + 12.dp,
-                    end = insets.horizontal
+                    right = if (right) insets.horizontal + 12.dp else 0.dp
                 )
                 .zIndex(41f)
         ) {
             Surface(
-                onClick = { shown = null },
+                onClick = { repository.dismissPopup(shown.serial) },
                 shape = neonShape(18.dp),
                 color = Color(0xF214151A),
                 border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
@@ -314,7 +354,7 @@ internal fun BoxScope.AchievementBanner(paused: Boolean, insets: ScreenInsets) {
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = if (isGameLoaded) {
+                                text = if (isGameLoaded || leaderboard) {
                                     "RetroAchievements"
                                 } else {
                                     stringResource(R.string.achievements_title)
@@ -323,7 +363,7 @@ internal fun BoxScope.AchievementBanner(paused: Boolean, insets: ScreenInsets) {
                                 color = accent,
                                 maxLines = 1
                             )
-                            if (!isGameLoaded && banner.points > 0) {
+                            if (banner.points > 0) {
                                 RaBadge(
                                     text = stringResource(R.string.achievements_points_badge, banner.points),
                                     containerColor = accent.copy(alpha = 0.18f),
@@ -332,28 +372,131 @@ internal fun BoxScope.AchievementBanner(paused: Boolean, insets: ScreenInsets) {
                             }
                         }
                         Text(
-                            text = if (isGameLoaded) {
-                                stringResource(R.string.achievements_game_loaded, banner.title)
-                            } else {
-                                banner.title
-                            },
+                            text = headline,
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                             color = Color.White,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (banner.description.isNotBlank()) {
+                        if (detail.isNotBlank()) {
                             Text(
-                                text = banner.description,
+                                text = detail,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.78f),
-                                maxLines = 2,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/** RetroAchievements during play: leaderboard trackers, measured progress and the challenges that are on. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BoxScope.AchievementIndicators(state: EmulationUiState, insets: ScreenInsets) {
+    val context = LocalContext.current
+    val repository = remember(context) { RetroAchievementsRepository.get(context) }
+    val overlay by repository.overlay.collectAsState()
+    if (state.showMenu || overlay.indicators.isEmpty()) return
+    // Bottom right; the other side when the performance numbers sit there.
+    val left = state.showFps && state.fpsOverlayCorner == AppPreferences.FPS_OVERLAY_CORNER_BOTTOM_RIGHT
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.toSize().toDpSize() }
+    val badge = (minOf(window.width, window.height) * 0.085f).coerceIn(30.dp, 48.dp)
+    val side = if (left) AbsoluteAlignment.Left else AbsoluteAlignment.Right
+    val pill = Color(0xD914151A)
+    val gold = Color(0xFFFFD35A)
+    val trackers = overlay.indicators.filter { it.kind == AchievementIndicatorKind.TRACKER }
+    val progress = overlay.indicators.firstOrNull { it.kind == AchievementIndicatorKind.PROGRESS }
+    val challenges = overlay.indicators.filter { it.kind == AchievementIndicatorKind.CHALLENGE }
+    // Plain boxes, not surfaces: a finger goes through them to the controls below.
+    Column(
+        modifier = Modifier
+            .align(if (left) AbsoluteAlignment.BottomLeft else AbsoluteAlignment.BottomRight)
+            .absolutePadding(
+                left = if (left) insets.horizontal + 12.dp else 0.dp,
+                right = if (left) 0.dp else insets.horizontal + 12.dp,
+                bottom = insets.bottom + 12.dp
+            )
+            .widthIn(max = window.width * 0.5f)
+            .zIndex(34f),
+        horizontalAlignment = side,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        trackers.forEach { tracker ->
+            Box(
+                modifier = Modifier
+                    .background(pill, neonShape(16.dp))
+                    .border(1.dp, Color(0xFF86D7FF).copy(alpha = 0.5f), neonShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                // Figures of one width, so that they stand still while the value runs.
+                Text(
+                    text = tracker.text,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                )
+            }
+        }
+        progress?.let { item ->
+            Row(
+                modifier = Modifier
+                    .background(pill, neonShape(20.dp))
+                    .border(1.dp, gold.copy(alpha = 0.5f), neonShape(20.dp))
+                    .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AchievementBadge(item, badge * 0.8f, gold)
+                Text(
+                    text = item.text.ifBlank { item.title },
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+        }
+        if (challenges.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp, side),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                challenges.forEach { item ->
+                    Box(modifier = Modifier.border(1.dp, gold.copy(alpha = 0.6f), neonShape(10.dp))) {
+                        AchievementBadge(item, badge, gold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AchievementBadge(item: AchievementIndicator, size: Dp, accent: Color) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(neonShape(10.dp))
+            .background(Color(0xD914151A)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.55f))
+        if (item.badgeUrl.isNotBlank()) {
+            AsyncImage(
+                model = item.badgeUrl,
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }
