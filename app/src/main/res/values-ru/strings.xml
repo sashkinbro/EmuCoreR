@@ -130,7 +130,7 @@
     <string name="settings_renderer_opengl">OpenGL</string>
     <string name="settings_renderer_software">Software</string>
     <string name="settings_upscale">Качество изображения</string>
-    <string name="settings_upscale_native">Родное (Native)</string>
+    <string name="settings_upscale_native">1x</string>
     <string name="settings_aspect_ratio">Соотношение сторон</string>
     <string name="settings_aspect_ratio_auto">Авто</string>
     <string name="settings_aspect_ratio_43">4:3</string>
@@ -2423,7 +2423,7 @@
     <string name="companion_status_paused">Приостановлено</string>
     <string name="companion_sound_on">Звук вкл.</string>
     <string name="companion_sound_muted">Без звука</string>
-    <string name="companion_speed_normal">Скорость 1×</string>
+    <string name="companion_speed_normal">Скорость 1x</string>
     <string name="companion_speed_fast">Без ограничения</string>
     <string name="settings_dual_screen_gameplay">Показывать игру на втором экране</string>
     <string name="picker_no_document_handler">Не найден файловый менеджер для выбора файлов или папок. Установите его и попробуйте ещё раз.</string>

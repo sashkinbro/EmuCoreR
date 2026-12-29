@@ -184,7 +184,7 @@
     <string name="settings_updates_parallel_unavailable">이 릴리스에는 별도 APK가 없습니다.</string>
     <string name="common_close">닫기</string>
     <string name="settings_upscale">화질</string>
-    <string name="settings_upscale_native">네이티브</string>
+    <string name="settings_upscale_native">1x</string>
     <string name="settings_aspect_ratio">화면 비율</string>
     <string name="settings_aspect_ratio_auto">자동</string>
     <string name="settings_aspect_ratio_43">4:3</string>
@@ -2418,7 +2418,7 @@
     <string name="companion_status_paused">일시 정지됨</string>
     <string name="companion_sound_on">소리 켜짐</string>
     <string name="companion_sound_muted">음소거</string>
-    <string name="companion_speed_normal">1× 속도</string>
+    <string name="companion_speed_normal">1x 속도</string>
     <string name="companion_speed_fast">제한 없음</string>
     <string name="settings_dual_screen_gameplay">두 번째 화면에 게임 표시</string>
     <string name="picker_no_document_handler">파일이나 폴더를 선택할 파일 관리자가 없습니다. 파일 관리자 앱을 설치한 뒤 다시 시도하세요.</string>

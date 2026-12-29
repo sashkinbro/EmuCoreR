@@ -154,7 +154,7 @@
     <string name="settings_renderer_opengl">OpenGL</string>
     <string name="settings_renderer_software">Software</string>
     <string name="settings_upscale">Qualità immagine</string>
-    <string name="settings_upscale_native">Nativa</string>
+    <string name="settings_upscale_native">1x</string>
     <string name="settings_aspect_ratio">Proporzioni</string>
     <string name="settings_aspect_ratio_auto">Auto</string>
     <string name="settings_aspect_ratio_43">4:3</string>
@@ -2419,7 +2419,7 @@
     <string name="companion_status_paused">In pausa</string>
     <string name="companion_sound_on">Audio attivo</string>
     <string name="companion_sound_muted">Senza audio</string>
-    <string name="companion_speed_normal">Velocità 1×</string>
+    <string name="companion_speed_normal">Velocità 1x</string>
     <string name="companion_speed_fast">Senza limiti</string>
     <string name="settings_dual_screen_gameplay">Mostra il gioco sul secondo schermo</string>
     <string name="picker_no_document_handler">Non c\'è un file manager con cui scegliere file o cartelle. Installane uno e riprova.</string>

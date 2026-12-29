@@ -202,7 +202,7 @@
     <string name="settings_updates_parallel_unavailable">این نسخه APK جداگانه ندارد.</string>
     <string name="common_close">بستن</string>
     <string name="settings_upscale">کیفیت تصویر</string>
-    <string name="settings_upscale_native">اصلی (Native)</string>
+    <string name="settings_upscale_native">1x</string>
     <string name="settings_aspect_ratio">نسبت تصویر</string>
     <string name="settings_aspect_ratio_auto">خودکار</string>
     <string name="settings_aspect_ratio_43">4:3</string>
@@ -2434,7 +2434,7 @@
     <string name="companion_status_paused">مکث‌شده</string>
     <string name="companion_sound_on">صدا روشن</string>
     <string name="companion_sound_muted">بی‌صدا</string>
-    <string name="companion_speed_normal">سرعت 1×</string>
+    <string name="companion_speed_normal">سرعت 1x</string>
     <string name="companion_speed_fast">نامحدود</string>
     <string name="settings_dual_screen_gameplay">نمایش بازی روی صفحهٔ دوم</string>
     <string name="picker_no_document_handler">برنامه‌ای برای انتخاب فایل یا پوشه پیدا نشد. یک مدیر فایل نصب کنید و دوباره امتحان کنید.</string>

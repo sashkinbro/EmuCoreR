@@ -130,7 +130,7 @@
     <string name="settings_renderer_opengl">OpenGL</string>
     <string name="settings_renderer_software">Software</string>
     <string name="settings_upscale">Bildqualität</string>
-    <string name="settings_upscale_native">Nativ</string>
+    <string name="settings_upscale_native">1x</string>
     <string name="settings_aspect_ratio">Seitenverhältnis</string>
     <string name="settings_aspect_ratio_auto">Auto</string>
     <string name="settings_aspect_ratio_43">4:3</string>
@@ -2421,7 +2421,7 @@
     <string name="companion_status_paused">Pausiert</string>
     <string name="companion_sound_on">Ton an</string>
     <string name="companion_sound_muted">Stumm</string>
-    <string name="companion_speed_normal">Tempo 1×</string>
+    <string name="companion_speed_normal">Tempo 1x</string>
     <string name="companion_speed_fast">Unbegrenzt</string>
     <string name="settings_dual_screen_gameplay">Spiel auf dem zweiten Bildschirm anzeigen</string>
     <string name="picker_no_document_handler">Es gibt keinen Dateimanager, um Dateien oder Ordner auszuwählen. Installiere einen und versuche es noch einmal.</string>

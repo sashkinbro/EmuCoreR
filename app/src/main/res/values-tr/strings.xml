@@ -184,7 +184,7 @@
     <string name="settings_updates_parallel_unavailable">Bu sürüm için ayrı APK yok.</string>
     <string name="common_close">Kapat</string>
     <string name="settings_upscale">Görüntü kalitesi</string>
-    <string name="settings_upscale_native">Doğal</string>
+    <string name="settings_upscale_native">1x</string>
     <string name="settings_aspect_ratio">En boy oranı</string>
     <string name="settings_aspect_ratio_auto">Oto</string>
     <string name="settings_aspect_ratio_43">4:3</string>
@@ -2419,7 +2419,7 @@
     <string name="companion_status_paused">Duraklatıldı</string>
     <string name="companion_sound_on">Ses açık</string>
     <string name="companion_sound_muted">Sessiz</string>
-    <string name="companion_speed_normal">Hız 1×</string>
+    <string name="companion_speed_normal">Hız 1x</string>
     <string name="companion_speed_fast">Sınırsız</string>
     <string name="settings_dual_screen_gameplay">Oyunu ikinci ekranda göster</string>
     <string name="picker_no_document_handler">Dosya veya klasör seçmek için dosya yöneticisi bulunamadı. Bir tane yükleyip tekrar deneyin.</string>

@@ -202,7 +202,7 @@
     <string name="settings_updates_parallel_unavailable">Rilis ini tidak punya APK terpisah.</string>
     <string name="common_close">Tutup</string>
     <string name="settings_upscale">Kualitas gambar</string>
-    <string name="settings_upscale_native">Asli</string>
+    <string name="settings_upscale_native">1x</string>
     <string name="settings_aspect_ratio">Rasio aspek</string>
     <string name="settings_aspect_ratio_auto">Otomatis</string>
     <string name="settings_aspect_ratio_43">4:3</string>
@@ -2433,7 +2433,7 @@
     <string name="companion_status_paused">Dijeda</string>
     <string name="companion_sound_on">Suara aktif</string>
     <string name="companion_sound_muted">Tanpa suara</string>
-    <string name="companion_speed_normal">Kecepatan 1×</string>
+    <string name="companion_speed_normal">Kecepatan 1x</string>
     <string name="companion_speed_fast">Tanpa batas</string>
     <string name="settings_dual_screen_gameplay">Tampilkan game di layar kedua</string>
     <string name="picker_no_document_handler">Pengelola file untuk memilih file atau folder tidak ditemukan. Pasang salah satu lalu coba lagi.</string>

@@ -154,7 +154,7 @@
     <string name="settings_renderer_opengl">OpenGL</string>
     <string name="settings_renderer_software">Software</string>
     <string name="settings_upscale">तस्वीर की क्वालिटी</string>
-    <string name="settings_upscale_native">मूल (Native)</string>
+    <string name="settings_upscale_native">1x</string>
     <string name="settings_aspect_ratio">आस्पेक्ट रेशियो</string>
     <string name="settings_aspect_ratio_auto">ऑटो</string>
     <string name="settings_aspect_ratio_43">4:3</string>
@@ -2419,7 +2419,7 @@
     <string name="companion_status_paused">रुका हुआ</string>
     <string name="companion_sound_on">आवाज़ चालू</string>
     <string name="companion_sound_muted">आवाज़ बंद</string>
-    <string name="companion_speed_normal">1× रफ़्तार</string>
+    <string name="companion_speed_normal">1x रफ़्तार</string>
     <string name="companion_speed_fast">बिना सीमा</string>
     <string name="settings_dual_screen_gameplay">गेम दूसरी स्क्रीन पर दिखाएँ</string>
     <string name="picker_no_document_handler">फ़ाइल या फ़ोल्डर चुनने के लिए कोई फ़ाइल मैनेजर नहीं मिला। कोई फ़ाइल मैनेजर ऐप इंस्टॉल करके फिर कोशिश करें।</string>

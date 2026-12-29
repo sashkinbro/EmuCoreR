@@ -206,7 +206,7 @@
     <string name="settings_updates_parallel_unavailable">To wydanie nie ma osobnego pliku APK.</string>
     <string name="common_close">Zamknij</string>
     <string name="settings_upscale">Jakość obrazu</string>
-    <string name="settings_upscale_native">Natywna</string>
+    <string name="settings_upscale_native">1x</string>
     <string name="settings_aspect_ratio">Proporcje obrazu</string>
     <string name="settings_aspect_ratio_auto">Auto</string>
     <string name="settings_aspect_ratio_43">4:3</string>
@@ -2440,7 +2440,7 @@
     <string name="companion_status_paused">Wstrzymano</string>
     <string name="companion_sound_on">Dźwięk wł.</string>
     <string name="companion_sound_muted">Wyciszono</string>
-    <string name="companion_speed_normal">Szybkość 1×</string>
+    <string name="companion_speed_normal">Szybkość 1x</string>
     <string name="companion_speed_fast">Bez limitu</string>
     <string name="settings_dual_screen_gameplay">Pokazuj grę na drugim ekranie</string>
     <string name="picker_no_document_handler">Nie znaleziono menedżera plików do wyboru plików lub folderów. Zainstaluj go i spróbuj ponownie.</string>

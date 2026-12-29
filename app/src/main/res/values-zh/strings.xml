@@ -130,7 +130,7 @@
     <string name="settings_renderer_opengl">OpenGL</string>
     <string name="settings_renderer_software">Software</string>
     <string name="settings_upscale">画质</string>
-    <string name="settings_upscale_native">原生</string>
+    <string name="settings_upscale_native">1x</string>
     <string name="settings_aspect_ratio">画面比例</string>
     <string name="settings_aspect_ratio_auto">自动</string>
     <string name="settings_aspect_ratio_43">4:3</string>
@@ -2420,7 +2420,7 @@
     <string name="companion_status_paused">已暂停</string>
     <string name="companion_sound_on">声音已开启</string>
     <string name="companion_sound_muted">静音</string>
-    <string name="companion_speed_normal">1× 速度</string>
+    <string name="companion_speed_normal">1x 速度</string>
     <string name="companion_speed_fast">不限速</string>
     <string name="settings_dual_screen_gameplay">在副屏上显示游戏</string>
     <string name="picker_no_document_handler">没有可用来选择文件或文件夹的文件管理器。请安装一个，然后重试。</string>

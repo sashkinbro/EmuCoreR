@@ -184,7 +184,7 @@
     <string name="settings_updates_parallel_unavailable">このリリースには、別アプリ用のAPKがありません。</string>
     <string name="common_close">閉じる</string>
     <string name="settings_upscale">画質</string>
-    <string name="settings_upscale_native">ネイティブ</string>
+    <string name="settings_upscale_native">1x</string>
     <string name="settings_aspect_ratio">アスペクト比</string>
     <string name="settings_aspect_ratio_auto">自動</string>
     <string name="settings_aspect_ratio_43">4:3</string>
@@ -2418,7 +2418,7 @@
     <string name="companion_status_paused">一時停止中</string>
     <string name="companion_sound_on">音声オン</string>
     <string name="companion_sound_muted">ミュート</string>
-    <string name="companion_speed_normal">1× 速度</string>
+    <string name="companion_speed_normal">1x 速度</string>
     <string name="companion_speed_fast">無制限</string>
     <string name="settings_dual_screen_gameplay">ゲームを2つ目の画面に表示</string>
     <string name="picker_no_document_handler">ファイルやフォルダーを選ぶためのファイルマネージャーがありません。ファイルマネージャーをインストールして、もう一度お試しください。</string>
