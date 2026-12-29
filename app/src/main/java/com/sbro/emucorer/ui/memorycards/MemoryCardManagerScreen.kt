@@ -15,8 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,7 +33,6 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Save
 import com.sbro.emucorer.ui.common.AppAlertDialog as AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -87,8 +84,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.sbro.emucorer.ui.common.FadingLazyColumn
+import androidx.compose.foundation.rememberScrollState
+import com.sbro.emucorer.ui.common.fadingHorizontalScroll
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MemoryCardManagerScreen(
     onBackClick: () -> Unit
@@ -402,10 +400,9 @@ fun MemoryCardManagerScreen(
             }
 
             item {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().fadingHorizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     FilledTonalButton(
                         shape = neonButtonShape(),
@@ -530,7 +527,6 @@ private fun MemoryCardHeader(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MemoryCardItem(
     card: MemoryCardInfo,
@@ -564,21 +560,7 @@ private fun MemoryCardItem(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                            shape = neonShape(16.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Memory,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
+                MemoryCardArt(Modifier.size(width = 48.dp, height = 66.dp))
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -615,9 +597,9 @@ private fun MemoryCardItem(
                 }
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().fadingHorizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
                     shape = neonChipShape(),
@@ -635,9 +617,9 @@ private fun MemoryCardItem(
                 )
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().fadingHorizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SmallActionButton(
                     icon = Icons.Rounded.Save,

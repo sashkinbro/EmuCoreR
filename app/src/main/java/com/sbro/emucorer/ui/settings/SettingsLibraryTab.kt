@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sbro.emucorer.R
+import com.sbro.emucorer.ui.memorycards.MemoryCardIcon
 import com.sbro.emucorer.core.DocumentPathResolver
 import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.MemoryCardRepository
@@ -119,7 +120,7 @@ private fun MemoryCardsSection(actions: SettingsActions) {
     }
     SettingsSection(title = stringResource(R.string.settings_memory_cards_tab)) {
         SettingsItem(
-            icon = Icons.Rounded.Memory,
+            icon = MemoryCardIcon,
             label = stringResource(R.string.settings_memory_cards_open),
             value = stringResource(R.string.settings_memory_cards_open_desc),
             onClick = { actions.openMemoryCards?.invoke() }

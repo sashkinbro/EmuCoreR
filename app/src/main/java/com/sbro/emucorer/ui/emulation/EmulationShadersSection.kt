@@ -57,7 +57,7 @@ import com.sbro.emucorer.ui.theme.style.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import com.sbro.emucorer.ui.theme.style.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import com.sbro.emucorer.ui.theme.style.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import com.sbro.emucorer.ui.theme.style.OutlinedButton

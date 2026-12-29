@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.RateReview
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -102,6 +101,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import com.sbro.emucorer.R
+import com.sbro.emucorer.ui.memorycards.MemoryCardIcon
 import com.sbro.emucorer.core.GamepadManager
 import com.sbro.emucorer.core.LocalTvUiEnvironment
 import com.sbro.emucorer.data.AppPreferences
@@ -248,7 +248,7 @@ fun AdaptiveShell(
                 TvMenuSection(
                     stringResource(R.string.shell_tools_section),
                     listOfNotNull(
-                        item(DrawerItemId.MEMORY_CARDS, Icons.Rounded.Memory, stringResource(R.string.shell_memory_cards), onNavigateMemoryCardManager),
+                        item(DrawerItemId.MEMORY_CARDS, MemoryCardIcon, stringResource(R.string.shell_memory_cards), onNavigateMemoryCardManager),
                         item(DrawerItemId.GAME_SETTINGS, Icons.Rounded.Tune, stringResource(R.string.shell_game_settings_manager), onNavigateGameSettingsManager),
                         item(DrawerItemId.CHEAT_MANAGER, Icons.Rounded.SportsEsports, stringResource(R.string.shell_cheat_manager), onNavigateCheatManager),
                         item(DrawerItemId.TEXTURE_MANAGER, Icons.Rounded.FolderZip, stringResource(R.string.shell_texture_manager), onNavigateTextureManager),
@@ -902,7 +902,7 @@ private fun SideNavigation(
                 DrawerSectionTitle(stringResource(R.string.shell_tools_section))
                 if (navigateMemoryCardManager != null && DrawerItemId.MEMORY_CARDS !in hiddenDrawerItems) {
                     ShellAction(
-                        icon = Icons.Rounded.Memory,
+                        icon = MemoryCardIcon,
                         label = stringResource(R.string.shell_memory_cards),
                         onClick = navigateMemoryCardManager
                     )

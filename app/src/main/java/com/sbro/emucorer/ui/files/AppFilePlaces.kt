@@ -10,11 +10,11 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Texture
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.sbro.emucorer.R
+import com.sbro.emucorer.ui.memorycards.MemoryCardIcon
 import com.sbro.emucorer.core.EmulatorStorage
 import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.files.AppFileStore
@@ -56,7 +56,7 @@ internal class AppFilePlaces(
                 root,
                 listOf(
                     AppFilePlace(states, R.string.files_place_states, Icons.Rounded.Save),
-                    AppFilePlace(EmulatorStorage.memoryCardsDir(context, path), R.string.files_place_cards, Icons.Rounded.Memory),
+                    AppFilePlace(EmulatorStorage.memoryCardsDir(context, path), R.string.files_place_cards, MemoryCardIcon),
                     AppFilePlace(EmulatorStorage.texturesDir(context, path), R.string.files_place_textures, Icons.Rounded.Texture),
                     AppFilePlace(EmulatorStorage.cheatsDir(context, path), R.string.files_place_cheats, Icons.Rounded.Code),
                     AppFilePlace(EmulatorStorage.patchesDir(context, path), R.string.files_place_patches, Icons.Rounded.Build),

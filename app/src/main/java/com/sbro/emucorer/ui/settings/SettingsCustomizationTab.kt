@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -89,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.sbro.emucorer.R
+import com.sbro.emucorer.ui.memorycards.MemoryCardIcon
 import com.sbro.emucorer.core.UiSoundManager
 import com.sbro.emucorer.data.AppPreferences
 import com.sbro.emucorer.data.CustomTouchControlLibrary
@@ -1218,7 +1218,7 @@ private fun drawerItemIcon(item: DrawerItemId): ImageVector = when (item) {
     DrawerItemId.GAME_SETTINGS -> Icons.Rounded.Tune
     DrawerItemId.DATA_TRANSFER -> Icons.Rounded.SwapVert
     DrawerItemId.RESET_SETTINGS -> Icons.Rounded.Restore
-    DrawerItemId.MEMORY_CARDS -> Icons.Rounded.Memory
+    DrawerItemId.MEMORY_CARDS -> MemoryCardIcon
     DrawerItemId.SUPPORTED_FORMATS -> Icons.Rounded.Description
     DrawerItemId.TEXTURE_MANAGER -> Icons.Rounded.FolderZip
     DrawerItemId.CHEAT_MANAGER -> Icons.Rounded.SportsEsports
