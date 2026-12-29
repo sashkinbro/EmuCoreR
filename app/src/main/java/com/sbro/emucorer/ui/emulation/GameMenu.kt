@@ -219,11 +219,7 @@ private fun GameMenuHeader(gameTitle: String, subtitle: String, coverPath: Strin
                     )
                 }
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Bottom
-            ) {
-                DeviceHealthBadges(Modifier.weight(1f))
+            DeviceHealthBadges {
                 PlayTimeBadge(playTime, Modifier)
             }
         }

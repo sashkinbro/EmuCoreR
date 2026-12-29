@@ -3,6 +3,7 @@
 
 package com.sbro.emucorer.ui.emulation
 
+import com.sbro.emucorer.ui.common.WholeWords
 import com.sbro.emucorer.ui.common.helpAside
 import com.sbro.emucorer.ui.common.HelpAside
 import com.sbro.emucorer.ui.common.tvChosen
@@ -568,6 +569,7 @@ internal fun MenuButton(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = text,
+                    autoSize = WholeWords(MaterialTheme.typography.bodyMedium.fontSize),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.ExtraBold),
                     color = when {
                         unavailable -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = UNAVAILABLE_CONTENT_ALPHA)
