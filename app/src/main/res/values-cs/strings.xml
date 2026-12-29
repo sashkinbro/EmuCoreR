@@ -1692,6 +1692,7 @@
     <string name="achievements_game_loaded">Úspěchy jsou aktivní: %1$s</string>
     <string name="achievements_library_header">Hry s úspěchy</string>
     <string name="achievements_points_label">Body</string>
+    <string name="achievements_earned_progress">Postup</string>
     <string name="achievements_points_badge">%1$d b.</string>
     <string name="achievements_library_empty">Ve vaší knihovně zatím nejsou hry s úspěchy.</string>
     <string name="achievements_game_unavailable">Úspěchy této hry se nepodařilo načíst.</string>

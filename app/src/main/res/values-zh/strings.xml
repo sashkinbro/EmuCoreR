@@ -1670,6 +1670,7 @@
     <string name="achievements_game_loaded">成就已开启：%1$s</string>
     <string name="achievements_library_header">有成就的游戏</string>
     <string name="achievements_points_label">积分</string>
+    <string name="achievements_earned_progress">进度</string>
     <string name="achievements_points_badge">%1$d 分</string>
     <string name="achievements_library_empty">游戏库中还没有带成就的游戏。</string>
     <string name="achievements_game_unavailable">无法加载此游戏的成就。</string>

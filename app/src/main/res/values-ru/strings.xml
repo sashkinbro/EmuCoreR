@@ -1673,6 +1673,7 @@
     <string name="achievements_game_loaded">Достижения активны: %1$s</string>
     <string name="achievements_library_header">Игры с достижениями</string>
     <string name="achievements_points_label">Очки</string>
+    <string name="achievements_earned_progress">Прогресс</string>
     <string name="achievements_points_badge">%1$d оч.</string>
     <string name="achievements_library_empty">В вашей библиотеке пока нет игр с достижениями.</string>
     <string name="achievements_game_unavailable">Не удалось загрузить достижения для этой игры.</string>

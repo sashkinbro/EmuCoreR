@@ -1690,6 +1690,7 @@
     <string name="achievements_game_loaded">Osiągnięcia są aktywne: %1$s</string>
     <string name="achievements_library_header">Gry z osiągnięciami</string>
     <string name="achievements_points_label">Punkty</string>
+    <string name="achievements_earned_progress">Postęp</string>
     <string name="achievements_points_badge">%1$d pkt</string>
     <string name="achievements_library_empty">W Twojej bibliotece nie ma jeszcze gier z osiągnięciami.</string>
     <string name="achievements_game_unavailable">Nie udało się wczytać osiągnięć tej gry.</string>

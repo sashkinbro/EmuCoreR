@@ -1671,6 +1671,7 @@
     <string name="achievements_game_loaded">Erfolge sind aktiv: %1$s</string>
     <string name="achievements_library_header">Spiele mit Erfolgen</string>
     <string name="achievements_points_label">Punkte</string>
+    <string name="achievements_earned_progress">Fortschritt</string>
     <string name="achievements_points_badge">%1$d Pkt.</string>
     <string name="achievements_library_empty">In deiner Bibliothek gibt es noch keine Spiele mit Erfolgen.</string>
     <string name="achievements_game_unavailable">Die Erfolge dieses Spiels konnten nicht geladen werden.</string>

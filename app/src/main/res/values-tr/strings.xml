@@ -1669,6 +1669,7 @@
     <string name="achievements_game_loaded">Başarımlar etkin: %1$s</string>
     <string name="achievements_library_header">Başarımlı oyunlar</string>
     <string name="achievements_points_label">Puan</string>
+    <string name="achievements_earned_progress">İlerleme</string>
     <string name="achievements_points_badge">%1$d puan</string>
     <string name="achievements_library_empty">Kitaplığınızda henüz başarımı olan oyun yok.</string>
     <string name="achievements_game_unavailable">Bu oyunun başarımları yüklenemedi.</string>

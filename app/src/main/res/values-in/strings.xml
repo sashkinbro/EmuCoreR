@@ -1683,6 +1683,7 @@
     <string name="achievements_game_loaded">Pencapaian aktif: %1$s</string>
     <string name="achievements_library_header">Game dengan pencapaian</string>
     <string name="achievements_points_label">Poin</string>
+    <string name="achievements_earned_progress">Progres</string>
     <string name="achievements_points_badge">%1$d poin</string>
     <string name="achievements_library_empty">Belum ada game dengan pencapaian di pustaka Anda.</string>
     <string name="achievements_game_unavailable">Pencapaian game ini gagal dimuat.</string>

@@ -1669,6 +1669,7 @@
     <string name="achievements_game_loaded">Obiettivi attivi: %1$s</string>
     <string name="achievements_library_header">Giochi con obiettivi</string>
     <string name="achievements_points_label">Punti</string>
+    <string name="achievements_earned_progress">Progressi</string>
     <string name="achievements_points_badge">%1$d pt</string>
     <string name="achievements_library_empty">Ancora nessun gioco con obiettivi nella tua libreria.</string>
     <string name="achievements_game_unavailable">Impossibile caricare gli obiettivi di questo gioco.</string>

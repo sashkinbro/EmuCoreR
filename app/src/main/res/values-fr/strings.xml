@@ -1671,6 +1671,7 @@
     <string name="achievements_game_loaded">Succès actifs : %1$s</string>
     <string name="achievements_library_header">Jeux avec succès</string>
     <string name="achievements_points_label">Points</string>
+    <string name="achievements_earned_progress">Progression</string>
     <string name="achievements_points_badge">%1$d pts</string>
     <string name="achievements_library_empty">Aucun jeu avec succès dans votre bibliothèque pour l\'instant.</string>
     <string name="achievements_game_unavailable">Impossible de charger les succès de ce jeu.</string>

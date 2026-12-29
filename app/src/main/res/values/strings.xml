@@ -1710,6 +1710,7 @@
     <string name="achievements_game_loaded">Achievements active: %1$s</string>
     <string name="achievements_library_header">Games with achievements</string>
     <string name="achievements_points_label">Points</string>
+    <string name="achievements_earned_progress">Progress</string>
     <string name="achievements_points_badge">%1$d pts</string>
     <string name="achievements_library_empty">No games with achievements in your library yet.</string>
     <string name="achievements_game_unavailable">Could not load achievements for this game.</string>

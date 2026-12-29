@@ -1671,6 +1671,7 @@
     <string name="achievements_game_loaded">Conquistas ativas: %1$s</string>
     <string name="achievements_library_header">Jogos com conquistas</string>
     <string name="achievements_points_label">Pontos</string>
+    <string name="achievements_earned_progress">Progresso</string>
     <string name="achievements_points_badge">%1$d pts</string>
     <string name="achievements_library_empty">Ainda não há jogos com conquistas na sua biblioteca.</string>
     <string name="achievements_game_unavailable">Não foi possível carregar as conquistas deste jogo.</string>

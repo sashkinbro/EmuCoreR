@@ -1684,6 +1684,7 @@
     <string name="achievements_game_loaded">دستاوردها روشن است: %1$s</string>
     <string name="achievements_library_header">بازی‌های دارای دستاورد</string>
     <string name="achievements_points_label">امتیاز</string>
+    <string name="achievements_earned_progress">پیشرفت</string>
     <string name="achievements_points_badge">%1$d امتیاز</string>
     <string name="achievements_library_empty">هنوز بازی دستاورددار در کتابخانهٔ شما نیست.</string>
     <string name="achievements_game_unavailable">دستاوردهای این بازی بارگذاری نشد.</string>

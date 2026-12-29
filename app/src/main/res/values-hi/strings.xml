@@ -1669,6 +1669,7 @@
     <string name="achievements_game_loaded">उपलब्धियाँ चालू हैं: %1$s</string>
     <string name="achievements_library_header">उपलब्धियों वाले गेम</string>
     <string name="achievements_points_label">पॉइंट</string>
+    <string name="achievements_earned_progress">प्रगति</string>
     <string name="achievements_points_badge">%1$d अंक</string>
     <string name="achievements_library_empty">आपकी लाइब्रेरी में अभी उपलब्धियों वाला कोई गेम नहीं है।</string>
     <string name="achievements_game_unavailable">इस गेम की उपलब्धियाँ लोड नहीं हो सकीं।</string>

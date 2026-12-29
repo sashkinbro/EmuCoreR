@@ -1668,6 +1668,7 @@
     <string name="achievements_game_loaded">実績が有効: %1$s</string>
     <string name="achievements_library_header">実績のあるゲーム</string>
     <string name="achievements_points_label">ポイント</string>
+    <string name="achievements_earned_progress">進行状況</string>
     <string name="achievements_points_badge">%1$d pt</string>
     <string name="achievements_library_empty">ライブラリに実績のあるゲームはまだありません。</string>
     <string name="achievements_game_unavailable">このゲームの実績を読み込めませんでした。</string>

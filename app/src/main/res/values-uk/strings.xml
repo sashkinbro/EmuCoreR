@@ -1682,6 +1682,7 @@
     <string name="achievements_game_loaded">Досягнення активні: %1$s</string>
     <string name="achievements_library_header">Ігри з досягненнями</string>
     <string name="achievements_points_label">Очки</string>
+    <string name="achievements_earned_progress">Прогрес</string>
     <string name="achievements_points_badge">%1$d оч.</string>
     <string name="achievements_library_empty">У вашій бібліотеці поки немає ігор із досягненнями.</string>
     <string name="achievements_game_unavailable">Не вдалося завантажити досягнення для цієї гри.</string>

@@ -1677,6 +1677,7 @@
     <string name="achievements_game_loaded">الإنجازات مفعّلة: %1$s</string>
     <string name="achievements_library_header">ألعاب فيها إنجازات</string>
     <string name="achievements_points_label">النقاط</string>
+    <string name="achievements_earned_progress">التقدم</string>
     <string name="achievements_points_badge">%1$d نقطة</string>
     <string name="achievements_library_empty">لا توجد في مكتبتك ألعاب ذات إنجازات بعد.</string>
     <string name="achievements_game_unavailable">تعذر تحميل إنجازات هذه اللعبة.</string>

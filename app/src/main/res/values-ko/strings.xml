@@ -1668,6 +1668,7 @@
     <string name="achievements_game_loaded">업적 사용 중: %1$s</string>
     <string name="achievements_library_header">업적이 있는 게임</string>
     <string name="achievements_points_label">포인트</string>
+    <string name="achievements_earned_progress">진행도</string>
     <string name="achievements_points_badge">%1$d점</string>
     <string name="achievements_library_empty">라이브러리에 업적이 있는 게임이 아직 없습니다.</string>
     <string name="achievements_game_unavailable">이 게임의 업적을 불러오지 못했습니다.</string>
