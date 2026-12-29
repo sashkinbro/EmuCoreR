@@ -700,7 +700,7 @@ internal fun TopGameDevicesDialog(
         title = {
             Text(
                 text = stringResource(R.string.profile_game_devices_title),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         },
