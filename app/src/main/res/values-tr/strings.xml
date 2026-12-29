@@ -2031,6 +2031,9 @@
     <string name="pro_promo_profile_body">Haftalık ve aylık istatistikler, seriler, sıralama ve paylaşılabilir oyuncu kartı.</string>
     <string name="pro_promo_hide">Şimdilik gizle</string>
     <string name="pro_reminder_title">EmuCoreR Pro\'yu açın</string>
+    <string name="pro_reminder_themes_body">Uygulamaya kendi görünümünüzü verin: renkleri, arka planı, kontrastı ve köşeleri seçin, sonucu hemen görün. Birden fazla tema kaydedip istediğiniz zaman değiştirebilirsiniz.</string>
+    <string name="pro_reminder_controls_body">Oyun ekranına kendi düğmelerinizi ekleyin. Her birinin ne yapacağını, şeklini, yerini, rengini ve dokununca nasıl tepki vereceğini siz seçersiniz.</string>
+    <string name="pro_reminder_profile_body">Neyi ne kadar oynadığınızı görün: haftalık ve aylık süre, gün serileri ve sıralamadaki yeriniz. Bir de arkadaşlarınıza göstermek için oyuncu kartı oluşturun.</string>
     <string name="pro_reminder_later">Sonra</string>
     <string name="settings_pro_patron_title">Pro Patron</string>
     <string name="settings_pro_price_label">Fiyat</string>
