@@ -2900,4 +2900,5 @@
     <string name="settings_search_start_hint">Napište název volby nebo sekce.</string>
     <string name="settings_move_up">Posunout nahoru</string>
     <string name="settings_move_down">Posunout dolů</string>
+    <string name="card_saves_count">Uložené pozice: %1$d</string>
 </resources>

@@ -2878,4 +2878,5 @@
     <string name="settings_search_start_hint">输入选项或分区的名称。</string>
     <string name="settings_move_up">上移</string>
     <string name="settings_move_down">下移</string>
+    <string name="card_saves_count">存档：%1$d</string>
 </resources>

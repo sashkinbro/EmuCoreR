@@ -2911,4 +2911,5 @@
     <string name="settings_search_start_hint">Type the name of an option or of a section.</string>
     <string name="settings_move_up">Move up</string>
     <string name="settings_move_down">Move down</string>
+    <string name="card_saves_count">Saves: %1$d</string>
 </resources>

@@ -2879,4 +2879,5 @@
     <string name="settings_search_start_hint">Gib den Namen einer Option oder eines Bereichs ein.</string>
     <string name="settings_move_up">Nach oben</string>
     <string name="settings_move_down">Nach unten</string>
+    <string name="card_saves_count">Spielstände: %1$d</string>
 </resources>

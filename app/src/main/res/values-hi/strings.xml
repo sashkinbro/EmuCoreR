@@ -2877,4 +2877,5 @@
     <string name="settings_search_start_hint">किसी विकल्प या सेक्शन का नाम लिखें।</string>
     <string name="settings_move_up">ऊपर ले जाएँ</string>
     <string name="settings_move_down">नीचे ले जाएँ</string>
+    <string name="card_saves_count">सेव: %1$d</string>
 </resources>

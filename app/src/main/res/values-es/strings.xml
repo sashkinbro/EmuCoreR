@@ -2879,4 +2879,5 @@
     <string name="settings_search_start_hint">Escribe el nombre de una opción o de una sección.</string>
     <string name="settings_move_up">Subir</string>
     <string name="settings_move_down">Bajar</string>
+    <string name="card_saves_count">Partidas: %1$d</string>
 </resources>

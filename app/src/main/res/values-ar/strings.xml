@@ -2885,4 +2885,5 @@
     <string name="settings_search_start_hint">اكتب اسم خيار أو قسم.</string>
     <string name="settings_move_up">نقل لأعلى</string>
     <string name="settings_move_down">نقل لأسفل</string>
+    <string name="card_saves_count">المحفوظات: %1$d</string>
 </resources>

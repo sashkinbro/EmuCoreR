@@ -2879,4 +2879,5 @@
     <string name="settings_search_start_hint">Saisissez le nom d’une option ou d’une section.</string>
     <string name="settings_move_up">Monter</string>
     <string name="settings_move_down">Descendre</string>
+    <string name="card_saves_count">Sauvegardes : %1$d</string>
 </resources>

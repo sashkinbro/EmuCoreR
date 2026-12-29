@@ -2883,4 +2883,5 @@
     <string name="settings_search_start_hint">Введіть назву опції або розділу.</string>
     <string name="settings_move_up">Перемістити вгору</string>
     <string name="settings_move_down">Перемістити вниз</string>
+    <string name="card_saves_count">Збережень: %1$d</string>
 </resources>

@@ -2877,4 +2877,5 @@
     <string name="settings_search_start_hint">Bir seçeneğin veya bölümün adını yazın.</string>
     <string name="settings_move_up">Yukarı taşı</string>
     <string name="settings_move_down">Aşağı taşı</string>
+    <string name="card_saves_count">Kayıt: %1$d</string>
 </resources>

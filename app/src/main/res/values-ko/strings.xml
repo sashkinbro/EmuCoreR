@@ -2876,4 +2876,5 @@
     <string name="settings_search_start_hint">옵션이나 섹션의 이름을 입력하세요.</string>
     <string name="settings_move_up">위로 이동</string>
     <string name="settings_move_down">아래로 이동</string>
+    <string name="card_saves_count">세이브: %1$d</string>
 </resources>

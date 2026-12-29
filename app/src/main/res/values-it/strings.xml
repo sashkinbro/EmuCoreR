@@ -2877,4 +2877,5 @@
     <string name="settings_search_start_hint">Digita il nome di un’opzione o di una sezione.</string>
     <string name="settings_move_up">Sposta su</string>
     <string name="settings_move_down">Sposta giù</string>
+    <string name="card_saves_count">Salvataggi: %1$d</string>
 </resources>
