@@ -5,6 +5,8 @@ package com.sbro.emucorer.ui.memorycards
 
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.sbro.emucorer.ui.common.EmptyStateCard
+import androidx.compose.material.icons.rounded.FolderOpen
+import com.sbro.emucorer.ui.common.rememberDebouncedClick
 import com.sbro.emucorer.ui.common.formatBytes
 import com.sbro.emucorer.ui.common.safeLaunch
 import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
@@ -90,7 +92,8 @@ import com.sbro.emucorer.ui.theme.style.CircularProgressIndicator
 
 @Composable
 fun MemoryCardManagerScreen(
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onOpenSaves: (String) -> Unit
 ) {
     val context = LocalContext.current
     val repository = remember(context) { MemoryCardRepository(context, AppPreferences(context)) }
@@ -487,6 +490,7 @@ fun MemoryCardManagerScreen(
                                 refresh()
                             }
                         },
+                        onOpen = { onOpenSaves(card.name) },
                         onExport = {
                             pendingExport.value = card.path
                             exportLauncher.safeLaunch(card.exportFileName()) { context.showNoDocumentPickerMessage() }
@@ -537,6 +541,7 @@ private fun MemoryCardItem(
     card: MemoryCardInfo,
     assignments: MemoryCardAssignments,
     onToggleSlot: (Int) -> Unit,
+    onOpen: () -> Unit,
     onExport: () -> Unit,
     onDuplicate: () -> Unit,
     onRename: () -> Unit,
@@ -545,6 +550,7 @@ private fun MemoryCardItem(
     val assignedSlot1 = assignments.slot1.equals(card.name, ignoreCase = true)
     val assignedSlot2 = assignments.slot2.equals(card.name, ignoreCase = true)
     Surface(
+        onClick = rememberDebouncedClick(onClick = onOpen),
         modifier = Modifier.fillMaxWidth(),
         shape = neonShape(20.dp),
         tonalElevation = 1.dp,
@@ -626,6 +632,11 @@ private fun MemoryCardItem(
                 modifier = Modifier.fillMaxWidth().fadingHorizontalScroll(rememberScrollState(), inset = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                SmallActionButton(
+                    icon = Icons.Rounded.FolderOpen,
+                    label = stringResource(R.string.card_saves_open),
+                    onClick = onOpen
+                )
                 SmallActionButton(
                     icon = Icons.Rounded.Save,
                     label = stringResource(R.string.memory_card_export_action),

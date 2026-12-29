@@ -86,6 +86,7 @@ import com.sbro.emucorer.ui.home.HomeScreen
 import com.sbro.emucorer.ui.hub.HubScreen
 import com.sbro.emucorer.ui.hub.detail.HubDetailScreen
 import com.sbro.emucorer.ui.memorycards.MemoryCardManagerScreen
+import com.sbro.emucorer.ui.memorycards.MemoryCardSavesScreen
 import com.sbro.emucorer.ui.playtime.PlayTimeFocus
 import com.sbro.emucorer.ui.playtime.PlayTimeScreen
 import com.sbro.emucorer.ui.onboarding.OnboardingScreen
@@ -186,6 +187,9 @@ data class SaveManagerRoute(
 
 @Serializable
 object MemoryCardManagerRoute
+
+@Serializable
+data class MemoryCardSavesRoute(val card: String)
 
 @Serializable
 object AchievementsRoute
@@ -1190,6 +1194,18 @@ onNavigateAchievements = navigateAchievements,
 
             page<MemoryCardManagerRoute> {
                 MemoryCardManagerScreen(
+                    onBackClick = { navController.popBackStack() },
+                    onOpenSaves = { card ->
+                        navController.navigate(MemoryCardSavesRoute(card)) {
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
+
+            page<MemoryCardSavesRoute> { backStackEntry ->
+                MemoryCardSavesScreen(
+                    cardName = backStackEntry.toRoute<MemoryCardSavesRoute>().card,
                     onBackClick = { navController.popBackStack() }
                 )
             }
