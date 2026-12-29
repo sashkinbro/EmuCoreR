@@ -707,11 +707,11 @@ class AppPreferences(private val context: Context) {
             "memory_card_slot_1", "memory_card_slot_2", "memory_cards_initialized",
             "age_signals_install_id", "welcome_dialog_shown", "mediatek_settings_notice_shown",
             "in_app_review_qualifying_session_count", "in_app_review_total_active_play_time_ms",
-            "native_resolution_kept", "in_app_review_last_attempt_at_ms", "in_app_review_requested", "pro_reminder_last_shown_at_ms"
+            "native_resolution_kept", "in_app_review_last_attempt_at_ms", "in_app_review_requested", "pro_reminder_last_shown_at_ms", "pro_reminder_dismiss_streak"
         )
 
         internal fun survivesSettingsReset(key: Preferences.Key<*>): Boolean =
-            key.name in SETTINGS_RESET_KEPT_NAMES || key.name.startsWith("pro_promo_hidden_until_")
+            key.name in SETTINGS_RESET_KEPT_NAMES || key.name.startsWith("pro_promo_")
         private val LANGUAGE_TAG = stringPreferencesKey("language_tag")
         private val ASPECT_RATIO = intPreferencesKey("aspect_ratio")
         private val DISPLAY_CROP_LEFT = intPreferencesKey("display_crop_left")
