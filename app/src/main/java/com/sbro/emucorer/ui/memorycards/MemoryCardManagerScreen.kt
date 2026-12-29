@@ -4,6 +4,7 @@
 package com.sbro.emucorer.ui.memorycards
 
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.sbro.emucorer.ui.common.EmptyStateCard
 import com.sbro.emucorer.ui.common.formatBytes
 import com.sbro.emucorer.ui.common.safeLaunch
 import com.sbro.emucorer.ui.common.showNoDocumentPickerMessage
@@ -401,7 +402,7 @@ fun MemoryCardManagerScreen(
 
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth().fadingHorizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().fadingHorizontalScroll(rememberScrollState(), inset = ScreenHorizontalPadding),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     FilledTonalButton(
@@ -448,7 +449,11 @@ fun MemoryCardManagerScreen(
                 }
             } else if (cards.isEmpty()) {
                 item {
-                    EmptyMemoryCardsCard()
+                    EmptyStateCard(
+                        icon = MemoryCardIcon,
+                        title = stringResource(R.string.memory_card_empty_title),
+                        text = stringResource(R.string.memory_card_empty_body)
+                    )
                 }
             } else {
                 items(cards, key = { it.path }) { card ->
@@ -598,7 +603,7 @@ private fun MemoryCardItem(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth().fadingHorizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().fadingHorizontalScroll(rememberScrollState(), inset = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
@@ -618,7 +623,7 @@ private fun MemoryCardItem(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth().fadingHorizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().fadingHorizontalScroll(rememberScrollState(), inset = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SmallActionButton(
@@ -658,30 +663,6 @@ private fun SmallActionButton(
         Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun EmptyMemoryCardsCard() {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = neonShape(22.dp),
-        color = MaterialTheme.colorScheme.surface
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.memory_card_empty_title),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-            )
-            Text(
-                text = stringResource(R.string.memory_card_empty_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
     }
 }
 
