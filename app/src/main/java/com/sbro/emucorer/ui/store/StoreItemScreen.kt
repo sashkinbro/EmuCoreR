@@ -3,6 +3,7 @@
 
 package com.sbro.emucorer.ui.store
 
+import com.sbro.emucorer.ui.common.SheetBackHandler
 import com.sbro.emucorer.ui.common.tvFocusFrame
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusRequester
@@ -829,6 +830,7 @@ internal fun StoreProSheet(price: String?, onDismiss: () -> Unit, viewModel: Sto
         sheetState = @Suppress("DEPRECATION") rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = neonShape(28.dp)
     ) {
+        SheetBackHandler(onDismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
