@@ -5,6 +5,7 @@ package com.sbro.emucorer.ui.hub
 
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.ui.unit.DpSize
+import com.sbro.emucorer.ui.common.premiumFilterChipColors
 import com.sbro.emucorer.ui.common.tvFocusText
 import com.sbro.emucorer.ui.common.tvFocusFrame
 import androidx.activity.compose.BackHandler
@@ -214,6 +215,7 @@ internal fun BoxScope.HubActionsPanel(
                     ) {
                         HubSortOrder.entries.forEach { option ->
                             FilterChip(
+                                colors = premiumFilterChipColors(),
                                 modifier = Modifier.tvFocusFrame(neonShape(12.dp), visibleSize = DpSize(Dp.Infinity, FilterChipDefaults.Height), outlined = actions.sortOrder == option),
                                 selected = actions.sortOrder == option,
                                 onClick = { actions.onSortOrderSelected(option) },
@@ -245,6 +247,7 @@ internal fun BoxScope.HubActionsPanel(
                     ) {
                         HubProductFilter.entries.forEach { option ->
                             FilterChip(
+                                colors = premiumFilterChipColors(),
                                 modifier = Modifier.tvFocusFrame(neonShape(12.dp), visibleSize = DpSize(Dp.Infinity, FilterChipDefaults.Height), outlined = actions.productFilter == option),
                                 selected = actions.productFilter == option,
                                 onClick = { actions.onProductFilterSelected(option) },
