@@ -2669,6 +2669,7 @@
     <string name="companion_monitor_clock">時刻</string>
     <string name="companion_monitor_battery">バッテリー</string>
     <string name="companion_monitor_temperature">温度</string>
+    <string name="game_menu_case">本体</string>
     <string name="companion_touchpad_hint">ドラッグで視点を動かす</string>
     <string name="companion_touchpad_dpad_hint">なぞって方向キーを押す</string>
     <string name="dual_dim_seconds">%1$d秒</string>

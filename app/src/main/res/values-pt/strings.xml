@@ -2672,6 +2672,7 @@
     <string name="companion_monitor_clock">Hora</string>
     <string name="companion_monitor_battery">Bateria</string>
     <string name="companion_monitor_temperature">Temperatura</string>
+    <string name="game_menu_case">Carcaça</string>
     <string name="companion_touchpad_hint">Deslize o dedo para olhar ao redor</string>
     <string name="companion_touchpad_dpad_hint">Deslize para apertar o D-pad</string>
     <string name="dual_dim_seconds">%1$d s</string>

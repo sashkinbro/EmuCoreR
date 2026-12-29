@@ -2669,6 +2669,7 @@
     <string name="companion_monitor_clock">시간</string>
     <string name="companion_monitor_battery">배터리</string>
     <string name="companion_monitor_temperature">온도</string>
+    <string name="game_menu_case">본체</string>
     <string name="companion_touchpad_hint">끌어서 둘러보기</string>
     <string name="companion_touchpad_dpad_hint">밀어서 방향 키 누르기</string>
     <string name="dual_dim_seconds">%1$d초</string>

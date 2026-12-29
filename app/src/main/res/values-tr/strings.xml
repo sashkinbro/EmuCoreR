@@ -2670,6 +2670,7 @@
     <string name="companion_monitor_clock">Saat</string>
     <string name="companion_monitor_battery">Pil</string>
     <string name="companion_monitor_temperature">Sıcaklık</string>
+    <string name="game_menu_case">Kasa</string>
     <string name="companion_touchpad_hint">Etrafa bakmak için parmağınızı kaydırın</string>
     <string name="companion_touchpad_dpad_hint">D-pad\'e basmak için kaydırın</string>
     <string name="dual_dim_seconds">%1$d sn</string>

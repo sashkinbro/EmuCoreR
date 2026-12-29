@@ -2674,6 +2674,7 @@
     <string name="companion_monitor_clock">Время</string>
     <string name="companion_monitor_battery">Батарея</string>
     <string name="companion_monitor_temperature">Температура</string>
+    <string name="game_menu_case">Корпус</string>
     <string name="companion_touchpad_hint">Проводите пальцем, чтобы осматриваться</string>
     <string name="companion_touchpad_dpad_hint">Проведите, чтобы нажать D-pad</string>
     <string name="dual_dim_seconds">%1$d с</string>

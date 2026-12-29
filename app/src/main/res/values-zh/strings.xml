@@ -2671,6 +2671,7 @@
     <string name="companion_monitor_clock">时间</string>
     <string name="companion_monitor_battery">电量</string>
     <string name="companion_monitor_temperature">温度</string>
+    <string name="game_menu_case">机身</string>
     <string name="companion_touchpad_hint">拖动以转动视角</string>
     <string name="companion_touchpad_dpad_hint">滑动以按下十字键</string>
     <string name="dual_dim_seconds">%1$d 秒</string>

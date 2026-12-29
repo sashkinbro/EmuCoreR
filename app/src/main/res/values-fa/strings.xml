@@ -2685,6 +2685,7 @@
     <string name="companion_monitor_clock">زمان</string>
     <string name="companion_monitor_battery">باتری</string>
     <string name="companion_monitor_temperature">دما</string>
+    <string name="game_menu_case">بدنه</string>
     <string name="companion_touchpad_hint">برای نگاه کردن به اطراف، انگشت را بکشید</string>
     <string name="companion_touchpad_dpad_hint">برای فشردن D-pad انگشت بکشید</string>
     <string name="dual_dim_seconds">%1$d ث</string>

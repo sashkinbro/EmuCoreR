@@ -2693,6 +2693,7 @@
     <string name="companion_monitor_clock">Čas</string>
     <string name="companion_monitor_battery">Baterie</string>
     <string name="companion_monitor_temperature">Teplota</string>
+    <string name="game_menu_case">Kryt</string>
     <string name="companion_touchpad_hint">Tažením se rozhlížíte</string>
     <string name="companion_touchpad_dpad_hint">Tažením prstu stisknete D-pad</string>
     <string name="dual_dim_seconds">%1$d s</string>
