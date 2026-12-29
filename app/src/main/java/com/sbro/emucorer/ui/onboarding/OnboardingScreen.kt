@@ -1362,7 +1362,7 @@ private fun OnboardingSetupContent(
                     else -> stringResource(R.string.onboarding_status_invalid_bios)
                 },
                 statusColor = when {
-                    biosPath == null -> MaterialTheme.colorScheme.tertiary
+                    biosPath == null -> Color(0xFFD98200)
                     biosValid -> Color(0xFF1B8A5A)
                     else -> MaterialTheme.colorScheme.error
                 },
@@ -1389,7 +1389,7 @@ private fun OnboardingSetupContent(
                         stringResource(R.string.onboarding_status_ready)
                 },
                 statusColor = when (gameFolderStatus) {
-                    GameFolderStatus.NOT_CHOSEN, GameFolderStatus.NO_GAMES -> MaterialTheme.colorScheme.tertiary
+                    GameFolderStatus.NOT_CHOSEN, GameFolderStatus.NO_GAMES -> Color(0xFFD98200)
                     GameFolderStatus.UNREACHABLE -> MaterialTheme.colorScheme.error
                     GameFolderStatus.CHECKING, GameFolderStatus.READY -> Color(0xFF1B8A5A)
                 },
@@ -1417,7 +1417,8 @@ private fun OnboardingSetupContent(
                         IconButton(onClick = { onRemoveGamePath(path) }) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = stringResource(R.string.game_folders_remove)
+                                contentDescription = stringResource(R.string.game_folders_remove),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
