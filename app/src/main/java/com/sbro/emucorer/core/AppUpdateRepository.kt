@@ -21,6 +21,7 @@ data class AppUpdateRelease(
     val body: String,
     val publishedAt: String,
     val htmlUrl: String,
+    val apkDownloadUrl: String?,
     val apkSizeBytes: Long?,
     val parallelApkDownloadUrl: String? = null,
     val parallelApkSizeBytes: Long? = null
@@ -112,6 +113,7 @@ class AppUpdateRepository(private val context: Context) {
             body = root.optString("body"),
             publishedAt = root.optString("published_at"),
             htmlUrl = root.optString("html_url"),
+            apkDownloadUrl = apkDownloadUrl,
             apkSizeBytes = apkSizeBytes,
             parallelApkDownloadUrl = parallelApkDownloadUrl,
             parallelApkSizeBytes = parallelApkSizeBytes
