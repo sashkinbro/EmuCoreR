@@ -105,7 +105,7 @@ Checks the thread that reads the disc ahead of the game (`core/cdrom/cdrom_async
 
 ## GTE Oracle (`gte_oracle.cpp`)
 
-Runs all 22 commands of the GTE 200,000 times each, with random and extreme registers and every bit of the command, and compares all 64 registers with a slow model of its own. The CPU oracle can't do this: there the interpreter and the recompiler share the GTE, and would share its mistakes. It also prints the time of the common commands, which means something only on a real ARM device. It needs neither the core nor a game; the program includes `gte.cpp`, so an older version of that can be built in its place.
+Runs all 22 commands of the GTE 200,000 times each, with random and extreme registers and every bit of the command, and compares all 64 registers with a slow model of its own. The CPU oracle can't do this: there the interpreter and the recompiler share the GTE, and would share its mistakes. With PGXP the registers have to stay the same, the precise vertices of `RTPS` and `RTPT` must match a plain calculation to the last bit, without and with the preserved fractions, and what PGXP knows of the other registers has to move on with the FIFOs or be forgotten. It also prints the time of the common commands, without and with PGXP, which means something only on a real ARM device. It needs neither the core nor a game; the program includes `gte.cpp`, so an older version of that can be built in its place.
 
 What the recompiler does without calling the GTE (`NCLIP`, `AVSZ3`, `AVSZ4` and reading `IRGB`) is checked by `cop2_short_commands` in the CPU oracle.
 

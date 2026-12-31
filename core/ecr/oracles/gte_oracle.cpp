@@ -3,27 +3,27 @@
 //
 // GTE oracle: runs every command of the GTE (core/cpu/gte.cpp) with random registers and compares all 64 of them with a
 // plain model, which knows no usual cases. The registers are random, extreme, or like those of a game, and the commands
-// have all combinations of their bits. It also gives the time of the commands that games use most. Needs no core.
+// have all combinations of their bits. The precise vertices of PGXP are compared to the last bit as well. It also gives
+// the time of the commands that games use most, without and with PGXP. Needs no core.
 //
 // Build:  clang++ --target=aarch64-none-linux-android26 -std=c++17 -O2 -static-libstdc++ -ffunction-sections
 //         -Wl,--gc-sections -Icore/ecr/src -Icore/ecr/dep/libecr-common/include core/ecr/oracles/gte_oracle.cpp
 //         -o gte_oracle
 #include "core/cpu/gte.cpp"
+#undef REGS
+#include "core/cpu/pgxp.cpp"
 
 #include <chrono>
 #include <cstdio>
 #include <random>
 
-// What gte.cpp uses of the core. The precise values of PGXP are off here.
-alignas(16) CPU::State CPU::g_state;
+// What they use of the core.
+CPU::State CPU::g_state;
+Common::MemoryArena::MemoryArena() = default;
+Common::MemoryArena::~MemoryArena() = default;
 Settings::Settings() = default;
 Settings g_settings;
 HostInterface* g_host_interface;
-int PGXP::GTE_NCLIP_valid(uint32_t, uint32_t, uint32_t) { return 0; }
-double PGXP::GTE_NCLIP() { return 0; }
-void PGXP::GTE_SetDataRegister(uint32_t, uint32_t) {}
-void PGXP::GTE_PushDataFIFO(uint32_t, uint32_t, uint32_t) {}
-void PGXP::GTE_PushSXYZ2f(float, float, float, uint32_t) {}
 
 namespace {
 
@@ -275,6 +275,45 @@ void RandomRegisters(std::mt19937& rng, uint32_t kind) {
       GTE::WriteRegister(i, (rng() % 2 ? 0x40000000u : 0xC0000000u) + rng() % 5 - 2);
 }
 
+/// What PGXP knows of a register. An outdated value counts as an unknown one.
+struct Known {
+  PGXP::ValueState state = PGXP::ValueState::Integer;
+  PGXP::PreciseValue value = {};
+  bool operator==(const Known& other) const {
+    return state == other.state && (state != PGXP::ValueState::Precise || std::memcmp(&value, &other.value, sizeof(value)) == 0);
+  }
+};
+Known GetKnown(PGXP::ValueState state, const PGXP::PreciseValue& value, uint32_t raw) {
+  return {state == PGXP::ValueState::Precise && value.value != raw ? PGXP::ValueState::Unknown : state, value};
+}
+
+// The vertices of RTPS and RTPT without rounding, from the registers before the command and the quotients after it.
+void ProjectPrecise(const uint32_t* r, uint32_t bits, bool preserve_fraction, double scale, uint32_t count, PGXP::PreciseValue* out) {
+  Model m;
+  std::memcpy(m.r, r, sizeof(m.r));
+  const bool sf = (bits & (1u << 19)) != 0, lm = (bits & (1u << 10)) != 0;
+  for (uint32_t vertex = 0; vertex < count; vertex++) {
+    double value[3];
+    uint32_t sz = 0;  // of the GTE, where the sum can overflow
+    m.flag = 0;
+    for (uint32_t i = 0; i < 3; i++) {
+      int64_t sum = m.Add(i, int64_t(m.S32(37 + i)) * 4096, int64_t(m.Matrix(32, i, 0)) * m.Vector(vertex, 0));
+      sum = m.Add(i, sum, int64_t(m.Matrix(32, i, 1)) * m.Vector(vertex, 1)) + int64_t(m.Matrix(32, i, 2)) * m.Vector(vertex, 2);
+      const uint32_t shift = (sf || i == 2) ? 12 : 0;
+      value[i] = preserve_fraction ? static_cast<double>(sum) / (1 << shift) : static_cast<double>(static_cast<int32_t>(sum >> shift));
+      if (i == 2) sz = static_cast<uint32_t>(std::clamp(static_cast<int32_t>(sum >> 12), 0, 0xFFFF));
+      value[i] = i == 2 ? std::clamp(value[i], 0.0, 65535.0) : std::clamp(value[i], lm ? 0.0 : -32768.0, 32767.0);
+    }
+    const double h = m.r[58] & 0xFFFF, z = std::max(h * 0.5, value[2]);
+    const double quotient = z > 0 ? h / z : m.Divide(m.r[58] & 0xFFFF, sz) / 65536.0;
+    const double x = value[0] * quotient * scale;
+    out[vertex].x = std::clamp(static_cast<float>(x + m.S32(56) / 65536.0), -1024.0f, 1023.0f);
+    out[vertex].y = std::clamp(static_cast<float>(std::fma(value[1], quotient, m.S32(57) / 65536.0)), -1024.0f, 1023.0f);
+    out[vertex].z = static_cast<float>(z);
+    out[vertex].flags = z > 0 ? VALID_012 : VALID_01;
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -317,6 +356,90 @@ int main() {
     std::printf("%s command %02X: %u runs, %u with flags, %u wrong\n", ok ? "PASS" : "FAIL", command, kRounds, flagged, wrong);
   }
 
+  // With PGXP: the registers get the same values, there are precise vertices, and what else is known of a register moves
+  // on with its FIFO or is forgotten.
+  g_settings.gpu_pgxp_enable = true;
+  g_settings.gpu_pgxp_culling = false;
+  PGXP::PreciseValue* const values = CPU::g_state.pgxp.gte_data_registers;
+  PGXP::ValueState* const states = CPU::g_state.pgxp.gte_data_states;
+  for (const uint32_t command : kCommands) {
+    const uint32_t vertices = command == 0x30 ? 3 : command == 0x01 ? 1 : 0;
+    for (const bool preserve_fraction : {false, true}) {
+      if (preserve_fraction && vertices == 0) break;
+      constexpr uint32_t kRounds = 200000;
+      uint32_t wrong = 0, limited = 0;
+      g_settings.gpu_pgxp_preserve_proj_fp = preserve_fraction;
+      for (uint32_t n = 0; n < kRounds; n++) {
+        const Aspect& aspect = aspects[(n / 1000) % 4];
+        if (n % 1000 == 0) {
+          g_settings.gpu_widescreen_hack = true;
+          g_settings.display_aspect_ratio = aspect.ratio;
+          GTE::UpdateAspectRatio();
+          model.numerator = aspect.numerator;
+          model.denominator = aspect.denominator;
+        }
+        RandomRegisters(rng, n % 4);
+        if (n % 64 == 5) GTE::WriteRegister(58, 0);
+        const uint32_t bits = (n % 8 < 5 ? 0x80000u : rng() & 0xFFFC0u) | command;
+        std::memcpy(model.r, registers, sizeof(model.r));
+
+        Known expected[32];
+        for (uint32_t i = 0; i < 32; i++) {
+          states[i] = static_cast<PGXP::ValueState>(rng() % 3);
+          values[i] = {static_cast<float>(rng() % 5000) / 16, static_cast<float>(rng() % 5000) / 16, 1.0f + rng() % 500, {VALID_012},
+                       registers[i] + (rng() % 8 == 0)};
+          expected[i] = GetKnown(states[i], values[i], registers[i]);
+        }
+        PGXP::PreciseValue precise[3] = {};
+        ProjectPrecise(model.r, bits, preserve_fraction, static_cast<double>(aspect.numerator) / aspect.denominator, vertices, precise);
+        model.Run(bits);
+
+        const auto push = [&expected](uint32_t first, uint32_t end, uint32_t count) {
+          for (uint32_t i = first; i < end; i++) expected[i] = i + count < end ? expected[i + count] : Known{};
+        };
+        const auto forget = [&expected](uint32_t first, uint32_t end) { std::fill(&expected[first], &expected[end], Known{}); };
+        if (vertices != 0) {
+          push(12, 15, vertices);
+          for (uint32_t i = 0; i < vertices; i++) {
+            precise[i].value = model.r[15 - vertices + i];
+            expected[15 - vertices + i] = {PGXP::ValueState::Precise, precise[i]};
+          }
+          push(16, 20, vertices);
+          forget(8, 12);
+          forget(24, 28);
+        } else if (command == 0x06) {
+          forget(24, 25);
+        } else if (command == 0x2D || command == 0x2E) {
+          forget(7, 8);
+          forget(24, 25);
+        } else {
+          const bool colors = command != 0x0C && command != 0x12 && command != 0x28;
+          const bool three = command == 0x16 || command == 0x20 || command == 0x2A || command == 0x3F;
+          if (colors) push(20, 23, three ? 3 : 1);
+          forget(9, 12);
+          forget(25, 28);
+        }
+
+        TickCount ticks;
+        GTE::GetInstructionImpl(bits, &ticks)(GTE::Instruction{bits});
+        uint32_t wrong_register = std::memcmp(model.r, registers, sizeof(model.r)) == 0 ? 32 : 0;
+        for (uint32_t i = 0; i < 28 && wrong_register == 32; i++)
+          if (i != 15 && !(GetKnown(states[i], values[i], registers[i]) == expected[i])) wrong_register = i;
+        limited += std::fabs(values[14].x) >= 1023.0f || std::fabs(values[14].y) >= 1023.0f;
+        if (wrong_register != 32 && wrong++ == 0) {
+          const PGXP::PreciseValue &found = values[wrong_register], &right = expected[wrong_register].value;
+          std::printf("  command %05X, run %u, r%u: state %u %.9g %.9g %.9g %X %08X, should be %u %.9g %.9g %.9g %X %08X\n", bits, n,
+                      wrong_register, static_cast<uint32_t>(states[wrong_register]), found.x, found.y, found.z, found.flags, found.value,
+                      static_cast<uint32_t>(expected[wrong_register].state), right.x, right.y, right.z, right.flags, right.value);
+        }
+      }
+      const bool ok = wrong == 0 && (vertices == 0 || (limited != 0 && limited != kRounds));
+      failures += !ok;
+      std::printf("%s command %02X with PGXP%s: %u runs, %u wrong\n", ok ? "PASS" : "FAIL", command,
+                  preserve_fraction ? " and its fractions" : "", kRounds, wrong);
+    }
+  }
+
   g_settings.gpu_widescreen_hack = false;
   GTE::UpdateAspectRatio();
   // A game writes the inputs of a command just before it, one register at a time.
@@ -342,7 +465,12 @@ int main() {
     GTE::WriteRegister(60, 0x1400000);
     set = CPU::g_state.gte_regs;
   }
-  for (const Timed& t : timed) {
+  std::fill_n(states, 32, PGXP::ValueState::Integer);
+  for (uint32_t n = 0; n < std::size(timed) * 2 + 2; n++) {
+    // Once more with PGXP, and the first two also with the fractions
+    const Timed& t = timed[n % std::size(timed)];
+    g_settings.gpu_pgxp_enable = n >= std::size(timed);
+    g_settings.gpu_pgxp_preserve_proj_fp = n >= std::size(timed) * 2;
     TickCount ticks;
     const GTE::InstructionImpl run = GTE::GetInstructionImpl(t.bits, &ticks);
     double best = 1e9;
@@ -356,7 +484,8 @@ int main() {
       }
       best = std::min(best, std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() / 100000);
     }
-    std::printf("time of %s: %.1f ns\n", t.name, best);
+    std::printf("time of %s%s: %.1f ns\n", t.name,
+                !g_settings.gpu_pgxp_enable ? "" : g_settings.gpu_pgxp_preserve_proj_fp ? " with PGXP and its fractions" : " with PGXP", best);
   }
   std::printf("GTE Oracle Summary: %d failures\n", failures);
   return failures == 0 ? 0 : 1;

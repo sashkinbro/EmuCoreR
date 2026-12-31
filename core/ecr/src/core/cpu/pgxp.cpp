@@ -949,22 +949,35 @@ void GTE_PushDataFIFO(uint32_t first, uint32_t count)
   GTE_data_state[first + count - 1] = ValueState::Integer;
 }
 
-void GTE_FinishProjection(uint32_t vertices)
+// For a FIFO that has moved on already
+ALWAYS_INLINE_RELEASE static void FinishDataFIFO(uint32_t first, uint32_t end, uint32_t count)
 {
-  // SZ0 to SZ3 have moved on already.
-  for (uint32_t index = 16; index < 20; index++)
+  for (uint32_t index = first; index < end; index++)
   {
-    const uint32_t source = index + vertices;
-    GTE_data_state[index] = (source < 20) ? GTE_data_state[source] : ValueState::Integer;
+    const uint32_t source = index + count;
+    GTE_data_state[index] = (source < end) ? GTE_data_state[source] : ValueState::Integer;
     if (GTE_data_state[index] == ValueState::Precise)
     {
       GTE_data_reg[index] = GTE_data_reg[source];
       ReadValue(GTE_data_state[index], GTE_data_reg[index], CPU::g_state.gte_regs.dr32[index]);
     }
   }
+}
+
+void GTE_FinishProjection(uint32_t vertices)
+{
+  FinishDataFIFO(16, 20, vertices);
   // IR0 to IR3 and MAC0 to MAC3
   for (const uint32_t index : {8u, 24u})
     std::memset(&GTE_data_state[index], static_cast<int>(ValueState::Integer), 4);
+}
+
+void GTE_FinishColors(uint32_t count)
+{
+  FinishDataFIFO(20, 23, count);
+  // IR1 to IR3 and MAC1 to MAC3
+  for (const uint32_t index : {9u, 25u})
+    std::memset(&GTE_data_state[index], static_cast<int>(ValueState::Integer), 3);
 }
 
 static void PushSXY()
@@ -989,6 +1002,21 @@ void GTE_PushSXYZ2f(float x, float y, float z, uint32_t v)
 
   if (g_settings.gpu_pgxp_vertex_cache)
     PGXP_CacheVertex(static_cast<int16_t>(static_cast<uint16_t>(v)), static_cast<int16_t>(static_cast<uint16_t>(v >> 16)), vertex);
+}
+
+void GTE_SetSXYZ(float32x4_t x, float32x4_t y, float32x4_t z, const uint32_t* sxy)
+{
+  const float32x4_t flags = vreinterpretq_f32_u32(vdupq_n_u32(VALID_012));
+  const float32x4_t xz_low = vzip1q_f32(x, z), xz_high = vzip2q_f32(x, z);
+  const float32x4_t yf_low = vzip1q_f32(y, flags), yf_high = vzip2q_f32(y, flags);
+  const float32x4_t vertices[3] = {vzip1q_f32(xz_low, yf_low), vzip2q_f32(xz_low, yf_low), vzip1q_f32(xz_high, yf_high)};
+  for (uint32_t i = 0; i < 3; i++)
+  {
+    PGXP_value& target = GTE_data_reg[12 + i];
+    vst1q_f32(&target.x, vertices[i]);
+    target.value = sxy[i];
+    GTE_data_state[12 + i] = ValueState::Precise;
+  }
 }
 
 #define VX(n) (psxRegs.CP2D.p[n << 1].sw.l)

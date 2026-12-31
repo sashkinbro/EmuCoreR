@@ -600,6 +600,31 @@ ALWAYS_INLINE static int64_t ScaleProjectedX(int64_t x)
   }
 }
 
+ALWAYS_INLINE static double GetPreciseXScale()
+{
+  if (s_default_aspect_ratio)
+    return 1.0;
+
+  switch (s_aspect_ratio)
+  {
+    case DisplayAspectRatio::MatchWindow:
+    case DisplayAspectRatio::Custom:
+      return s_custom_aspect_ratio_d;
+
+    case DisplayAspectRatio::R16_9:
+      return 0.75;
+
+    case DisplayAspectRatio::R19_9:
+      return 12.0 / 19.0;
+
+    case DisplayAspectRatio::R20_9:
+      return 0.6;
+
+    default:
+      return 1.0;
+  }
+}
+
 /// What the projection of a vertex gives without rounding. x, y and z are the sums before the shift, ir1, ir2, sz3 and
 /// quotient what the GTE has made of them.
 ALWAYS_INLINE static void PushPreciseVertex(int64_t x, int64_t y, int64_t z, uint8_t shift, bool lm, int32_t ir1,
@@ -629,32 +654,7 @@ ALWAYS_INLINE static void PushPreciseVertex(int64_t x, int64_t y, int64_t z, uin
     (precise_z > 0.0) ? (h_d / precise_z) : (static_cast<double>(quotient) / 65536.0);
   double precise_x_d = precise_ir1 * precise_h_div_sz;
 
-  if (!s_default_aspect_ratio)
-  {
-    switch (s_aspect_ratio)
-    {
-      case DisplayAspectRatio::MatchWindow:
-      case DisplayAspectRatio::Custom:
-        precise_x_d *= s_custom_aspect_ratio_d;
-        break;
-
-      case DisplayAspectRatio::R16_9:
-        precise_x_d *= 0.75;
-        break;
-
-      case DisplayAspectRatio::R19_9:
-        precise_x_d *= (12.0 / 19.0);
-        break;
-
-      case DisplayAspectRatio::R20_9:
-        precise_x_d *= 0.6;
-        break;
-
-      default:
-        break;
-    }
-  }
-
+  precise_x_d *= GetPreciseXScale();
   precise_x_d += static_cast<double>(REGS.OFX) / 65536.0;
   const double precise_y_d = (static_cast<double>(REGS.OFY) / 65536.0) + (precise_ir2 * precise_h_div_sz);
 
@@ -677,6 +677,61 @@ ALWAYS_INLINE static void PushPreciseVertex(const int16_t V[3], uint32_t sz3, ui
   };
   // The quotient is only looked at when both the distance and H are 0, which gives the largest one.
   PushPreciseVertex(sums[0], sums[1], sums[2], 12, false, limit(sums[0]), limit(sums[1]), sz3, 0x1FFFFu, sxy);
+}
+
+/// PushPreciseVertex() for all vertices of a triangle that has been projected by the short way. The results are the same to
+/// the last bit, so y is rounded once and x twice.
+static bool PushPreciseTriangle()
+{
+  // Without H the distance can be zero.
+  if (g_settings.gpu_pgxp_vertex_cache || REGS.H == 0)
+    return false;
+
+  const bool preserve_fraction = g_settings.gpu_pgxp_preserve_proj_fp;
+
+  struct Lanes
+  {
+    float64x2_t low; // the first two vertices
+    float64x1_t high;
+  };
+  const int16x4x4_t v = vld4_s16(REGS.V0);
+  const auto transform = [&v, preserve_fraction](uint32_t row) {
+    const int32x4_t a = vmull_n_s16(v.val[0], REGS.RT[row][0]);
+    const int32x4_t b = vmull_n_s16(v.val[1], REGS.RT[row][1]);
+    const int32x4_t c = vmull_n_s16(v.val[2], REGS.RT[row][2]);
+    const int64x2_t translation = vshlq_n_s64(vdupq_n_s64(REGS.TR[row]), 12);
+    const int64x2_t low = vaddw_s32(vaddl_s32(vget_low_s32(a), vget_low_s32(b)), vget_low_s32(c));
+    const int64x2_t high = vaddw_high_s32(vaddl_high_s32(a, b), c);
+    const Lanes sum = {vcvtq_n_f64_s64(vaddq_s64(low, translation), 12),
+                       vcvt_n_f64_s64(vget_low_s64(vaddq_s64(high, translation)), 12)};
+    // The GTE itself rounds down.
+    return preserve_fraction ? sum : Lanes{vrndmq_f64(sum.low), vrndm_f64(sum.high)};
+  };
+  const auto limit = [](const Lanes& value, double min, double max) {
+    return Lanes{vminq_f64(vmaxq_f64(value.low, vdupq_n_f64(min)), vdupq_n_f64(max)),
+                 vmin_f64(vmax_f64(value.high, vdup_n_f64(min)), vdup_n_f64(max))};
+  };
+  const Lanes ir1 = limit(transform(0), IR123_MIN_VALUE, IR123_MAX_VALUE);
+  const Lanes ir2 = limit(transform(1), IR123_MIN_VALUE, IR123_MAX_VALUE);
+  const double h = static_cast<double>(REGS.H);
+  const Lanes z = limit(transform(2), h * 0.5, 65535.0);
+  const Lanes quotient = {vdivq_f64(vdupq_n_f64(h), z.low), vdiv_f64(vdup_n_f64(h), z.high)};
+
+  const double scale = GetPreciseXScale();
+  const float64x2_t ofx = vdupq_n_f64(static_cast<double>(REGS.OFX) / 65536.0);
+  const float64x2_t ofy = vdupq_n_f64(static_cast<double>(REGS.OFY) / 65536.0);
+  const Lanes x = {vaddq_f64(vmulq_n_f64(vmulq_f64(ir1.low, quotient.low), scale), ofx),
+                   vadd_f64(vmul_n_f64(vmul_f64(ir1.high, quotient.high), scale), vget_low_f64(ofx))};
+  const Lanes y = {vfmaq_f64(ofy, ir2.low, quotient.low), vfma_f64(vget_low_f64(ofy), ir2.high, quotient.high)};
+
+  const auto to_float = [](const Lanes& value) {
+    return vcvt_high_f32_f64(vcvt_f32_f64(value.low), vcombine_f64(value.high, value.high));
+  };
+  const auto limit_position = [](float32x4_t value) {
+    return vminq_f32(vmaxq_f32(value, vdupq_n_f32(-1024.0f)), vdupq_n_f32(1023.0f));
+  };
+  PGXP::GTE_SetSXYZ(limit_position(to_float(x)), limit_position(to_float(y)), to_float(z), &REGS.dr32[12]);
+  return true;
 }
 
 template<bool pgxp_enable>
@@ -763,9 +818,12 @@ static void Execute_RTPT(Instruction inst)
   {
     if constexpr (pgxp_enable)
     {
-      PushPreciseVertex(REGS.V0, REGS.SZ1, REGS.dr32[12]);
-      PushPreciseVertex(REGS.V1, REGS.SZ2, REGS.dr32[13]);
-      PushPreciseVertex(REGS.V2, REGS.SZ3, REGS.dr32[14]);
+      if (!PushPreciseTriangle())
+      {
+        PushPreciseVertex(REGS.V0, REGS.SZ1, REGS.dr32[12]);
+        PushPreciseVertex(REGS.V1, REGS.SZ2, REGS.dr32[13]);
+        PushPreciseVertex(REGS.V2, REGS.SZ3, REGS.dr32[14]);
+      }
       PGXP::GTE_FinishProjection(3);
     }
     return;
@@ -840,10 +898,12 @@ static void Execute_AVSZ4(Instruction inst)
   REGS.FLAG.UpdateError();
 }
 
-/// The commands for colours have a quick way for these, as long as nobody wants the precise values of PGXP.
-ALWAYS_INLINE static bool IsUsual(Instruction inst)
+/// After the quick way of a command that adds colours. PGXP has no precise values for what comes out of it.
+ALWAYS_INLINE static bool FinishColors(uint32_t count)
 {
-  return inst.sf && !g_settings.gpu_pgxp_enable;
+  if (g_settings.gpu_pgxp_enable)
+    PGXP::GTE_FinishColors(count);
+  return true;
 }
 
 static ALWAYS_INLINE void InterpolateColor(int32x4_t in_MAC, uint8_t shift, bool lm)
@@ -879,7 +939,7 @@ static void NCS(uint32_t vector, uint8_t shift, bool lm)
 
 static void Execute_NCS(Instruction inst)
 {
-  if (IsUsual(inst) && Math::Shade<Math::Shading::Light, 1>(REGS, inst.lm))
+  if (inst.sf && Math::Shade<Math::Shading::Light, 1>(REGS, inst.lm) && FinishColors(1))
     return;
 
   REGS.FLAG.Clear();
@@ -892,7 +952,7 @@ static void Execute_NCS(Instruction inst)
 
 static void Execute_NCT(Instruction inst)
 {
-  if (IsUsual(inst) && Math::Shade<Math::Shading::Light, 3>(REGS, inst.lm))
+  if (inst.sf && Math::Shade<Math::Shading::Light, 3>(REGS, inst.lm) && FinishColors(3))
     return;
 
   REGS.FLAG.Clear();
@@ -926,7 +986,7 @@ static void NCCS(uint32_t vector, uint8_t shift, bool lm)
 
 static void Execute_NCCS(Instruction inst)
 {
-  if (IsUsual(inst) && Math::Shade<Math::Shading::Color, 1>(REGS, inst.lm))
+  if (inst.sf && Math::Shade<Math::Shading::Color, 1>(REGS, inst.lm) && FinishColors(1))
     return;
 
   REGS.FLAG.Clear();
@@ -939,7 +999,7 @@ static void Execute_NCCS(Instruction inst)
 
 static void Execute_NCCT(Instruction inst)
 {
-  if (IsUsual(inst) && Math::Shade<Math::Shading::Color, 3>(REGS, inst.lm))
+  if (inst.sf && Math::Shade<Math::Shading::Color, 3>(REGS, inst.lm) && FinishColors(3))
     return;
 
   REGS.FLAG.Clear();
@@ -976,7 +1036,7 @@ static void NCDS(uint32_t vector, uint8_t shift, bool lm)
 
 static void Execute_NCDS(Instruction inst)
 {
-  if (IsUsual(inst) && Math::Shade<Math::Shading::Depth, 1>(REGS, inst.lm))
+  if (inst.sf && Math::Shade<Math::Shading::Depth, 1>(REGS, inst.lm) && FinishColors(1))
     return;
 
   REGS.FLAG.Clear();
@@ -989,7 +1049,7 @@ static void Execute_NCDS(Instruction inst)
 
 static void Execute_NCDT(Instruction inst)
 {
-  if (IsUsual(inst) && Math::Shade<Math::Shading::Depth, 3>(REGS, inst.lm))
+  if (inst.sf && Math::Shade<Math::Shading::Depth, 3>(REGS, inst.lm) && FinishColors(3))
     return;
 
   REGS.FLAG.Clear();
@@ -1007,7 +1067,7 @@ static void Execute_NCDT(Instruction inst)
 
 static void Execute_CC(Instruction inst)
 {
-  if (IsUsual(inst) && Math::Shade<Math::Shading::Color, 0>(REGS, inst.lm))
+  if (inst.sf && Math::Shade<Math::Shading::Color, 0>(REGS, inst.lm) && FinishColors(1))
     return;
 
   REGS.FLAG.Clear();
@@ -1031,7 +1091,7 @@ static void Execute_CC(Instruction inst)
 
 static void Execute_CDP(Instruction inst)
 {
-  if (IsUsual(inst) && Math::Shade<Math::Shading::Depth, 0>(REGS, inst.lm))
+  if (inst.sf && Math::Shade<Math::Shading::Depth, 0>(REGS, inst.lm) && FinishColors(1))
     return;
 
   REGS.FLAG.Clear();
@@ -1074,7 +1134,7 @@ static void DPCS(const uint8_t color[3], uint8_t shift, bool lm)
 
 static void Execute_DPCS(Instruction inst)
 {
-  if (IsUsual(inst) && Math::InterpolateToFarColor(REGS, 1, inst.lm, [] { return Math::ExpandColor(REGS.dr32[6]); }))
+  if (inst.sf && Math::InterpolateToFarColor(REGS, 1, inst.lm, [] { return Math::ExpandColor(REGS.dr32[6]); }) && FinishColors(1))
     return;
 
   REGS.FLAG.Clear();
@@ -1087,7 +1147,7 @@ static void Execute_DPCS(Instruction inst)
 
 static void Execute_DPCT(Instruction inst)
 {
-  if (IsUsual(inst) && Math::InterpolateToFarColor(REGS, 3, inst.lm, [] { return Math::ExpandColor(REGS.dr32[20]); }))
+  if (inst.sf && Math::InterpolateToFarColor(REGS, 3, inst.lm, [] { return Math::ExpandColor(REGS.dr32[20]); }) && FinishColors(3))
     return;
 
   REGS.FLAG.Clear();
@@ -1104,7 +1164,7 @@ static void Execute_DPCT(Instruction inst)
 
 static void Execute_DCPL(Instruction inst)
 {
-  if (IsUsual(inst) && Math::InterpolateToFarColor(REGS, 1, inst.lm, [] { return Math::MultiplyColor(REGS); }))
+  if (inst.sf && Math::InterpolateToFarColor(REGS, 1, inst.lm, [] { return Math::MultiplyColor(REGS); }) && FinishColors(1))
     return;
 
   REGS.FLAG.Clear();
@@ -1128,7 +1188,7 @@ static void Execute_DCPL(Instruction inst)
 
 static void Execute_INTPL(Instruction inst)
 {
-  if (IsUsual(inst) && Math::InterpolateToFarColor(REGS, 1, inst.lm, [] { return vshll_n_s16(Math::LoadIR(REGS), 12); }))
+  if (inst.sf && Math::InterpolateToFarColor(REGS, 1, inst.lm, [] { return vshll_n_s16(Math::LoadIR(REGS), 12); }) && FinishColors(1))
     return;
 
   REGS.FLAG.Clear();
@@ -1370,7 +1430,7 @@ InstructionImpl GetInstructionImpl(uint32_t inst_bits, TickCount* ticks)
   {
     case 0x01:
       *ticks = 15;
-      return g_settings.gpu_pgxp_enable ? &ExecuteAny<&Execute_RTPS<true>> : GetUsualImpl<&Execute_RTPS<false>>(inst);
+      return g_settings.gpu_pgxp_enable ? GetUsualImpl<&Execute_RTPS<true>>(inst) : GetUsualImpl<&Execute_RTPS<false>>(inst);
 
     case 0x06:
     {
@@ -1447,7 +1507,7 @@ InstructionImpl GetInstructionImpl(uint32_t inst_bits, TickCount* ticks)
 
     case 0x30:
       *ticks = 23;
-      return g_settings.gpu_pgxp_enable ? &ExecuteAny<&Execute_RTPT<true>> : GetUsualImpl<&Execute_RTPT<false>>(inst);
+      return g_settings.gpu_pgxp_enable ? GetUsualImpl<&Execute_RTPT<true>>(inst) : GetUsualImpl<&Execute_RTPT<false>>(inst);
 
     case 0x3D:
       *ticks = 5;

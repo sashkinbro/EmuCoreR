@@ -19,6 +19,7 @@
  ***************************************************************************/
 
 #pragma once
+#include <arm_neon.h>
 #include "core/types.h"
 
 class StateWrapper;
@@ -58,7 +59,10 @@ void GTE_PushSXYZ2f(float x, float y, float z, uint32_t v);
 // Arithmetic results replace old register geometry even when raw bits match. The new value is an integer.
 void GTE_PushDataFIFO(uint32_t first, uint32_t count);
 // After a projection of that many vertices: the distances have moved on, and the results are integers.
+/// The same for the three vertices of a triangle, one in each lane. They are all finite and have a depth above zero.
+void GTE_SetSXYZ(float32x4_t x, float32x4_t y, float32x4_t z, const uint32_t* sxy);
 void GTE_FinishProjection(uint32_t vertices);
+void GTE_FinishColors(uint32_t count);
 int GTE_NCLIP_valid(uint32_t sxy0, uint32_t sxy1, uint32_t sxy2);
 double GTE_NCLIP();
 
