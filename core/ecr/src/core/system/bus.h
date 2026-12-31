@@ -40,8 +40,10 @@ inline constexpr size_t
   FASTMEM_REGION_SIZE = UINT64_C(0x100000000),
 
   // Two regions back to back: the normal one, and the one used while the data cache is isolated.
-  FASTMEM_ARENA_SIZE = FASTMEM_REGION_SIZE * 2
-  ;
+  FASTMEM_ARENA_SIZE = FASTMEM_REGION_SIZE * 2,
+
+  // Before the arena and after it. The offset of a load or store can lead out of the region at either end.
+  FASTMEM_GUARD_SIZE = 64 * 1024;
 
 inline constexpr uint32_t RAM_8MB_CODE_PAGE_COUNT = (RAM_8MB_SIZE + (HOST_PAGE_SIZE + 1)) / HOST_PAGE_SIZE,
 

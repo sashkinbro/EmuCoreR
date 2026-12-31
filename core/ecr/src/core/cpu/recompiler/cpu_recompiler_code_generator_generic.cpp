@@ -69,7 +69,7 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
         PrepareForUnknownTicks();
         Value ticks = m_register_cache.AllocateScratch(RegSize_32);
         EmitLoadGlobal(ticks.GetHostRegister(), RegSize_32, bios_ticks);
-        EmitAddCPUStructField(offsetof(State, pending_ticks), ticks);
+        EmitAddTicks(ticks);
       }
       else
       {
@@ -96,7 +96,7 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
   }
   else
   {
-    AddPendingCycles(true);
+    AddPendingCycles();
     m_register_cache.FlushCallerSavedGuestRegisters(true, true);
     EmitLoadGuestMemorySlowmem(cbi, address, size, result, false, sign_extend);
   }
@@ -147,7 +147,7 @@ void CodeGenerator::EmitStoreGuestMemory(const CodeBlockInstruction& cbi, const 
   }
   else
   {
-    AddPendingCycles(true);
+    AddPendingCycles();
     m_register_cache.FlushCallerSavedGuestRegisters(true, true);
     EmitStoreGuestMemorySlowmem(cbi, address, size, value, false);
   }

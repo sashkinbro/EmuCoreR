@@ -517,6 +517,7 @@ Value RegisterCache::WriteGuestRegister(Reg guest_reg, Value&& value)
     return std::move(value);
 
   CancelLoadDelay(guest_reg);
+  m_code_generator.ForgetHostBase(guest_reg);
 
   Value& cache_value = m_state.guest_reg_state[static_cast<uint8_t>(guest_reg)];
   if (cache_value.IsInHostRegister() && value.IsInHostRegister() && cache_value.host_reg == value.host_reg)
@@ -662,6 +663,8 @@ void RegisterCache::FlushGuestRegister(Reg guest_reg, bool invalidate, bool clea
 
 void RegisterCache::InvalidateGuestRegister(Reg guest_reg)
 {
+  m_code_generator.ForgetHostBase(guest_reg);
+
   Value& cache_value = m_state.guest_reg_state[static_cast<uint8_t>(guest_reg)];
   if (!cache_value.IsValid())
     return;
@@ -677,6 +680,8 @@ void RegisterCache::InvalidateGuestRegister(Reg guest_reg)
 
 void RegisterCache::InvalidateAllNonDirtyGuestRegisters()
 {
+  m_code_generator.ForgetHostBases();
+
   for (uint8_t reg = 0; reg < static_cast<uint8_t>(Reg::count); reg++)
   {
     Value& cache_value = m_state.guest_reg_state[reg];
@@ -688,7 +693,29 @@ void RegisterCache::InvalidateAllNonDirtyGuestRegisters()
 void RegisterCache::FlushAllGuestRegisters(bool invalidate, bool clear_dirty)
 {
   for (uint8_t reg = 0; reg < static_cast<uint8_t>(Reg::count); reg++)
+  {
+    Value& value = m_state.guest_reg_state[reg];
+    if (value.IsDirty() && (reg + 1) < static_cast<uint8_t>(Reg::count) && m_state.guest_reg_state[reg + 1].IsDirty())
+    {
+      // Neighbours are written together.
+      Value& next_value = m_state.guest_reg_state[reg + 1];
+      m_code_generator.EmitStoreGuestRegisterPair(static_cast<Reg>(reg), value, next_value);
+      if (clear_dirty)
+      {
+        value.ClearDirty();
+        next_value.ClearDirty();
+      }
+      if (invalidate)
+      {
+        InvalidateGuestRegister(static_cast<Reg>(reg));
+        InvalidateGuestRegister(static_cast<Reg>(reg + 1));
+      }
+      reg++;
+      continue;
+    }
+
     FlushGuestRegister(static_cast<Reg>(reg), invalidate, clear_dirty);
+  }
 }
 
 void RegisterCache::FlushCallerSavedGuestRegisters(bool invalidate, bool clear_dirty)

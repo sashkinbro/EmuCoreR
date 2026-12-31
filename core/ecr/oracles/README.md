@@ -27,7 +27,7 @@ Compares **CachedInterpreter** and **Recompiler** variants (`Safe` / `LUT` / `MM
 19. `spu_irq_N` — Voices with random blocks, loops and pitches while the RAM interrupt moves between the blocks and the capture buffers. The reference looks for the interrupt after every frame of the SPU (`ecr_SPU_IRQEveryFrame`), the others predict it, and the log has the time of each.
 20. Real BIOS (`--bios`) & Real Game (`--game`) lockstep — Full 2 MiB RAM + final framebuffer FNV-1a verification.
 
-Every recompiler mode also runs as `*_RW`, with `FastmemRewrite` on. `--shard <i>/<n>` splits the targets between parallel processes, and `--only <text>` runs the tests with that text in their name. With `LIBC_DEBUG_MALLOC_OPTIONS=fill_on_free` in the environment, code that still reads a deleted block shows itself; `smc_own_loop` is made for this. A failure prints the first frame and the RAM words that differ.
+Every recompiler mode also runs as `*_RW`, with `FastmemRewrite` on. `--shard <i>/<n>` splits the targets between parallel processes, `--only <text>` runs the tests with that text in their name, and `--skip-mode <text>` leaves out the modes with that text in theirs. With `LIBC_DEBUG_MALLOC_OPTIONS=fill_on_free` in the environment, code that still reads a deleted block shows itself; `smc_own_loop` is made for this. A failure prints the first frame and the RAM words that differ.
 
 ## Save-State Oracle (`state_oracle.cpp`)
 

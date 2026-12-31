@@ -137,8 +137,9 @@ static void FreeFastMap()
   s_fast_map_shared_tables.reset();
 }
 
-static void SetFastMap(uint32_t pc, CodeBlock::HostCodePointer function)
+static void SetFastMap(uint32_t pc, void* entry)
 {
+  const CodeBlock::HostCodePointer function = reinterpret_cast<CodeBlock::HostCodePointer>(entry);
   if (!s_fast_map_shared_tables)
     return;
 
@@ -455,7 +456,7 @@ CodeBlock* LookupBlock(CodeBlockKey key, bool allow_flush)
     // add it to the page map if it's in ram
     AddBlockToPageMap(block);
 
-    SetFastMap(block->GetPC(), block->host_code);
+    SetFastMap(block->GetPC(), block->GetLinkEntry(false));
     AddBlockToHostCodeMap(block);
   }
   else
@@ -488,7 +489,7 @@ bool RevalidateBlock(CodeBlock* block, bool allow_flush)
   // re-add it to the page map since it's still up-to-date
   block->invalidated = false;
   AddBlockToPageMap(block);
-  SetFastMap(block->GetPC(), block->host_code);
+  SetFastMap(block->GetPC(), block->GetLinkEntry(false));
   return true;
 
 recompile:
@@ -531,7 +532,7 @@ recompile:
   AddBlockToPageMap(block);
 
   // re-add to page map again
-  SetFastMap(block->GetPC(), block->host_code);
+  SetFastMap(block->GetPC(), block->GetLinkEntry(false));
   AddBlockToHostCodeMap(block);
 
   // block is valid again
@@ -756,7 +757,7 @@ static void InvalidateBlock(CodeBlock* block, bool allow_frame_invalidation)
 
   UnlinkBlock(block);
 
-  SetFastMap(block->GetPC(), s_compile_entry);
+  SetFastMap(block->GetPC(), reinterpret_cast<void*>(s_compile_entry));
 }
 
 static constexpr uint32_t WORDS_PER_PAGE = HOST_PAGE_SIZE / sizeof(uint32_t);
@@ -892,7 +893,7 @@ void RemoveReferencesToBlock(CodeBlock* block)
 {
   BlockMap::iterator iter = s_blocks.find(block->key.bits);
 
-  SetFastMap(block->GetPC(), s_compile_entry);
+  SetFastMap(block->GetPC(), reinterpret_cast<void*>(s_compile_entry));
 
   // if it's been invalidated it won't be in the page map
   if (!block->invalidated)
@@ -939,6 +940,7 @@ void LinkBlock(CodeBlock* from, CodeBlock* to, const CodeBlock::Exit* exit)
   if (exit)
   {
     li.host_pc = exit->host_pc;
+    li.host_branch_pc = exit->host_branch_pc;
     li.host_resolve_pc = exit->host_resolve_pc;
     li.leaves_load_delay = exit->leaves_load_delay;
   }
@@ -949,7 +951,24 @@ void LinkBlock(CodeBlock* from, CodeBlock* to, const CodeBlock::Exit* exit)
 
   // apply in code
   if (exit)
-    Recompiler::CodeGenerator::BackpatchBranch(li.host_pc, to->GetLinkEntry(li.leaves_load_delay));
+  {
+    void* const entry = to->GetLinkEntry(li.leaves_load_delay);
+    Recompiler::CodeGenerator::BackpatchBranch(li.host_pc, entry);
+
+    // One jump instead of two, if it reaches that far.
+    if (li.host_branch_pc)
+      Recompiler::CodeGenerator::BackpatchConditionalBranch(li.host_branch_pc, entry, li.host_pc);
+  }
+}
+
+static void RestoreLink(const CodeBlock::LinkInfo& li)
+{
+  if (!li.host_pc)
+    return;
+
+  Recompiler::CodeGenerator::BackpatchBranch(li.host_pc, li.host_resolve_pc);
+  if (li.host_branch_pc)
+    Recompiler::CodeGenerator::BackpatchConditionalBranch(li.host_branch_pc, li.host_pc, li.host_pc);
 }
 
 void UnlinkBlock(CodeBlock* block)
@@ -963,8 +982,7 @@ void UnlinkBlock(CodeBlock* block)
                              [block](const CodeBlock::LinkInfo& succ) { return succ.block == block; });
 
     // Restore blocks linked to this block back to the resolver
-    if (li.host_pc)
-      Recompiler::CodeGenerator::BackpatchBranch(li.host_pc, li.host_resolve_pc);
+    RestoreLink(li);
 
     li.block->link_successors.erase(iter);
   }
@@ -977,8 +995,7 @@ void UnlinkBlock(CodeBlock* block)
 
     // Restore blocks we're linking to back to the resolver, since the successor won't be linked to us to backpatch if
     // it changes.
-    if (li.host_pc)
-      Recompiler::CodeGenerator::BackpatchBranch(li.host_pc, li.host_resolve_pc);
+    RestoreLink(li);
 
     // Don't have to do anything special for successors - just let the successor know it's no longer linked.
     li.block->link_predecessors.erase(iter);
@@ -1031,14 +1048,15 @@ void ShutdownFastmem()
 
 Common::PageFaultHandler::HandlerResult MMapPageFaultHandler(void* exception_pc, void* fault_address, bool is_write)
 {
-  if (static_cast<uint8_t*>(fault_address) < g_state.fastmem_base ||
-      (static_cast<uint8_t*>(fault_address) - g_state.fastmem_base) >= static_cast<ptrdiff_t>(Bus::FASTMEM_REGION_SIZE))
+  const ptrdiff_t fastmem_offset = static_cast<uint8_t*>(fault_address) - g_state.fastmem_base;
+  if (fastmem_offset < -static_cast<ptrdiff_t>(Bus::FASTMEM_GUARD_SIZE) ||
+      fastmem_offset >= static_cast<ptrdiff_t>(Bus::FASTMEM_REGION_SIZE + Bus::FASTMEM_GUARD_SIZE))
   {
     return Common::PageFaultHandler::HandlerResult::ExecuteNextHandler;
   }
 
-  const PhysicalMemoryAddress fastmem_address =
-    static_cast<PhysicalMemoryAddress>(static_cast<ptrdiff_t>(static_cast<uint8_t*>(fault_address) - g_state.fastmem_base));
+  // An offset that leads out of the region comes back in at the other end.
+  const PhysicalMemoryAddress fastmem_address = static_cast<PhysicalMemoryAddress>(fastmem_offset);
 
   // Some games keep their stack in a mirror and use it all the time.
   if (Bus::MapFastmemMirror(fastmem_address))

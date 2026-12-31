@@ -3027,6 +3027,109 @@ std::vector<SyntheticTest> BuildSuite() {
     }
     EmitDoneMagic(b, kMagicBase + 25u);
   }});
+  // Loads and stores that follow each other through the same register, while that register changes in every way it can:
+  // written by an instruction, by a load that is still on its way, by itself, by a link. The addresses go over the end of
+  // the address space and back in, from RAM to the scratchpad and to a timer, and are used with the cache isolated.
+  tests.push_back({"shared_base_register", 6, kMagicBase + 28u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    constexpr uint32_t kTable = 0x80022000u, kNodes = 0x80030000u;
+    static const uint32_t kBases[] = {0x80031000u, 0xFFFFF800u, 0x00031000u, 0x1F800100u, 0xA0032000u,
+                                      0x1F7FFFF0u, 0x1F801120u, 0x807FF000u, 0x80031000u, 0xFFFFFFF0u};
+    b.Li32(S1, 0u);
+    b.Li32(S2, kTable);
+    for (uint32_t i = 0; i < std::size(kBases); i++)
+      b.SwImm32(kTable + i * 4u, kBases[i]);
+    for (uint32_t i = 0; i < 64u; i++)
+      b.SwImm32(kNodes + i * 4u, (i % 4u == 1u) ? (kNodes + ((i * 5u + 16u) % 48u & ~3u) * 4u) : (0x9E3779B9u * (i + 1u)));
+    b.Li32(S3, 0u);
+    BiosBuilder::Label again;
+    b.Bind(again);
+    const auto mix = [&b](uint32_t r) {
+      b.Sll(T7, S1, 5);
+      b.Addu(S1, S1, T7);
+      b.Xor(S1, S1, r);
+    };
+    // A list, where the register that is read through is loaded through itself.
+    b.Li32(T0, kNodes);
+    for (uint32_t i = 0; i < 4u; i++) {
+      b.Lw(T1, 8, T0);
+      b.Lw(T0, 4, T0);
+      b.Lw(T2, 12, T0);  // still the node before
+      b.Lw(T3, 8, T0);   // the next one
+      b.Lhu(T4, 14, T0);
+      mix(T1); mix(T2); mix(T3); mix(T4);
+    }
+    // Pointers that the recompiler doesn't know, with everything in one block.
+    for (uint32_t i = 0; i < std::size(kBases); i++) {
+      const bool wraps = kBases[i] >= 0xFFFF0000u, timer = kBases[i] == 0x1F801120u, edge = kBases[i] == 0x1F7FFFF0u;
+      const int32_t off = wraps ? 0x900 : (timer ? 0 : (edge ? 0x20 : 0x40));
+      b.Lw(T0, static_cast<int32_t>(i * 4u), S2);
+      b.Li32(T5, 0x01020304u + i);
+      b.Addu(T5, T5, S1);
+      if (timer) {
+        b.Lhu(T1, 4, T0);
+        b.Lhu(T2, 8, T0);
+        b.Nop();
+        continue;
+      }
+      b.Sw(T5, off, T0);
+      b.Sh(T5, off + 6, T0);
+      b.Sb(T5, off + 9, T0);
+      b.Lw(T1, off, T0);
+      b.Lh(T2, off + 6, T0);
+      b.Lb(T3, off + 9, T0);
+      b.Lbu(T4, off + 1, T0);
+      mix(T1); mix(T2); mix(T3); mix(T4);
+      b.Addiu(T0, T0, 8);           // the register moves on
+      b.Sw(S1, off - 4, T0);
+      b.Lw(T1, off - 8, T0);
+      b.Lw(T2, off - 4, T0);
+      b.Or(T6, T0, ZERO);           // three of them at once
+      b.Addiu(FP, T0, 16);
+      b.Sw(T1, off + 4, T6);
+      b.Sw(T2, off + 8, FP);
+      b.Sw(S1, off + 12, T0);
+      b.Lw(T1, off + 4, T0);
+      b.Lw(T2, off + 8, FP);
+      b.Lw(T3, off + 12, T6);
+      b.Lw(T4, off + 24, T6);
+      mix(T1); mix(T2); mix(T3); mix(T4);
+    }
+    // The cache is isolated between two accesses, and the next store doesn't reach the RAM. Not the first time, which is
+    // when the recompiler sees this code.
+    b.Lw(T0, 0, S2);
+    b.Li32(T5, 0x55AA1234u);
+    b.Mfc0(T3, 12u);
+    b.Andi(T4, S3, 1u);
+    b.Sll(T4, T4, 16u);
+    b.Or(T4, T3, T4);
+    b.Sw(T5, 0x80, T0);
+    b.Sw(S1, 0x84, T0);
+    b.Mtc0(T4, 12u);
+    b.Nop();
+    b.Sw(ZERO, 0x80, T0);
+    b.Sw(ZERO, 0x84, T0);
+    b.Mtc0(T3, 12u);
+    b.Nop();
+    b.Lw(T1, 0x80, T0);
+    b.Lw(T2, 0x84, T0);
+    b.Nop();
+    mix(T1); mix(T2);
+    // A link into the register, which the delay slot uses.
+    b.Lw(RA, 0, S2);
+    b.Nop();
+    b.Lw(T1, 0x80, RA);
+    b.Lw(T2, 0x84, RA);
+    b.Bgezal(ZERO, 1);
+    b.Lw(T3, 4, RA);
+    b.Nop();
+    mix(T1); mix(T2); mix(T3);
+    b.Addiu(S3, S3, 1);
+    b.Slti(T0, S3, 6);
+    b.Bne(T0, ZERO, again);
+    b.Sw(S1, 4, S6);
+    EmitDoneMagic(b, kMagicBase + 28u);
+  }});
   // Unaligned accesses over the end of the RAM. The interpreter raises exceptions that the recompiler leaves out, so what
   // they load is thrown away: this asks that nothing beyond the RAM is touched, and that the last words are right.
   tests.push_back({"ram_end", 6, kMagicBase + 27u, false, false, [](BiosBuilder& b) {
@@ -3270,6 +3373,7 @@ int main(int argc, char** argv) {
   unsigned shard_index = 0, shard_count = 1;
   bool synthetic = true, fuzz_only = false;
   const char* only = nullptr;
+  std::vector<const char*> skip_modes;
   for (int i = 2; i < argc; i++) {
     if (std::strcmp(argv[i], "--bios") == 0 && i + 1 < argc) {
       real_bios_path = argv[++i];
@@ -3289,6 +3393,8 @@ int main(int argc, char** argv) {
       fuzz_only = true;
     } else if (std::strcmp(argv[i], "--only") == 0 && i + 1 < argc) {
       only = argv[++i];
+    } else if (std::strcmp(argv[i], "--skip-mode") == 0 && i + 1 < argc) {
+      skip_modes.push_back(argv[++i]);
     } else if (std::strcmp(argv[i], "--bios-only") == 0) {
       synthetic = false;
     } else if (std::strcmp(argv[i], "--shard") == 0 && i + 1 < argc) {
@@ -3313,7 +3419,7 @@ int main(int argc, char** argv) {
   const CpuTargetConfig golden_cfg = {"Interpreter", "Interpreter", "Disabled", true, false, false, false, false, false};
   const CpuTargetConfig golden_icache_cfg = {"CachedInterp_IC", "CachedInterpreter", "Disabled", true, true, true, false, false, true};
 
-  const std::vector<CpuTargetConfig> targets = {
+  std::vector<CpuTargetConfig> targets = {
     {"CachedInterpreter", "CachedInterpreter", "Disabled", true,  true,  false, false, false, false},
     {"Recompiler_Safe",   "Recompiler",        "Disabled", true,  true,  false, false, false, false},
     {"Recompiler_LUT",    "Recompiler",        "LUT",      false, true,  false, false, false, false},
@@ -3328,6 +3434,13 @@ int main(int argc, char** argv) {
     {"Recompiler_PGXPM_RW", "Recompiler",      "MMap",     false, true,  false, true,  false, false, true},
     {"Recompiler_PGXPC_RW", "Recompiler",      "MMap",     false, true,  false, true,  true,  false, true},
   };
+
+  // The first one is a reference as well.
+  for (const char* skip_mode : skip_modes) {
+    targets.erase(std::remove_if(targets.begin() + 1, targets.end(),
+                                 [skip_mode](const CpuTargetConfig& t) { return std::strstr(t.name, skip_mode) != nullptr; }),
+                  targets.end());
+  }
 
   auto suite = synthetic ? BuildSuite() : std::vector<SyntheticTest>{};
   if (fuzz_only) {

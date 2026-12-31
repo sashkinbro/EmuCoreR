@@ -260,6 +260,11 @@ public:
   // Guest Register Caching
   //////////////////////////////////////////////////////////////////////////
 
+  bool IsGuestRegisterConstant(Reg guest_reg) const
+  {
+    return guest_reg == Reg::zero || m_state.guest_reg_state[static_cast<uint8_t>(guest_reg)].IsConstant();
+  }
+
   /// Returns true if there is a load delay which will be stored at the end of the instruction.
   bool HasLoadDelay() const { return m_state.load_delay_register != Reg::count; }
 

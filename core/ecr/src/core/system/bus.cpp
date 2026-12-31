@@ -384,7 +384,7 @@ static void ReleaseFastmemArena()
     return;
 
   // Takes the RAM views inside with it.
-  Common::MemoryArena::ReleaseReservation(m_fastmem_base, FASTMEM_ARENA_SIZE);
+  Common::MemoryArena::ReleaseReservation(m_fastmem_base - FASTMEM_GUARD_SIZE, FASTMEM_ARENA_SIZE + FASTMEM_GUARD_SIZE * 2);
   m_fastmem_base = nullptr;
 }
 
@@ -392,9 +392,10 @@ static bool MapFastmemArena()
 {
   if (!m_fastmem_base)
   {
-    m_fastmem_base = static_cast<uint8_t*>(Common::MemoryArena::Reserve(FASTMEM_ARENA_SIZE));
-    if (!m_fastmem_base)
+    void* const reservation = Common::MemoryArena::Reserve(FASTMEM_ARENA_SIZE + FASTMEM_GUARD_SIZE * 2);
+    if (!reservation)
       return false;
+    m_fastmem_base = static_cast<uint8_t*>(reservation) + FASTMEM_GUARD_SIZE;
   }
 
   m_fastmem_view_count = 0;

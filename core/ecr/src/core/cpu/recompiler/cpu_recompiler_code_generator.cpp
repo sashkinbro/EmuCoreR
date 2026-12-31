@@ -60,8 +60,17 @@ bool CodeGenerator::CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* o
 
     if (g_settings.cpu_recompiler_block_linking && last.is_branch_delay_slot)
     {
+      const bool leaves_load_delay = m_load_delay_dirty || m_register_cache.HasLoadDelay();
+      Value target;
+      if (m_indirect_target != Reg::count)
+      {
+        // Everything is written while the target still has its host register, as constants take one for that.
+        target = m_register_cache.ReadGuestRegister(m_indirect_target, true, true);
+        m_register_cache.FlushAllGuestRegisters(false, true);
+        m_register_cache.WriteLoadDelayToCPU(true);
+      }
       FlushRegistersAtBlockEnd();
-      EmitIndirectBlockEnd();
+      EmitIndirectBlockEnd(target, leaves_load_delay);
     }
     else
     {
@@ -1204,12 +1213,13 @@ void CodeGenerator::BlockPrologue()
   ForgetPGXPStates();
   m_gte_busy_cycles_dirty = true;
   m_cop2_enabled_checked = false;
+  ForgetHostBases();
 }
 
 void CodeGenerator::BlockEpilogue()
 {
   FlushRegistersAtBlockEnd();
-  AddPendingCycles(true);
+  AddPendingCycles();
 }
 
 void CodeGenerator::FlushRegistersAtBlockEnd()
@@ -1263,7 +1273,7 @@ void CodeGenerator::InstructionPrologue(const CodeBlockInstruction& cbi, TickCou
   }
 
   m_delayed_cycles_add += cycles;
-  AddPendingCycles(true);
+  AddPendingCycles();
 }
 
 void CodeGenerator::EmitPGXPMemoryALU(const CodeBlockInstruction& cbi, const Value& lhs, const Value& rhs)
@@ -1660,39 +1670,12 @@ void CodeGenerator::TruncateBlockAtCurrentInstruction()
   WriteNewPC(CalculatePC(), true);
 }
 
-void CodeGenerator::AddPendingCycles(bool commit)
+void CodeGenerator::AddPendingCycles()
 {
-  if (m_delayed_cycles_add == 0 && m_gte_done_cycle <= m_delayed_cycles_add)
-    return;
-
-  if (m_gte_done_cycle > m_delayed_cycles_add)
-  {
-    Value temp = m_register_cache.AllocateScratch(RegSize_32);
-    EmitLoadCPUStructField(temp.GetHostRegister(), RegSize_32, offsetof(State, pending_ticks));
-    if (m_delayed_cycles_add > 0)
-    {
-      EmitAdd(temp.GetHostRegister(), temp.GetHostRegister(), Value::FromConstantU32(m_delayed_cycles_add), false);
-      EmitStoreCPUStructField(offsetof(State, pending_ticks), temp);
-      EmitAdd(temp.GetHostRegister(), temp.GetHostRegister(),
-              Value::FromConstantU32(m_gte_done_cycle - m_delayed_cycles_add), false);
-      EmitStoreCPUStructField(offsetof(State, gte_completion_tick), temp);
-    }
-    else
-    {
-      EmitAdd(temp.GetHostRegister(), temp.GetHostRegister(), Value::FromConstantU32(m_gte_done_cycle), false);
-      EmitStoreCPUStructField(offsetof(State, gte_completion_tick), temp);
-    }
-  }
-  else
-  {
-    EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantU32(m_delayed_cycles_add));
-  }
-
-  if (commit)
-  {
-    m_gte_done_cycle = std::max<TickCount>(m_gte_done_cycle - m_delayed_cycles_add, 0);
-    m_delayed_cycles_add = 0;
-  }
+  EmitStoreGTECompletionTick();
+  EmitAddTicks(m_delayed_cycles_add);
+  m_gte_done_cycle = std::max<TickCount>(m_gte_done_cycle - m_delayed_cycles_add, 0);
+  m_delayed_cycles_add = 0;
 }
 
 void CodeGenerator::AddGTETicks(TickCount ticks)
@@ -1706,7 +1689,7 @@ void CodeGenerator::PrepareForUnknownTicks()
   // be worked out here any more. Store when the GTE will be done, and compare against that.
   if (m_gte_done_cycle > m_delayed_cycles_add)
   {
-    AddPendingCycles(true);
+    AddPendingCycles();
     m_gte_done_cycle = 0;
     m_gte_busy_cycles_dirty = true;
   }
@@ -1757,6 +1740,7 @@ bool CodeGenerator::Compile_Fallback(const CodeBlockInstruction& cbi)
 
   // flush and invalidate all guest registers, since the fallback could change any of them
   m_register_cache.FlushAllGuestRegisters(true, true);
+  ForgetHostBases();
   if (m_register_cache.HasLoadDelay())
   {
     m_load_delay_dirty = true;
@@ -2071,20 +2055,35 @@ bool CodeGenerator::Compile_Shift(const CodeBlockInstruction& cbi)
   return true;
 }
 
+Value CodeGenerator::EmitAddress(const CodeBlockInstruction& cbi, const SpeculativeValue& address_spec)
+{
+  if (EmitHostBase(cbi, address_spec))
+    return {};
+
+  // rs + sext(imm)
+  Value base = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs);
+  if (cbi.instruction.i.imm_sext32() == 0 && base.IsInHostRegister() && g_settings.IsUsingFastmem() &&
+      g_settings.cpu_fastmem_rewrite && !g_settings.gpu_pgxp_enable && !g_settings.cpu_recompiler_memory_exceptions &&
+      !SpeculativeIsCacheIsolated() && (!address_spec || Bus::CanUseFastmemForAddress(*address_spec)))
+  {
+    // Nothing takes registers between here and the access, so the address can stay where it is.
+    return base;
+  }
+
+  return AddValues(base, Value::FromConstantU32(cbi.instruction.i.imm_sext32()), false);
+}
+
 bool CodeGenerator::Compile_Load(const CodeBlockInstruction& cbi)
 {
   InstructionPrologue(cbi, 1);
 
   // rt <- mem[rs + sext(imm)]
-  Value base = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs);
-  Value offset = Value::FromConstantU32(cbi.instruction.i.imm_sext32());
-  Value address = AddValues(base, offset, false);
-
   SpeculativeValue address_spec = SpeculativeReadReg(cbi.instruction.i.rs);
   SpeculativeValue value_spec;
   if (address_spec)
     address_spec = *address_spec + cbi.instruction.i.imm_sext32();
 
+  const Value address = EmitAddress(cbi, address_spec);
   Value result;
   switch (cbi.instruction.op)
   {
@@ -2151,15 +2150,13 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
   InstructionPrologue(cbi, 1);
 
   // mem[rs + sext(imm)] <- rt
-  Value base = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs);
-  Value offset = Value::FromConstantU32(cbi.instruction.i.imm_sext32());
-  Value address = AddValues(base, offset, false);
-  Value value = m_register_cache.ReadGuestRegister(cbi.instruction.i.rt);
-
   SpeculativeValue address_spec = SpeculativeReadReg(cbi.instruction.i.rs);
   SpeculativeValue value_spec = SpeculativeReadReg(cbi.instruction.i.rt);
   if (address_spec)
     address_spec = *address_spec + cbi.instruction.i.imm_sext32();
+
+  const Value address = EmitAddress(cbi, address_spec);
+  Value value = m_register_cache.ReadGuestRegister(cbi.instruction.i.rt);
 
   switch (cbi.instruction.op)
   {
@@ -2911,6 +2908,26 @@ bool CodeGenerator::Compile_SetLess(const CodeBlockInstruction& cbi)
   return true;
 }
 
+// Whether the target of a jump can stay in the register it comes from until the end of the block: neither the link nor the
+// delay slot changes it, and nothing in the delay slot can leave the block or look at the PC.
+bool CodeGenerator::CanKeepIndirectTarget(const CodeBlockInstruction& cbi, Reg lr_reg) const
+{
+  const Reg target = cbi.instruction.r.rs;
+  if (!g_settings.cpu_recompiler_block_linking || g_settings.cpu_recompiler_memory_exceptions || target == Reg::zero ||
+      target == lr_reg || m_load_delay_dirty ||
+      (m_register_cache.HasLoadDelay() && m_register_cache.GetLoadDelayRegister() == target))
+  {
+    return false;
+  }
+
+  const Instruction slot = (&cbi + 1)->instruction;
+  uint32_t reads, writes;
+  return GetInstructionRegisters(slot, &reads, &writes) &&
+         (writes & (UINT32_C(1) << static_cast<uint32_t>(target))) == 0 && slot.op != InstructionOp::cop0 &&
+         slot.op != InstructionOp::cop2 && slot.op != InstructionOp::lwc2 && slot.op != InstructionOp::swc2 &&
+         (!CanInstructionTrap(slot, false) || IsMemoryLoadInstruction(slot) || IsMemoryStoreInstruction(slot));
+}
+
 bool CodeGenerator::CompileDirectBranch(const CodeBlockInstruction& cbi, Condition condition, const Value& lhs,
                                         const Value& rhs, Reg lr_reg, uint32_t target)
 {
@@ -2964,6 +2981,7 @@ bool CodeGenerator::CompileDirectBranch(const CodeBlockInstruction& cbi, Conditi
                    Value::FromConstantU32(0);
     }
   }
+  // Returns where the branch itself is.
   const auto branch_if_taken = [&](LabelType* label) {
     if (!late_test)
       EmitConditionalBranch(Condition::NotZero, false, take_branch.GetHostRegister(), take_branch.size, label);
@@ -2974,30 +2992,30 @@ bool CodeGenerator::CompileDirectBranch(const CodeBlockInstruction& cbi, Conditi
                             test_lhs.GetHostRegister(), RegSize_32, label);
     else
       EmitConditionalBranch(condition, false, test_lhs.GetHostRegister(), test_rhs, label);
+    return static_cast<uint8_t*>(GetCurrentCodePointer()) - sizeof(uint32_t);
   };
 
-  Value pending_ticks = m_register_cache.AllocateScratch(RegSize_32);
-  Value downcount = m_register_cache.AllocateScratch(RegSize_32);
-  EmitAddPendingCyclesAndLoadDowncount(pending_ticks.GetHostRegister(), downcount.GetHostRegister());
-
   LabelType return_to_dispatcher;
-  EmitConditionalBranch(Condition::GreaterEqual, false, pending_ticks.GetHostRegister(), downcount,
-                        &return_to_dispatcher);
+  EmitAddPendingCyclesAndTestEvents();
+  EmitConditionalBranch(Condition::GreaterEqual, false, &return_to_dispatcher);
 
   LabelType branch_taken, idle;
+  void* host_branch_pc = nullptr;
   if (condition != Condition::Always)
   {
-    branch_if_taken(&branch_taken);
+    host_branch_pc = branch_if_taken(&branch_taken);
     EmitBlockExit(next_pc, leaves_load_delay);
     EmitBindLabel(&branch_taken);
   }
 
   // we're committed at this point :D
   if (m_idle_loop.ticks > 0)
-    EmitIdleLoopSkip(pending_ticks.GetHostRegister(), downcount.GetHostRegister(), &idle);
+    EmitIdleLoopSkip(&idle);
   if (m_block->countdown_loop)
-    EmitCountdownSkip(pending_ticks.GetHostRegister(), downcount.GetHostRegister());
-  EmitBlockExit(target, leaves_load_delay);
+    EmitCountdownSkip();
+  if (m_idle_loop.ticks > 0 || m_block->countdown_loop)
+    host_branch_pc = nullptr;
+  EmitBlockExit(target, leaves_load_delay, host_branch_pc);
 
   EmitBindLabel(&return_to_dispatcher);
   if (condition != Condition::Always)
@@ -3016,9 +3034,12 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
 
   auto DoBranch = [this, &cbi](Condition condition, const Value& lhs, const Value& rhs, Reg lr_reg,
                                Value&& branch_target) {
-    if (cbi.is_direct_branch_instruction && g_settings.cpu_recompiler_block_linking)
+    const bool constant_jump = !cbi.is_direct_branch_instruction && condition == Condition::Always &&
+                               branch_target.IsConstant() && (branch_target.constant_value & 0x3) == 0;
+    if ((cbi.is_direct_branch_instruction || constant_jump) && g_settings.cpu_recompiler_block_linking)
     {
-      return CompileDirectBranch(cbi, condition, lhs, rhs, lr_reg, static_cast<uint32_t>(branch_target.constant_value));
+      return CompileDirectBranch(cbi, condition, lhs, rhs, (lr_reg == Reg::zero) ? Reg::count : lr_reg,
+                                 static_cast<uint32_t>(branch_target.constant_value));
     }
 
     // ensure the lr register is flushed, since we want it's correct value after the branch
@@ -3106,7 +3127,15 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
     else
     {
       // next_pc is not used for unconditional branches
-      WriteNewPC(branch_target, true);
+      if (CanKeepIndirectTarget(cbi, lr_reg))
+      {
+        m_indirect_target = cbi.instruction.r.rs;
+        m_pc_valid = false;
+      }
+      else
+      {
+        WriteNewPC(branch_target, true);
+      }
     }
 
     InstructionEpilogue(cbi);
@@ -3420,7 +3449,7 @@ bool CodeGenerator::Compile_cop0(const CodeBlockInstruction& cbi)
             EmitAnd(sr_value.host_reg, sr_value.host_reg, cause_value);
             EmitTest(sr_value.host_reg, Value::FromConstantU32(0xFF00));
             EmitConditionalBranch(Condition::Zero, false, &no_interrupt);
-            EmitStoreCPUStructField(offsetof(State, downcount), Value::FromConstantU32(0));
+            EmitClearDowncount();
             EmitBindLabel(&no_interrupt);
             m_register_cache.UninhibitAllocation();
           }
@@ -3500,7 +3529,7 @@ bool CodeGenerator::Compile_cop0(const CodeBlockInstruction& cbi)
         EmitTest(sr.host_reg, Value::FromConstantU32(0xFF00));
         EmitConditionalBranch(Condition::Zero, false, &no_interrupt);
         m_register_cache.InhibitAllocation();
-        EmitStoreCPUStructField(offsetof(State, downcount), Value::FromConstantU32(0));
+        EmitClearDowncount();
         EmitBindLabel(&no_interrupt);
         m_register_cache.UninhibitAllocation();
 
@@ -3703,11 +3732,10 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
     EmitCOP2EnabledCheck(cbi);
 
     const uint32_t reg = static_cast<uint32_t>(cbi.instruction.i.rt.GetValue());
-    Value address = AddValues(m_register_cache.ReadGuestRegister(cbi.instruction.i.rs),
-                              Value::FromConstantU32(cbi.instruction.i.imm_sext32()), false);
     SpeculativeValue spec_address = SpeculativeReadReg(cbi.instruction.i.rs);
     if (spec_address)
       spec_address = *spec_address + cbi.instruction.i.imm_sext32();
+    const Value address = EmitAddress(cbi, spec_address);
 
     if (is_load)
     {

@@ -27,7 +27,13 @@ public:
   ~CodeGenerator();
 
   static bool BackpatchLoadStore(const LoadStoreBackpatchInfo& lbi);
+  /// At the start of every block. Who knows that there is no load delay in progress enters behind it.
+  static constexpr uint32_t LOAD_DELAY_CHECK_SIZE = 12;
+
   static void BackpatchBranch(void* pc, const void* target);
+
+  /// Points a conditional branch at the target, or at the other one if the target is too far away for it.
+  static void BackpatchConditionalBranch(void* pc, const void* target, const void* near_target);
 
   bool CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* out_host_code, uint32_t* out_host_code_size);
 
@@ -41,18 +47,30 @@ public:
   void EmitBeginBlock(bool allocate_registers = true);
   void EmitEndBlock(bool free_registers = true, bool emit_return = true);
   // Ends a block whose next PC is only known at run time by looking the next block up in place.
-  void EmitIndirectBlockEnd();
+  /// Without a target the PC has been stored.
+  void EmitIndirectBlockEnd(const Value& target, bool leaves_load_delay);
   void EmitLoadDelayCheck();
   void EmitLoadDelayEntry();
   void EmitReturnToDispatcher(uint32_t pc);
-  void EmitBlockExit(uint32_t pc, bool leaves_load_delay);
-  void EmitBlockLookup(LabelType* run_events);
+  /// host_branch_pc: a conditional branch that does nothing but go here.
+  void EmitBlockExit(uint32_t pc, bool leaves_load_delay, void* host_branch_pc = nullptr);
+  /// Goes to the block at the PC in the register. That is lost, except for its upper 30 bits in w10.
+  void EmitBlockLookup(HostReg pc, bool leaves_load_delay);
 
-  // AddPendingCycles(true) that leaves the new pending_ticks and downcount in registers.
-  void EmitAddPendingCyclesAndLoadDowncount(HostReg pending_ticks, HostReg downcount);
-  void EmitCountdownSkip(HostReg pending_ticks, HostReg downcount);
+  // Generated code has pending_ticks - downcount in a register, and pending_ticks in memory is out of date. A function
+  // that reads or changes either of them is called between these two.
+  void EmitStoreTicks();
+  void EmitLoadTicks();
+  void EmitAddTicks(TickCount ticks);
+  void EmitAddTicks(const Value& ticks);
+  void EmitClearDowncount();
+  void EmitCallWithTicks(const void* ptr);
+  /// AddPendingCycles() that leaves with "greater or equal" if there is an event to run.
+  void EmitAddPendingCyclesAndTestEvents();
+  void EmitStoreGTECompletionTick();
+  void EmitCountdownSkip();
   /// Leaves the block through exit_label with the passes until the next event already counted, if it only waits.
-  void EmitIdleLoopSkip(HostReg pending_ticks, HostReg downcount, LabelType* exit_label);
+  void EmitIdleLoopSkip(LabelType* exit_label);
   vixl::aarch64::MemOperand GetGlobalOperand(const void* ptr, RegSize size);
   void EmitLoadGlobalPage(HostReg host_reg, const void* ptr);
   void EmitExceptionExit();
@@ -86,6 +104,7 @@ public:
 
   void EmitLoadGuestRegister(HostReg host_reg, Reg guest_reg);
   void EmitStoreGuestRegister(Reg guest_reg, const Value& value);
+  void EmitStoreGuestRegisterPair(Reg first, const Value& first_value, const Value& second_value); // and the one after it
   void EmitStoreInterpreterLoadDelay(Reg reg, const Value& value);
   void EmitFlushInterpreterLoadDelay();
   void EmitMoveNextInterpreterLoadDelay();
@@ -95,7 +114,6 @@ public:
   void EmitStallUntilGTEComplete();
   void EmitLoadCPUStructField(HostReg host_reg, RegSize size, uint32_t offset);
   void EmitStoreCPUStructField(uint32_t offset, const Value& value);
-  void EmitAddCPUStructField(uint32_t offset, const Value& value);
   void EmitLoadGlobal(HostReg host_reg, RegSize size, const void* ptr);
   void EmitStoreGlobal(void* ptr, const Value& value);
   void EmitLoadGlobalAddress(HostReg host_reg, const void* ptr);
@@ -103,6 +121,13 @@ public:
   // Automatically generates an exception handler.
   Value EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const Value& address, const SpeculativeValue& address_spec,
                             RegSize size, bool sign_extend = false);
+  /// Loads and stores that follow each other often go through the same register. Its address in the fastmem region is
+  /// worked out once for all of them, which leaves one instruction for each. Returns false if the usual way is better.
+  bool EmitHostBase(const CodeBlockInstruction& cbi, const SpeculativeValue& address_spec);
+  /// The address of a load or store, or nothing if it goes through a host base.
+  Value EmitAddress(const CodeBlockInstruction& cbi, const SpeculativeValue& address_spec);
+  void ForgetHostBase(Reg reg);
+  void ForgetHostBases();
   void EmitLoadGuestRAMFastmem(const Value& address, RegSize size, Value& result, bool sign_extend = false);
   bool CanEmitScratchpadAccess(const Value& address, const SpeculativeValue& address_spec) const;
   void EmitScratchpadAccess(HostReg address_reg, HostReg value_reg, RegSize size, bool store, bool sign_extend,
@@ -265,7 +290,9 @@ private:
   void EmitPGXPFunctionCall(const FunctionType function, const Values&... values)
   {
     EmitStorePGXPStates();
+    m_call_uses_ticks = false;
     EmitFunctionCall(nullptr, function, values...);
+    m_call_uses_ticks = true;
     EmitLoadPGXPStates();
   }
   void EmitRaiseException(const Value& cause, const Value& epc);
@@ -295,7 +322,7 @@ private:
   void EmitPGXPStorePart(uint32_t rt, const Value& address, RegSize size, const PGXPCall& call);
   void EmitPGXPStoreWord(uint32_t rt, bool from_gte, const Value& address, const Value& value, const PGXPCall& call);
   void TruncateBlockAtCurrentInstruction();
-  void AddPendingCycles(bool commit);
+  void AddPendingCycles();
   void AddGTETicks(TickCount ticks);
   void StallUntilGTEComplete();
   void PrepareForUnknownTicks();
@@ -326,6 +353,7 @@ private:
   bool Compile_SignedDivide(const CodeBlockInstruction& cbi);
   bool Compile_SetLess(const CodeBlockInstruction& cbi);
   bool Compile_Branch(const CodeBlockInstruction& cbi);
+  bool CanKeepIndirectTarget(const CodeBlockInstruction& cbi, Reg lr_reg) const;
   bool CompileDirectBranch(const CodeBlockInstruction& cbi, Condition condition, const Value& lhs, const Value& rhs,
                            Reg lr_reg, uint32_t target);
   bool Compile_lui(const CodeBlockInstruction& cbi);
@@ -343,6 +371,14 @@ private:
   CodeEmitter* m_emit;
 
   TickCount m_delayed_cycles_add = 0;
+
+  // The registers whose address in the fastmem region is in RHOSTBASE0 and up, and which of them the access that is
+  // being compiled goes through.
+  static constexpr uint32_t NUM_HOST_BASES = 2;
+  std::array<Reg, NUM_HOST_BASES> m_host_bases{Reg::count, Reg::count};
+  uint32_t m_last_host_base = 0;
+  HostReg m_access_base = HostReg_Invalid;
+  bool m_call_uses_ticks = true;
   TickCount m_gte_done_cycle = 0;
 
   LabelType m_load_delay_entry;
@@ -358,6 +394,7 @@ private:
   uint32_t m_pc = 0;
   bool m_pc_valid = false;
   bool m_block_linked = false;
+  Reg m_indirect_target = Reg::count; // holds the PC of the next block, which isn't stored
 
   // Set for a block that jumps to itself and does the same on every pass until an event changes what it reads.
   struct IdleLoop

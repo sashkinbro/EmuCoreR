@@ -68,6 +68,7 @@ struct CodeBlock
   {
     CodeBlock* block;
     void* host_pc;
+    void* host_branch_pc;
     void* host_resolve_pc;
     bool leaves_load_delay;
   };
@@ -77,6 +78,7 @@ struct CodeBlock
   {
     uint32_t pc;
     void* host_pc;
+    void* host_branch_pc; // the conditional branch that goes to host_pc, if there is nothing else between them
     void* host_resolve_pc;
     void* host_return_pc; // stores the PC before it returns
     bool leaves_load_delay;
