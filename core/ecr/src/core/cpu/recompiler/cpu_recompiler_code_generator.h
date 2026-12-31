@@ -41,6 +41,8 @@ public:
 
   /// Points a conditional branch at the target, or at the other one if the target is too far away for it.
   static void BackpatchConditionalBranch(void* pc, const void* target, const void* near_target);
+  static void InvertConditionalBranch(void* pc);
+  static bool IsBranchTo(const void* pc, const void* target);
 
   bool CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* out_host_code, uint32_t* out_host_code_size);
 
@@ -122,6 +124,8 @@ public:
 
   void EmitLoadGuestRegister(HostReg host_reg, Reg guest_reg);
   void EmitStoreGuestRegister(Reg guest_reg, const Value& value);
+  bool HasInterpreterLoadDelay() const { return m_load_delay_dirty; }
+  void EmitLoadGuestRegisterPair(Reg first, HostReg first_host_reg, HostReg second_host_reg); // and the one after it
   void EmitStoreGuestRegisterPair(Reg first, const Value& first_value, const Value& second_value); // and the one after it
   void EmitStoreInterpreterLoadDelay(Reg reg, const Value& value);
   void EmitFlushInterpreterLoadDelay();
@@ -338,6 +342,24 @@ private:
   void EmitPGXPMove(uint32_t target, uint32_t source, const Value& value);
   vixl::aarch64::MemOperand EmitPGXPMemoryState(const Value& address);
   void EmitReturnFromFarCode(const void* resume = nullptr);
+
+  /// The last fastmem access to a word through a host base, which the next instruction can be merged with: ldp or stp.
+  struct MergeableAccess
+  {
+    const void* host_pc = nullptr; // of its only instruction, null if there is none
+    int32_t offset;
+    HostReg base;
+    HostReg value;
+    bool store;
+    std::vector<void*> far_returns; // the jumps from the slow path back to the block
+  };
+  MergeableAccess m_mergeable_access;
+  bool m_collect_far_returns = false;
+  /// Makes one instruction of the last access and of this one if they are next to each other. The slow path of the first
+  /// then goes on with that of the second, which has to be emitted right after this.
+  bool MergeWithLastAccess(HostReg base, int32_t offset, HostReg value, bool store);
+  void StartMergeableAccess(HostReg base, int32_t offset, HostReg value, bool store, const void* host_pc);
+  bool IsFollowedByNeighbour(const CodeBlockInstruction& cbi) const;
   void EmitPGXPMemoryIndex(const Value& address);
 
   /// Calls a function for a memory access.
@@ -448,9 +470,16 @@ private:
   static constexpr uint32_t NUM_HOST_BASES = 2;
   std::array<Reg, NUM_HOST_BASES> m_host_bases{Reg::count, Reg::count};
   std::array<bool, NUM_HOST_BASES> m_host_base_is_scratchpad{};
-  std::array<uint32_t, NUM_HOST_BASES> m_host_base_pages{}; // for a base of a page, which has Reg::pc
+  // Of the address for a base of a page, which has Reg::pc, otherwise the upper part of the offsets. The base of the
+  // scratchpad region itself has Reg::npc.
+  std::array<int32_t, NUM_HOST_BASES> m_host_base_pages{};
+  bool IsHostBaseUsedLater(uint32_t index) const;
+  /// Makes the base to replace the last one: one that nothing needs any more, otherwise the one used longest ago.
+  bool ReplaceHostBase(bool only_if_unused);
+  HostReg EmitScratchpadRegionBase();
   uint32_t m_last_host_base = 0;
   HostReg m_access_base = HostReg_Invalid;
+  int32_t m_access_page = 0; // which part of the offset is in the base already
 
   // The same for what PGXP does with the access, before it or after it.
   HostReg m_pgxp_access_base = HostReg_Invalid;
@@ -458,6 +487,8 @@ private:
 
   // The guest register whose value RARG4 has turned into a pointer to the state, or Reg::count. See EmitPGXPMemoryState().
   Reg m_pgxp_state_base = Reg::count;
+  uint32_t m_pgxp_aligned_registers = 0; // the ones that have been the address of a word
+  bool IsPGXPStateBaseUsedLater(Reg reg) const;
   HostReg m_load_result_reg = HostReg_Invalid; // where the load that is being compiled puts its value, if not in a new one
   bool m_call_uses_ticks = true;
   TickCount m_gte_done_cycle = 0;

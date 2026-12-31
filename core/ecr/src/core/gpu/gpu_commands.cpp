@@ -275,7 +275,6 @@ bool GPU::HandleSetDrawingAreaTopLeftCommand()
   const uint32_t top = (param >> 10) & VRAM_HEIGHT_MASK;
   if (m_drawing_area.left != left || m_drawing_area.top != top)
   {
-    FlushRender();
     CheckDrawnArea();
 
     m_drawing_area.left = left;
@@ -296,7 +295,6 @@ bool GPU::HandleSetDrawingAreaBottomRightCommand()
   const uint32_t bottom = (param >> 10) & VRAM_HEIGHT_MASK;
   if (m_drawing_area.right != right || m_drawing_area.bottom != bottom)
   {
-    FlushRender();
     CheckDrawnArea();
 
     m_drawing_area.right = right;
@@ -331,11 +329,7 @@ bool GPU::HandleSetMaskBitCommand()
 
   constexpr uint32_t gpustat_mask = (1 << 11) | (1 << 12);
   const uint32_t gpustat_bits = (param & 0x03) << 11;
-  if ((m_GPUSTAT.bits & gpustat_mask) != gpustat_bits)
-  {
-    FlushRender();
-    m_GPUSTAT.bits = (m_GPUSTAT.bits & ~gpustat_mask) | gpustat_bits;
-  }
+  m_GPUSTAT.bits = (m_GPUSTAT.bits & ~gpustat_mask) | gpustat_bits;
 
   AddCommandTicks(1);
   EndCommand();

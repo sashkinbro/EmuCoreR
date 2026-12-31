@@ -606,6 +606,8 @@ GPU_HW_OpenGL::~GPU_HW_OpenGL()
   // Destroy objects which don't have destructors to clean them up
   if (m_vram_fbo_id != 0)
     glDeleteFramebuffers(1, &m_vram_fbo_id);
+  if (m_state_copy_fbo_id != 0)
+    glDeleteFramebuffers(1, &m_state_copy_fbo_id);
   if (m_vram_depth_fbo_id != 0)
     glDeleteFramebuffers(1, &m_vram_depth_fbo_id);
   if (m_vao_id != 0)
@@ -1763,6 +1765,25 @@ void GPU_HW_OpenGL::DestroyTexturePageArray(uint32_t index)
   glDeleteTextures(1, &m_page_array_gl_ids[index]);
   m_page_array_gl_ids[index] = 0;
   m_bound_page_array_gl_id = UINT32_MAX;
+}
+
+GPU_HW::ReplacedPageArray GPU_HW_OpenGL::ReplaceTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers,
+                                                                const std::vector<uint32_t>& used_layers)
+{
+  if (layers > MAX_PAGE_ARRAY_LAYERS)
+    return ReplacedPageArray::Failed;
+
+  // The waiting batch reads pages of the former one.
+  if (GetBatchVertexCount() > 0)
+    FlushRender();
+
+  const GLuint former = m_page_array_gl_ids[index];
+  if (!CreateTexturePageArray(index, page_size, layers))
+    return ReplacedPageArray::Failed;
+
+  // The layers aren't copied, as OpenGL ES 3.0 can only do it with a framebuffer for each of them.
+  glDeleteTextures(1, &former);
+  return ReplacedPageArray::Empty;
 }
 
 bool GPU_HW_OpenGL::UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key)

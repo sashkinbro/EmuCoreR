@@ -147,6 +147,8 @@ public:
   // Invalidates all entries (VRAM reset, context reset, resolution change).
   void InvalidateAll();
   void InvalidateContents(bool clear_draw_rects = false);
+  /// The decoded pages are gone, so that each has to be decoded again, also when its source is the same.
+  void DiscardDecodedPages();
   void DoState(StateWrapper& sw);
 
   // ---- Rectangle-based invalidation ----
@@ -164,6 +166,30 @@ public:
   // Invalidates entries whose texture/palette rects intersect the draw,
   // and records the draw rect for the affected VRAM pages.
   void AddDrawnRectangle(uint32_t left, uint32_t top, uint32_t right, uint32_t bottom);
+
+  /// True if adding this rectangle would change nothing, as something was drawn over all of it before. That is so for most
+  /// draws. It can be false for others too: only the largest rectangle of a page is looked at.
+  ALWAYS_INLINE bool IsDrawnRectangle(uint32_t left, uint32_t top, uint32_t right, uint32_t bottom) const
+  {
+    if (left >= right || top >= bottom || right > VRAM_WIDTH || bottom > VRAM_HEIGHT)
+      return false;
+
+    // One that reaches into the lower pages as well is below what the upper ones have.
+    const uint32_t row = (top / VRAM_PAGE_HEIGHT) * (VRAM_WIDTH / VRAM_PAGE_WIDTH);
+    const uint32_t last = (right - 1u) / VRAM_PAGE_WIDTH;
+    for (uint32_t page = left / VRAM_PAGE_WIDTH; page <= last; page++)
+    {
+      const DrawTracker& dt = m_draw_trackers[row + page];
+      const Rect& drawn = dt.saturated ? dt.total : dt.rects[0];
+      if ((!dt.saturated && dt.count == 0) || drawn.top > top || drawn.bottom < bottom ||
+          drawn.left > std::max(left, page * VRAM_PAGE_WIDTH) ||
+          drawn.right < std::min(right, (page + 1u) * VRAM_PAGE_WIDTH))
+      {
+        return false;
+      }
+    }
+    return true;
+  }
 
   // ---- Draw-rect tracking ----
 

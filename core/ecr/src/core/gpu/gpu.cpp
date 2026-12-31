@@ -1846,8 +1846,6 @@ void GPU::SetTextureWindow(uint32_t value)
   if (m_draw_mode.texture_window_value == value)
     return;
 
-  FlushRender();
-
   m_draw_mode.SetWindow(value);
   m_draw_mode.texture_window_changed = true;
 }

@@ -5,6 +5,7 @@
 #include "core/gpu/hw/gpu_hw_texture_layers.h"
 #include "core/gpu/texture_replacements.h"
 #include "core/system/host_display.h"
+#include <arm_neon.h>
 #include <cstddef>
 #include <cstring>
 #include <list>
@@ -47,6 +48,11 @@ protected:
                          6 * (((MAX_PRIMITIVE_WIDTH + (TEXTURE_PAGE_WIDTH - 1)) / TEXTURE_PAGE_WIDTH) + 1u) *
                          (((MAX_PRIMITIVE_HEIGHT + (TEXTURE_PAGE_HEIGHT - 1)) / TEXTURE_PAGE_HEIGHT) + 1u);
 
+  /// A layer of each array of decoded pages, and what is in all of it: a texel that leaves the vertex colour as it is, and
+  /// isn't blended. An opaque primitive without a texture is one with this.
+  static constexpr uint32_t NEUTRAL_LAYER = 0;
+  static constexpr uint32_t NEUTRAL_TEXEL = 128; // of 255 for each colour, and no mask bit
+
   struct BatchVertex
   {
     float x;
@@ -85,6 +91,20 @@ protected:
       u = u_;
       v = v_;
       uv_limits = uv_limits_;
+    }
+
+    /// What texpage has in a batch with decoded pages: the layer of the page and how the primitive is drawn.
+    ALWAYS_INLINE static uint32_t PackPagePrimitive(uint32_t layer, GPUTransparencyMode transparency_mode,
+                                                    uint32_t texture_window)
+    {
+      return layer | (static_cast<uint32_t>(transparency_mode) << 8) | (texture_window << 12);
+    }
+    static constexpr uint32_t PAGE_PRIMITIVE_WITHOUT_WINDOW = 0xFFF;
+    /// The layer is the one with NEUTRAL_TEXEL, for the shaders that take every primitive for a textured one.
+    ALWAYS_INLINE static uint32_t PackUntexturedPrimitive(GPUTransparencyMode transparency_mode)
+    {
+      static_assert(NEUTRAL_LAYER == 0);
+      return (static_cast<uint32_t>(transparency_mode) << 8) | (1u << 11);
     }
 
     ALWAYS_INLINE static uint32_t PackUVLimits(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v)
@@ -384,6 +404,25 @@ protected:
   /// The opaque pixels of all primitives come before the transparent ones of any when a batch is drawn in two passes. That
   /// is only the right order for primitives which don't overlap, so one that does begins a new batch. The triangles of a
   /// model share their edges and don't overlap, but the rectangles around them do.
+  /// A rectangle of pixels as {left, top, -right, -bottom}, so that the least of each number makes the one around two.
+  struct PixelBounds
+  {
+    int32x4_t value;
+
+    ALWAYS_INLINE static PixelBounds None() { return {vdupq_n_s32(INT32_MAX)}; }
+    ALWAYS_INLINE static PixelBounds Make(int32_t left, int32_t top, int32_t right, int32_t bottom)
+    {
+      const std::array<int32_t, 4> values = {{left, top, -right, -bottom}};
+      return {vld1q_s32(values.data())};
+    }
+    ALWAYS_INLINE static PixelBounds Make(int32x2_t left_top, int32x2_t right_bottom)
+    {
+      return {vcombine_s32(left_top, vneg_s32(right_bottom))};
+    }
+    ALWAYS_INLINE void Include(const PixelBounds& rhs) { value = vminq_s32(value, rhs.value); }
+    ALWAYS_INLINE bool Contains(const PixelBounds& rhs) const { return vmaxvq_u32(vcltq_s32(rhs.value, value)) == 0; }
+  };
+
   struct TwoPassShape
   {
     static TwoPassShape Triangle(const BatchVertex& a, const BatchVertex& b, const BatchVertex& c);
@@ -395,6 +434,8 @@ protected:
     std::array<float, 4> x, y; // a rectangle has all four
     uint32_t num_points;
   };
+  /// Has to be called for a primitive before it is added when m_batch_area_differs is set.
+  void CheckDrawingArea(const PixelBounds& primitive);
   void BreakTwoPassBatchOnOverlap(const TwoPassShape* shapes, uint32_t num_shapes);
   void ResetBatchVertexDepth();
 
@@ -479,18 +520,34 @@ protected:
                              m_supports_dual_source_blend);
   }
 
+  /// Everything but subtracting is one mode for a batch with decoded pages, as its vertices have the factors. Without dual
+  /// source blending the factor of the background can't be in the shader.
+  ALWAYS_INLINE static GPUTransparencyMode GetPageTransparencyMode(GPUTransparencyMode transparency_mode,
+                                                                   bool supports_dual_source_blend)
+  {
+    return (supports_dual_source_blend && transparency_mode != GPUTransparencyMode::Disabled &&
+            transparency_mode != GPUTransparencyMode::BackgroundMinusForeground) ?
+             GPUTransparencyMode::BackgroundPlusForeground :
+             transparency_mode;
+  }
+
+  /// Changes what the primitive is drawn with, or the batch that is waiting, so that both can be in one if that is
+  /// possible: one with decoded pages can have primitives without a texture, opaque ones and blended ones.
+  void MixWithBatch(GPUTextureMode* texture_mode, uint32_t* page_array, GPUTransparencyMode* transparency_mode,
+                    bool dithering, bool interlacing);
+  void SetBatchTransparencyMode(GPUTransparencyMode transparency_mode);
+
   /// Returns true if a given (render_mode, texture_mode) batch shader slot can
   /// actually be selected by the runtime at draw time. Used by the precompile
   /// loop and the background-compile worker to skip cells that the runtime
   /// would never bind, so we don't burn compile time on shaders
   /// that can't ever be used.
   ///
-  /// Two classes of cell are structurally unreachable:
+  /// Three classes of cell are structurally unreachable:
   ///
-  ///   - texture_mode 3 (Reserved_Direct16Bit) and 7 (Reserved_RawDirect16Bit)
-  ///     dedupe to canonical modes 2 and 6 inside GetBatchPixelShader /
-  ///     GetBatchPipeline. The first runtime fault on the reserved slot just
-  ///     aliases the canonical slot's ComPtr; no fresh compile is needed.
+  ///   - texture_mode 3 (Reserved_Direct16Bit) is the same as 2, see GetBatchPipeline.
+  ///
+  ///   - Raw textures are drawn as the others with a vertex colour that changes nothing.
   ///
   ///   - OnlyOpaque / OnlyTransparent with texture_mode == Disabled.
   ///     NeedsTwoPassRendering short-circuits on (texture_mode != Disabled),
@@ -498,7 +555,7 @@ protected:
   ALWAYS_INLINE static bool IsBatchShaderReachable(BatchRenderMode render_mode, uint8_t texture_mode)
   {
     if (texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_Direct16Bit) ||
-        texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_RawDirect16Bit))
+        (texture_mode & static_cast<uint8_t>(GPUTextureMode::RawTextureBit)) != 0)
       return false;
 
     if ((render_mode == BatchRenderMode::OnlyOpaque || render_mode == BatchRenderMode::OnlyTransparent) &&
@@ -512,9 +569,10 @@ protected:
   /// the PGXP depth buffer.
   static bool IsBatchPipelineReachable(uint8_t depth_test, BatchRenderMode render_mode, uint8_t texture_mode,
                                        GPUTransparencyMode transparency_mode, bool supports_dual_source_blend,
-                                       bool pgxp_depth_buffer)
+                                       bool pgxp_depth_buffer, bool cached_pages)
   {
     if (!IsBatchShaderReachable(render_mode, texture_mode) ||
+        (cached_pages && transparency_mode != GetPageTransparencyMode(transparency_mode, supports_dual_source_blend)) ||
         (depth_test == 2 && !pgxp_depth_buffer))
     {
       return false;
@@ -599,7 +657,7 @@ protected:
   VRAMCopyUBOData GetVRAMCopyUBOData(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) const;
 
   /// Expands a line into two triangles.
-  void DrawLine(float x0, float y0, uint32_t col0, float x1, float y1, uint32_t col1, float depth);
+  void DrawLine(float x0, float y0, uint32_t col0, float x1, float y1, uint32_t col1, float depth, uint32_t texpage);
 
   /// Handles quads with flipped texture coordinate directions.
   /// Returns what has to be added to the texcoords of all vertices, U in the lower and V in the upper half.
@@ -688,6 +746,45 @@ protected:
   GPUTexturePageLayers m_page_layers;
   std::array<GPUTexturePageLayers::Page, GPUTexturePageCache::MAX_ENTRIES> m_decoded_pages; // for each entry of the cache
   uint32_t m_batch_page_array = GPUTexturePageLayers::NO_ARRAY; // none when it reads VRAM
+  PixelBounds m_batch_scissor = PixelBounds::Make(0, 0, 0, 0);
+  PixelBounds m_batch_bounds = PixelBounds::None(); // around its primitives, before any clipping
+
+  // What the primitives of a batch with decoded pages have. The GPU is faster with a shader that has no more than that.
+  static constexpr uint8_t BATCH_HAS_UNTEXTURED = 1, BATCH_HAS_WINDOW = 2, BATCH_HAS_MODULATED = 4;
+  static constexpr uint32_t TEXTURE_WINDOW_MASK_BITS = 0x3FF; // of GP0(E2h), those without which there is no window
+  uint8_t m_batch_page_features = 0;
+  uint8_t m_drawn_page_features = 0; // of the batch that is drawn now
+  ALWAYS_INLINE void AddToBatch(const PixelBounds& bounds, uint8_t page_features)
+  {
+    m_batch_bounds.Include(bounds);
+    m_batch_page_features |= page_features;
+    m_batch_untextured_area += m_untextured_command_area;
+  }
+
+  // Up to how many pixels, at the resolution of the output, an untextured primitive is drawn with textured ones.
+  static constexpr uint32_t MAX_MIXED_UNTEXTURED_PIXELS = 16384;
+  uint32_t m_untextured_command_area = 0; // of the current command in native pixels, 0 if it has a texture
+  uint32_t m_batch_untextured_area = 0;
+  uint32_t GetUntexturedCommandArea() const;
+
+  /// With texels that stay within one repetition of the texture window, the window only moves them by a constant. Gives what
+  /// it adds to the texture coordinates, packed like those of a vertex.
+  ALWAYS_INLINE bool GetTextureWindowOffset(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v,
+                                            uint32_t* offset) const
+  {
+    const uint32_t replaced_u = (m_draw_mode.texture_window_value & 0x1Fu) * 8u;
+    const uint32_t replaced_v = ((m_draw_mode.texture_window_value >> 5) & 0x1Fu) * 8u;
+    // Nothing above the lowest bit that is replaced may differ.
+    if ((replaced_u != 0 && (min_u ^ max_u) >= (replaced_u & (0u - replaced_u))) ||
+        (replaced_v != 0 && (min_v ^ max_v) >= (replaced_v & (0u - replaced_v))))
+    {
+      return false;
+    }
+    *offset = (m_draw_mode.texture_window.or_x - (min_u & replaced_u)) +
+              ((m_draw_mode.texture_window.or_y - (min_v & replaced_v)) << 16);
+    return true;
+  }
+  bool m_batch_area_differs = true;                 // m_batch_scissor is not the drawing area
 
   // What FindTexturePage() has found, each at a place that depends on the page and the palette. Games go back and forth
   // between a few of them.
@@ -803,6 +900,17 @@ protected:
   /// Makes or destroys the last of the texture arrays, or of those with replaced pages.
   virtual bool CreateTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers) = 0;
   virtual void DestroyTexturePageArray(uint32_t index) = 0;
+  enum class ReplacedPageArray
+  {
+    Failed, // the one that was there stays
+    Empty,  // the pages have to be decoded again
+    Copied,
+  };
+  /// Puts a larger array in place of one, with what it has in these layers if the backend can copy them. Draws that are
+  /// already recorded can still read the former one.
+  virtual ReplacedPageArray ReplaceTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers,
+                                       const std::vector<uint32_t>& used_layers) = 0;
+  bool GrowTexturePageArray();
   /// Pages of a texture pack that are larger than those of the game have their own shaders. Called when there will be some.
   virtual void PrepareLargerPageShaders() = 0;
   bool UsesLargerPages() const { return m_replaced_page_scale > 1; }
@@ -816,7 +924,8 @@ protected:
   // so such rectangles are treated like draws by the cache.
   void OnVRAMDrawnRectangle(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom)
   {
-    m_texture_page_cache.AddDrawnRectangle(left, top, right, bottom);
+    if (!m_texture_page_cache.IsDrawnRectangle(left, top, right, bottom))
+      m_texture_page_cache.AddDrawnRectangle(left, top, right, bottom);
   }
   void OnVRAMWrittenRectangle(uint32_t left, uint32_t right, uint32_t top, uint32_t bottom, bool shadow_is_authoritative)
   {

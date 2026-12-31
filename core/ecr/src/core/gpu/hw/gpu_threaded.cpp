@@ -231,7 +231,10 @@ void GPU_Threaded::CallRenderer(F&& function)
 void GPU_Threaded::ApplyState(const RendererState& state)
 {
   GPU& renderer = *m_renderer;
-  if (state.flags & RendererState::Flush)
+
+  // The renderer looks itself at what else is new. Many games set something and take it back with nothing drawn between.
+  static constexpr uint32_t MASK_BITS = (1u << 11) | (1u << 12);
+  if ((state.flags & RendererState::Flush) || ((renderer.m_GPUSTAT.bits ^ state.gpustat) & MASK_BITS) != 0)
     renderer.FlushRender();
 
   renderer.m_GPUSTAT.bits = state.gpustat;

@@ -2585,10 +2585,12 @@ Value CodeGenerator::EmitAddress(const CodeBlockInstruction& cbi, const Speculat
   Value base = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs);
   if (cbi.instruction.i.imm_sext32() == 0 && base.IsInHostRegister() && g_settings.IsUsingFastmem() &&
       g_settings.cpu_fastmem_rewrite && !g_settings.cpu_recompiler_memory_exceptions &&
-      (!g_settings.gpu_pgxp_enable || m_register_cache.IsPinned(cbi.instruction.i.rs)) && !SpeculativeIsCacheIsolated() &&
+      (!g_settings.gpu_pgxp_enable || m_register_cache.IsPinned(cbi.instruction.i.rs) || m_register_cache.HasFreeHostRegisters(2)) &&
+      !SpeculativeIsCacheIsolated() &&
       (!address_spec || Bus::CanUseFastmemForAddress(*address_spec) || CanUseScratchpadRegion(address_spec)))
   {
-    // Nothing takes registers between here and the access, so the address can stay where it is.
+    // Nothing takes registers between here and the access, so the address can stay where it is. PGXP needs it afterwards
+    // as well: the value and the pending load may take a register each, and neither may be this one.
     return base;
   }
 
@@ -2794,6 +2796,14 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
 
     case InstructionOp::sw:
     {
+      if (IsFollowedByNeighbour(cbi) && m_access_base != HostReg_Invalid)
+      {
+        // Both are stored by one instruction, so the other value has to be there already.
+        const Reg next_reg = (&cbi + 1)->instruction.i.rt;
+        if (!m_load_delay_dirty && (!m_register_cache.HasLoadDelay() || m_register_cache.GetLoadDelayRegister() != next_reg))
+          m_register_cache.ReadGuestRegister(next_reg);
+      }
+
       EmitPGXPStoreWord(cbi, address, value);
       EmitStoreGuestMemory(cbi, address, address_spec, RegSize_32, value);
 

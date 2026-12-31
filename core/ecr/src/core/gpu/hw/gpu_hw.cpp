@@ -43,7 +43,8 @@ ALWAYS_INLINE static uint32_t GetPGXPInterpolationFlags()
                                        (g_settings.gpu_pgxp_color_correction ? 2u : 0u)) : 0u;
 }
 
-GPU_HW::GPU_HW(uint32_t page_array_layers) : GPU(), m_page_layers(page_array_layers)
+GPU_HW::GPU_HW(uint32_t page_array_layers)
+  : GPU(), m_page_layers(page_array_layers, GPUTexturePageLayers::MAX_ARRAYS, NEUTRAL_LAYER + 1u)
 {
   m_vram_ptr = m_vram_shadow.data();
 }
@@ -597,7 +598,8 @@ GPU_HW::SmoothingUBOData GPU_HW::GetSmoothingUBO(uint32_t level, uint32_t left, 
   return data;
 }
 
-void GPU_HW::DrawLine(float x0, float y0, uint32_t col0, float x1, float y1, uint32_t col1, float depth)
+void GPU_HW::DrawLine(float x0, float y0, uint32_t col0, float x1, float y1, uint32_t col1, float depth,
+                      uint32_t texpage)
 {
   const float dx = x1 - x0;
   const float dy = y1 - y0;
@@ -605,10 +607,10 @@ void GPU_HW::DrawLine(float x0, float y0, uint32_t col0, float x1, float y1, uin
   if (dx == 0.0f && dy == 0.0f)
   {
     // Degenerate, render a point.
-    output[0].Set(x0, y0, depth, 1.0f, col0, 0, 0, 0);
-    output[1].Set(x0 + 1.0f, y0, depth, 1.0f, col0, 0, 0, 0);
-    output[2].Set(x1, y1 + 1.0f, depth, 1.0f, col0, 0, 0, 0);
-    output[3].Set(x1 + 1.0f, y1 + 1.0f, depth, 1.0f, col0, 0, 0, 0);
+    output[0].Set(x0, y0, depth, 1.0f, col0, texpage, 0, 0);
+    output[1].Set(x0 + 1.0f, y0, depth, 1.0f, col0, texpage, 0, 0);
+    output[2].Set(x1, y1 + 1.0f, depth, 1.0f, col0, texpage, 0, 0);
+    output[3].Set(x1 + 1.0f, y1 + 1.0f, depth, 1.0f, col0, texpage, 0, 0);
   }
   else
   {
@@ -672,10 +674,10 @@ void GPU_HW::DrawLine(float x0, float y0, uint32_t col0, float x1, float y1, uin
     const float ox1 = x1 + pad_x1;
     const float oy1 = y1 + pad_y1;
 
-    output[0].Set(ox0, oy0, depth, 1.0f, col0, 0, 0, 0);
-    output[1].Set(ox0 + fill_dx, oy0 + fill_dy, depth, 1.0f, col0, 0, 0, 0);
-    output[2].Set(ox1, oy1, depth, 1.0f, col1, 0, 0, 0);
-    output[3].Set(ox1 + fill_dx, oy1 + fill_dy, depth, 1.0f, col1, 0, 0, 0);
+    output[0].Set(ox0, oy0, depth, 1.0f, col0, texpage, 0, 0);
+    output[1].Set(ox0 + fill_dx, oy0 + fill_dy, depth, 1.0f, col0, texpage, 0, 0);
+    output[2].Set(ox1, oy1, depth, 1.0f, col1, texpage, 0, 0);
+    output[3].Set(ox1 + fill_dx, oy1 + fill_dy, depth, 1.0f, col1, texpage, 0, 0);
   }
 
   AddVertex(output[0]);
@@ -714,9 +716,40 @@ void GPU_HW::LoadVertices()
 
   const uint32_t* words = m_draw_words;
   const GPURenderCommand rc{m_render_command.bits};
-  const uint32_t texpage = (m_batch_page_array != GPUTexturePageLayers::NO_ARRAY) ?
-                             m_found_page.layer :
-                             (static_cast<uint32_t>(m_draw_mode.mode_reg.bits) | (static_cast<uint32_t>(m_draw_mode.palette_reg) << 16));
+  const bool untextured = !rc.IsTexturingEnabled();
+  uint32_t texpage;
+  if (m_batch_page_array != GPUTexturePageLayers::NO_ARRAY || untextured)
+  {
+    // Also in a batch that has no textures yet, see MixWithBatch().
+    const GPUTransparencyMode transparency_mode =
+      rc.transparency_enable ? m_draw_mode.mode_reg.transparency_mode : GPUTransparencyMode::Disabled;
+    texpage = untextured ? BatchVertex::PackUntexturedPrimitive(transparency_mode) :
+                           BatchVertex::PackPagePrimitive(m_found_page.layer, transparency_mode,
+                                                          m_draw_mode.texture_window_value);
+  }
+  else
+  {
+    texpage = static_cast<uint32_t>(m_draw_mode.mode_reg.bits) | (static_cast<uint32_t>(m_draw_mode.palette_reg) << 16);
+  }
+  // A raw texture is one with a vertex colour that changes nothing.
+  static constexpr uint32_t NEUTRAL_COLOR = 0x808080;
+  const bool raw_texture = !untextured && rc.raw_texture_enable;
+  uint8_t page_features =
+    untextured ? (rc.transparency_enable ? BATCH_HAS_UNTEXTURED : BATCH_HAS_MODULATED) :
+                 static_cast<uint8_t>(((m_draw_mode.texture_window_value & TEXTURE_WINDOW_MASK_BITS) ? BATCH_HAS_WINDOW : 0u) |
+                                      (raw_texture ? 0u : BATCH_HAS_MODULATED));
+  // Without the limits a sample can be outside of the primitive.
+  const bool may_move_window = (page_features & BATCH_HAS_WINDOW) && m_batch_page_array != GPUTexturePageLayers::NO_ARRAY &&
+                               (m_using_uv_limits || !IsUsingMultisampling());
+  const auto move_window = [&](uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v) {
+    uint32_t offset = 0;
+    if (may_move_window && GetTextureWindowOffset(min_u, max_u, min_v, max_v, &offset))
+    {
+      texpage &= BatchVertex::PAGE_PRIMITIVE_WITHOUT_WINDOW;
+      page_features &= static_cast<uint8_t>(~BATCH_HAS_WINDOW);
+    }
+    return offset;
+  };
   const float depth = m_pgxp_depth_buffer ? 1.f : GetCurrentNormalizedVertexDepth();
 
   switch (rc.primitive)
@@ -804,7 +837,7 @@ void GPU_HW::LoadVertices()
       if (out_of_range)
         WrapPolygonVertices(vertices.data(), native_vertex_positions.data(), num_vertices);
 
-      const uint32_t texcoord_offset = (rc.quad_polygon && (m_resolution_scale > 1 || IsUsingMultisampling())) ?
+      uint32_t texcoord_offset = (rc.quad_polygon && (m_resolution_scale > 1 || IsUsingMultisampling())) ?
                                          GetFlippedQuadTexcoordOffset(vertices.data(), native_texcoords) :
                                          0;
 
@@ -817,10 +850,15 @@ void GPU_HW::LoadVertices()
       const uint32_t min_u = vminv_u8(all_u), max_u = vmaxv_u8(all_u);
       const uint32_t min_v = vminv_u8(all_v), max_v = vmaxv_u8(all_v);
 
+      const uint32_t flip_u = texcoord_offset & 0xFFFFu, flip_v = texcoord_offset >> 16;
+      const uint32_t window_offset = move_window(min_u + flip_u, max_u + flip_u, min_v + flip_v, max_v + flip_v);
+      texcoord_offset += window_offset;
+
       uint32_t uv_limits = 0xFFFF0000u;
       if (m_using_uv_limits && textured)
       {
-        const uint32_t offset_u = texcoord_offset & 0xFFFFu, offset_v = texcoord_offset >> 16;
+        const uint32_t offset_v = ((texcoord_offset + min_u + (min_v << 16)) >> 16) - min_v; // the lower half can be negative
+        const uint32_t offset_u = texcoord_offset - (offset_v << 16);
         uv_limits = BatchVertex::PackUVLimits(min_u + offset_u, max_u + offset_u - static_cast<uint32_t>(min_u != max_u),
                                               min_v + offset_v, max_v + offset_v - static_cast<uint32_t>(min_v != max_v));
       }
@@ -829,12 +867,39 @@ void GPU_HW::LoadVertices()
       {
         const uint32_t texcoord =
           ((native_texcoords[i] & 0xFFu) | (static_cast<uint32_t>(native_texcoords[i] >> 8) << 16)) + texcoord_offset;
-        vst1q_u32(&vertices[i].color, vcombine_u32(vcreate_u32(colors[i] | (static_cast<uint64_t>(texpage) << 32)),
+        const uint32_t color = raw_texture ? NEUTRAL_COLOR : colors[i];
+        vst1q_u32(&vertices[i].color, vcombine_u32(vcreate_u32(color | (static_cast<uint64_t>(texpage) << 32)),
                                                    vcreate_u32(texcoord | (static_cast<uint64_t>(uv_limits) << 32))));
       }
 
       if (!IsDrawingAreaIsValid())
         return;
+
+      PixelBounds bounds;
+      if (pgxp)
+      {
+        float32x2_t least = vld1_f32(&vertices[0].x), most = least;
+        for (uint32_t i = 1; i < num_vertices; i++)
+        {
+          const float32x2_t position = vld1_f32(&vertices[i].x);
+          least = vmin_f32(least, position);
+          most = vmax_f32(most, position);
+        }
+        bounds = PixelBounds::Make(vcvtm_s32_f32(least), vcvtp_s32_f32(most));
+      }
+      else
+      {
+        int32x2_t least = vld1_s32(native_vertex_positions[0].data()), most = least;
+        for (uint32_t i = 1; i < num_vertices; i++)
+        {
+          const int32x2_t position = vld1_s32(native_vertex_positions[i].data());
+          least = vmin_s32(least, position);
+          most = vmax_s32(most, position);
+        }
+        bounds = PixelBounds::Make(least, most);
+      }
+      if (m_batch_area_differs)
+        CheckDrawingArea(bounds);
 
       if (textured)
       {
@@ -858,7 +923,9 @@ void GPU_HW::LoadVertices()
         BreakTwoPassBatchOnOverlap(triangles, rc.quad_polygon ? 2u : 1u);
       }
 
-      if ((max_x - min_x) < MAX_PRIMITIVE_WIDTH && (max_y - min_y) < MAX_PRIMITIVE_HEIGHT)
+      AddToBatch(bounds, page_features); // now that nothing can end the batch
+      const bool first_drawn = (max_x - min_x) < MAX_PRIMITIVE_WIDTH && (max_y - min_y) < MAX_PRIMITIVE_HEIGHT;
+      if (first_drawn)
       {
         const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x, m_drawing_area.left, m_drawing_area.right));
         const uint32_t clip_right = static_cast<uint32_t>(std::clamp<int32_t>(max_x, m_drawing_area.left, m_drawing_area.right)) + 1u;
@@ -885,16 +952,22 @@ void GPU_HW::LoadVertices()
         // Cull polygons which are too large.
         if ((max_x_123 - min_x_123) < MAX_PRIMITIVE_WIDTH && (max_y_123 - min_y_123) < MAX_PRIMITIVE_HEIGHT)
         {
-          const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x_123, m_drawing_area.left, m_drawing_area.right));
-          const uint32_t clip_right =
-            static_cast<uint32_t>(std::clamp<int32_t>(max_x_123, m_drawing_area.left, m_drawing_area.right)) + 1u;
-          const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y_123, m_drawing_area.top, m_drawing_area.bottom));
-          const uint32_t clip_bottom =
-            static_cast<uint32_t>(std::clamp<int32_t>(max_y_123, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
+          // The halves of a sprite have the same bounds.
+          if (!first_drawn || min_x_123 < min_x || max_x_123 > max_x || min_y_123 < min_y || max_y_123 > max_y)
+          {
+            const uint32_t clip_left =
+              static_cast<uint32_t>(std::clamp<int32_t>(min_x_123, m_drawing_area.left, m_drawing_area.right));
+            const uint32_t clip_right =
+              static_cast<uint32_t>(std::clamp<int32_t>(max_x_123, m_drawing_area.left, m_drawing_area.right)) + 1u;
+            const uint32_t clip_top =
+              static_cast<uint32_t>(std::clamp<int32_t>(min_y_123, m_drawing_area.top, m_drawing_area.bottom));
+            const uint32_t clip_bottom =
+              static_cast<uint32_t>(std::clamp<int32_t>(max_y_123, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
-          IncludeBatchDrawnRectangle(min_x_123, max_x_123, min_y_123, max_y_123);
-          MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
-          OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
+            IncludeBatchDrawnRectangle(min_x_123, max_x_123, min_y_123, max_y_123);
+            MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
+            OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
+          }
 
           AddVertex(vertices[2]);
           AddVertex(vertices[1]);
@@ -923,7 +996,7 @@ void GPU_HW::LoadVertices()
 
     case GPUPrimitive::Rectangle:
     {
-      const uint32_t color = rc.color_for_first_vertex;
+      const uint32_t color = raw_texture ? NEUTRAL_COLOR : static_cast<uint32_t>(rc.color_for_first_vertex);
       const GPUVertexPosition vp{*(words++)};
       const int32_t pos_x = TruncateGPUVertexPosition(m_drawing_offset.x + vp.x);
       const int32_t pos_y = TruncateGPUVertexPosition(m_drawing_offset.y + vp.y);
@@ -966,6 +1039,20 @@ void GPU_HW::LoadVertices()
       if (m_batch.use_depth_buffer)
         SetBatchDepthBuffer(false);
 
+      if (rectangle_width > 0 && rectangle_height > 0)
+      {
+        const uint32_t window_offset =
+          move_window(orig_tex_left, orig_tex_left + static_cast<uint32_t>(rectangle_width) - 1u, orig_tex_top,
+                      orig_tex_top + static_cast<uint32_t>(rectangle_height) - 1u);
+        const uint32_t moved = window_offset + orig_tex_left + (static_cast<uint32_t>(orig_tex_top) << 16);
+        orig_tex_left = static_cast<uint16_t>(moved);
+        orig_tex_top = static_cast<uint16_t>(moved >> 16);
+      }
+
+      const PixelBounds bounds = PixelBounds::Make(pos_x, pos_y, pos_x + rectangle_width, pos_y + rectangle_height);
+      if (m_batch_area_differs)
+        CheckDrawingArea(bounds);
+
       if (rc.texture_enable && rectangle_width > 0 && rectangle_height > 0)
       {
         CheckTexelsOverwritten(texcoord_x, texcoord_x + static_cast<uint32_t>(rectangle_width) - 1u, texcoord_y,
@@ -978,6 +1065,7 @@ void GPU_HW::LoadVertices()
                                   static_cast<float>(pos_x + rectangle_width), static_cast<float>(pos_y + rectangle_height));
         BreakTwoPassBatchOnOverlap(&rect, 1u);
       }
+      AddToBatch(bounds, page_features);
 
       // Split the rectangle into multiple quads if it's greater than 256x256, as the texture page should repeat.
       uint16_t tex_top = orig_tex_top;
@@ -1080,13 +1168,19 @@ void GPU_HW::LoadVertices()
         const uint32_t clip_bottom =
           static_cast<uint32_t>(std::clamp<int32_t>(max_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
-            m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
-            MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
-            OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
+        // with what DrawLine() adds at the ends and to the width
+        const PixelBounds bounds = PixelBounds::Make(min_x - 1, min_y - 1, max_x + 2, max_y + 2);
+        if (m_batch_area_differs)
+          CheckDrawingArea(bounds);
+        AddToBatch(bounds, page_features);
+
+        m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
+        MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
+        OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
 
         // TODO: Should we do a PGXP lookup here? Most lines are 2D.
         DrawLine(static_cast<float>(start_x), static_cast<float>(start_y), start_color, static_cast<float>(end_x),
-                 static_cast<float>(end_y), end_color, depth);
+                 static_cast<float>(end_y), end_color, depth, texpage);
 
         if (m_sw_renderer)
         {
@@ -1145,13 +1239,18 @@ void GPU_HW::LoadVertices()
             const uint32_t clip_bottom =
               static_cast<uint32_t>(std::clamp<int32_t>(max_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
-          m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
-          MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
+            const PixelBounds bounds = PixelBounds::Make(min_x - 1, min_y - 1, max_x + 2, max_y + 2);
+            if (m_batch_area_differs)
+              CheckDrawingArea(bounds);
+            AddToBatch(bounds, page_features);
+
+            m_batch_drawn_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
+            MarkVRAMShadowDirty(clip_left, clip_right, clip_top, clip_bottom);
             OnVRAMDrawnRectangle(clip_left, clip_right, clip_top, clip_bottom);
 
             // TODO: Should we do a PGXP lookup here? Most lines are 2D.
             DrawLine(static_cast<float>(start_x), static_cast<float>(start_y), start_color, static_cast<float>(end_x),
-                     static_cast<float>(end_y), end_color, depth);
+                     static_cast<float>(end_y), end_color, depth, texpage);
           }
 
           start_x = end_x;
@@ -1175,10 +1274,11 @@ void GPU_HW::LoadVertices()
 
 void GPU_HW::CalcScissorRect(int* left, int* top, int* right, int* bottom)
 {
-  *left = m_drawing_area.left * m_resolution_scale;
-  *right = std::max<uint32_t>((m_drawing_area.right + 1) * m_resolution_scale, *left + 1);
-  *top = m_drawing_area.top * m_resolution_scale;
-  *bottom = std::max<uint32_t>((m_drawing_area.bottom + 1) * m_resolution_scale, *top + 1);
+  const int32_t scale = static_cast<int32_t>(m_resolution_scale);
+  *left = vgetq_lane_s32(m_batch_scissor.value, 0) * scale;
+  *top = vgetq_lane_s32(m_batch_scissor.value, 1) * scale;
+  *right = std::max(-vgetq_lane_s32(m_batch_scissor.value, 2) * scale, *left + 1);
+  *bottom = std::max(-vgetq_lane_s32(m_batch_scissor.value, 3) * scale, *top + 1);
 }
 
 GPU_HW::VRAMFillUBOData GPU_HW::GetVRAMFillUBOData(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color) const
@@ -1326,6 +1426,36 @@ bool GPU_HW::TwoPassShape::Overlaps(const TwoPassShape& rhs, float tolerance) co
 {
   return left < rhs.right && right > rhs.left && top < rhs.bottom && bottom > rhs.top && !HasEdgeBefore(rhs, tolerance) &&
          !rhs.HasEdgeBefore(*this, tolerance);
+}
+
+void GPU_HW::CheckDrawingArea(const PixelBounds& primitive)
+{
+  const PixelBounds area =
+    PixelBounds::Make(static_cast<int32_t>(m_drawing_area.left), static_cast<int32_t>(m_drawing_area.top),
+                      static_cast<int32_t>(m_drawing_area.right) + 1, static_cast<int32_t>(m_drawing_area.bottom) + 1);
+  if (GetBatchVertexCount() > 0)
+  {
+    // Games give each letter or window an area of its own. For what lies inside of its area any larger one does as well.
+    const bool inside = area.Contains(primitive);
+    if (inside && m_batch_scissor.Contains(primitive))
+      return;
+
+    const bool batch_inside = m_batch_scissor.Contains(m_batch_bounds);
+    if (inside && batch_inside)
+    {
+      m_batch_scissor.Include(area);
+      return;
+    }
+
+    if (!batch_inside || !area.Contains(m_batch_bounds))
+    {
+      FlushRender();
+      EnsureVertexBufferSpaceForCurrentCommand();
+    }
+  }
+
+  m_batch_scissor = area;
+  m_batch_area_differs = false;
 }
 
 void GPU_HW::BreakTwoPassBatchOnOverlap(const TwoPassShape* shapes, uint32_t num_shapes)
@@ -1789,24 +1919,135 @@ void GPU_HW::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t d
   }
 }
 
+uint32_t GPU_HW::GetUntexturedCommandArea() const
+{
+  const GPURenderCommand rc{m_render_command.bits};
+  const uint32_t* const words = &m_draw_words[1]; // the first one has the command and the first colour
+  if (rc.primitive == GPUPrimitive::Rectangle)
+  {
+    switch (rc.rectangle_size)
+    {
+      case GPUDrawRectangleSize::R1x1:
+        return 1;
+      case GPUDrawRectangleSize::R8x8:
+        return 8 * 8;
+      case GPUDrawRectangleSize::R16x16:
+        return 16 * 16;
+      default:
+        return (words[1] & VRAM_WIDTH_MASK) * ((words[1] >> 16) & VRAM_HEIGHT_MASK);
+    }
+  }
+  if (rc.primitive != GPUPrimitive::Polygon)
+    return 0; // thin lines
+
+  const uint32_t stride = rc.shading_enable ? 2 : 1;
+  const auto get_triangle_area = [words, stride](uint32_t first) {
+    const GPUVertexPosition a{words[first * stride]}, b{words[(first + 1) * stride]}, c{words[(first + 2) * stride]};
+    return static_cast<uint32_t>(std::abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y))) / 2;
+  };
+  return get_triangle_area(0) + (rc.quad_polygon ? get_triangle_area(1) : 0);
+}
+
+void GPU_HW::MixWithBatch(GPUTextureMode* texture_mode, uint32_t* page_array, GPUTransparencyMode* transparency_mode,
+                          bool dithering, bool interlacing)
+{
+  const bool has_page = (*page_array != GPUTexturePageLayers::NO_ARRAY);
+  if (has_page)
+    *transparency_mode = GetPageTransparencyMode(*transparency_mode, m_supports_dual_source_blend);
+
+  // With the depth of PGXP it matters for the whole batch whether it is transparent.
+  if (m_pgxp_depth_buffer || GetBatchVertexCount() == 0 || dithering != m_batch.dithering ||
+      interlacing != m_batch.interlacing)
+  {
+    return;
+  }
+
+  const bool untextured = (*texture_mode == GPUTextureMode::Disabled);
+  const bool batch_untextured = (m_batch.texture_mode == GPUTextureMode::Disabled);
+  const bool batch_has_page = (m_batch_page_array != GPUTexturePageLayers::NO_ARRAY);
+  if (!(has_page || untextured) || !(batch_has_page || batch_untextured) || (untextured && batch_untextured) ||
+      (has_page && batch_has_page && (*texture_mode != m_batch.texture_mode || *page_array != m_batch_page_array)))
+  {
+    return;
+  }
+
+  // The shader for untextured primitives is much faster, and the GPU can leave out what they cover. With many pixels this is
+  // worth more than one draw less.
+  const uint32_t max_untextured_area = MAX_MIXED_UNTEXTURED_PIXELS / (m_resolution_scale * m_resolution_scale);
+  if (untextured != batch_untextured && (untextured ? m_untextured_command_area : m_batch_untextured_area) > max_untextured_area)
+    return;
+
+  GPUTransparencyMode mode = GetPageTransparencyMode(*transparency_mode, m_supports_dual_source_blend);
+  const GPUTransparencyMode batch_mode = GetPageTransparencyMode(m_batch.transparency_mode, m_supports_dual_source_blend);
+  if (mode == batch_mode)
+  {
+    // Subtracting takes two passes with a texture and one without. The mask bit isn't the factor without a texture.
+    if (untextured != batch_untextured && mode != GPUTransparencyMode::Disabled &&
+        (mode == GPUTransparencyMode::BackgroundMinusForeground || !m_supports_dual_source_blend))
+    {
+      return;
+    }
+  }
+  else
+  {
+    if (!m_supports_dual_source_blend || mode == GPUTransparencyMode::BackgroundMinusForeground ||
+        batch_mode == GPUTransparencyMode::BackgroundMinusForeground)
+    {
+      return;
+    }
+    mode = GPUTransparencyMode::BackgroundPlusForeground;
+  }
+
+  *transparency_mode = mode;
+  SetBatchTransparencyMode(mode);
+  if (batch_untextured)
+  {
+    m_batch.texture_mode = *texture_mode;
+    m_batch_page_array = *page_array;
+  }
+  else if (untextured)
+  {
+    *texture_mode = m_batch.texture_mode;
+    *page_array = m_batch_page_array;
+  }
+}
+
+void GPU_HW::SetBatchTransparencyMode(GPUTransparencyMode transparency_mode)
+{
+  if (m_batch.transparency_mode == transparency_mode)
+    return;
+
+  m_batch.transparency_mode = transparency_mode;
+  if (transparency_mode == GPUTransparencyMode::Disabled)
+    return;
+
+  static constexpr float transparent_alpha[4][2] = {{0.5f, 0.5f}, {1.0f, 1.0f}, {1.0f, 1.0f}, {0.25f, 1.0f}};
+  const float src_alpha_factor = transparent_alpha[static_cast<uint32_t>(transparency_mode)][0];
+  const float dst_alpha_factor = transparent_alpha[static_cast<uint32_t>(transparency_mode)][1];
+  m_batch_ubo_dirty |= (m_batch_ubo_data.u_src_alpha_factor != src_alpha_factor ||
+                        m_batch_ubo_data.u_dst_alpha_factor != dst_alpha_factor);
+  m_batch_ubo_data.u_src_alpha_factor = src_alpha_factor;
+  m_batch_ubo_data.u_dst_alpha_factor = dst_alpha_factor;
+}
+
 void GPU_HW::DispatchRenderCommand()
 {
   const GPURenderCommand rc{m_render_command.bits};
 
   // before anything of the new batch is set, as it draws what is waiting
+  if (m_drawing_area_changed && m_pgxp_depth_buffer)
+    FlushRender(); // the depth is cleared for a new area
   if (m_GPUSTAT.check_mask_before_draw)
     PrepareMaskDepth();
 
   GPUTextureMode texture_mode;
   uint32_t page_array = GPUTexturePageLayers::NO_ARRAY;
+  m_untextured_command_area = rc.IsTexturingEnabled() ? 0 : GetUntexturedCommandArea();
   if (rc.IsTexturingEnabled())
   {
     texture_mode = m_draw_mode.mode_reg.texture_mode;
-    if (rc.raw_texture_enable)
-    {
-      texture_mode =
-        static_cast<GPUTextureMode>(static_cast<uint8_t>(texture_mode) | static_cast<uint8_t>(GPUTextureMode::RawTextureBit));
-    }
+    if (texture_mode == GPUTextureMode::Reserved_Direct16Bit)
+      texture_mode = GPUTextureMode::Direct16Bit;
 
     page_array = FindTexturePage(texture_mode).array;
 
@@ -1820,8 +2061,6 @@ void GPU_HW::DispatchRenderCommand()
       // Decoded pages are all the same, whatever number of bits they had.
       if (texture_mode == GPUTextureMode::Palette8Bit)
         texture_mode = GPUTextureMode::Palette4Bit;
-      else if (texture_mode == GPUTextureMode::RawPalette8Bit)
-        texture_mode = GPUTextureMode::RawPalette4Bit;
     }
     // texture page changed - check that the new page doesn't intersect the drawing area
     else if (m_draw_mode.IsTexturePageChanged())
@@ -1845,12 +2084,17 @@ void GPU_HW::DispatchRenderCommand()
   }
 
   // has any state changed which requires a new batch?
-  const GPUTransparencyMode transparency_mode =
+  GPUTransparencyMode transparency_mode =
     rc.transparency_enable ? m_draw_mode.mode_reg.transparency_mode : GPUTransparencyMode::Disabled;
-  const bool dithering_enable = (!m_true_color && rc.IsDitheringEnabled()) ? m_GPUSTAT.dither_enable : false;
+  const bool raw_texture = rc.IsTexturingEnabled() && rc.raw_texture_enable;
+  const bool dithering_enable = !m_true_color && !raw_texture && rc.IsDitheringEnabled() && m_GPUSTAT.dither_enable;
   // The display can go to another mode or field between two primitives of a batch.
   const bool interlacing = IsInterlacedRenderingEnabled();
-  if (texture_mode != m_batch.texture_mode || page_array != m_batch_page_array ||
+  MixWithBatch(&texture_mode, &page_array, &transparency_mode, dithering_enable, interlacing);
+  // The vertices have it in a batch with decoded pages.
+  const bool needs_other_window = m_draw_mode.IsTextureWindowChanged() && texture_mode != GPUTextureMode::Disabled &&
+                                  page_array == GPUTexturePageLayers::NO_ARRAY;
+  if (texture_mode != m_batch.texture_mode || page_array != m_batch_page_array || needs_other_window ||
       transparency_mode != m_batch.transparency_mode ||
       dithering_enable != m_batch.dithering ||
       interlacing != m_batch.interlacing ||
@@ -1866,18 +2110,7 @@ void GPU_HW::DispatchRenderCommand()
 
   EnsureVertexBufferSpaceForCurrentCommand();
 
-  // transparency mode change
-  if (m_batch.transparency_mode != transparency_mode && transparency_mode != GPUTransparencyMode::Disabled)
-  {
-    static constexpr float transparent_alpha[4][2] = {{0.5f, 0.5f}, {1.0f, 1.0f}, {1.0f, 1.0f}, {0.25f, 1.0f}};
-
-    const float src_alpha_factor = transparent_alpha[static_cast<uint32_t>(transparency_mode)][0];
-    const float dst_alpha_factor = transparent_alpha[static_cast<uint32_t>(transparency_mode)][1];
-    m_batch_ubo_dirty |= (m_batch_ubo_data.u_src_alpha_factor != src_alpha_factor ||
-                          m_batch_ubo_data.u_dst_alpha_factor != dst_alpha_factor);
-    m_batch_ubo_data.u_src_alpha_factor = src_alpha_factor;
-    m_batch_ubo_data.u_dst_alpha_factor = dst_alpha_factor;
-  }
+  SetBatchTransparencyMode(transparency_mode);
 
   const bool check_mask_before_draw = m_GPUSTAT.check_mask_before_draw;
   const bool set_mask_while_drawing = m_GPUSTAT.set_mask_while_drawing;
@@ -1916,7 +2149,6 @@ void GPU_HW::DispatchRenderCommand()
   // update state
   m_batch.texture_mode = texture_mode;
   m_batch_page_array = page_array;
-  m_batch.transparency_mode = transparency_mode;
   m_batch.dithering = dithering_enable;
   // Push the new dithering bit to the batch UBO so the next
   // FlushRender's shader sees it. Was a compile-time #define
@@ -1929,7 +2161,7 @@ void GPU_HW::DispatchRenderCommand()
   m_batch_ubo_dirty |= (m_batch_ubo_data.u_dithering != new_dithering);
   m_batch_ubo_data.u_dithering = new_dithering;
 
-  if (m_draw_mode.IsTextureWindowChanged())
+  if (needs_other_window)
   {
     m_draw_mode.ClearTextureWindowChangedFlag();
 
@@ -1943,7 +2175,7 @@ void GPU_HW::DispatchRenderCommand()
   if (m_drawing_area_changed)
   {
     m_drawing_area_changed = false;
-    SetScissorFromDrawingArea();
+    m_batch_area_differs = true;
 
     if (m_pgxp_depth_buffer && m_last_depth_z < 1.0f)
       ClearDepthBuffer();
@@ -2016,6 +2248,8 @@ void GPU_HW::LookUpTexturePage(GPUTextureMode mode)
 
   const uint64_t completed_fence = GetCompletedTexturePageFence();
   GPUTexturePageLayers::Page page = m_page_layers.Take(completed_fence);
+  if (!page.IsValid() && GrowTexturePageArray())
+    page = m_page_layers.Take(completed_fence);
   if (!page.IsValid())
   {
     if (!m_page_layers.CanAddArray() || !CreateTexturePageArray(m_page_layers.GetNumArrays(), GPUTexturePageCache::PAGE_TEXELS,
@@ -2050,6 +2284,33 @@ void GPU_HW::LookUpTexturePage(GPUTextureMode mode)
   m_texture_page_cache.MarkDecoded(lookup.slot);
   m_page_decodes_this_frame++;
   m_found_page = FindReplacedPage(lookup.slot, key) ? replaced.composed->page : page;
+}
+
+bool GPU_HW::GrowTexturePageArray()
+{
+  const uint32_t num_layers = m_page_layers.GetGrownArrayLayers();
+  if (num_layers == 0)
+    return false;
+
+  // A batch that is waiting only has pages that are still in use.
+  std::vector<uint32_t> used_layers;
+  used_layers.reserve(m_page_layers.GetNumLayers());
+  for (const GPUTexturePageLayers::Page& page : m_decoded_pages)
+  {
+    if (page.IsValid())
+      used_layers.push_back(page.layer);
+  }
+  std::sort(used_layers.begin(), used_layers.end());
+
+  const ReplacedPageArray replaced =
+    ReplaceTexturePageArray(0, GPUTexturePageCache::PAGE_TEXELS, num_layers, used_layers);
+  if (replaced == ReplacedPageArray::Failed)
+    return false;
+  if (replaced == ReplacedPageArray::Empty)
+    m_texture_page_cache.DiscardDecodedPages();
+
+  m_page_layers.GrowArray(num_layers);
+  return true;
 }
 
 bool GPU_HW::FindReplacedPage(uint32_t slot, const GPUTexturePageCache::SourceKey& key)
@@ -2399,6 +2660,13 @@ void GPU_HW::FlushRender()
 
   if (vertex_count == 0)
     return;
+
+  SetScissorFromDrawingArea();
+  m_batch_bounds = PixelBounds::None();
+  m_batch_area_differs = true;
+  m_drawn_page_features = m_batch_page_features;
+  m_batch_page_features = 0;
+  m_batch_untextured_area = 0;
 
   const Common::Rectangle<uint32_t> drawn_rect = m_batch_drawn_rect;
   m_batch_drawn_rect = Common::Rectangle<uint32_t>();

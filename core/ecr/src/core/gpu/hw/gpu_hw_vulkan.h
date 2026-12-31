@@ -224,8 +224,23 @@ private:
   VkShaderModule GetBatchFragmentShader(GPUTextureFilter filter, uint8_t render_mode, uint8_t texture_mode,
                                         bool dithering, bool interlacing, bool cached_pages, bool no_depth);
 
+  // What a batch pipeline reads its texels from.
+  enum class BatchPages : uint8_t
+  {
+    None,     // the VRAM
+    Any,      // decoded pages, with primitives of every kind
+    Larger,   // the same with those of a texture pack
+    Windowed, // decoded pages, when every primitive has a texture, be it NEUTRAL_LAYER
+    Textured, // the same when there is no texture window either
+    Raw,      // and no vertex colour
+  };
+  static constexpr bool IsPlainBatchPages(BatchPages pages) { return pages >= BatchPages::Windowed; }
+  // The other filters take much longer than what is left out.
+  static constexpr bool HasPlainBatchPipelines(GPUTextureFilter filter) { return filter == GPUTextureFilter::Nearest; }
+
   enum class BatchPipelineUse
   {
+    IfReady,   // null if it isn't compiled yet
     Prepare,   // compile ahead of the first draw
     Draw,      // needed now, so don't wait for the background thread
     CacheOnly, // only put it into the pipeline cache; returns null
@@ -240,7 +255,7 @@ private:
   }
   VkPipeline GetBatchPipeline(BatchPipelineUse use, GPUTextureFilter filter, bool true_color, bool scaled_dithering,
                               uint8_t depth_test, uint8_t render_mode, uint8_t texture_mode, uint8_t transparency_mode,
-                              bool dithering, bool interlacing, bool cached_pages, bool larger_pages);
+                              bool dithering, bool interlacing, BatchPages pages);
   // The same with a cell of the current settings, see PackBatchCell().
   VkPipeline GetBatchPipeline(BatchPipelineUse use, uint32_t cell);
 
@@ -284,18 +299,26 @@ private:
 
   // Packs the batch pipeline dimensions into one 32-bit cell key:
   // filter(3) | depth(2) | render(2) | texture(4) | transparency(3) |
-  // dither(1) | interlacing(1) | cached_pages(1) | larger_pages(1).
-  static constexpr uint32_t BATCH_CELL_CACHED_PAGES = 1u << 16;
-  static constexpr uint32_t BATCH_CELL_LARGER_PAGES = 1u << 17;
+  // dither(1) | interlacing(1) | pages(3).
+  static constexpr uint32_t BATCH_CELL_DITHERING = 1u << 14;
+  static constexpr uint32_t BATCH_CELL_PAGES_SHIFT = 16;
+  static constexpr BatchPages GetBatchCellPages(uint32_t cell)
+  {
+    return static_cast<BatchPages>((cell >> BATCH_CELL_PAGES_SHIFT) & 0x7u);
+  }
+  static constexpr uint32_t WithBatchCellPages(uint32_t cell, BatchPages pages)
+  {
+    return (cell & ~(0x7u << BATCH_CELL_PAGES_SHIFT)) | (static_cast<uint32_t>(pages) << BATCH_CELL_PAGES_SHIFT);
+  }
   static constexpr uint32_t PackBatchCell(uint8_t filter, uint8_t depth_test, uint8_t render_mode,
                                           uint8_t texture_mode, uint8_t transparency_mode, uint8_t dithering,
-                                          uint8_t interlacing, bool cached_pages, bool larger_pages)
+                                          uint8_t interlacing, BatchPages pages)
   {
     return (static_cast<uint32_t>(filter) & 0x7u) | ((static_cast<uint32_t>(depth_test) & 0x3u) << 3) |
            ((static_cast<uint32_t>(render_mode) & 0x3u) << 5) | ((static_cast<uint32_t>(texture_mode) & 0xFu) << 7) |
            ((static_cast<uint32_t>(transparency_mode) & 0x7u) << 11) |
            ((static_cast<uint32_t>(dithering) & 0x1u) << 14) | ((static_cast<uint32_t>(interlacing) & 0x1u) << 15) |
-           (cached_pages ? BATCH_CELL_CACHED_PAGES : 0u) | (larger_pages ? BATCH_CELL_LARGER_PAGES : 0u);
+           (static_cast<uint32_t>(pages) << BATCH_CELL_PAGES_SHIFT);
   }
 
   /// Makes room for an upload in m_texture_replacment_stream_buffer. May execute the command buffer.
@@ -315,6 +338,8 @@ private:
   void PrepareLargerPageShaders() override;
   bool CreateTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers) override;
   void DestroyTexturePageArray(uint32_t index) override;
+  ReplacedPageArray ReplaceTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers,
+                               const std::vector<uint32_t>& used_layers) override;
   bool UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key) override;
   bool UploadReplacedPage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key,
                           const std::vector<TextureReplacements::PagePicture>& pictures, uint32_t scale) override;
@@ -338,6 +363,8 @@ private:
   // Only the plain texture formats of 4 (also for 8) and 16 bits are ever
   // filled; the remaining slots stay empty.
   DimensionalArray<std::atomic<VkPipeline>, 2, 2, 5, 9, 4, 4, 2, 2, 7, 2> m_batch_cached_pipelines{};
+  // Those for plain pages from BatchPages::Windowed on, without a dimension for the filter.
+  DimensionalArray<std::atomic<VkPipeline>, 2, 2, 5, 9, 4, 4, 2, 2, 3> m_batch_plain_pipelines{};
   DimensionalArray<std::atomic<VkShaderModule>, 2, 2, 9, 4, 7, 2> m_batch_cached_fragment_shaders{};
 
   void DownsampleFramebuffer(Vulkan::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);

@@ -36,6 +36,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <dlfcn.h>
 #include <filesystem>
 #include <functional>
@@ -997,7 +998,8 @@ void EmitDrawRichTextureScene(BiosBuilder& b) {
 }
 
 // Emit GTE 3D perspective projection of a grid of quads & rotated cube vertices using real MIPS + GTE!
-void EmitGte3DScene(BiosBuilder& b) {
+// With own_areas each quad has a drawing area of its own, and the nearest one comes first: the depth starts anew for each.
+void EmitGte3DScene(BiosBuilder& b, bool own_areas = false) {
   EmitScenePrologue(b, 0x101824u);
   UploadTexturesAndPalettes(b);
 
@@ -1026,7 +1028,7 @@ void EmitGte3DScene(BiosBuilder& b) {
   struct Quad3D { Vtx3D v[4]; uint32_t tex; };
   const uint32_t pal4 = PackClut(0u, 256u);
   const uint32_t tp4 = PackTexpage(8u, 0u, 0u);
-  const Quad3D quads[] = {
+  Quad3D quads[] = {
     // Paint strictly back-to-front (far floor, near floor, back wall, side wall) so 1x painter order matches Z-buffer!
     {{{-180,  70, -240, 0xFF8040u, 0, 0}, {  0,  70, -240, 0x40FF80u, 63, 0},
       {-180,  70,  280, 0x4080FFu, 0, 63}, {  0,  70,  280, 0xFFFFFFu, 63, 63}}, tp4},
@@ -1038,8 +1040,13 @@ void EmitGte3DScene(BiosBuilder& b) {
       {-100,  70, -100, 0x8060FFu, 0, 63}, {-100,  70,  140, 0x6080FFu, 63, 63}}, tp4},
   };
 
-  uint32_t ram_addr = 0x80020000u;
+  if (own_areas) std::reverse(std::begin(quads), std::end(quads));
+  uint32_t ram_addr = 0x80020000u, area_right = 319u;
   for (const auto& q : quads) {
+    if (own_areas) {
+      EmitGpuWaitReady(b);
+      Gp0(b, 0xE4000000u | (239u << 10) | area_right--);
+    }
     // Store first 3 vertices into GTE V0, V1, V2 via RAM LWC2 (so PGXP-Mem/CPU tracks both RAM & GTE!)
     for (int i = 0; i < 3; i++) {
       b.SwImm32(ram_addr + static_cast<uint32_t>(i * 8), PackXY(q.v[i].x, q.v[i].y));
@@ -1202,6 +1209,7 @@ struct GpuScene {
   bool no_dual_source = false;
   uint32_t max_submits = 0;  // of Vulkan, in all frames together
   uint32_t max_draws = 0;
+  bool same_with_depth = false;  // for the depth of PGXP: the picture is the one without it, to the bit
 };
 
 // Pictures of a pack instead of uploads, with mask checks around them, past the edge of VRAM, and drawn from.
@@ -2461,6 +2469,11 @@ std::vector<GpuScene> BuildScenes() {
     EmitGte3DScene(b);
   }});
 
+  scenes.push_back({"pgxp_depth_new_areas", 2, true, 24.0, 92.0, [](BiosBuilder& b) {
+    EmitGte3DScene(b, true);
+  }});
+  scenes.back().same_with_depth = true;
+
   // Sprites made of polygons, as they are and mirrored either way.
   scenes.push_back({"mirrored_quads", 1, false, 40.0, 99.0, [](BiosBuilder& b) {
     EmitScenePrologue(b, 0x182028u);
@@ -2595,6 +2608,166 @@ std::vector<GpuScene> BuildScenes() {
   }});
   scenes.back().no_dual_source = true;
   scenes.back().max_draws = 60;
+
+  // Everything that can be in one batch, one over another: with and without a texture, opaque and with each way of blending,
+  // with the colours of the texture alone, and lines. The texels are as large as the pixels. The mask bits show in the end.
+  const auto mixed = [](BiosBuilder& b, bool with_subtracting, bool show_mask = true, uint32_t same_mode = 1) {
+    EmitScenePrologue(b, 0x506050u);
+    EmitUploadGradient(b, 640, 0, 64, 64, 7, true);
+    EmitUploadGradient(b, 768, 0, 64, 64, 3, true);
+    uint32_t seed = 4711u;
+    const auto random = [&seed](uint32_t range) { seed = seed * 1103515245u + 12345u; return ((seed >> 16) & 0x7FFFu) % range; };
+    uint32_t mode = 0;
+    for (uint32_t set_mask = 0; set_mask < 2; set_mask++) {
+      Gp0(b, 0xE6000000u | set_mask);
+      for (uint32_t i = 0; i < 110; i++) {
+        const uint32_t kind = random(8), color = random(256) | (random(256) << 8) | (random(256) << 16);
+        const uint32_t transparent = (random(2) != 0) ? 0x02000000u : 0u, raw = (random(3) == 0) ? 0x01000000u : 0u;
+        if (const uint32_t next = random(4); (i % same_mode) == 0) mode = next;
+        if (mode == 2 && !with_subtracting) mode = 1;
+        const uint32_t page = PackTexpage((random(2) != 0 && same_mode == 1) ? 12u : 10u, 0u, 2u, mode);
+        const auto x = static_cast<int16_t>(random(280)), y = static_cast<int16_t>(random(200));
+        const auto w = static_cast<int16_t>(8 + random(40)), h = static_cast<int16_t>(8 + random(40));
+        const uint32_t u = random(16), v = random(16);
+        Gp0(b, 0xE1000400u | page);
+        if (kind <= 2) {
+          Gp0(b, 0x64000000u | transparent | raw | color); Gp0(b, PackXY(x, y)); Gp0(b, PackUVPal(static_cast<uint8_t>(u), static_cast<uint8_t>(v), 0)); Gp0(b, PackXY(w, h));
+        } else if (kind == 3) {
+          Gp0(b, 0x60000000u | transparent | color); Gp0(b, PackXY(x, y)); Gp0(b, PackXY(w, h));
+        } else if (kind == 4) {
+          Gp0(b, 0x40000000u | transparent | color); Gp0(b, PackXY(x, y));
+          Gp0(b, (random(2) != 0) ? PackXY(static_cast<int16_t>(x + w), y) : PackXY(x, static_cast<int16_t>(y + h)));
+        } else if (kind == 5) {
+          Gp0(b, 0x28000000u | transparent | color);
+          for (int16_t k = 0; k < 4; k++) Gp0(b, PackXY(static_cast<int16_t>(x + (k & 1) * w), static_cast<int16_t>(y + (k >> 1) * h)));
+        } else {
+          Gp0(b, 0x2C000000u | transparent | raw | color);
+          for (int16_t k = 0; k < 4; k++) {
+            const auto k_u = static_cast<uint8_t>(u + static_cast<uint32_t>((k & 1) * w)), k_v = static_cast<uint8_t>(v + static_cast<uint32_t>((k >> 1) * h));
+            Gp0(b, PackXY(static_cast<int16_t>(x + (k & 1) * w), static_cast<int16_t>(y + (k >> 1) * h)));
+            Gp0(b, PackUVPal(k_u, k_v, static_cast<uint16_t>((k == 1) ? page : 0u)));
+          }
+        }
+      }
+    }
+    Gp0(b, 0xE6000002u);
+    for (int16_t i = 0; i < 8 && show_mask; i++) {
+      Gp0(b, 0x60F0C040u); Gp0(b, PackXY(0, static_cast<int16_t>(10 + i * 30))); Gp0(b, PackXY(320, 6));
+    }
+    b.HaltLoop();
+  };
+  scenes.push_back({"mixed_primitives", 1, false, 40.0, 99.5, [mixed](BiosBuilder& b) { mixed(b, true); }});
+  scenes.push_back({"mixed_primitives_no_dual", 1, false, 40.0, 99.5, [mixed](BiosBuilder& b) { mixed(b, true); }});
+  scenes.back().no_dual_source = true;
+  scenes.push_back({"mixed_primitives_bilinear", 1, false, 40.0, 99.5, [mixed](BiosBuilder& b) { mixed(b, true); }});
+  scenes.back().settings = {{"ecr_GPU_TextureFilter", "BilinearBinAlpha"}};
+  scenes.push_back({"mixed_primitives_xbr", 1, false, 40.0, 99.5, [mixed](BiosBuilder& b) { mixed(b, true); }});
+  scenes.back().settings = {{"ecr_GPU_TextureFilter", "xBRBinAlpha"}};
+  scenes.push_back({"mixed_primitives_true_color", 1, false, 30.0, 97.0, [mixed](BiosBuilder& b) { mixed(b, true); }});
+  scenes.back().settings = {{"ecr_GPU_TrueColor", "true"}};
+  scenes.push_back({"mixed_primitives_msaa", 1, false, 40.0, 99.5, [mixed](BiosBuilder& b) { mixed(b, true); }});
+  scenes.back().settings = {{"ecr_GPU_MSAA", "4"}};
+  // Many in a row with one way of blending.
+  scenes.push_back({"mixed_primitives_in_rows", 1, false, 40.0, 99.5, [mixed](BiosBuilder& b) { mixed(b, true, true, 15); }});
+  scenes.push_back({"mixed_primitives_rows_no_dual", 1, false, 40.0, 99.5, [mixed](BiosBuilder& b) { mixed(b, true, true, 15); }});
+  scenes.back().no_dual_source = true;
+  // There is no buffer left for checking mask bits with the depth of PGXP.
+  scenes.push_back({"mixed_primitives_depth", 1, false, 40.0, 99.5, [mixed](BiosBuilder& b) { mixed(b, true, false); }});
+  scenes.back().settings = {{"ecr_GPU_PGXPEnable", "true"}, {"ecr_GPU_PGXPDepthBuffer", "true"}};
+  // Without the subtracting all of it goes in a few draws.
+  scenes.push_back({"mixed_primitives_in_one_batch", 1, false, 40.0, 99.5, [mixed](BiosBuilder& b) { mixed(b, false); }});
+
+  // More decoded pages than the first array has layers, so that it is replaced by a larger one while they are in use, once or
+  // twice. They are drawn over and over, as only a few are decoded in a frame.
+  const auto many_pages = [](BiosBuilder& b, uint32_t rows) {
+    EmitScenePrologue(b, 0x506050u);
+    EmitUploadGradient(b, 640, 0, 64, 256, 7, false);
+    EmitUploadGradient(b, 0, 256, 320, rows, 3, false);  // 20 palettes in each row
+    EmitGpuWaitReady(b);
+    const uint32_t again = b.CurrentAddr(), height = 234u / rows;
+    Gp0(b, 0xE1000400u | PackTexpage(10u, 0u, 0u));
+    for (uint32_t i = 0; i < rows * 20u; i++) {
+      const uint32_t column = i % 20u, row = i / 20u;
+      Gp0(b, 0x65808080u);
+      Gp0(b, PackXY(static_cast<int16_t>(1 + column * 16), static_cast<int16_t>(4 + row * height)));
+      // from everywhere in the page
+      Gp0(b, PackUVPal(static_cast<uint8_t>((i * 37u) % 242u), static_cast<uint8_t>((i * 59u) % (256u - height)),
+                       static_cast<uint16_t>(PackClut(static_cast<uint16_t>(column), static_cast<uint16_t>(256u + row)))));
+      Gp0(b, PackXY(14, static_cast<int16_t>(height - 3u)));
+      if (i % 8u == 7u) EmitGpuWaitReady(b);
+    }
+    b.J(again);
+    b.Nop();
+  };
+  scenes.push_back({"more_pages_than_layers", 1, false, 40.0, 99.5, [many_pages](BiosBuilder& b) { many_pages(b, 6); }});
+  scenes.back().frames = 60;
+  scenes.push_back({"many_more_pages_than_layers", 1, false, 40.0, 99.5, [many_pages](BiosBuilder& b) { many_pages(b, 11); }});
+  scenes.back().frames = 110;
+
+  // Texture windows and drawing areas that change from one primitive to the next, as games do for each letter. Some areas cut
+  // what is drawn, some are set and taken back, and some primitives reach out of theirs into the next one.
+  const auto areas = [](BiosBuilder& b, bool cut, bool drawn_page = false) {
+    EmitScenePrologue(b, 0x506050u);
+    EmitUploadGradient(b, 640, 0, 64, 64, 7, true);
+    uint32_t seed = 815u;
+    const auto random = [&seed](uint32_t range) { seed = seed * 1103515245u + 12345u; return ((seed >> 16) & 0x7FFFu) % range; };
+    const auto area = [&b](int32_t left, int32_t top, int32_t right, int32_t bottom) {
+      const auto pack = [](int32_t x, int32_t y) { return static_cast<uint32_t>(std::clamp(x, 0, 319)) | (static_cast<uint32_t>(std::clamp(y, 0, 239)) << 10); };
+      Gp0(b, 0xE3000000u | pack(left, top)); Gp0(b, 0xE4000000u | pack(right, bottom));
+    };
+    if (drawn_page) {  // so that it is read from the VRAM and not decoded
+      Gp0(b, 0xE3000000u); Gp0(b, 0xE4000000u | (511u << 10) | 1023u);
+      for (uint32_t i = 0; i < 64; i++) {
+        Gp0(b, 0x60000000u | (random(256) << 16) | (random(256) << 8) | random(256));
+        Gp0(b, PackXY(static_cast<int16_t>(640 + (i % 8) * 32), static_cast<int16_t>((i / 8) * 32))); Gp0(b, PackXY(static_cast<int16_t>(3 + random(29)), static_cast<int16_t>(3 + random(29))));
+      }
+      Gp0(b, 0xE4000000u | (239u << 10) | 319u);
+    }
+    Gp0(b, 0xE1000400u | PackTexpage(10u, 0u, 2u, 1u));
+    for (uint32_t i = 0; i < 150; i++) {
+      const auto x = static_cast<int16_t>(random(290)), y = static_cast<int16_t>(random(210));
+      const auto w = static_cast<int16_t>(6 + random(28)), h = static_cast<int16_t>(6 + random(28));
+      const uint32_t kind = random(4), color = 0x404040u + (random(128) | (random(128) << 8) | (random(128) << 16));
+      // windows of 8 to 64 texels somewhere in the picture
+      const uint32_t mask_x = 0x1Fu & ~((1u << random(4)) - 1u), mask_y = 0x1Fu & ~((1u << random(4)) - 1u);
+      Gp0(b, 0xE2000000u | mask_x | (mask_y << 5) | (random(8) << 10) | (random(8) << 15));
+      if (cut && random(3) == 0)
+        area(x + 3, y + 2, x + w - 4, y + h - 3);
+      else if (!cut || random(4) != 0)
+        area(x - 1, y - 1, x + w, y + h);
+      if (cut && random(4) == 0) {
+        area(300, 200, 310, 210);
+        area(0, 0, 319, 239);
+      }
+      if (kind == 0) {
+        Gp0(b, 0x60000000u | color); Gp0(b, PackXY(x, y)); Gp0(b, PackXY(w, h));
+      } else if (kind == 1) {
+        Gp0(b, 0x40000000u | color); Gp0(b, PackXY(x, y)); Gp0(b, PackXY(static_cast<int16_t>(x + w - 1), y));
+      } else if (kind == 2) {
+        Gp0(b, 0x64000000u | color); Gp0(b, PackXY(x, y)); Gp0(b, PackUVPal(static_cast<uint8_t>(random(200)), static_cast<uint8_t>(random(200)), 0)); Gp0(b, PackXY(w, h));
+      } else {
+        const uint32_t u = random(200), v = random(200);
+        Gp0(b, 0x2C000000u | color);
+        for (int16_t k = 0; k < 4; k++) {
+          Gp0(b, PackXY(static_cast<int16_t>(x + (k & 1) * w), static_cast<int16_t>(y + (k >> 1) * h)));
+          Gp0(b, PackUVPal(static_cast<uint8_t>(u + static_cast<uint32_t>((k & 1) * w)), static_cast<uint8_t>(v + static_cast<uint32_t>((k >> 1) * h)),
+                           static_cast<uint16_t>((k == 1) ? PackTexpage(10u, 0u, 2u, 1u) : 0u)));
+        }
+      }
+    }
+    b.HaltLoop();
+  };
+  scenes.push_back({"areas_and_windows", 1, false, 40.0, 99.5, [areas](BiosBuilder& b) { areas(b, true); }});
+  scenes.push_back({"areas_and_windows_msaa", 1, false, 40.0, 99.5, [areas](BiosBuilder& b) { areas(b, true); }});
+  scenes.back().settings = {{"ecr_GPU_MSAA", "4"}};
+  scenes.push_back({"areas_and_windows_bilinear", 1, false, 24.0, 90.0, [areas](BiosBuilder& b) { areas(b, true); }});
+  scenes.back().settings = {{"ecr_GPU_TextureFilter", "BilinearBinAlpha"}};
+  scenes.push_back({"areas_and_windows_pgxp", 1, false, 40.0, 99.5, [areas](BiosBuilder& b) { areas(b, true); }});
+  scenes.back().settings = {{"ecr_GPU_PGXPEnable", "true"}, {"ecr_GPU_PGXPDepthBuffer", "true"}};
+  scenes.push_back({"areas_and_windows_drawn_page", 1, false, 40.0, 99.5, [areas](BiosBuilder& b) { areas(b, true, true); }});
+  // Nothing sticks out of its area, so all of it is one batch.
+  scenes.push_back({"areas_around_letters", 1, false, 40.0, 99.5, [areas](BiosBuilder& b) { areas(b, false); }});
+  scenes.back().max_draws = 20;  // with those of uploads and the display
 
   // To an interlaced mode and back between draws that have all else in common.
   scenes.push_back({"display_mode_between_draws", 1, false, 40.0, 99.5, [](BiosBuilder& b) {
@@ -2758,6 +2931,17 @@ std::vector<GpuScene> BuildScenes() {
     filtered.settings = {{"ecr_GPU_TextureFilter", "BilinearBinAlpha"}};
     scenes.push_back(std::move(filtered));
     break;
+  }
+
+  // With all shaders compiled before the first draw: those for batches with fewer kinds of primitives are used from the start.
+  for (const char* const name : {"textured_clut_4_8_15", "texture_window_wrapping", "lines_sprites_rects", "mixed_primitives",
+                                 "mixed_primitives_in_rows", "mixed_primitives_true_color", "areas_and_windows"}) {
+    static std::deque<std::string> names;
+    const auto scene = std::find_if(scenes.begin(), scenes.end(), [name](const GpuScene& s) { return std::strcmp(s.name, name) == 0; });
+    GpuScene compiled = *scene;
+    compiled.name = names.emplace_back(std::string(name) + "_compiled").c_str();
+    compiled.settings.push_back({"ecr_GPU_ShaderPrecompile", "Enabled"});
+    scenes.push_back(std::move(compiled));
   }
 
   return scenes;
@@ -2968,6 +3152,8 @@ bool CaptureScene(EcrApi& api, const std::string& sys_dir, const GpuScene& scene
   }
   api.ResumeRenderer();
 
+  if (is_vk && std::getenv("ECR_ORACLE_DRAWS"))
+    std::printf("DRAWS %s %u, %u submissions\n", scene.name, g_draws, g_submits);
   if (is_vk && scene.max_draws != 0 && g_draws > scene.max_draws && g_lose_device == 0) {
     std::printf("CORE ERROR: %u draws in %s, not more than %u are needed\n", g_draws, scene.name, scene.max_draws);
     g_core_errors++;
@@ -3291,7 +3477,9 @@ int main(int argc, char** argv) {
         const RgbImage ref_scaled = ScaleNearest(sw_1x, cand.width, cand.height);
         const auto m = CompareImages(ref_scaled, cand);
         const double fg_pct = ForegroundRatio(cand, 0x24, 0x18, 0x10);
-        const bool ok = (cand.width == ref_scaled.width && cand.height == ref_scaled.height &&
+        const RgbImage& without_depth = (std::strcmp(v.renderer, "OpenGL") == 0) ? gl_pgxp_cpu : vk_pgxp_cpu;
+        const bool depth_ok = !v.depth || !s.same_with_depth || PictureHash(cand) == PictureHash(without_depth);
+        const bool ok = (cand.width == ref_scaled.width && cand.height == ref_scaled.height && depth_ok &&
                          fg_pct >= 5.0 && m.psnr_db >= 21.0);
         std::printf("%s %-26s variant=%-16s (%ux%u) fg=%.1f%% MAE=%.2f PSNR=%.2f dB pic=%016llX\n",
                     ok ? "PASS" : "FAIL", s.name, v.label, cand.width, cand.height,

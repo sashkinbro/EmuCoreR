@@ -101,7 +101,9 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
 
   PrepareForUnknownTicks();
 
-  Value result = AllocateLoadResult(HostPointerSize);
+  // The functions return errors in the upper half, which there are none of otherwise. The whole register is used as an
+  // address later, so nothing may be left there.
+  Value result = AllocateLoadResult(g_settings.cpu_recompiler_memory_exceptions ? HostPointerSize : RegSize_32);
 
   const bool use_fastmem =
     (address_spec ? Bus::CanUseFastmemForAddress(*address_spec) : true) && !SpeculativeIsCacheIsolated();

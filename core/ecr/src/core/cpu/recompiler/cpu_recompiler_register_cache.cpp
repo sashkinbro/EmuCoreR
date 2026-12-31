@@ -507,7 +507,22 @@ Value RegisterCache::ReadGuestRegister(Reg guest_reg, bool cache /* = true */, b
     host_reg = forced_host_reg;
   }
 
-  m_code_generator.EmitLoadGuestRegister(host_reg, guest_reg);
+  const Reg neighbour = (cache && forced_host_reg == HostReg_Invalid) ? GetNeighbourToLoad(guest_reg) : Reg::count;
+  if (neighbour != Reg::count)
+  {
+    const HostReg neighbour_host_reg = AllocateHostReg();
+    if (neighbour < guest_reg)
+      m_code_generator.EmitLoadGuestRegisterPair(neighbour, neighbour_host_reg, host_reg);
+    else
+      m_code_generator.EmitLoadGuestRegisterPair(guest_reg, host_reg, neighbour_host_reg);
+
+    m_state.guest_reg_state[static_cast<uint8_t>(neighbour)].SetHostReg(this, neighbour_host_reg, RegSize_32);
+    AppendRegisterToOrder(neighbour);
+  }
+  else
+  {
+    m_code_generator.EmitLoadGuestRegister(host_reg, guest_reg);
+  }
 
   if (cache)
   {
@@ -521,6 +536,46 @@ Value RegisterCache::ReadGuestRegister(Reg guest_reg, bool cache /* = true */, b
     // Skip caching, return the register as a value.
     return Value::FromScratch(this, host_reg, RegSize_32);
   }
+}
+
+Reg RegisterCache::GetNeighbourToLoad(Reg guest_reg) const
+{
+  static constexpr uint32_t MAX_DISTANCE = 8;      // in instructions, so that it doesn't take a register for long
+  static constexpr uint32_t MIN_FREE_REGISTERS = 3; // others are needed too, and nothing may be evicted for this
+
+  // The delayed load of the block before can still write to any of them.
+  if (IsPinned(guest_reg) || m_code_generator.HasInterpreterLoadDelay())
+    return Reg::count;
+
+  Reg best = Reg::count;
+  uint32_t best_distance = MAX_DISTANCE + 1;
+  for (const uint8_t reg : {static_cast<uint8_t>(static_cast<uint8_t>(guest_reg) - 1u), static_cast<uint8_t>(static_cast<uint8_t>(guest_reg) + 1u)})
+  {
+    if (reg == static_cast<uint8_t>(Reg::zero) || reg > static_cast<uint8_t>(Reg::lo) || IsPinned(static_cast<Reg>(reg)) ||
+        m_state.guest_reg_state[reg].IsValid())
+    {
+      continue;
+    }
+
+    const uint32_t distance = m_code_generator.GetDistanceToNextRead(static_cast<Reg>(reg));
+    if (distance < best_distance)
+    {
+      best = static_cast<Reg>(reg);
+      best_distance = distance;
+    }
+  }
+  return HasFreeHostRegisters(MIN_FREE_REGISTERS) ? best : Reg::count;
+}
+
+bool RegisterCache::HasFreeHostRegisters(uint32_t count) const
+{
+  uint32_t num_free = 0;
+  for (uint32_t i = 0; i < m_state.available_count; i++)
+  {
+    num_free += (m_state.host_reg_state[m_host_register_allocation_order[i]] & (HostRegState::Usable | HostRegState::InUse)) ==
+                HostRegState::Usable;
+  }
+  return num_free >= count;
 }
 
 Value RegisterCache::ReadGuestRegisterToScratch(Reg guest_reg)

@@ -8,6 +8,8 @@
 #include "core/system/timing_event.h"
 #include <algorithm>
 #include <cassert>
+#include <cstdlib>
+#include <cstring>
 #include <initializer_list>
 #include <limits>
 
@@ -222,7 +224,69 @@ void CodeGenerator::EmitReturnFromFarCode(const void* resume)
     }
     m_emit->add(GetHostReg64(RARG4), GetHostReg64(RPGXPMEMORY), a64::Operand(GetHostReg64(base), a64::LSR, 2));
   }
+  if (m_collect_far_returns)
+    m_mergeable_access.far_returns.push_back(GetCurrentCodePointer());
   EmitBranch(resume ? resume : GetCurrentNearCodePointer(), false);
+}
+
+void CodeGenerator::StartMergeableAccess(HostReg base, int32_t offset, HostReg value, bool store, const void* host_pc)
+{
+  m_mergeable_access.host_pc = host_pc;
+  m_mergeable_access.offset = offset;
+  m_mergeable_access.base = base;
+  m_mergeable_access.value = value;
+  m_mergeable_access.store = store;
+  m_mergeable_access.far_returns.clear();
+  m_collect_far_returns = true;
+}
+
+bool CodeGenerator::IsFollowedByNeighbour(const CodeBlockInstruction& cbi) const
+{
+  const CodeBlockInstruction* const next = &cbi + 1;
+  const auto& i = cbi.instruction.i;
+  return (cbi.instruction.op == InstructionOp::lw || cbi.instruction.op == InstructionOp::sw) && !g_settings.gpu_pgxp_enable &&
+         next < m_block_end && next->instruction.op == cbi.instruction.op && next->instruction.i.rs == i.rs &&
+         std::abs(static_cast<int32_t>(next->instruction.i.imm_sext32()) - static_cast<int32_t>(i.imm_sext32())) == 4 &&
+         (cbi.instruction.op == InstructionOp::sw || (i.rt != i.rs && i.rt != next->instruction.i.rt));
+}
+
+bool CodeGenerator::MergeWithLastAccess(HostReg base, int32_t offset, HostReg value, bool store)
+{
+  MergeableAccess& last = m_mergeable_access;
+  if (!last.host_pc || static_cast<const uint8_t*>(last.host_pc) + a64::kInstructionSize != GetCurrentNearCodePointer() ||
+      last.store != store || last.base != base || std::abs(last.offset - offset) != 4 || (!store && last.value == value))
+  {
+    return false;
+  }
+  const int32_t first_offset = std::min(last.offset, offset);
+  if ((first_offset & 3) != 0 || !a64::Assembler::IsImmLSPair(first_offset, a64::kWRegSizeInBytesLog2))
+    return false;
+
+  // Both slow paths are in the far code, one after the other.
+  void* const next_slow_path = GetCurrentFarCodePointer();
+  for (void* const far_return : last.far_returns)
+  {
+    uint32_t bits;
+    std::memcpy(&bits, far_return, sizeof(bits));
+    if ((bits & UINT32_C(0xFC000000)) != UINT32_C(0x14000000))
+      return false; // not a b
+  }
+  for (void* const far_return : last.far_returns)
+  {
+    const ptrdiff_t distance = static_cast<uint8_t*>(next_slow_path) - static_cast<uint8_t*>(far_return);
+    const uint32_t bits = UINT32_C(0x14000000) | (static_cast<uint32_t>(distance >> 2) & UINT32_C(0x03FFFFFF));
+    std::memcpy(far_return, &bits, sizeof(bits));
+  }
+
+  // ldp or stp wt, wt2, [xn, #offset]
+  const bool last_is_first = last.offset < offset;
+  const uint32_t bits = (store ? UINT32_C(0x29000000) : UINT32_C(0x29400000)) |
+                        ((static_cast<uint32_t>(first_offset / 4) & 0x7Fu) << 15) |
+                        (static_cast<uint32_t>(last_is_first ? value : last.value) << 10) | (static_cast<uint32_t>(base) << 5) |
+                        static_cast<uint32_t>(last_is_first ? last.value : value);
+  std::memcpy(static_cast<uint8_t*>(GetCurrentNearCodePointer()) - a64::kInstructionSize, &bits, sizeof(bits));
+  last.host_pc = nullptr;
+  return true;
 }
 
 void CodeGenerator::EmitBranchIfBitSetToFarCode(HostReg reg, uint32_t bit, LabelType* label)
@@ -2197,17 +2261,19 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
 
   m_register_cache.InhibitAllocation();
 
+  bool merged = false;
   if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
   {
-    const bool load_base = scratchpad && m_access_base == HostReg_Invalid;
-    if (load_base)
-      m_emit->ldr(GetHostReg64(RSCRATCH), a64::MemOperand(GetCPUPtrReg(), offsetof(State, scratchpad_base)));
+    const HostReg region = (scratchpad && m_access_base == HostReg_Invalid) ? EmitScratchpadRegionBase() : RMEMBASEPTR;
     const a64::MemOperand location =
       (m_access_base != HostReg_Invalid) ?
-        a64::MemOperand(GetHostReg64(m_access_base), GetOffset(cbi.instruction)) :
-        a64::MemOperand(load_base ? GetHostReg64(RSCRATCH) : GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW);
+        a64::MemOperand(GetHostReg64(m_access_base), GetOffset(cbi.instruction) - m_access_page) :
+        a64::MemOperand(GetHostReg64(region), GetHostReg32(address_reg), a64::UXTW);
+    merged = size == RegSize_32 && m_access_base != HostReg_Invalid &&
+             MergeWithLastAccess(m_access_base, GetOffset(cbi.instruction) - m_access_page, result.host_reg, false);
     bpi.host_pc = GetCurrentNearCodePointer();
-    EmitLoadStore(m_emit, GetHostReg32(result.host_reg), location, size, false, sign_extend);
+    if (!merged)
+      EmitLoadStore(m_emit, GetHostReg32(result.host_reg), location, size, false, sign_extend);
   }
   else
   {
@@ -2247,6 +2313,8 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
 
   // generate slowmem fallback
   bpi.host_slowmem_pc = GetCurrentFarCodePointer();
+  if (!merged && size == RegSize_32 && m_access_base != HostReg_Invalid)
+    StartMergeableAccess(m_access_base, GetOffset(cbi.instruction) - m_access_page, result.host_reg, false, bpi.host_pc);
   SwitchToFarCode();
   if (m_access_base != HostReg_Invalid)
     EmitSlowAddressFromHostBase(cbi, m_access_base, scratchpad);
@@ -2264,12 +2332,14 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
 
   // return to the block code
   EmitReturnFromFarCode();
+  m_collect_far_returns = false;
 
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
   m_access_base = HostReg_Invalid;
 
-  m_block->loadstore_backpatch_info.push_back(bpi);
+  if (!merged) // or the first one has it for both
+    m_block->loadstore_backpatch_info.push_back(bpi);
 }
 
 void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
@@ -2386,18 +2456,20 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   }
 
   m_register_cache.InhibitAllocation();
+  bool merged = false;
   if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
   {
-    const bool load_base = scratchpad && m_access_base == HostReg_Invalid;
-    if (load_base)
-      m_emit->ldr(GetHostReg64(RSCRATCH), a64::MemOperand(GetCPUPtrReg(), offsetof(State, scratchpad_base)));
+    const HostReg region = (scratchpad && m_access_base == HostReg_Invalid) ? EmitScratchpadRegionBase() : RMEMBASEPTR;
     const a64::MemOperand location =
       is_constant_ram ? constant_location :
       (m_access_base != HostReg_Invalid) ?
-        a64::MemOperand(GetHostReg64(m_access_base), GetOffset(cbi.instruction)) :
-        a64::MemOperand(load_base ? GetHostReg64(RSCRATCH) : GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW);
+        a64::MemOperand(GetHostReg64(m_access_base), GetOffset(cbi.instruction) - m_access_page) :
+        a64::MemOperand(GetHostReg64(region), GetHostReg32(address_reg), a64::UXTW);
+    merged = size == RegSize_32 && m_access_base != HostReg_Invalid &&
+             MergeWithLastAccess(m_access_base, GetOffset(cbi.instruction) - m_access_page, value_in_hr.host_reg, true);
     bpi.host_pc = GetCurrentNearCodePointer();
-    EmitLoadStore(m_emit, GetHostReg32(value_in_hr), location, size, true, false);
+    if (!merged)
+      EmitLoadStore(m_emit, GetHostReg32(value_in_hr), location, size, true, false);
   }
   else
   {
@@ -2432,6 +2504,8 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
 
   // generate slowmem fallback
   bpi.host_slowmem_pc = GetCurrentFarCodePointer();
+  if (!merged && size == RegSize_32 && m_access_base != HostReg_Invalid)
+    StartMergeableAccess(m_access_base, GetOffset(cbi.instruction) - m_access_page, value_in_hr.host_reg, true, bpi.host_pc);
   SwitchToFarCode();
   if (m_access_base != HostReg_Invalid)
     EmitSlowAddressFromHostBase(cbi, m_access_base, scratchpad);
@@ -2460,12 +2534,14 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
 
   // return to the block code
   EmitReturnFromFarCode();
+  m_collect_far_returns = false;
 
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
   m_access_base = HostReg_Invalid;
 
-  m_block->loadstore_backpatch_info.push_back(bpi);
+  if (!merged) // or the first one has it for both
+    m_block->loadstore_backpatch_info.push_back(bpi);
 }
 
 void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
@@ -2544,7 +2620,7 @@ void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi,
   }
 }
 
-static bool CanUseHostBase(const Instruction instruction)
+static bool CanUseHostBase(const Instruction instruction, int32_t page = 0)
 {
   uint32_t size_shift;
   switch (instruction.op)
@@ -2572,16 +2648,73 @@ static bool CanUseHostBase(const Instruction instruction)
       return false;
   }
 
-  const int64_t offset = GetOffset(instruction);
+  const int64_t offset = GetOffset(instruction) - page;
   return a64::Assembler::IsImmLSScaled(offset, size_shift) || a64::Assembler::IsImmLSUnscaled(offset);
+}
+
+bool CodeGenerator::IsHostBaseUsedLater(uint32_t index) const
+{
+  const Reg reg = m_host_bases[index];
+  if (reg == Reg::count)
+    return false;
+  if (reg >= Reg::hi)
+    return true; // a page or the scratchpad
+
+  for (const CodeBlockInstruction* next = m_current_instruction + 1; next < m_block_end; next++)
+  {
+    if (next->instruction.i.rs == reg && CanUseHostBase(next->instruction, m_host_base_pages[index]))
+      return true;
+
+    uint32_t reads, writes;
+    if (!GetInstructionRegisters(next->instruction, &reads, &writes) ||
+        (writes & (UINT32_C(1) << static_cast<uint32_t>(reg))) != 0)
+    {
+      break;
+    }
+  }
+  return false;
+}
+
+bool CodeGenerator::ReplaceHostBase(bool only_if_unused)
+{
+  for (uint32_t i = 1; i <= NUM_HOST_BASES; i++)
+  {
+    const uint32_t index = (m_last_host_base + i) % NUM_HOST_BASES;
+    if (!IsHostBaseUsedLater(index))
+    {
+      m_last_host_base = index;
+      return true;
+    }
+  }
+  if (only_if_unused)
+    return false;
+
+  m_last_host_base = (m_last_host_base + 1) % NUM_HOST_BASES;
+  return true;
+}
+
+HostReg CodeGenerator::EmitScratchpadRegionBase()
+{
+  HostReg base = RSCRATCH;
+  for (uint32_t i = 0; i < NUM_HOST_BASES; i++)
+  {
+    if (m_host_bases[i] == Reg::npc)
+      return static_cast<HostReg>(RHOSTBASE0 + i);
+  }
+  if (ReplaceHostBase(true))
+  {
+    m_host_bases[m_last_host_base] = Reg::npc;
+    base = static_cast<HostReg>(RHOSTBASE0 + m_last_host_base);
+  }
+  m_emit->ldr(GetHostReg64(base), a64::MemOperand(GetCPUPtrReg(), offsetof(State, scratchpad_base)));
+  return base;
 }
 
 bool CodeGenerator::EmitHostBase(const CodeBlockInstruction& cbi, const SpeculativeValue& address_spec)
 {
   const Reg reg = cbi.instruction.i.rs;
   if (g_settings.cpu_fastmem_mode != CPUFastmemMode::MMap || !g_settings.cpu_fastmem_rewrite ||
-      g_settings.cpu_recompiler_memory_exceptions || !CanUseHostBase(cbi.instruction) ||
-      m_register_cache.IsGuestRegisterConstant(reg) || SpeculativeIsCacheIsolated())
+      g_settings.cpu_recompiler_memory_exceptions || m_register_cache.IsGuestRegisterConstant(reg) || SpeculativeIsCacheIsolated())
   {
     return false;
   }
@@ -2589,23 +2722,34 @@ bool CodeGenerator::EmitHostBase(const CodeBlockInstruction& cbi, const Speculat
   if (address_spec && !scratchpad && !Bus::CanUseFastmemForAddress(*address_spec))
     return false;
 
+  // An offset that is too far for the instruction has its upper part in the base.
+  const int32_t offset = GetOffset(cbi.instruction);
+  const int32_t page = CanUseHostBase(cbi.instruction) ? 0 : (offset & ~0xFFF);
+  if (!CanUseHostBase(cbi.instruction, page) || (page != 0 && g_settings.gpu_pgxp_enable))
+    return false;
+
   for (uint32_t i = 0; i < NUM_HOST_BASES; i++)
   {
-    if (m_host_bases[i] == reg && m_host_base_is_scratchpad[i] == scratchpad)
+    if (m_host_bases[i] == reg && m_host_base_is_scratchpad[i] == scratchpad &&
+        CanUseHostBase(cbi.instruction, m_host_base_pages[i]))
     {
       m_last_host_base = i;
+      m_access_page = m_host_base_pages[i];
       m_access_base = static_cast<HostReg>(RHOSTBASE0 + i);
       return true;
     }
   }
 
+  // A word next to this one is read or written with it.
+  const bool has_neighbour = IsFollowedByNeighbour(cbi);
+
   // Without an offset the usual way is one instruction as well, so it takes two accesses that have one. In the scratchpad
-  // one is enough, as it takes the base from the memory in any case.
-  const uint32_t min_accesses = scratchpad ? 1 : 2;
+  // one is enough, as it takes the base from the memory in any case, and so it is with an offset that is too far.
+  const uint32_t min_accesses = has_neighbour ? 0 : ((scratchpad && page == 0) ? 1 : 2);
   uint32_t num_accesses = 0;
   for (const CodeBlockInstruction* next = &cbi; next != m_block_end && num_accesses < min_accesses; next++)
   {
-    if (next->instruction.i.rs == reg && GetOffset(next->instruction) != 0 && CanUseHostBase(next->instruction))
+    if (next->instruction.i.rs == reg && GetOffset(next->instruction) != page && CanUseHostBase(next->instruction, page))
       num_accesses++;
 
     uint32_t reads, writes;
@@ -2615,23 +2759,32 @@ bool CodeGenerator::EmitHostBase(const CodeBlockInstruction& cbi, const Speculat
       break;
     }
   }
-  if (num_accesses < min_accesses)
+  if (num_accesses < min_accesses && (page == 0 || !ReplaceHostBase(true)))
     return false;
-
-  m_last_host_base = (m_last_host_base + 1) % NUM_HOST_BASES;
+  if (num_accesses >= min_accesses)
+    ReplaceHostBase(false);
   m_host_bases[m_last_host_base] = reg;
+  m_host_base_pages[m_last_host_base] = page;
+  m_access_page = page;
   m_host_base_is_scratchpad[m_last_host_base] = scratchpad;
   m_access_base = static_cast<HostReg>(RHOSTBASE0 + m_last_host_base);
   const Value value = m_register_cache.ReadGuestRegister(reg);
-
-  // PGXP uses all of the register for as long as the base is there, see EmitPGXPMemoryState(). Nothing writes more than
-  // the lower half of the pinned ones, which clears the upper one.
-  if (g_settings.gpu_pgxp_enable && !m_register_cache.IsPinned(reg))
-    m_emit->mov(GetHostReg32(value.GetHostRegister()), GetHostReg32(value.GetHostRegister()));
+  HostReg region = RMEMBASEPTR;
   if (scratchpad)
-    m_emit->ldr(GetHostReg64(m_access_base), a64::MemOperand(GetCPUPtrReg(), offsetof(State, scratchpad_base)));
-  m_emit->add(GetHostReg64(m_access_base), scratchpad ? GetHostReg64(m_access_base) : GetFastmemBasePtrReg(),
+  {
+    region = m_access_base;
+    for (uint32_t i = 0; i < NUM_HOST_BASES; i++)
+    {
+      if (m_host_bases[i] == Reg::npc)
+        region = static_cast<HostReg>(RHOSTBASE0 + i);
+    }
+    if (region == m_access_base)
+      m_emit->ldr(GetHostReg64(region), a64::MemOperand(GetCPUPtrReg(), offsetof(State, scratchpad_base)));
+  }
+  m_emit->add(GetHostReg64(m_access_base), GetHostReg64(region),
               a64::Operand(GetHostReg32(value.GetHostRegister()), a64::UXTW));
+  if (page != 0)
+    m_emit->Add(GetHostReg64(m_access_base), GetHostReg64(m_access_base), page);
   return true;
 }
 
@@ -2641,19 +2794,20 @@ void CodeGenerator::EmitSlowAddressFromHostBase(const CodeBlockInstruction& cbi,
   if (scratchpad)
     m_emit->ldr(GetHostReg64(RARG4), a64::MemOperand(GetCPUPtrReg(), offsetof(State, scratchpad_base)));
   m_emit->sub(GetHostReg64(RARG4), GetHostReg64(base), scratchpad ? GetHostReg64(RARG4) : GetFastmemBasePtrReg());
-  m_emit->Add(GetHostReg32(RARG4), GetHostReg32(RARG4), GetOffset(cbi.instruction));
+  m_emit->Add(GetHostReg32(RARG4), GetHostReg32(RARG4), GetOffset(cbi.instruction) - m_access_page);
 }
 
 a64::MemOperand CodeGenerator::EmitConstantRAMOperand(uint32_t address)
 {
   const uint32_t ram_address = address & Bus::g_ram_mask;
-  const uint32_t page = ram_address & ~UINT32_C(0xFFF);
+  const int32_t page = static_cast<int32_t>(ram_address & ~UINT32_C(0xFFF));
   uint32_t index = 0;
   while (index < NUM_HOST_BASES && (m_host_bases[index] != Reg::pc || m_host_base_pages[index] != page))
     index++;
   if (index == NUM_HOST_BASES)
   {
-    index = (m_last_host_base + 1) % NUM_HOST_BASES;
+    ReplaceHostBase(false);
+    index = m_last_host_base;
     m_host_bases[index] = Reg::pc;
     m_host_base_pages[index] = page;
     m_emit->add(GetHostReg64(static_cast<HostReg>(RHOSTBASE0 + index)), GetFastmemBasePtrReg(), page);
@@ -2671,12 +2825,14 @@ void CodeGenerator::ForgetHostBase(Reg reg)
   }
   if (m_pgxp_state_base == reg)
     m_pgxp_state_base = Reg::count;
+  m_pgxp_aligned_registers &= ~(UINT32_C(1) << (static_cast<uint32_t>(reg) & 31u));
 }
 
 void CodeGenerator::ForgetHostBases()
 {
   m_host_bases.fill(Reg::count);
   m_pgxp_state_base = Reg::count;
+  m_pgxp_aligned_registers = 0;
 }
 
 void CodeGenerator::EmitUpdateFastmemBase()
@@ -2718,6 +2874,24 @@ void CodeGenerator::BackpatchInstruction(void* pc, uint32_t bits)
   JitCodeBuffer::FlushInstructionCache(pc, a64::kInstructionSize);
 }
 
+bool CodeGenerator::IsBranchTo(const void* pc, const void* target)
+{
+  uint32_t bits;
+  std::memcpy(&bits, pc, sizeof(bits));
+  const ptrdiff_t distance = (static_cast<const uint8_t*>(target) - static_cast<const uint8_t*>(pc)) >> 2;
+  return bits == (UINT32_C(0x14000000) | (static_cast<uint32_t>(distance) & UINT32_C(0x03FFFFFF)));
+}
+
+void CodeGenerator::InvertConditionalBranch(void* pc)
+{
+  // The lowest bit of the condition of b.cond, otherwise the one that makes cbnz of cbz and tbnz of tbz.
+  uint32_t bits;
+  std::memcpy(&bits, pc, sizeof(bits));
+  bits ^= ((bits & UINT32_C(0xFF000000)) == UINT32_C(0x54000000)) ? UINT32_C(1) : UINT32_C(1) << 24;
+  std::memcpy(pc, &bits, sizeof(bits));
+  JitCodeBuffer::FlushInstructionCache(pc, a64::kInstructionSize);
+}
+
 void CodeGenerator::BackpatchConditionalBranch(void* pc, const void* target, const void* near_target)
 {
   uint32_t bits;
@@ -2737,6 +2911,12 @@ void CodeGenerator::BackpatchConditionalBranch(void* pc, const void* target, con
 
   std::memcpy(pc, &new_bits, sizeof(new_bits));
   JitCodeBuffer::FlushInstructionCache(pc, a64::kInstructionSize);
+}
+
+void CodeGenerator::EmitLoadGuestRegisterPair(Reg first, HostReg first_host_reg, HostReg second_host_reg)
+{
+  m_emit->ldp(GetHostReg32(first_host_reg), GetHostReg32(second_host_reg),
+              a64::MemOperand(GetCPUPtrReg(), State::GPRRegisterOffset(static_cast<uint32_t>(first))));
 }
 
 void CodeGenerator::EmitStoreGuestRegisterPair(Reg first, const Value& first_value, const Value& second_value)
@@ -3290,16 +3470,45 @@ a64::Register CodeGenerator::EmitPGXPReadState(uint32_t reg)
   return GetHostReg32(RARG2);
 }
 
-// Where the state of a word in the memory is.
+bool CodeGenerator::IsPGXPStateBaseUsedLater(Reg reg) const
+{
+  for (const CodeBlockInstruction* next = m_current_instruction + 1; next < m_block_end; next++)
+  {
+    // The bytes of loads have no state.
+    if (next->instruction.i.rs == reg && next->instruction.op != InstructionOp::lb &&
+        next->instruction.op != InstructionOp::lbu && CanUseHostBase(next->instruction))
+    {
+      return true;
+    }
+
+    uint32_t reads, writes;
+    if (!GetInstructionRegisters(next->instruction, &reads, &writes) ||
+        (writes & (UINT32_C(1) << static_cast<uint32_t>(reg))) != 0)
+    {
+      break;
+    }
+  }
+  return false;
+}
+
+// Where the state of a word in the memory is. The upper half of a register with an address is always clear.
 a64::MemOperand CodeGenerator::EmitPGXPMemoryState(const Value& address)
 {
-  if (m_pgxp_access_base != HostReg_Invalid)
+  const Reg reg = m_current_instruction->instruction.i.rs;
+  const int64_t offset = GetOffset(m_current_instruction->instruction);
+  const InstructionOp op = m_current_instruction->instruction.op;
+  const bool has_host_base = (m_pgxp_access_base != HostReg_Invalid);
+
+  // The pointer stays for the next access with the same register, but not in the place of one that is still needed.
+  const bool can_use_pointer = (has_host_base || address.IsInHostRegister()) && CanUseHostBase(m_current_instruction->instruction) &&
+                               (has_host_base || m_pgxp_state_base == reg || m_pgxp_state_base == Reg::count ||
+                                !IsPGXPStateBaseUsedLater(m_pgxp_state_base));
+  if (can_use_pointer)
   {
-    // The base has cleared the upper half of the register. The pointer stays for the next access with the same one.
-    const int64_t offset = GetOffset(m_current_instruction->instruction);
-    const Reg reg = m_current_instruction->instruction.i.rs;
     const Value base = m_register_cache.ReadGuestRegister(reg);
-    if ((offset & 3) == 0)
+    if ((offset & 3) == 0 && (op == InstructionOp::lw || op == InstructionOp::sw || op == InstructionOp::lwc2 || op == InstructionOp::swc2))
+      m_pgxp_aligned_registers |= UINT32_C(1) << static_cast<uint32_t>(reg);
+    if ((offset & 3) == 0 || (m_pgxp_aligned_registers & (UINT32_C(1) << static_cast<uint32_t>(reg))) != 0)
     {
       if (m_pgxp_state_base != reg)
       {
@@ -3307,11 +3516,12 @@ a64::MemOperand CodeGenerator::EmitPGXPMemoryState(const Value& address)
         m_emit->add(GetHostReg64(RARG4), GetHostReg64(RPGXPMEMORY),
                     a64::Operand(GetHostReg64(base.GetHostRegister()), a64::LSR, 2));
       }
-      return a64::MemOperand(GetHostReg64(RARG4), offset / 4 - 1);
+      return a64::MemOperand(GetHostReg64(RARG4), (offset >> 2) - 1);
     }
-    m_emit->Add(GetHostReg32(RARG1), GetHostReg32(base.GetHostRegister()), offset);
+    if (has_host_base)
+      m_emit->Add(GetHostReg32(RARG1), GetHostReg32(base.GetHostRegister()), offset);
   }
-  else if (address.IsConstant())
+  if (address.IsConstant())
   {
     const uint32_t index = GetPGXPMemoryIndex(static_cast<uint32_t>(address.constant_value));
     if (index < 4096)
@@ -3321,7 +3531,7 @@ a64::MemOperand CodeGenerator::EmitPGXPMemoryState(const Value& address)
     return a64::MemOperand(GetHostReg64(RARG1), -1);
   }
 
-  const HostReg host_reg = (m_pgxp_access_base != HostReg_Invalid) ? RARG1 : address.GetHostRegister();
+  const HostReg host_reg = has_host_base ? RARG1 : address.GetHostRegister();
   m_emit->add(GetHostReg64(RARG1), GetHostReg64(RPGXPMEMORY), a64::Operand(GetHostReg64(host_reg), a64::LSR, 2));
   return a64::MemOperand(GetHostReg64(RARG1), -1);
 }

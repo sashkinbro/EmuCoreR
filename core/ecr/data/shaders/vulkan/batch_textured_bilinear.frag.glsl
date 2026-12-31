@@ -38,7 +38,6 @@ layout(constant_id = 105) const bool DITHERING_SCALED              = false;
 layout(constant_id = 106) const bool TRUE_COLOR                    = false;
 layout(constant_id = 107) const bool PALETTE_4_BIT                 = false;
 layout(constant_id = 108) const bool PALETTE_8_BIT                 = false;
-layout(constant_id = 109) const bool RAW_TEXTURE                   = false;
 layout(constant_id = 110) const bool BINALPHA                      = false;
 #if defined(CACHED_PAGES)
 // The pages are of a texture pack, and larger by u_page_scale. The check of a uniform for it costs time without a pack too.
@@ -120,9 +119,14 @@ uvec3 ApplyDithering(uvec2 coord, uvec3 icol)
 // ---- Texture-window helpers ----------------------------------------
 uvec2 ApplyTextureWindow(uvec2 coords)
 {
-  uint x = (coords.x & u_texture_window_and.x) | u_texture_window_or.x;
-  uint y = (coords.y & u_texture_window_and.y) | u_texture_window_or.y;
-  return uvec2(x, y);
+#if defined(CACHED_PAGES)
+  // that of the primitive
+  uvec2 window_and = uvec2(v_texpage.z & 0xFFFFu, v_texpage.z >> 16);
+  uvec2 window_or = uvec2(v_texpage.w & 0xFFFFu, v_texpage.w >> 16);
+  return (coords & window_and) | window_or;
+#else
+  return (coords & u_texture_window_and) | u_texture_window_or;
+#endif
 }
 
 uvec2 ApplyUpscaledTextureWindow(uvec2 coords)
@@ -179,14 +183,14 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
     float scale = float(u_page_scale);
     vec2 texel = floor(coords);
     vec2 page_texel = floor((texel + vec2(0.5, 0.5)) * (1.0 / scale));
-    uvec2 square = (ApplyTextureWindow(uvec2(page_texel)) & 0xFFu) * u_page_scale;
+    uvec2 square = ApplyTextureWindow(uvec2(page_texel)) * u_page_scale;
     return texelFetch(samp0, ivec3(square + uvec2(texel - page_texel * scale), texpage.x), 0);
   }
 
   uvec2 icoord = FloatToIntegerCoords(coords);
   if (!(PALETTE_4_BIT || PALETTE_8_BIT))
     icoord /= RESOLUTION_SCALE;
-  return texelFetch(samp0, ivec3(ApplyTextureWindow(icoord) & 0xFFu, texpage.x), 0);
+  return texelFetch(samp0, ivec3(ApplyTextureWindow(icoord), texpage.x), 0);
 #else
   const vec2 rcp_vram_size = vec2(1.0) / vec2(uvec2(1024u, 512u) * RESOLUTION_SCALE);
   bool palette = PALETTE_4_BIT || PALETTE_8_BIT;
@@ -286,6 +290,18 @@ float GetTexelSize()
   return (PALETTE_4_BIT || PALETTE_8_BIT) ? 1.0 : float(RESOLUTION_SCALE);
 }
 
+// A batch with decoded pages can have primitives of several kinds. Each has the layer of its page, its factors of the
+// source and the background (in quarters and halves), whether it has no texture at all, and its texture window.
+#if defined(CACHED_PAGES)
+bool IsUntextured() { return (v_texpage.y & 0x100u) != 0u; }
+float GetSourceFactor() { return float(v_texpage.y & 15u) * 0.25; }
+float GetBackgroundFactor() { return float((v_texpage.y >> 4) & 15u) * 0.5; }
+#else
+bool IsUntextured() { return false; }
+float GetSourceFactor() { return (u_render_mode != 0u) ? u_src_alpha_factor : 1.0; }
+float GetBackgroundFactor() { return (u_render_mode != 0u) ? u_dst_alpha_factor : 0.0; }
+#endif
+
 void main()
 {
   float affine_scale = 1.0 / v_col0.a;
@@ -322,7 +338,16 @@ void main()
 
   vec4 texcol;
   float ialpha;
-  FilteredSampleFromVRAM(v_texpage, coords, uv_limits, texcol, ialpha);
+  bool untextured = IsUntextured();
+  if (untextured)
+  {
+    texcol = vec4(0.0, 0.0, 0.0, 1.0); // blended if the primitive is
+    ialpha = 1.0;
+  }
+  else
+  {
+    FilteredSampleFromVRAM(v_texpage, coords, uv_limits, texcol, ialpha);
+  }
   if (ialpha < 0.5)
     discard;
 
@@ -331,71 +356,45 @@ void main()
   uvec3 icolor;
   if (!TRUE_COLOR)
   {
-    icolor = uvec3(texcol.rgb * vec3(255.0, 255.0, 255.0)) >> 3;
-    if (!RAW_TEXTURE)
-    {
-      icolor = (icolor * vertcol) >> 4;
-      if (DITHERING)
-        icolor = ApplyDithering(uvec2(gl_FragCoord.xy), icolor);
-      else
-        icolor = min(icolor >> 3, uvec3(31u, 31u, 31u));
-    }
+    icolor = (untextured ? uvec3(16u, 16u, 16u) : (uvec3(texcol.rgb * vec3(255.0, 255.0, 255.0)) >> 3));
+    icolor = (icolor * vertcol) >> 4;
+    if (DITHERING)
+      icolor = ApplyDithering(uvec2(gl_FragCoord.xy), icolor);
+    else
+      icolor = min(icolor >> 3, uvec3(31u, 31u, 31u));
   }
   else
   {
-    icolor = uvec3(texcol.rgb * vec3(255.0, 255.0, 255.0));
-    if (!RAW_TEXTURE)
-    {
-      icolor = (icolor * vertcol) >> 7;
-      if (DITHERING)
-        icolor = ApplyDithering(uvec2(gl_FragCoord.xy), icolor);
-      else
-        icolor = min(icolor, uvec3(255u, 255u, 255u));
-    }
+    icolor = (untextured ? uvec3(128u, 128u, 128u) : uvec3(texcol.rgb * vec3(255.0, 255.0, 255.0)));
+    icolor = (icolor * vertcol) >> 7;
+    if (DITHERING)
+      icolor = ApplyDithering(uvec2(gl_FragCoord.xy), icolor);
+    else
+      icolor = min(icolor, uvec3(255u, 255u, 255u));
   }
 
-  float oalpha = u_set_mask_while_drawing ? 1.0 : (semitransparent ? 1.0 : 0.0);
+  float oalpha = (u_set_mask_while_drawing || (semitransparent && !untextured)) ? 1.0 : 0.0;
 
-  float premultiply_alpha = (u_render_mode != 0u)
-                            ? (ialpha * (semitransparent ? u_src_alpha_factor : 1.0))
-                            : ialpha;
+  float premultiply_alpha = ialpha * (semitransparent ? GetSourceFactor() : 1.0);
 
   vec3 color = TRUE_COLOR
                ? ((vec3(icolor) * premultiply_alpha) / vec3(255.0, 255.0, 255.0))
                : (floor(vec3(icolor) * premultiply_alpha) /  vec3(31.0,  31.0,  31.0));
 
-  if ((u_render_mode != 0u))
-  {
-    if (semitransparent)
-    {
+  // The passes for one kind of texels only.
+  if (u_render_mode == (semitransparent ? 2u : 3u))
+    discard;
+
+  float dst_alpha_factor = semitransparent ? GetBackgroundFactor() : 0.0;
 #if defined(DUAL_SOURCE)
-      o_col0 = vec4(color, oalpha);
-      o_col1 = vec4(0.0, 0.0, 0.0, u_dst_alpha_factor / ialpha);
+  o_col0 = vec4(color, oalpha);
+  o_col1 = vec4(0.0, 0.0, 0.0, (dst_alpha_factor != 0.0) ? (dst_alpha_factor / ialpha) : (1.0 - ialpha));
 #else
-      // With both kinds of texels in one draw the alpha is also the factor of the background, see
-      // GPU_HW::BlendsWithMaskBit(). A half is stored as 128, and everything but 0 is a mask bit that is set.
-      o_col0 = vec4(color, (u_render_mode == 1u && u_dst_alpha_factor < 1.0) ? 0.5005 : oalpha);
+  // With both kinds of texels in one draw the alpha is also the factor of the background, see
+  // GPU_HW::BlendsWithMaskBit(). A half is stored as 128, and everything but 0 is a mask bit that is set.
+  bool half_background = u_render_mode == 1u && semitransparent && dst_alpha_factor < 1.0;
+  o_col0 = vec4(color, half_background ? 0.5005 : oalpha);
 #endif
-      if ((u_render_mode == 2u))
-        discard;
-    }
-    else
-    {
-      o_col0 = vec4(color, oalpha);
-#if defined(DUAL_SOURCE)
-      o_col1 = vec4(0.0, 0.0, 0.0, 1.0 - ialpha);
-#endif
-      if ((u_render_mode == 3u))
-        discard;
-    }
-  }
-  else
-  {
-    o_col0 = vec4(color, oalpha);
-#if defined(DUAL_SOURCE)
-    o_col1 = vec4(0.0, 0.0, 0.0, 1.0 - ialpha);
-#endif
-  }
 
   gl_FragDepth = (u_pgxp_depth != 0u) ? gl_FragCoord.z : (oalpha * gl_FragCoord.z);
 }

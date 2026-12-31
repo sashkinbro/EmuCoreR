@@ -322,6 +322,10 @@ public:
   void FlushAllGuestRegisters(bool invalidate, bool clear_dirty);
   void FlushCallerSavedGuestRegisters(bool invalidate, bool clear_dirty);
   bool EvictOneGuestRegister();
+  /// A register next to this one in the CPU state that is read soon, to load both at once. Reg::count if there is none.
+  Reg GetNeighbourToLoad(Reg guest_reg) const;
+  /// Whether nothing is evicted for so many more.
+  bool HasFreeHostRegisters(uint32_t count) const;
 
   /// Temporarily prevents register allocation.
   void InhibitAllocation();

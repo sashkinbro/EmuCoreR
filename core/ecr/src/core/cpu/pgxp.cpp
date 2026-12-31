@@ -1199,6 +1199,11 @@ uint32_t CaptureGPUVertex(uint32_t address, uint32_t value)
   return source ? CaptureGPUValue(source, value) : INVALID_GPU_VERTEX_TOKEN;
 }
 
+void PrefetchGPUVertices(uint32_t address)
+{
+  __builtin_prefetch(&s_data.memory_states[(address & Bus::g_ram_mask) >> 2]);
+}
+
 void CaptureGPUVertices(uint64_t* out, const uint32_t* words, uint32_t address, uint32_t increment, uint32_t count)
 {
   // There are too many values for the cache, so they are fetched all at once.

@@ -494,6 +494,11 @@ bool DMA::TransferGPUToDevice()
         ticks_remaining -= header_ticks;
         m_gpu_next_address = header & BASE_ADDRESS_MASK;
         m_gpu_words_remaining = header >> 24;
+
+        // The next entry is somewhere else, and is read as soon as this one is done.
+        __builtin_prefetch(&Bus::g_ram[m_gpu_next_address & mask]);
+        if (g_settings.gpu_pgxp_enable)
+          PGXP::PrefetchGPUVertices(m_gpu_next_address & mask);
         cs.base_address = (cs.base_address + sizeof(header)) & BASE_ADDRESS_MASK;
         if (m_gpu_words_remaining > 0)
         {

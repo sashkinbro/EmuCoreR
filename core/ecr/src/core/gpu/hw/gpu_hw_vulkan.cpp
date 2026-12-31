@@ -1561,7 +1561,8 @@ bool GPU_HW_Vulkan::CreateTexturePageArray(uint32_t index, uint32_t page_size, u
   PageArray& array = m_page_arrays[index];
   if (!array.texture.Create(page_size, page_size, 1, layers,
                             VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D_ARRAY,
-                            VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+                            VK_IMAGE_TILING_OPTIMAL,
+                            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
   {
     Log_ErrorPrint("Failed to create a texture page array");
     return false;
@@ -1589,6 +1590,19 @@ bool GPU_HW_Vulkan::CreateTexturePageArray(uint32_t index, uint32_t page_size, u
                    VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                    VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT);
   array.texture.OverrideImageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+  if (index < FIRST_REPLACED_ARRAY)
+  {
+    const VkCommandBuffer cmdbuf = g_vulkan_context->GetUploadCommandBuffer();
+    static constexpr float CHANNEL = static_cast<float>(NEUTRAL_TEXEL) / 255.0f;
+    static constexpr VkClearColorValue texel = {{CHANNEL, CHANNEL, CHANNEL, 0.0f}};
+    static constexpr VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, NEUTRAL_LAYER, 1u};
+    array.texture.TransitionSubresourcesToLayout(cmdbuf, 0, 1, NEUTRAL_LAYER, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    vkCmdClearColorImage(cmdbuf, array.texture.GetImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &texel, 1, &range);
+    array.texture.TransitionSubresourcesToLayout(cmdbuf, 0, 1, NEUTRAL_LAYER, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  }
   return true;
 }
 
@@ -1597,6 +1611,56 @@ void GPU_HW_Vulkan::DestroyTexturePageArray(uint32_t index)
   PageArray& array = m_page_arrays[index];
   Vulkan::Util::SafeFreeGlobalDescriptorSet(array.descriptor_set);
   array.texture.Destroy(false);
+}
+
+GPU_HW::ReplacedPageArray GPU_HW_Vulkan::ReplaceTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers,
+                                                                const std::vector<uint32_t>& used_layers)
+{
+  PageArray former = std::move(m_page_arrays[index]);
+  m_page_arrays[index] = {};
+  if (!CreateTexturePageArray(index, page_size, layers))
+  {
+    m_page_arrays[index] = std::move(former);
+    return ReplacedPageArray::Failed;
+  }
+
+  std::vector<VkImageCopy> copies;
+  for (const uint32_t layer : used_layers)
+  {
+    if (!copies.empty() && copies.back().srcSubresource.baseArrayLayer + copies.back().srcSubresource.layerCount == layer)
+    {
+      copies.back().srcSubresource.layerCount++;
+      copies.back().dstSubresource.layerCount++;
+      continue;
+    }
+    const VkImageSubresourceLayers subresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0u, layer, 1u};
+    copies.push_back({subresource, {0, 0, 0}, subresource, {0, 0, 0}, {page_size, page_size, 1u}});
+  }
+
+  if (!copies.empty())
+  {
+    // Before the commands of the frame, but after the pages that were decoded for it so far.
+    const VkCommandBuffer cmdbuf = g_vulkan_context->GetUploadCommandBuffer();
+    Vulkan::Texture& texture = m_page_arrays[index].texture;
+    const auto transition_copied_layers = [&](VkImageLayout from, VkImageLayout to) {
+      // Not the others, pages are decoded into them later.
+      for (const VkImageCopy& copy : copies)
+      {
+        texture.TransitionSubresourcesToLayout(cmdbuf, 0, 1, copy.dstSubresource.baseArrayLayer,
+                                               copy.dstSubresource.layerCount, from, to);
+      }
+    };
+    former.texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    transition_copied_layers(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    vkCmdCopyImage(cmdbuf, former.texture.GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, texture.GetImage(),
+                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, static_cast<uint32_t>(copies.size()), copies.data());
+    former.texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    transition_copied_layers(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  }
+
+  g_vulkan_context->DeferGlobalDescriptorSetDestruction(former.descriptor_set);
+  former.texture.Destroy(true);
+  return ReplacedPageArray::Copied;
 }
 
 bool GPU_HW_Vulkan::UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key)
@@ -1661,14 +1725,16 @@ void GPU_HW_Vulkan::DestroyPageCacheResources()
   DestroyTexturePages();
 
   VkDevice device = g_vulkan_context->GetDevice();
-  m_batch_cached_pipelines.enumerate([device](std::atomic<VkPipeline>& slot) {
+  const auto destroy_pipeline = [device](std::atomic<VkPipeline>& slot) {
     VkPipeline p = slot.load(std::memory_order_relaxed);
     if (p != VK_NULL_HANDLE)
     {
       vkDestroyPipeline(device, p, nullptr);
       slot.store(VK_NULL_HANDLE, std::memory_order_relaxed);
     }
-  });
+  };
+  m_batch_cached_pipelines.enumerate(destroy_pipeline);
+  m_batch_plain_pipelines.enumerate(destroy_pipeline);
   m_batch_cached_fragment_shaders.enumerate([device](std::atomic<VkShaderModule>& slot) {
     VkShaderModule m = slot.load(std::memory_order_relaxed);
     if (m != VK_NULL_HANDLE)
@@ -2433,7 +2499,7 @@ std::vector<uint32_t> GPU_HW_Vulkan::GetReachableBatchCells()
         {
           if (!IsBatchPipelineReachable(depth_test, static_cast<BatchRenderMode>(render_mode), texture_mode,
                                         static_cast<GPUTransparencyMode>(transparency_mode),
-                                        m_supports_dual_source_blend, m_pgxp_depth_buffer))
+                                        m_supports_dual_source_blend, m_pgxp_depth_buffer, false))
           {
             continue;
           }
@@ -2444,6 +2510,9 @@ std::vector<uint32_t> GPU_HW_Vulkan::GetReachableBatchCells()
           const uint8_t cache_mode = texture_mode & ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit);
           const bool has_cached_pages =
             static_cast<GPUTextureMode>(cache_mode) != GPUTextureMode::Palette8Bit &&
+            IsBatchPipelineReachable(depth_test, static_cast<BatchRenderMode>(render_mode), texture_mode,
+                                     static_cast<GPUTransparencyMode>(transparency_mode), m_supports_dual_source_blend,
+                                     m_pgxp_depth_buffer, true) &&
             GPUTexturePageCache::IsCacheableTextureMode(static_cast<GPUTextureMode>(cache_mode));
           for (uint8_t dithering = 0; dithering < 2; dithering++)
           {
@@ -2452,12 +2521,28 @@ std::vector<uint32_t> GPU_HW_Vulkan::GetReachableBatchCells()
               for (uint8_t cached_pages = 0; cached_pages <= static_cast<uint8_t>(has_cached_pages); cached_pages++)
               {
                 cells.push_back(PackBatchCell(filter, depth_test, render_mode, texture_mode, transparency_mode,
-                                              dithering, interlacing, cached_pages != 0, false));
+                                              dithering, interlacing,
+                                              cached_pages != 0 ? BatchPages::Any : BatchPages::None));
               }
             }
           }
         }
       }
+    }
+  }
+
+  // Until these are there the ones for pages with everything draw the same.
+  if (HasPlainBatchPipelines(m_texture_filtering))
+  {
+    for (size_t i = 0, count = cells.size(); i < count; i++)
+    {
+      const uint32_t cell = cells[i];
+      if (GetBatchCellPages(cell) != BatchPages::Any)
+        continue;
+      cells.push_back(WithBatchCellPages(cell, BatchPages::Textured));
+      cells.push_back(WithBatchCellPages(cell, BatchPages::Windowed));
+      if (!(cell & BATCH_CELL_DITHERING)) // raw textures never are
+        cells.push_back(WithBatchCellPages(cell, BatchPages::Raw));
     }
   }
   return cells;
@@ -2516,8 +2601,7 @@ void GPU_HW_Vulkan::ShaderCompileThreadEntryPoint(bool true_color, bool scaled_d
     GetBatchPipeline(use, static_cast<GPUTextureFilter>(cell & 0x7u), true_color, scaled_dithering,
                      static_cast<uint8_t>((cell >> 3) & 0x3u), static_cast<uint8_t>((cell >> 5) & 0x3u),
                      static_cast<uint8_t>((cell >> 7) & 0xFu), static_cast<uint8_t>((cell >> 11) & 0x7u),
-                     ((cell >> 14) & 0x1u) != 0, ((cell >> 15) & 0x1u) != 0,
-                     (cell & BATCH_CELL_CACHED_PAGES) != 0, (cell & BATCH_CELL_LARGER_PAGES) != 0);
+                     (cell & BATCH_CELL_DITHERING) != 0, ((cell >> 15) & 0x1u) != 0, GetBatchCellPages(cell));
   };
 
   auto last_save = std::chrono::steady_clock::now();
@@ -2541,8 +2625,8 @@ void GPU_HW_Vulkan::ShaderCompileThreadEntryPoint(bool true_color, bool scaled_d
     {
       if (should_quit())
         return;
-      if (cell & BATCH_CELL_CACHED_PAGES)
-        prepare(cell | BATCH_CELL_LARGER_PAGES);
+      if (GetBatchCellPages(cell) == BatchPages::Any)
+        prepare(WithBatchCellPages(cell, BatchPages::Larger));
     }
     g_vulkan_shader_cache->FlushPipelineCache();
   };
@@ -2701,15 +2785,15 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, uint32_t cell)
   return GetBatchPipeline(use, static_cast<GPUTextureFilter>(cell & 0x7u), m_true_color, m_scaled_dithering,
                           static_cast<uint8_t>((cell >> 3) & 0x3u), static_cast<uint8_t>((cell >> 5) & 0x3u),
                           static_cast<uint8_t>((cell >> 7) & 0xFu), static_cast<uint8_t>((cell >> 11) & 0x7u),
-                          ((cell >> 14) & 0x1u) != 0, ((cell >> 15) & 0x1u) != 0,
-                          (cell & BATCH_CELL_CACHED_PAGES) != 0, (cell & BATCH_CELL_LARGER_PAGES) != 0);
+                          (cell & BATCH_CELL_DITHERING) != 0, ((cell >> 15) & 0x1u) != 0, GetBatchCellPages(cell));
 }
 
 VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, GPUTextureFilter filter, bool true_color,
                                            bool scaled_dithering, uint8_t depth_test, uint8_t render_mode,
                                            uint8_t texture_mode, uint8_t transparency_mode, bool dithering,
-                                           bool interlacing, bool cached_pages, bool larger_pages)
+                                           bool interlacing, BatchPages pages)
 {
+  const bool cached_pages = (pages != BatchPages::None);
   // Reserved_*Direct16Bit PSO dedup, applied at the helper entry.
   // Slots for texture_mode 3 / 7 are never written; all accesses
   // route through the canonical slots 2 / 6.
@@ -2721,15 +2805,19 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, GPUTextureFilte
   assert(use != BatchPipelineUse::Draw ||
          IsBatchPipelineReachable(depth_test, static_cast<BatchRenderMode>(render_mode), lookup_mode,
                                   static_cast<GPUTransparencyMode>(transparency_mode), m_supports_dual_source_blend,
-                                  m_pgxp_depth_buffer));
+                                  m_pgxp_depth_buffer, cached_pages));
 
   // The opaque pass blends nothing, so it is the same pipeline for every transparency mode.
   if (render_mode == static_cast<uint8_t>(BatchRenderMode::OnlyOpaque) && filter == GPUTextureFilter::Nearest)
     transparency_mode = static_cast<uint8_t>(GPUTransparencyMode::Disabled);
 
   std::atomic<VkPipeline>& slot =
+    IsPlainBatchPages(pages) ?
+      m_batch_plain_pipelines[static_cast<uint8_t>(pages) - static_cast<uint8_t>(BatchPages::Windowed)][static_cast<uint8_t>(true_color)]
+                             [static_cast<uint8_t>(scaled_dithering)][depth_test][render_mode][lookup_mode]
+                             [transparency_mode][static_cast<uint8_t>(dithering)][static_cast<uint8_t>(interlacing)] :
     cached_pages ?
-      m_batch_cached_pipelines[static_cast<uint8_t>(larger_pages)][static_cast<uint8_t>(filter)][static_cast<uint8_t>(true_color)]
+      m_batch_cached_pipelines[static_cast<uint8_t>(pages == BatchPages::Larger)][static_cast<uint8_t>(filter)][static_cast<uint8_t>(true_color)]
                              [static_cast<uint8_t>(scaled_dithering)][depth_test][render_mode][lookup_mode]
                              [transparency_mode][static_cast<uint8_t>(dithering)][static_cast<uint8_t>(interlacing)] :
       m_batch_pipelines[static_cast<uint8_t>(filter)][static_cast<uint8_t>(true_color)]
@@ -2741,7 +2829,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, GPUTextureFilte
   // by an earlier main-thread fault-in). No kernel call, no
   // serialisation against the worker.
   VkPipeline existing = slot.load(std::memory_order_acquire);
-  if (existing != VK_NULL_HANDLE && use != BatchPipelineUse::CacheOnly)
+  if ((existing != VK_NULL_HANDLE && use != BatchPipelineUse::CacheOnly) || use == BatchPipelineUse::IfReady)
     return existing;
 
   // Slow path. Compile the PSO WITHOUT m_batch_shader_mutex held -
@@ -2829,17 +2917,16 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, GPUTextureFilte
   //                                            actual_texture_mode == 0)
   //   id = 108  PALETTE_8_BIT                 (bool, per-call -
   //                                            actual_texture_mode == 1)
-  //   id = 109  RAW_TEXTURE                   (bool, per-call -
-  //                                            texture_mode has
-  //                                            RawTextureBit set)
   //   id = 110  BINALPHA                      (bool, per-call - the
   //                                            filter argument is one
   //                                            of the *BinAlpha
   //                                            filter values)
   //   id = 113  LARGER_PAGES                  (bool, per-call - pages
   //                                            of a texture pack)
+  //   id = 114  ONLY_TEXTURED, 115 ONLY_RAW,  (bool, per-call, see
+  //        116  NO_WINDOW                      BatchPages; nearest only)
   //
-  // 107-110 are meaningful only on the textured blobs; the untextured
+  // 107, 108 and 110 are meaningful only on the textured blobs; the untextured
   // blobs do not declare them. Passing them is harmless - unrecognised
   // spec const IDs are silently dropped.
   //
@@ -2860,8 +2947,6 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, GPUTextureFilte
     ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit);
   const bool palette_4_bit = (actual_tex_mode == static_cast<uint8_t>(GPUTextureMode::Palette4Bit));
   const bool palette_8_bit = (actual_tex_mode == static_cast<uint8_t>(GPUTextureMode::Palette8Bit));
-  const bool raw_texture   = (static_cast<uint8_t>(lookup_mode) &
-                              static_cast<uint8_t>(GPUTextureMode::RawTextureBit)) != 0;
   const bool binalpha = (filter == GPUTextureFilter::BilinearBinAlpha ||
                          filter == GPUTextureFilter::JINC2BinAlpha ||
                          filter == GPUTextureFilter::xBRBinAlpha);
@@ -2873,9 +2958,11 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, GPUTextureFilte
   fs_spec.AddBool(106, true_color);
   fs_spec.AddBool(107, palette_4_bit);
   fs_spec.AddBool(108, palette_8_bit);
-  fs_spec.AddBool(109, raw_texture);
   fs_spec.AddBool(110, binalpha);
-  fs_spec.AddBool(113, larger_pages);
+  fs_spec.AddBool(113, pages == BatchPages::Larger);
+  fs_spec.AddBool(114, IsPlainBatchPages(pages));
+  fs_spec.AddBool(115, pages == BatchPages::Raw);
+  fs_spec.AddBool(116, IsPlainBatchPages(pages) && pages != BatchPages::Windowed);
   gpbuilder.SetFragmentShader(fs, fs_spec.GetInfo());
 
   gpbuilder.SetRasterizationState(VK_POLYGON_MODE_FILL, VK_CULL_MODE_NONE, VK_FRONT_FACE_CLOCKWISE);
@@ -2933,8 +3020,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(BatchPipelineUse use, GPUTextureFilte
       if (!in_cache)
       {
         m_uncached_batch_cells.push_back(PackBatchCell(static_cast<uint8_t>(filter), depth_test, render_mode, lookup_mode,
-                                                       transparency_mode, dithering, interlacing, cached_pages,
-                                                       larger_pages));
+                                                       transparency_mode, dithering, interlacing, pages));
       }
       m_pipeline_cache_save_requested = true;
     }
@@ -3616,11 +3702,35 @@ void GPU_HW_Vulkan::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
   {
     depth_test = BATCH_WITHOUT_DEPTH;
   }
-  VkPipeline pipeline =
-    GetBatchPipeline(BatchPipelineUse::Draw, m_texture_filtering, m_true_color, m_scaled_dithering, depth_test,
-                     static_cast<uint8_t>(render_mode), static_cast<uint8_t>(m_batch.texture_mode),
-                     static_cast<uint8_t>(m_batch.transparency_mode), m_batch.dithering, m_batch.interlacing,
-                     reads_decoded_pages, reads_decoded_pages && m_batch_ubo_data.u_page_scale != 0);
+  const auto get_pipeline = [this, depth_test, render_mode](BatchPipelineUse use, BatchPages pages) {
+    return GetBatchPipeline(use, m_texture_filtering, m_true_color, m_scaled_dithering, depth_test,
+                            static_cast<uint8_t>(render_mode), static_cast<uint8_t>(m_batch.texture_mode),
+                            static_cast<uint8_t>(m_batch.transparency_mode), m_batch.dithering, m_batch.interlacing, pages);
+  };
+  VkPipeline pipeline = VK_NULL_HANDLE;
+  if (!reads_decoded_pages)
+  {
+    pipeline = get_pipeline(BatchPipelineUse::Draw, BatchPages::None);
+  }
+  else if (m_batch_ubo_data.u_page_scale != 0)
+  {
+    pipeline = get_pipeline(BatchPipelineUse::Draw, BatchPages::Larger);
+  }
+  else
+  {
+    // Nothing waits for the plain ones. The arrays of a texture pack have no NEUTRAL_LAYER.
+    if (HasPlainBatchPipelines(m_texture_filtering) && !(m_drawn_page_features & BATCH_HAS_UNTEXTURED) &&
+        m_batch_page_array < FIRST_REPLACED_ARRAY)
+    {
+      const bool has_window = (m_drawn_page_features & BATCH_HAS_WINDOW) != 0;
+      if (!has_window && !(m_drawn_page_features & BATCH_HAS_MODULATED) && !m_batch.dithering)
+        pipeline = get_pipeline(BatchPipelineUse::IfReady, BatchPages::Raw);
+      if (pipeline == VK_NULL_HANDLE)
+        pipeline = get_pipeline(BatchPipelineUse::IfReady, has_window ? BatchPages::Windowed : BatchPages::Textured);
+    }
+    if (pipeline == VK_NULL_HANDLE)
+      pipeline = get_pipeline(BatchPipelineUse::Draw, BatchPages::Any);
+  }
 
   // The driver couldn't make it, for want of memory for one. The error is in the log.
   if (pipeline == VK_NULL_HANDLE)

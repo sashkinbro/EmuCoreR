@@ -41,8 +41,6 @@
 //                                            texture_mode actual mode)
 //   id = 108  PALETTE_8_BIT                 (bool, derived from
 //                                            texture_mode actual mode)
-//   id = 109  RAW_TEXTURE                   (bool, RawTextureBit set
-//                                            in texture_mode)
 //
 // PALETTE is derived inside the shader as PALETTE_4_BIT ||
 // PALETTE_8_BIT; only at most one of the two is true for any draw.
@@ -65,10 +63,15 @@ layout(constant_id = 105) const bool DITHERING_SCALED              = false;
 layout(constant_id = 106) const bool TRUE_COLOR                    = false;
 layout(constant_id = 107) const bool PALETTE_4_BIT                 = false;
 layout(constant_id = 108) const bool PALETTE_8_BIT                 = false;
-layout(constant_id = 109) const bool RAW_TEXTURE                   = false;
 #if defined(CACHED_PAGES)
 // The pages are of a texture pack, and larger by u_page_scale. The check of a uniform for it costs time without a pack too.
 layout(constant_id = 113) const bool LARGER_PAGES                  = false;
+// Every primitive has a texture, none has a vertex colour, none has a texture window. Most batches are like that.
+layout(constant_id = 114) const bool ONLY_TEXTURED                 = false;
+layout(constant_id = 115) const bool ONLY_RAW                      = false;
+layout(constant_id = 116) const bool NO_WINDOW                     = false;
+#else
+const bool ONLY_RAW = false;
 #endif
 
 // ---- Interpolation qualifier macros --------------------------------
@@ -158,9 +161,16 @@ vec3 FinishColor(vec3 color)
 // ---- Texture-window helpers ----------------------------------------
 uvec2 ApplyTextureWindow(uvec2 coords)
 {
-  uint x = (coords.x & u_texture_window_and.x) | u_texture_window_or.x;
-  uint y = (coords.y & u_texture_window_and.y) | u_texture_window_or.y;
-  return uvec2(x, y);
+#if defined(CACHED_PAGES)
+  if (NO_WINDOW)
+    return coords & 255u;
+  // that of the primitive
+  uvec2 window_and = uvec2(v_texpage.z & 0xFFFFu, v_texpage.z >> 16);
+  uvec2 window_or = uvec2(v_texpage.w & 0xFFFFu, v_texpage.w >> 16);
+  return (coords & window_and) | window_or;
+#else
+  return (coords & u_texture_window_and) | u_texture_window_or;
+#endif
 }
 
 uvec2 ApplyUpscaledTextureWindow(uvec2 coords)
@@ -227,14 +237,14 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
     float scale = float(u_page_scale);
     vec2 texel = floor(coords);
     vec2 page_texel = floor((texel + vec2(0.5, 0.5)) * (1.0 / scale));
-    uvec2 square = (ApplyTextureWindow(uvec2(page_texel)) & 0xFFu) * u_page_scale;
+    uvec2 square = ApplyTextureWindow(uvec2(page_texel)) * u_page_scale;
     return texelFetch(samp0, ivec3(square + uvec2(texel - page_texel * scale), texpage.x), 0);
   }
 
   uvec2 icoord = FloatToIntegerCoords(coords);
   if (!(PALETTE_4_BIT || PALETTE_8_BIT))
     icoord /= RESOLUTION_SCALE;
-  return texelFetch(samp0, ivec3(ApplyTextureWindow(icoord) & 0xFFu, texpage.x), 0);
+  return texelFetch(samp0, ivec3(ApplyTextureWindow(icoord), texpage.x), 0);
 #else
   if (palette)
   {
@@ -283,7 +293,7 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
 // 0 to 255 in each channel.
 vec3 GetTexelColor(vec4 texel)
 {
-  return trunc(texel.rgb * 255.0);
+  return trunc(texel.rgb * 255.0 + 0.25); // they are whole but for rounding errors
 }
 
 // --------------------------------------------------------------------
@@ -302,6 +312,18 @@ float GetTexelSize()
   // Palette textures index the VRAM atlas with native-resolution coords; direct-16bpp textures use upscaled coords.
   return (PALETTE_4_BIT || PALETTE_8_BIT) ? 1.0 : float(RESOLUTION_SCALE);
 }
+
+// A batch with decoded pages can have primitives of several kinds. Each has the layer of its page, its factors of the
+// source and the background (in quarters and halves), whether it has no texture at all, and its texture window.
+#if defined(CACHED_PAGES)
+bool IsUntextured() { return !ONLY_TEXTURED && (v_texpage.y & 0x100u) != 0u; }
+float GetSourceFactor() { return float(v_texpage.y & 15u) * 0.25; }
+float GetBackgroundFactor() { return float((v_texpage.y >> 4) & 15u) * 0.5; }
+#else
+bool IsUntextured() { return false; }
+float GetSourceFactor() { return (u_render_mode != 0u) ? u_src_alpha_factor : 1.0; }
+float GetBackgroundFactor() { return (u_render_mode != 0u) ? u_dst_alpha_factor : 0.0; }
+#endif
 
 void main()
 {
@@ -333,8 +355,13 @@ void main()
   // "is PGXP on"). When u_uv_limits is 0, the clamping path is
   // skipped and v_uv_limits contents (potentially zero, since
   // ComputePolygonUVLimits didn't run on the vertex) are not read.
+  bool untextured = IsUntextured();
   vec4 texcol;
-  if (u_uv_limits != 0u)
+  if (untextured)
+  {
+    texcol = vec4(0.0, 0.0, 0.0, 1.0); // blended if the primitive is
+  }
+  else if (u_uv_limits != 0u)
   {
     // Extend the UV range to all pixels of a larger texel, so 1-pixel-high polygon-based framebuffer effects
     // (e.g. MegaMan Legends 2 haze) are not downsampled.
@@ -359,24 +386,25 @@ void main()
     discard;
 
   // 1.0 is 128 in the vertex colour. 5 bits of the texel make 8 bits less one for the output with 5 bits.
-  vec3 color = GetTexelColor(texcol);
+  // Without a texture it is the vertex colour alone.
+  vec3 color = untextured ? vec3(128.0) : GetTexelColor(texcol);
   if (!TRUE_COLOR)
     color = floor(color * 0.125);
-  if (!RAW_TEXTURE)
+  if (!ONLY_RAW)
     color = FinishColor(floor((color * vertcol) * (TRUE_COLOR ? 1.0 / 128.0 : 1.0 / 16.0)));
 
   // Mask bit: textured polygons mask if either u_set_mask_while_drawing
   // is set or the texel was semitransparent.
-  float oalpha = u_set_mask_while_drawing ? 1.0 : (semitransparent ? 1.0 : 0.0);
+  float oalpha = (u_set_mask_while_drawing || (semitransparent && !untextured)) ? 1.0 : 0.0;
 
   // Premultiplied colour, and the factor of the background.
   float dst_alpha_factor = 0.0;
-  if (u_render_mode != 0u && semitransparent)
+  if (u_render_mode != 0u && semitransparent) // the first part is the same for the whole draw
   {
-    color *= u_src_alpha_factor;
+    color *= GetSourceFactor();
     if (!TRUE_COLOR)
       color = floor(color);
-    dst_alpha_factor = u_dst_alpha_factor;
+    dst_alpha_factor = GetBackgroundFactor();
   }
   color /= TRUE_COLOR ? 255.0 : 31.0;
 

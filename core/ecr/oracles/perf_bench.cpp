@@ -1676,7 +1676,7 @@ int main(int argc, char** argv) {
         if (g_base == 0.0 && st.ok) g_base = st.fps;
         PrintRow(g.label.c_str(), c, game_frames, st, g_base);
         if (!dump_dir.empty() && st.ok && !st.last_frame.rgb.empty() &&
-            (std::strcmp(c.label, "JIT_MMap_SW_1x") == 0 ||
+            (!g_options.only.empty() || std::strcmp(c.label, "JIT_MMap_SW_1x") == 0 ||
              std::strcmp(c.label, "JIT_PGXP_C_GL_2x") == 0 ||
              std::strcmp(c.label, "JIT_PGXP_C_VK_2x") == 0)) {
           WriteRgbPng(dump_dir + "/" + g.label + "_" + c.label + ".png",

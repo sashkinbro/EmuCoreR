@@ -200,6 +200,8 @@ private:
   void PrepareLargerPageShaders() override;
   bool CreateTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers) override;
   void DestroyTexturePageArray(uint32_t index) override;
+  ReplacedPageArray ReplaceTexturePageArray(uint32_t index, uint32_t page_size, uint32_t layers,
+                               const std::vector<uint32_t>& used_layers) override;
   bool UploadTexturePage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key) override;
   bool UploadReplacedPage(const GPUTexturePageLayers::Page& page, const GPUTexturePageCache::SourceKey& key,
                           const std::vector<TextureReplacements::PagePicture>& pictures, uint32_t scale) override;
@@ -209,6 +211,8 @@ private:
   uint64_t GetCompletedTexturePageFence() const override { return m_page_frame_number - 2u; }
 
   static constexpr uint32_t PAGE_ARRAY_LAYERS = 64; // 16 MiB
+  // With 256 layers, the OpenGL driver of an Adreno 610 shows garbage in a part of the pages.
+  static constexpr uint32_t MAX_PAGE_ARRAY_LAYERS = 128;
   std::array<GLuint, MAX_PAGE_ARRAYS> m_page_array_gl_ids = {};
   GLuint m_bound_page_array_gl_id = UINT32_MAX;
   std::vector<uint32_t> m_page_decode_scratch;

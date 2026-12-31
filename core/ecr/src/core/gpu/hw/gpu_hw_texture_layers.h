@@ -17,6 +17,9 @@ public:
   static constexpr uint32_t NO_ARRAY = UINT32_MAX;
   static constexpr uint32_t MAX_ARRAYS = 6;
 
+  /// A batch reads one array, so the first one grows before there is a second one. Each device has at least as many layers.
+  static constexpr uint32_t MAX_GROWN_LAYERS = 256;
+
   /// Frames for which nothing in an array is used before its memory is given back.
   static constexpr uint32_t UNUSED_ARRAY_FRAMES = 600;
 
@@ -28,21 +31,52 @@ public:
     bool IsValid() const { return array != NO_ARRAY; }
   };
 
-  explicit GPUTexturePageLayers(uint32_t layers_per_array, uint32_t max_arrays = MAX_ARRAYS)
-    : m_layers_per_array(layers_per_array), m_max_arrays(max_arrays)
+  /// The layers before the first one are never handed out.
+  explicit GPUTexturePageLayers(uint32_t layers_per_array, uint32_t max_arrays = MAX_ARRAYS, uint32_t first_layer = 0)
+    : m_layers_per_array(layers_per_array), m_max_arrays(max_arrays), m_first_layer(first_layer)
   {
   }
 
   uint32_t GetLayersPerArray() const { return m_layers_per_array; }
   uint32_t GetNumArrays() const { return static_cast<uint32_t>(m_arrays.size()); }
-  bool CanAddArray() const { return m_arrays.size() < m_max_arrays; }
+  uint32_t GetNumLayers() const
+  {
+    uint32_t num = 0;
+    for (const Array& array : m_arrays)
+      num += array.num_layers;
+    return num;
+  }
+  bool CanAddArray() const { return GetNumLayers() + m_layers_per_array <= m_max_arrays * m_layers_per_array; }
+
+  /// How many layers the only array can have instead of those it has now, or 0.
+  uint32_t GetGrownArrayLayers() const
+  {
+    if (m_arrays.size() != 1)
+      return 0;
+
+    const uint32_t num_layers = m_arrays.front().num_layers * 2u;
+    return (num_layers <= std::min(MAX_GROWN_LAYERS, m_max_arrays * m_layers_per_array)) ? num_layers : 0u;
+  }
+
+  /// The backend has put a larger array in place of the only one, with the layers that are taken. Nothing has read the
+  /// others yet.
+  void GrowArray(uint32_t num_layers)
+  {
+    Array& array = m_arrays.front();
+    for (FreeLayer& layer : array.free)
+      layer.fence = 0;
+    for (uint32_t layer = array.num_layers; layer < num_layers; layer++)
+      array.free.push_back({layer, 0});
+    array.num_layers = num_layers;
+  }
 
   /// The backend has made one more array, the last one.
   void AddArray(uint64_t frame)
   {
     Array& array = m_arrays.emplace_back();
     array.last_release_frame = frame;
-    for (uint32_t layer = 0; layer < m_layers_per_array; layer++)
+    array.num_layers = m_layers_per_array;
+    for (uint32_t layer = m_first_layer; layer < m_layers_per_array; layer++)
       array.free.push_back({layer, 0});
   }
 
@@ -78,7 +112,7 @@ public:
   /// Nothing has a layer of the last array, and the GPU is done with it.
   bool IsLastArrayFree(uint64_t completed_fence) const
   {
-    return !m_arrays.empty() && m_arrays.back().free.size() == m_layers_per_array &&
+    return !m_arrays.empty() && m_arrays.back().free.size() == m_arrays.back().num_layers - m_first_layer &&
            std::all_of(m_arrays.back().free.begin(), m_arrays.back().free.end(),
                        [completed_fence](const FreeLayer& layer) { return layer.fence <= completed_fence; });
   }
@@ -105,9 +139,11 @@ private:
   {
     std::deque<FreeLayer> free; // the one released first is at the front
     uint64_t last_release_frame;
+    uint32_t num_layers;
   };
 
   std::vector<Array> m_arrays;
   uint32_t m_layers_per_array;
   uint32_t m_max_arrays;
+  uint32_t m_first_layer;
 };

@@ -46,6 +46,8 @@ inline constexpr uint32_t GPU_VERTEX_SNAPSHOT_COUNT = 4096;
 inline constexpr uint32_t INVALID_GPU_VERTEX_TOKEN = 0xffffffffu;
 uint32_t CaptureGPUVertex(uint32_t address, uint32_t value);
 // Words of the RAM on their way to the GPU: each goes into out with its token in the upper half.
+/// To have the states of the words at the address in the cache for CaptureGPUVertices().
+void PrefetchGPUVertices(uint32_t address);
 void CaptureGPUVertices(uint64_t* out, const uint32_t* words, uint32_t address, uint32_t increment, uint32_t count);
 uint32_t ConsumeGPUWrite(uint32_t value);
 void DiscardGPUWrite();

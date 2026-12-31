@@ -1391,6 +1391,231 @@ std::vector<SyntheticTest> BuildSuite() {
     EmitDoneMagic(b, kMagicBase + 20u + isolated);
   }});
 
+  // Words next to each other, which may be read and written by one instruction of the host. The same code runs with
+  // pointers to RAM, the scratchpad, across the end of both, across two pages, beside code and to I/O registers, so that
+  // one or both of the words need the slow way. Timer 2 shows the cycles.
+  for (const bool isolated : {false, true}) tests.push_back({isolated ? "memory_pairs_isolated" : "memory_pairs", 6,
+                                                            kMagicBase + 44u + isolated, false, !isolated, [isolated](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    constexpr uint32_t kCodeRam = 0x80050000u, kCodeWords = 0x800u;
+    b.Li32(T0, 0xBFC02000u);
+    b.Li32(T1, kCodeRam);
+    b.Li32(T2, kCodeWords);
+    BiosBuilder::Label copy;
+    b.Bind(copy);
+    b.Lw(T3, 0, T0);
+    b.Addiu(T0, T0, 4);
+    b.Sw(T3, 0, T1);
+    b.Addiu(T2, T2, -1);
+    b.Bne(T2, ZERO, copy);
+    b.Addiu(T1, T1, 4);
+    b.Li32(T0, isolated ? 0xBFC02000u : kCodeRam);
+    b.Jr(T0);
+    b.Nop();
+    b.Seek(0x2000u);
+    b.Li32(S3, 0x80010004u);
+    b.Li32(S5, 0x1F801120u);
+    b.Sw(ZERO, 4, S5);  // system clock
+    b.Li32(S2, 0x2468ACE1u);
+    for (uint32_t start : {0x1F800000u, 0x80030800u, 0x801FFC00u, 0x80000400u, 0x80051C00u}) {
+      if (isolated && start == 0x80051C00u) continue;
+      b.Li32(T0, start);
+      b.Li32(T1, 256u);
+      BiosBuilder::Label fill;
+      b.Bind(fill);
+      b.Sll(T7, S2, 5);
+      b.Addu(S2, S2, T7);
+      b.Addiu(S2, S2, 0x35);
+      b.Sw(S2, 0, T0);
+      b.Addiu(T1, T1, -1);
+      b.Bne(T1, ZERO, fill);
+      b.Addiu(T0, T0, 4);
+    }
+
+    const auto mix = [&b](std::initializer_list<uint32_t> regs) {
+      for (uint32_t r : regs) {
+        b.Sll(T7, S2, 5);
+        b.Addu(S2, S2, T7);
+        b.Xor(S2, S2, r);
+      }
+    };
+    // What the body does with S1 is only at 0 and 4 with narrow, for registers of the hardware that just keep values.
+    const auto run = [&](std::initializer_list<uint32_t> pointers, bool narrow) {
+      BiosBuilder::Label again, body;
+      std::vector<BiosBuilder::Label> picked(pointers.size());
+      b.Li32(S0, 0u);
+      b.Bind(again);
+      size_t i = 0;
+      for (uint32_t pointer : pointers) {
+        b.Addiu(T0, S0, -static_cast<int32_t>(i));
+        b.Li32(S1, pointer);
+        b.Beq(T0, ZERO, picked[i]);
+        b.Nop();
+        i++;
+      }
+      for (auto& label : picked) b.Bind(label);
+      b.Addu(T8, S1, ZERO);
+      if (isolated) {
+        b.Mfc0(T3, 12u);
+        b.Lui(T2, 1u);
+        b.Or(T3, T3, T2);
+        b.Mtc0(T3, 12u);
+        b.Nop();
+      }
+      b.Beq(ZERO, ZERO, body);
+      b.Nop();
+      b.Nop();
+      b.Bind(body);
+      b.Lhu(S4, 0, S5);
+      b.Lw(V0, 0, S1); b.Lw(V1, 4, S1); b.Nop(); mix({V0, V1});
+      b.Lw(K1, 4, S1); b.Lw(T4, 0, S1); b.Nop(); mix({K1, T4});
+      b.Lw(A0, 0, S1); b.Lw(A0, 4, S1); b.Nop(); mix({A0});           // only the second one is seen
+      b.Lw(A0, 4, S1); b.Lw(A1, 0, S1); b.Addu(A2, A0, A1); mix({A2}); // the second one is not there yet
+      b.Sw(S2, 0, S1); b.Sw(V0, 4, S1);
+      b.Lw(T5, 0, T8); b.Lw(T6, 4, T8); b.Nop(); mix({T5, T6});
+      b.Sw(T6, 4, T8); b.Sw(S2, 0, T8);
+      b.Lw(T5, 0, S1); b.Lw(T6, 4, S1); b.Nop(); mix({T5, T6});
+      b.Sw(ZERO, 0, S1); b.Sw(S2, 4, S1);
+      b.Lw(V0, 0, S1); b.Sw(V0, 4, S1); b.Sw(V0, 0, S1);              // the old value first, then the new one
+      b.Lw(V0, 4, S1); b.Lw(V1, 0, S1); b.Nop(); mix({V0, V1});
+      b.Li32(T9, 0x1234u);
+      b.Sw(T9, 0, S1); b.Sw(T9, 4, S1);
+      b.Lw(T9, 0, S1); b.Lw(FP, 4, S1); b.Nop(); mix({T9, FP});
+      b.Addu(T9, S1, ZERO);
+      b.Lw(V0, 4, T9); b.Lw(T9, 0, T9); b.Nop(); mix({V0, T9});       // the pointer itself
+      b.Addu(T9, S1, ZERO);
+      b.Lw(T9, 0, T9); b.Lw(V0, 4, T9); b.Nop(); mix({V0, T9});
+      if (!narrow) {
+        for (int offset : {-260, -256, -8, 8, 16, 244, 248, 252, 256, 1008}) {
+          b.Lw(V0, offset, S1); b.Lw(T4, offset + 4, S1); b.Nop(); mix({V0, T4});
+          b.Sw(S2, offset + 4, S1); b.Sw(V0, offset, S1);
+        }
+        b.Lw(V0, 16, S1); b.Lw(V1, 20, S1); b.Lw(A0, 24, S1); b.Lw(GP, 28, S1); b.Lw(RA, 32, S1); b.Nop();
+        mix({V0, V1, A0, GP, RA});
+        b.Sw(V0, 28, S1); b.Sw(A0, 24, S1); b.Sw(GP, 20, S1); b.Sw(ZERO, 16, S1); b.Sw(ZERO, 12, S1);
+        b.Lw(V0, 40, S1); b.Lw(V1, 36, S1); b.Sw(V0, 36, S1); b.Sw(V1, 40, S1); b.Nop(); mix({V0, V1});
+        b.Lw(V0, 12, S1); b.Lw(V1, 20, S1); b.Lh(A0, 24, S1); b.Lh(A1, 28, S1); b.Nop(); mix({V0, V1, A0, A1});
+        for (int offset : {-0x6ED4, -0x6E00, -0x7FFC, -0x6EC0}) {  // too far for the instruction of the host
+          b.Lw(V0, offset, S1); b.Lw(T4, offset + 4, S1); b.Lhu(K1, offset + 10, S1); b.Nop(); mix({V0, T4, K1});
+          b.Sw(S2, offset + 4, S1); b.Sw(V0, offset, S1); b.Sb(S2, offset + 9, S1); b.Lb(A0, offset + 9, S1);
+          b.Lw(T4, 4, S1); b.Lw(V0, offset + 8, S1); b.Nop(); mix({T4, A0, V0});
+        }
+        b.Addiu(T8, S1, 64);  // two pointers, so these are no neighbours
+        b.Lw(V0, 48, S1); b.Lw(T4, 8, T8); b.Lw(K1, 52, S1); b.Lw(T5, 56, T8); b.Lw(T6, 60, S1); b.Nop(); mix({V0, T4, K1, T5, T6});
+        b.Sw(V0, 48, S1); b.Sw(T4, 52, T8); b.Sw(T5, 56, S1); b.Sw(T6, 60, T8);
+      }
+      b.Lhu(T5, 0, S5);
+      b.Nop();
+      b.Subu(T5, T5, S4);
+      b.Andi(T5, T5, 0xFFFFu);
+      if (!isolated) mix({T5});
+      if (isolated) {
+        b.Mfc0(T3, 12u);
+        b.Li32(T2, 0xFFFEFFFFu);
+        b.And(T3, T3, T2);
+        b.Mtc0(T3, 12u);
+        b.Nop();
+        b.Nop();
+      }
+      b.Sw(S2, 0, S3);
+      b.Addiu(S3, S3, 4);
+      b.Addiu(S0, S0, 1);
+      b.Li32(T0, static_cast<uint32_t>(pointers.size()));
+      b.Bne(S0, T0, again);
+      b.Nop();
+    };
+    // Compiled with the first of them in the pointer.
+    run({0x80030A00u, 0x80030BFCu, 0x1F800200u, 0x1F8003FCu, 0x801FFFFCu, 0x1F7FFFFCu, 0xA0030A00u, 0x00030BFCu, 0x80051DFCu, 0x80030A00u}, false);
+    run({0x1F800200u, 0x1F8003FCu, 0x80030BFCu, 0x9F800200u, 0x801FFFFCu, 0x80051DFCu, 0x1F800120u}, false);
+    run({0x80030A00u, 0x1F801080u, 0x1F801090u, 0x1F8003FCu, 0x1F8010A0u, 0x80030A00u, 0x1F801080u}, true);
+    run({0x1F801080u, 0x80030FFCu, 0x1F800000u, 0x1F801090u}, true);
+
+    // Several pointers without an offset, first all to the scratchpad and later one by one to RAM.
+    {
+      static const uint32_t kPointers[4][4] = {{0x1F800010u, 0x1F800120u, 0x1F800230u, 0x1F800340u},
+                                               {0x1F800340u, 0x80030A00u, 0x1F800230u, 0x1F800010u},
+                                               {0x80030A40u, 0x1F800120u, 0x801FFFFCu, 0x1F8003FCu},
+                                               {0x1F800010u, 0x9F800120u, 0x1F800230u, 0x80030A00u}};
+      BiosBuilder::Label again, body, picked[4];
+      b.Li32(S0, 0u);
+      b.Bind(again);
+      for (int i = 0; i < 4; i++) {
+        b.Addiu(T0, S0, -i);
+        b.Li32(T3, kPointers[i][0]);
+        b.Li32(T4, kPointers[i][1]);
+        b.Li32(T8, kPointers[i][2]);
+        b.Li32(T9, kPointers[i][3]);
+        b.Beq(T0, ZERO, picked[i]);
+        b.Nop();
+      }
+      for (auto& label : picked) b.Bind(label);
+      b.Beq(ZERO, ZERO, body);
+      b.Nop();
+      b.Nop();
+      b.Bind(body);
+      b.Lw(V0, 0, T3); b.Lw(V1, 0, T4); b.Lw(A0, 0, T8); b.Lw(A1, 0, T9); b.Nop(); mix({V0, V1, A0, A1});
+      b.Sw(S2, 0, T4); b.Sh(V0, 0, T3); b.Sb(V1, 0, T9); b.Lw(K1, 4, T3); b.Lw(V0, 8, T3); b.Nop(); mix({K1, V0});
+      b.Lw(V0, 0, T9); b.Lhu(V1, 0, T3); b.Lw(A0, 8, T8); b.Lw(A1, 16, T8); b.Sw(V1, 0, T8); b.Lw(K1, 0, T4);
+      b.Nop();
+      mix({V0, V1, A0, A1, K1});
+      b.Sw(S2, 0, S3);
+      b.Addiu(S3, S3, 4);
+      b.Addiu(S0, S0, 1);
+      b.Li32(T0, 4u);
+      b.Bne(S0, T0, again);
+      b.Nop();
+    }
+
+    // Over the end of the address space, back to the RAM at its start.
+    b.Li32(S1, 0xFFFFF000u);
+    b.Lw(V0, 0x6ED4, S1); b.Lw(V1, 0x6EC0, S1); b.Lw(A0, 0x6ED8, S1); b.Nop(); mix({V0, V1, A0});
+
+    if (!isolated) {
+      // A function that is written by two stores side by side again and again, and called in between.
+      BiosBuilder::Label rewrite;
+      b.Li32(S0, 0u);
+      b.Li32(S1, 0x80061FFCu);  // in two pages
+      b.Li32(T0, BiosBuilder::R(RA, 0u, 0u, 0u, 0x08u));
+      b.Sw(T0, 8, S1);
+      b.Sw(ZERO, 12, S1);
+      b.Bind(rewrite);
+      b.Li32(T1, BiosBuilder::I(0x09u, A0, V0, 5));
+      b.Li32(T2, BiosBuilder::I(0x09u, V0, V0, 9));
+      b.Addu(T1, T1, S0);
+      b.Addu(T2, T2, S0);
+      b.Sw(T1, 0, S1);
+      b.Sw(T2, 4, S1);
+      b.Addu(A0, S2, ZERO);
+      b.Jalr(RA, S1);
+      b.Nop();
+      mix({V0});
+      b.Sw(S2, 0, S3);
+      b.Addiu(S3, S3, 4);
+      b.Addiu(S0, S0, 1);
+      b.Li32(T0, 12u);
+      b.Bne(S0, T0, rewrite);
+      b.Nop();
+    }
+
+    for (uint32_t start : {0x1F800000u, 0x80030800u, 0x801FFC00u, 0x80000400u}) {
+      b.Li32(T0, start);
+      b.Li32(T1, 256u);
+      BiosBuilder::Label sum;
+      b.Bind(sum);
+      b.Lw(V0, 0, T0);
+      b.Sll(T7, S2, 5);
+      b.Addu(S2, S2, T7);
+      b.Xor(S2, S2, V0);
+      b.Addiu(T1, T1, -1);
+      b.Bne(T1, ZERO, sum);
+      b.Addiu(T0, T0, 4);
+      b.Sw(S2, 0, S3);
+      b.Addiu(S3, S3, 4);
+    }
+    EmitDoneMagic(b, kMagicBase + 44u + isolated);
+    if (b.cursor * 4u > 0x3C00u) std::abort();  // 0x80051C00 is for data
+  }});
+
   // A block of about a thousand instructions, whose code is longer than the reach of the shorter branches (32 KB), with
   // accesses that leave the usual way: compiled with the scratchpad in the pointer, then run with RAM, a mirror and the
   // cache isolated.

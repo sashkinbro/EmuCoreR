@@ -1247,13 +1247,39 @@ void CPU::Recompiler::Thunks::SkipCountdown(const CountdownLoop* loop)
   DEBUG_COUNT_ADD(IdleTicksSkipped, passes * static_cast<uint32_t>(loop->ticks));
 }
 
+// The way a block goes first is most likely the usual one, and should be the one with a single jump:
+//   b.eq taken; b not_taken; taken: b target  ->  b.ne not_taken; b target; not_taken: b not_taken
+static void PreferExit(CPU::CodeBlock* block, uint32_t exit_index)
+{
+  using CPU::CodeBlock;
+  using CPU::Recompiler::CodeGenerator;
+  if (exit_index != 0 || block->exits.size() != 2)
+    return;
+
+  CodeBlock::Exit& not_taken = block->exits[0];
+  CodeBlock::Exit& taken = block->exits[1];
+  if (!taken.host_branch_pc || not_taken.host_branch_pc || not_taken.load.host_pc)
+    return;
+  uint32_t* const branch = static_cast<uint32_t*>(taken.host_branch_pc);
+  if (not_taken.host_pc != branch + 1 || taken.host_pc != branch + 2 ||
+      !CodeGenerator::IsBranchTo(taken.host_pc, taken.host_resolve_pc))
+  {
+    return; // something between them, or it has gone the other way already
+  }
+
+  std::swap(not_taken.host_pc, taken.host_pc);
+  std::swap(not_taken.host_branch_pc, taken.host_branch_pc);
+  CodeGenerator::BackpatchBranch(taken.host_pc, taken.host_resolve_pc);
+  CodeGenerator::BackpatchBranch(not_taken.host_pc, not_taken.host_resolve_pc);
+  CodeGenerator::InvertConditionalBranch(branch);
+}
+
 void CPU::Recompiler::Thunks::ResolveBranch(CodeBlock* block, uint32_t exit_index)
 {
   using namespace CPU::CodeCache;
 
-  const CodeBlock::Exit& exit = block->exits[exit_index];
   CodeBlockKey key = {};
-  key.SetPC(exit.pc);
+  key.SetPC(block->exits[exit_index].pc);
   key.user_mode = InUserMode();
   const CodeBlockKey block_key = block->key;
   const CodeBlock::HostCodePointer host_code = block->host_code;
@@ -1264,6 +1290,8 @@ void CPU::Recompiler::Thunks::ResolveBranch(CodeBlock* block, uint32_t exit_inde
   if (key.bits == block_key.bits && (!successor_block || successor_block->host_code != host_code))
     return;
 
+  PreferExit(block, exit_index);
+  const CodeBlock::Exit& exit = block->exits[exit_index];
   if (!successor_block || (successor_block->invalidated && !RevalidateBlock(successor_block, false)) ||
       !block->can_link || !successor_block->can_link)
   {

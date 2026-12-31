@@ -90,7 +90,9 @@ int CheckTracking(uint32_t seed, uint32_t steps, double* hit_rate, uint32_t* rem
       const bool anywhere = below(12) == 0;
       const uint32_t width = 1 + below(anywhere ? 200 : 40), height = 1 + below(anywhere ? 200 : 40);
       const uint32_t left = anywhere ? below(1024) : below(320), top = anywhere ? below(512) : below(240) + (frame & 1) * 256;
-      cache->AddDrawnRectangle(left, top, left + width, top + height);
+      // Left out as in the renderer when it would change nothing.
+      if (!cache->IsDrawnRectangle(left, top, left + width, top + height))
+        cache->AddDrawnRectangle(left, top, left + width, top + height);
       each(left, top, left + width, top + height, [&](uint32_t i) { drawn[i] = 1; });
     } else if (kind < 64) {
       // The GPU puts palettes above and below others that it leaves alone, some of them where one is in use.
@@ -187,8 +189,47 @@ int CheckGrowth() {
   return wrong;
 }
 
+// What is said to be drawn already has to be that: no pixel of it can be read from a decoded palette. And what was drawn a
+// moment ago as the first thing in its pages has to be known. Returns the number of things that were wrong.
+int CheckDrawnRectangles(uint32_t* known) {
+  std::mt19937 random(77);
+  const auto below = [&random](uint32_t n) { return static_cast<uint32_t>(random() % n); };
+  const std::vector<uint16_t> vram(1024 * 512);
+  int wrong = 0;
+  *known = 0;
+  for (uint32_t round = 0; round < 1500; round++) {
+    auto cache = std::make_unique<Cache>();
+    cache->Compact(1);
+    // The page of the last corner has the texture and is not drawn to.
+    const uint32_t row = below(2), columns = row ? 15 * 64 : 1024, around_x = below(columns - 150), around_y = row * 256 + below(140);
+    for (uint32_t i = 0; i < 12; i++) {
+      const uint32_t left = around_x + below(120), top = around_y + below(80);
+      const uint32_t right = std::min(left + 1 + below(i < 3 ? 110 : 40), columns), bottom = std::min(top + 1 + below(i < 3 ? 70 : 24), row * 256 + 256);
+      if (cache->IsDrawnRectangle(left, top, right, bottom)) {
+        ++*known;
+        const uint32_t xs[] = {left, right - 1, left + below(right - left)}, ys[] = {top, bottom - 1, top + below(bottom - top)};
+        for (const uint32_t x : xs) {
+          for (const uint32_t y : ys) {
+            Cache::SourceKey key;
+            key.mode = GPUTextureMode::Palette4Bit;
+            key.page_x = 15 * 64;
+            key.page_y = 256;
+            key.palette_x = static_cast<uint16_t>(x & ~15u);
+            key.palette_y = static_cast<uint16_t>(y);
+            wrong += cache->Lookup(key, vram.data(), 1).slot != Cache::NO_SLOT;
+          }
+        }
+      } else {
+        cache->AddDrawnRectangle(left, top, right, bottom);
+        wrong += i == 0 && !cache->IsDrawnRectangle(left, top, right, bottom);
+      }
+    }
+  }
+  return wrong;
+}
+
 // Pages that come and go, with a GPU that is some frames behind. Returns the number of things that were wrong.
-int CheckLayers(uint32_t seed, uint32_t frames, uint32_t* most_arrays) {
+int CheckLayers(uint32_t seed, uint32_t frames, uint32_t* most_arrays, uint32_t* largest_array) {
   using Layers = GPUTexturePageLayers;
   std::mt19937 random(seed);
   const auto below = [&random](uint32_t n) { return static_cast<uint32_t>(random() % n); };
@@ -201,6 +242,7 @@ int CheckLayers(uint32_t seed, uint32_t frames, uint32_t* most_arrays) {
   int wrong = 0;
   uint32_t removed = 0;
   *most_arrays = 0;
+  *largest_array = 0;
   for (uint64_t frame = 1; frame <= frames; frame++) {
     const uint64_t completed = frame - std::min<uint64_t>(frame, 1 + below(3));
     const bool quiet = frame / 2000 % 2 != 0;
@@ -218,13 +260,26 @@ int CheckLayers(uint32_t seed, uint32_t frames, uint32_t* most_arrays) {
         if (!page.IsValid()) {
           for (const auto& array : states)
             for (const State& state : array) wrong += !state.used && state.last_fence <= completed;
-          if (!layers.CanAddArray()) continue;
-          layers.AddArray(frame);
-          states.emplace_back(kLayers);
-          last_use.push_back(frame);
+          // The backend can fail to make a larger array, always or at times. There is another one then.
+          const uint32_t grown = layers.GetGrownArrayLayers();
+          wrong += grown != 0 && (states.size() != 1 || grown != states[0].size() * 2 || grown > Layers::MAX_GROWN_LAYERS);
+          if (grown != 0 && (seed % 3 == 1 || (seed % 3 == 2 && below(3) != 0))) {
+            for (State& state : states[0]) if (!state.used) state.last_fence = 0; // nothing has read it in the new one
+            states[0].resize(grown);
+            layers.GrowArray(grown);
+            *largest_array = std::max(*largest_array, grown);
+          } else {
+            if (!layers.CanAddArray()) continue;
+            layers.AddArray(frame);
+            states.emplace_back(kLayers);
+            last_use.push_back(frame);
+          }
+          size_t total = 0;
+          for (const auto& array : states) total += array.size();
+          wrong += total != layers.GetNumLayers() || total > kLayers * Layers::MAX_ARRAYS;
           page = layers.Take(completed);
         }
-        if (page.array >= states.size() || page.layer >= kLayers) { wrong++; continue; }
+        if (page.array >= states.size() || page.layer >= states[page.array].size()) { wrong++; continue; }
         State& state = states[page.array][page.layer];
         wrong += state.used || state.last_fence > completed;
         state.used = true;
@@ -250,7 +305,14 @@ int CheckLayers(uint32_t seed, uint32_t frames, uint32_t* most_arrays) {
   wrong += still.IsLastArrayUnused(5000, 5000);
   still.Release(used, 5000, 5000);
   wrong += !still.IsLastArrayUnused(5000, 5000 + Layers::UNUSED_ARRAY_FRAMES);
-  return wrong + (removed == 0) + (*most_arrays != Layers::MAX_ARRAYS);
+  // Also when it has grown.
+  still.GrowArray(2 * kLayers);
+  const Layers::Page used_in_grown = still.Take(1);
+  wrong += still.IsLastArrayUnused(9000, 9000);
+  still.Release(used_in_grown, 9000, 9000);
+  wrong += !still.IsLastArrayUnused(9000, 9000 + Layers::UNUSED_ARRAY_FRAMES);
+  return wrong + (removed == 0) + (seed % 3 == 0 && *most_arrays != Layers::MAX_ARRAYS) +
+         (seed % 3 == 1 && (*largest_array != 4 * kLayers || *most_arrays != 3));
 }
 
 double DrawNanoseconds() {
@@ -273,7 +335,8 @@ double DrawNanoseconds() {
   const auto start = std::chrono::steady_clock::now();
   for (uint32_t i = 0; i < kDraws; i++) {
     const uint32_t v = at[i % 4096], left = v % 300, top = (v >> 10) % 220;
-    cache->AddDrawnRectangle(left, top, left + 1 + ((v >> 20) & 31), top + 1 + ((v >> 25) & 31));
+    if (!cache->IsDrawnRectangle(left, top, left + 1 + ((v >> 20) & 31), top + 1 + ((v >> 25) & 31)))
+      cache->AddDrawnRectangle(left, top, left + 1 + ((v >> 20) & 31), top + 1 + ((v >> 25) & 31));
   }
   return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() / kDraws;
 }
@@ -327,11 +390,18 @@ int main() {
     failures += wrong != 0;
     std::printf("%s palettes between draws: %d wrong\n", wrong ? "FAIL" : "PASS", wrong);
   }
+  {
+    uint32_t known = 0;
+    const int wrong = CheckDrawnRectangles(&known);
+    failures += wrong != 0 || known < 1000;
+    std::printf("%s drawn before: %d wrong, %u known\n", (wrong || known < 1000) ? "FAIL" : "PASS", wrong, known);
+  }
   for (uint32_t seed = 1; seed <= 4; seed++) {
-    uint32_t most_arrays = 0;
-    const int wrong = CheckLayers(seed, 20000, &most_arrays);
+    uint32_t most_arrays = 0, largest_array = 0;
+    const int wrong = CheckLayers(seed, 20000, &most_arrays, &largest_array);
     failures += wrong != 0;
-    std::printf("%s layers %u: %d wrong, up to %u arrays\n", wrong ? "FAIL" : "PASS", seed, wrong, most_arrays);
+    std::printf("%s layers %u: %d wrong, up to %u arrays, or one of %u layers\n", wrong ? "FAIL" : "PASS", seed, wrong,
+                most_arrays, largest_array);
   }
   std::printf("     a draw takes %.1f ns\n", DrawNanoseconds());
   std::printf("%s: %d failures\n", failures ? "FAIL" : "PASS", failures);

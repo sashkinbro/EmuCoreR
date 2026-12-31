@@ -504,6 +504,16 @@ void GPUTexturePageCache::InvalidateContents(bool clear_draw_rects)
   }
 }
 
+void GPUTexturePageCache::DiscardDecodedPages()
+{
+  m_num_changes++;
+  for (Entry& entry : m_entries)
+  {
+    entry.valid = false;
+    entry.decoded = false;
+  }
+}
+
 void GPUTexturePageCache::DoState(StateWrapper& sw)
 {
   if (sw.IsReading())

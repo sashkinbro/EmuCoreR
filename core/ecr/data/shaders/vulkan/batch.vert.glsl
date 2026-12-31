@@ -127,7 +127,8 @@ void main()
                 float((a_texcoord >> 16)     * RESOLUTION_SCALE));
   v_tex0 *= ((u_pgxp_interpolation & 1u) != 0u) ? 1.0 : pos_w;
 
-  // For a decoded page a_texpage is the layer of the array that has it. Otherwise it is similarly packed:
+  // For a decoded page a_texpage is the layer of the array that has it, and how the primitive is drawn, see
+  // GPU_HW::BatchVertex::PackPagePrimitive(). Otherwise it is similarly packed:
   //   bits  0..3   page base X  (in 64-texel native units)
   //   bit   4      page base Y  (256-texel native unit, 0 or 1)
   //   bits 16..21  CLUT X       (in 16-texel native units)
@@ -137,7 +138,17 @@ void main()
   v_texpage.z = ((a_texpage >> 16) & 63u ) * 16u  * RESOLUTION_SCALE;
   v_texpage.w = ((a_texpage >> 22) & 511u)        * RESOLUTION_SCALE;
   if (DECODED_PAGES)
-    v_texpage = uvec4(a_texpage, 0u, 0u, 0u);
+  {
+    uint mode = (a_texpage >> 8) & 7u;
+    uint src_factor = (mode == 0u) ? 2u : ((mode == 3u) ? 1u : 4u);
+    uint dst_factor = (mode == 4u) ? 0u : ((mode == 0u) ? 1u : 2u);
+    uvec2 window_mask = uvec2((a_texpage >> 12) & 31u, (a_texpage >> 17) & 31u);
+    uvec2 window_offset = uvec2((a_texpage >> 22) & 31u, a_texpage >> 27) & window_mask;
+    uvec2 window_and = 255u - (window_mask * 8u);
+    uvec2 window_or = window_offset * 8u;
+    v_texpage = uvec4(a_texpage & 255u, src_factor | (dst_factor << 4) | (((a_texpage >> 11) & 1u) << 8),
+                      window_and.x | (window_and.y << 16), window_or.x | (window_or.y << 16));
+  }
 
   // UV limits are sent normalised; expand to 0..255 PSX-native here.
   // Always written when textured (UV_LIMITS guard dropped at the

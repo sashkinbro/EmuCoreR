@@ -240,8 +240,16 @@ std::string GPU_HW_ShaderGen::GenerateBatchVertexShader(bool textured)
     #endif
 
     #if CACHED_PAGES
-      // the layer of the array that has the decoded page
-      v_texpage = uint4(a_texpage, 0u, 0u, 0u);
+      // the layer of the array that has the decoded page, and how the primitive is drawn, see BatchVertex::PackPagePrimitive()
+      uint mode = (a_texpage >> 8) & 7u;
+      uint src_factor = (mode == 0u) ? 2u : ((mode == 3u) ? 1u : 4u);
+      uint dst_factor = (mode == 4u) ? 0u : ((mode == 0u) ? 1u : 2u);
+      uint2 window_mask = uint2((a_texpage >> 12) & 31u, (a_texpage >> 17) & 31u);
+      uint2 window_offset = uint2((a_texpage >> 22) & 31u, a_texpage >> 27) & window_mask;
+      uint2 window_and = uint2(255u, 255u) - (window_mask * uint2(8u, 8u));
+      uint2 window_or = window_offset * uint2(8u, 8u);
+      v_texpage = uint4(a_texpage & 255u, src_factor | (dst_factor << 4) | (((a_texpage >> 11) & 1u) << 8),
+                        window_and.x | (window_and.y << 16), window_or.x | (window_or.y << 16));
     #else
       // base_x,base_y,palette_x,palette_y
       v_texpage.x = (a_texpage & 15u) * 64u * RESOLUTION_SCALE;
@@ -753,7 +761,6 @@ std::string GPU_HW_ShaderGen::GenerateBatchFragmentShader(GPU_HW::BatchRenderMod
                                                           GPUTextureMode texture_mode, bool dithering, bool interlacing)
 {
   const GPUTextureMode actual_texture_mode = texture_mode & ~GPUTextureMode::RawTextureBit;
-  const bool raw_texture = (texture_mode & GPUTextureMode::RawTextureBit) == GPUTextureMode::RawTextureBit;
   const bool textured = (texture_mode != GPUTextureMode::Disabled);
   const bool use_dual_source =
     m_supports_dual_source_blend && ((transparency != GPU_HW::BatchRenderMode::TransparencyDisabled &&
@@ -784,7 +791,6 @@ std::string GPU_HW_ShaderGen::GenerateBatchFragmentShader(GPU_HW::BatchRenderMod
               actual_texture_mode == GPUTextureMode::Palette4Bit || actual_texture_mode == GPUTextureMode::Palette8Bit);
   DefineMacro(ss, "PALETTE_4_BIT", actual_texture_mode == GPUTextureMode::Palette4Bit);
   DefineMacro(ss, "PALETTE_8_BIT", actual_texture_mode == GPUTextureMode::Palette8Bit);
-  DefineMacro(ss, "RAW_TEXTURE", raw_texture);
   // DITHERING used to live as a compile-time #define driving three
   // #if/#else blocks in the FS body. It is now routed through the
   // batch UBO (u_dithering) and the three former #if sites below
@@ -891,18 +897,23 @@ uint3 ApplyDithering(uint2 coord, uint3 icol)
 #if TEXTURED
 CONSTANT float4 TRANSPARENT_PIXEL_COLOR = float4(0.0, 0.0, 0.0, 0.0);
 
-uint2 ApplyTextureWindow(uint2 coords)
+uint2 ApplyTextureWindow(uint4 texpage, uint2 coords)
 {
-  uint x = (uint(coords.x) & u_texture_window_and.x) | u_texture_window_or.x;
-  uint y = (uint(coords.y) & u_texture_window_and.y) | u_texture_window_or.y;
-  return uint2(x, y);
+#if CACHED_PAGES
+  // that of the primitive
+  uint2 window_and = uint2(texpage.z & 0xFFFFu, texpage.z >> 16);
+  uint2 window_or = uint2(texpage.w & 0xFFFFu, texpage.w >> 16);
+  return (coords & window_and) | window_or;
+#else
+  return (coords & u_texture_window_and) | u_texture_window_or;
+#endif
 }
 
-uint2 ApplyUpscaledTextureWindow(uint2 coords)
+uint2 ApplyUpscaledTextureWindow(uint4 texpage, uint2 coords)
 {
   uint2 native_coords = coords / uint2(RESOLUTION_SCALE, RESOLUTION_SCALE);
   uint2 coords_offset = coords % uint2(RESOLUTION_SCALE, RESOLUTION_SCALE);
-  return (ApplyTextureWindow(native_coords) * uint2(RESOLUTION_SCALE, RESOLUTION_SCALE)) + coords_offset;
+  return (ApplyTextureWindow(texpage, native_coords) * uint2(RESOLUTION_SCALE, RESOLUTION_SCALE)) + coords_offset;
 }
 
 uint2 FloatToIntegerCoords(float2 coords)
@@ -955,24 +966,24 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
     float scale = float(u_page_scale);
     float2 texel = floor(coords);
     float2 page_texel = floor((texel + float2(0.5, 0.5)) * (1.0 / scale));
-    uint2 square = (ApplyTextureWindow(uint2(page_texel)) & 0xFFu) * u_page_scale;
+    uint2 square = ApplyTextureWindow(texpage, uint2(page_texel)) * u_page_scale;
     return LOAD_TEXTURE(samp1, int3(int2(square + uint2(texel - page_texel * scale)), int(texpage.x)), 0);
   }
   #else
   {
     uint2 icoord;
     #if PALETTE
-      icoord = ApplyTextureWindow(FloatToIntegerCoords(coords));
+      icoord = ApplyTextureWindow(texpage, FloatToIntegerCoords(coords));
     #else
-      icoord = ApplyTextureWindow(FloatToIntegerCoords(coords) / uint2(RESOLUTION_SCALE, RESOLUTION_SCALE));
+      icoord = ApplyTextureWindow(texpage, FloatToIntegerCoords(coords) / uint2(RESOLUTION_SCALE, RESOLUTION_SCALE));
     #endif
-    return LOAD_TEXTURE(samp1, int3(int2(icoord & 0xFFu), int(texpage.x)), 0);
+    return LOAD_TEXTURE(samp1, int3(int2(icoord), int(texpage.x)), 0);
   }
   #endif
   #endif
 
   #if PALETTE
-    uint2 icoord = ApplyTextureWindow(FloatToIntegerCoords(coords));
+    uint2 icoord = ApplyTextureWindow(texpage, FloatToIntegerCoords(coords));
     uint2 index_coord = icoord;
     #if PALETTE_4_BIT
       index_coord.x /= 4u;
@@ -1001,7 +1012,7 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
     return LoadVRAMTexel(palette_icoord);
   #else
     // Direct texturing. Render-to-texture effects. Use upscaled coordinates.
-    uint2 icoord = ApplyUpscaledTextureWindow(FloatToIntegerCoords(coords));    
+    uint2 icoord = ApplyUpscaledTextureWindow(texpage, FloatToIntegerCoords(coords));
     uint2 direct_icoord = uint2(texpage.x + icoord.x, fixYCoord(texpage.y + icoord.y));
     return LoadVRAMTexel(direct_icoord);
   #endif
@@ -1059,6 +1070,17 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
   uint3 vertcol = uint3(v_col0.rgb * float3(255.0, 255.0, 255.0));
 #endif
 
+  bool untextured = false;
+  float src_alpha_factor = (u_render_mode != 0u) ? u_src_alpha_factor : 1.0;
+  float dst_alpha_factor = (u_render_mode != 0u) ? u_dst_alpha_factor : 0.0;
+  #if TEXTURED && CACHED_PAGES
+    // A batch with decoded pages can have primitives of several kinds. Each has the layer of its page, its factors of the
+    // source and the background (in quarters and halves), whether it has no texture at all, and its texture window.
+    untextured = ((v_texpage.y & 0x100u) != 0u);
+    src_alpha_factor = float(v_texpage.y & 15u) * 0.25;
+    dst_alpha_factor = float((v_texpage.y >> 4) & 15u) * 0.5;
+  #endif
+
   bool semitransparent;
   uint3 icolor;
   float ialpha;
@@ -1100,6 +1122,13 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
     #endif
 
     float4 texcol;
+    if (untextured)
+    {
+      texcol = float4(0.0, 0.0, 0.0, 1.0); // blended if the primitive is
+      ialpha = 1.0;
+    }
+    else
+    {
     #if TEXTURE_FILTERING
       // The offset of the vertices at 1x puts the center of a pixel on the edge of its texel. For the filter that would
       // be half a texel off, and the picture blurred.
@@ -1140,40 +1169,32 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
 
       ialpha = 1.0;
     #endif
+    }
 
     semitransparent = (texcol.a >= 0.5);
 
-    // If not using true color, truncate the framebuffer colors to 5-bit.
-    // Runtime branch on u_true_color (was a compile-time #if). The
-    // inner RAW_TEXTURE #if stays compile-time because that is still
-    // structural in the shader matrix; the inner dithering choice
-    // is itself a runtime branch on u_dithering for the same
-    // cbuffer-routing reason as u_true_color above.
+    // If not using true color, truncate the framebuffer colors to 5-bit. Without a texture it is the vertex colour alone.
     if (u_true_color != 0u)
     {
-      icolor = uint3(texcol.rgb * float3(255.0, 255.0, 255.0));
-      #if !RAW_TEXTURE
-        icolor = (icolor * vertcol) >> 7;
-        if (u_dithering != 0u)
-          icolor = ApplyDithering(uint2(uint(v_pos.x), fixYCoord(uint(v_pos.y))), icolor);
-        else
-          icolor = min(icolor, uint3(255u, 255u, 255u));
-      #endif
+      icolor = untextured ? uint3(128u, 128u, 128u) : uint3(texcol.rgb * float3(255.0, 255.0, 255.0));
+      icolor = (icolor * vertcol) >> 7;
+      if (u_dithering != 0u)
+        icolor = ApplyDithering(uint2(uint(v_pos.x), fixYCoord(uint(v_pos.y))), icolor);
+      else
+        icolor = min(icolor, uint3(255u, 255u, 255u));
     }
     else
     {
-      icolor = uint3(texcol.rgb * float3(255.0, 255.0, 255.0)) >> 3;
-      #if !RAW_TEXTURE
-        icolor = (icolor * vertcol) >> 4;
-        if (u_dithering != 0u)
-          icolor = ApplyDithering(uint2(uint(v_pos.x), fixYCoord(uint(v_pos.y))), icolor);
-        else
-          icolor = min(icolor >> 3, uint3(31u, 31u, 31u));
-      #endif
+      icolor = untextured ? uint3(16u, 16u, 16u) : (uint3(texcol.rgb * float3(255.0, 255.0, 255.0)) >> 3);
+      icolor = (icolor * vertcol) >> 4;
+      if (u_dithering != 0u)
+        icolor = ApplyDithering(uint2(uint(v_pos.x), fixYCoord(uint(v_pos.y))), icolor);
+      else
+        icolor = min(icolor >> 3, uint3(31u, 31u, 31u));
     }
 
     // Compute output alpha (mask bit)
-    oalpha = float(u_set_mask_while_drawing ? 1 : int(semitransparent));
+    oalpha = float(u_set_mask_while_drawing ? 1 : int(semitransparent && !untextured));
   #else
     // All pixels are semitransparent for untextured polygons.
     semitransparent = true;
@@ -1195,12 +1216,7 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
   #endif
 
   // Premultiply alpha so we don't need to use a colour output for it.
-  // Was a compile-time #if TRANSPARENCY guard pre-routing. The
-  // (u_render_mode != 0u) runtime check picks the same value as
-  // the macro did at compile time.
-  float premultiply_alpha = ialpha;
-  if (u_render_mode != 0u)
-    premultiply_alpha = ialpha * (semitransparent ? u_src_alpha_factor : 1.0);
+  float premultiply_alpha = ialpha * (semitransparent ? src_alpha_factor : 1.0);
 
   float3 color;
   if (u_true_color != 0u)
@@ -1215,88 +1231,23 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
     color = floor(float3(icolor) * premultiply_alpha) / float3(31.0, 31.0, 31.0);
   }
 
-  // Output. Pre-routing this was a compile-time
-  // `#if TRANSPARENCY && TEXTURED / #elif TRANSPARENCY / #else`
-  // tri-state on the 3-boolean TRANSPARENCY macros. Post-routing
-  // it is a single runtime branch on u_render_mode, with the
-  // TEXTURED gate kept compile-time because that affects whether
-  // the inner discard arms even reach the build (texture_mode-
-  // dependent shadergen branch). The PSX behavioural shape is
-  // unchanged: TransparencyDisabled (u_render_mode=0) writes
-  // o_col0 once and skips the semitransparent / opaque-only
-  // discards; the three transparency modes each take their
-  // matching arm.
+  // The passes for one kind of texels only.
 #if TEXTURED
-  if (u_render_mode != 0u)
-  {
-    // Textured + transparency. Apply semitransparency. If not a
-    // semitransparent texel, destination alpha is ignored.
-    if (semitransparent)
-    {
-      #if USE_DUAL_SOURCE
-        o_col0 = float4(color, oalpha);
-        o_col1 = float4(0.0, 0.0, 0.0, u_dst_alpha_factor / ialpha);
-      #else
-        // With both kinds of texels in one draw the alpha is also the factor of the background, see
-        // GPU_HW::BlendsWithMaskBit(). A half is stored as 128, and everything but 0 is a mask bit that is set.
-        o_col0 = float4(color, (u_render_mode == 1u && u_dst_alpha_factor < 1.0) ? 0.5005 : oalpha);
-      #endif
+  if (u_render_mode == (semitransparent ? 2u : 3u))
+    discard;
+#endif
 
-      // u_render_mode == 2 is BatchRenderMode::OnlyOpaque - the
-      // two-pass first pass that keeps only the opaque pixels and
-      // discards the semitransparent ones. Was
-      // `#if TRANSPARENCY_ONLY_OPAQUE` pre-routing.
-      if (u_render_mode == 2u)
-        discard;
-    }
-    else
-    {
-      #if USE_DUAL_SOURCE
-        o_col0 = float4(color, oalpha);
-        o_col1 = float4(0.0, 0.0, 0.0, 1.0 - ialpha);
-      #else
-        o_col0 = float4(color, oalpha);
-      #endif
-
-      // u_render_mode == 3 is BatchRenderMode::OnlyTransparent -
-      // the two-pass second pass that keeps only the
-      // semitransparent pixels and discards the opaque ones. Was
-      // `#if TRANSPARENCY_ONLY_TRANSPARENT` pre-routing.
-      if (u_render_mode == 3u)
-        discard;
-    }
-  }
-  else
-  {
-    // Textured non-transparency. Blending is disabled at the PSO
-    // level so the mask alpha sits directly in the colour write.
-    o_col0 = float4(color, oalpha);
-    #if USE_DUAL_SOURCE
-      o_col1 = float4(0.0, 0.0, 0.0, 1.0 - ialpha);
-    #endif
-  }
+  if (!semitransparent)
+    dst_alpha_factor = 0.0;
+#if USE_DUAL_SOURCE
+  o_col0 = float4(color, oalpha);
+  o_col1 = float4(0.0, 0.0, 0.0, (dst_alpha_factor != 0.0) ? (dst_alpha_factor / ialpha) : (1.0 - ialpha));
+#elif TEXTURED
+  // With both kinds of texels in one draw the alpha is also the factor of the background, see
+  // GPU_HW::BlendsWithMaskBit(). A half is stored as 128, and everything but 0 is a mask bit that is set.
+  o_col0 = float4(color, (u_render_mode == 1u && semitransparent && dst_alpha_factor < 1.0) ? 0.5005 : oalpha);
 #else
-  if (u_render_mode != 0u)
-  {
-    // Untextured + transparency. Single colour arm - the
-    // OnlyOpaque / OnlyTransparent inner discards are unreachable
-    // here per the shadergen long-standing rule "We shouldn't be
-    // rendering opaque geometry only when untextured."
-    #if USE_DUAL_SOURCE
-      o_col0 = float4(color, oalpha);
-      o_col1 = float4(0.0, 0.0, 0.0, u_dst_alpha_factor / ialpha);
-    #else
-      o_col0 = float4(color, oalpha);
-    #endif
-  }
-  else
-  {
-    // Untextured non-transparency.
-    o_col0 = float4(color, oalpha);
-    #if USE_DUAL_SOURCE
-      o_col1 = float4(0.0, 0.0, 0.0, 1.0 - ialpha);
-    #endif
-  }
+  o_col0 = float4(color, oalpha);
 #endif
 
   // SV_Depth output (always declared now - was conditional on !PGXP_DEPTH
