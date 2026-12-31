@@ -7,6 +7,7 @@
 #include "core/system/settings.h"
 #include "core/system/timing_event.h"
 #include <algorithm>
+#include <cassert>
 #include <initializer_list>
 #include <limits>
 
@@ -17,9 +18,32 @@ namespace CPU::Recompiler {
 constexpr HostReg RCPUPTR = 19;
 constexpr HostReg RMEMBASEPTR = 20;
 constexpr HostReg RPGXPSTATES = 21; // PGXP::Data::register_states, these two only with PGXP
-constexpr HostReg RPGXPMEMORY = 22; // PGXP::Data::memory_states
+constexpr HostReg RPGXPMEMORY = 22; // PGXP::Data::memory_states + 1: its lowest byte is ValueState::Unknown
 constexpr HostReg RHOSTBASE0 = 26;  // see EmitHostBase(), and the next one
 constexpr HostReg RTICKS = 28;      // pending_ticks - downcount: below zero until the next event
+
+// The guest registers that are used the most stay in the same host registers in all blocks. In memory they are up to date
+// only while a function runs that uses them, see EmitStorePinnedRegisters().
+struct PinnedRegister
+{
+  Reg guest;
+  HostReg host;
+};
+constexpr std::array<PinnedRegister, 11> PINNED_REGISTERS = {{
+  {Reg::v0, 23},
+  {Reg::v1, 24},
+  {Reg::a0, 25},
+  {Reg::a1, 29},
+  {Reg::a2, 11},
+  {Reg::t0, 13},
+  {Reg::s0, 10},
+  {Reg::s1, 12},
+  {Reg::sp, 9},
+  {Reg::t2, 21}, // these two are RPGXPSTATES and RPGXPMEMORY with PGXP
+  {Reg::a3, 22},
+}};
+constexpr uint32_t NUM_PINNED_REGISTERS_PGXP = 9;
+
 constexpr HostReg RRETURN = 0;
 constexpr HostReg RARG1 = 0;
 constexpr HostReg RARG2 = 1;
@@ -35,6 +59,9 @@ constexpr uint64_t FUNCTION_STACK_SIZE =
 // Blocks have no stack frame of their own. The dispatcher sets up one for all of them, saves the registers they use,
 // loads RCPUPTR and RMEMBASEPTR and jumps in. A block leaves by jumping to another block or back to this address.
 static void* s_dispatcher_return_address;
+static void* s_store_pinned_registers;
+static void* s_load_pinned_registers;
+static void* s_commit_load_delay;
 
 // What the dispatcher has for blocks with PGXP, see EmitPGXPThunks().
 static const void* s_pgxp_copy;
@@ -121,9 +148,9 @@ void CodeGenerator::InitHostRegs()
   // TODO: function calls mess up the parameter registers if we use them.. fix it
   // allocate nonvolatile before volatile
   m_register_cache.SetHostRegAllocationOrder(
-    {19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16});
+    {19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 9, 10, 11, 12, 13, 14, 15, 4, 5, 6, 7, 16});
   m_register_cache.SetCallerSavedHostRegs({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17});
-  m_register_cache.SetCalleeSavedHostRegs({19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30});
+  m_register_cache.SetCalleeSavedHostRegs({19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30});
   m_register_cache.SetCPUPtrHostReg(RCPUPTR);
 }
 
@@ -163,27 +190,62 @@ void CodeGenerator::MoveFarCodeLabelHere(LabelType* label)
   }
 }
 
-void CodeGenerator::EmitFarCodeLabels()
+bool CodeGenerator::EmitFarCodeLabels()
 {
+  static constexpr size_t SHORT_BRANCH_RANGE = 32 * 1024;
+  if (m_first_short_branch >= 0 &&
+      m_emit->GetCursorOffset() + m_far_code_labels.size() * a64::kInstructionSize >= m_first_short_branch + SHORT_BRANCH_RANGE)
+  {
+    return false;
+  }
+
   for (FarCodeLabel& label : m_far_code_labels)
   {
     m_emit->Bind(&label.label);
     EmitBranch(label.target);
   }
   m_far_code_labels.clear();
+  return true;
+}
+
+// Goes on where the near code is now if there is no other place.
+void CodeGenerator::EmitReturnFromFarCode(const void* resume)
+{
+  if (m_pgxp_state_base != Reg::count)
+  {
+    HostReg base = m_register_cache.GetCachedHostRegister(m_pgxp_state_base);
+    if (base == HostReg_Invalid)
+    {
+      base = RARG4;
+      m_emit->Ldr(GetHostReg32(base),
+                  a64::MemOperand(GetCPUPtrReg(), State::GPRRegisterOffset(static_cast<uint32_t>(m_pgxp_state_base))));
+    }
+    m_emit->add(GetHostReg64(RARG4), GetHostReg64(RPGXPMEMORY), a64::Operand(GetHostReg64(base), a64::LSR, 2));
+  }
+  EmitBranch(resume ? resume : GetCurrentNearCodePointer(), false);
 }
 
 void CodeGenerator::EmitBranchIfBitSetToFarCode(HostReg reg, uint32_t bit, LabelType* label)
 {
-  static constexpr size_t MAX_INSTRUCTIONS_FOR_TBNZ = 64;
-  if (m_block->instructions.size() <= MAX_INSTRUCTIONS_FOR_TBNZ)
+  EmitBranchIfBitToFarCode(reg, bit, true, label);
+}
+
+void CodeGenerator::EmitBranchIfBitToFarCode(HostReg reg, uint32_t bit, bool set, LabelType* label)
+{
+  static constexpr ptrdiff_t MAX_INSTRUCTIONS_FOR_TBNZ = 128;
+  if (m_block_end - m_current_instruction <= MAX_INSTRUCTIONS_FOR_TBNZ)
   {
-    m_emit->tbnz(GetHostReg64(reg), bit, label);
+    if (m_first_short_branch < 0)
+      m_first_short_branch = m_emit->GetCursorOffset();
+    if (set)
+      m_emit->tbnz(GetHostReg64(reg), bit, label);
+    else
+      m_emit->tbz(GetHostReg64(reg), bit, label);
     return;
   }
 
   m_emit->tst(GetHostReg64(reg), UINT64_C(1) << bit);
-  m_emit->b(label, a64::ne);
+  m_emit->b(label, set ? a64::ne : a64::eq);
 }
 
 Value CodeGenerator::GetValueInHostRegister(const Value& value, bool allow_zero_register /* = true */)
@@ -197,6 +259,11 @@ Value CodeGenerator::GetValueInHostRegister(const Value& value, bool allow_zero_
   Value new_value = m_register_cache.AllocateScratch(value.size);
   EmitCopyValue(new_value.host_reg, value);
   return new_value;
+}
+
+static uint32_t GetNumPinnedRegisters()
+{
+  return g_settings.gpu_pgxp_enable ? NUM_PINNED_REGISTERS_PGXP : static_cast<uint32_t>(PINNED_REGISTERS.size());
 }
 
 void CodeGenerator::EmitBeginBlock(bool allocate_registers /* = true */)
@@ -214,6 +281,8 @@ void CodeGenerator::EmitBeginBlock(bool allocate_registers /* = true */)
       m_register_cache.AllocateHostReg(RPGXPSTATES);
       m_register_cache.AllocateHostReg(RPGXPMEMORY);
     }
+    for (uint32_t i = 0; i < GetNumPinnedRegisters(); i++)
+      m_register_cache.PinGuestRegister(PINNED_REGISTERS[i].guest, PINNED_REGISTERS[i].host);
   }
 }
 
@@ -221,6 +290,7 @@ void CodeGenerator::EmitEndBlock(bool free_registers /* = true */, bool emit_ret
 {
   if (free_registers)
   {
+    m_register_cache.UnpinGuestRegisters();
     if (g_settings.gpu_pgxp_enable)
     {
       m_register_cache.FreeHostReg(RPGXPMEMORY);
@@ -237,19 +307,198 @@ void CodeGenerator::EmitEndBlock(bool free_registers /* = true */, bool emit_ret
     EmitBranch(s_dispatcher_return_address);
 }
 
+void CodeGenerator::EmitCopyPinnedRegisters(bool store)
+{
+  const auto operand = [](Reg reg) {
+    return a64::MemOperand(GetCPUPtrReg(), State::GPRRegisterOffset(static_cast<uint32_t>(reg)));
+  };
+  const uint32_t count = GetNumPinnedRegisters();
+  for (uint32_t i = 0; i < count; i++)
+  {
+    const PinnedRegister& pin = PINNED_REGISTERS[i];
+    if (store && (i + 1) < count &&
+        static_cast<uint32_t>(PINNED_REGISTERS[i + 1].guest) == static_cast<uint32_t>(pin.guest) + 1)
+    {
+      m_emit->stp(GetHostReg32(pin.host), GetHostReg32(PINNED_REGISTERS[i + 1].host), operand(pin.guest));
+      i++;
+    }
+    else if (store)
+    {
+      m_emit->str(GetHostReg32(pin.host), operand(pin.guest));
+    }
+    else
+    {
+      m_emit->ldr(GetHostReg32(pin.host), operand(pin.guest));
+    }
+  }
+}
+
+void CodeGenerator::EmitStorePinnedRegisters()
+{
+  EmitCall(s_store_pinned_registers);
+}
+
+void CodeGenerator::EmitLoadPinnedRegisters()
+{
+  EmitCall(s_load_pinned_registers);
+}
+
+void CodeGenerator::EmitFusedShift(HostReg to_reg, HostReg from_reg, const FusedShift& shift)
+{
+  const a64::WRegister to = GetHostReg32(to_reg), from = GetHostReg32(from_reg);
+  if (shift.shift == 0)
+  {
+    if (shift.sign_extend)
+      m_emit->sbfx(to, from, shift.first_bit, shift.num_bits);
+    else
+      m_emit->ubfx(to, from, shift.first_bit, shift.num_bits);
+  }
+  else if (shift.first_bit == 0)
+  {
+    if (shift.sign_extend)
+      m_emit->sbfiz(to, from, shift.shift, shift.num_bits);
+    else
+      m_emit->ubfiz(to, from, shift.shift, shift.num_bits);
+  }
+  else if (shift.first_bit == shift.shift && !shift.sign_extend)
+  {
+    m_emit->and_(to, from, (UINT32_MAX >> (32u - shift.num_bits)) << shift.shift);
+  }
+  else
+  {
+    FusedShift part = shift;
+    part.shift = 0;
+    EmitFusedShift(to_reg, from_reg, part);
+    m_emit->lsl(to, to, shift.shift);
+  }
+}
+
+// The result must be in another register than the operands.
+void CodeGenerator::EmitFusedOperation(HostReg to_reg, HostReg lhs_reg, HostReg source_reg, InstructionFunct operation,
+                                       const FusedShift& shift)
+{
+  const a64::WRegister to = GetHostReg32(to_reg), lhs = GetHostReg32(lhs_reg), source = GetHostReg32(source_reg);
+  // With an extended register, number 31 is the stack pointer and not zero.
+  const bool can_extend =
+    (operation == InstructionFunct::addu || operation == InstructionFunct::subu) && !lhs.IsZero();
+  a64::Operand rhs(source);
+  if (shift.shift == 0 && shift.first_bit + shift.num_bits == 32u)
+  {
+    rhs = a64::Operand(source, shift.sign_extend ? a64::ASR : a64::LSR, shift.first_bit);
+  }
+  else if (shift.first_bit == 0 && shift.shift + shift.num_bits == 32u)
+  {
+    rhs = a64::Operand(source, a64::LSL, shift.shift);
+  }
+  else if (can_extend && shift.first_bit == 0 && shift.shift <= 4u && (shift.num_bits == 8u || shift.num_bits == 16u))
+  {
+    const a64::Extend extend = (shift.num_bits == 8u) ? (shift.sign_extend ? a64::SXTB : a64::UXTB) :
+                                                        (shift.sign_extend ? a64::SXTH : a64::UXTH);
+    rhs = a64::Operand(source, extend, shift.shift);
+  }
+  else
+  {
+    FusedShift part = shift;
+    if (!shift.IsOneInstruction())
+      part.shift = 0;
+    EmitFusedShift(to_reg, source_reg, part);
+    rhs = a64::Operand(to, a64::LSL, shift.shift - part.shift);
+  }
+
+  switch (operation)
+  {
+    case InstructionFunct::addu:
+      m_emit->add(to, lhs, rhs);
+      break;
+    case InstructionFunct::subu:
+      m_emit->sub(to, lhs, rhs);
+      break;
+    case InstructionFunct::and_:
+      m_emit->and_(to, lhs, rhs);
+      break;
+    case InstructionFunct::or_:
+      m_emit->orr(to, lhs, rhs);
+      break;
+    default:
+      m_emit->eor(to, lhs, rhs);
+      break;
+  }
+}
+
+// The value of a load can be for any register: w8 has its number and w1 the value. Changes x2.
+void CodeGenerator::EmitCommitLoadDelay()
+{
+  EmitCall(s_commit_load_delay);
+}
+
+void CodeGenerator::EmitPinnedRegisterThunks()
+{
+  s_store_pinned_registers = GetCurrentCodePointer();
+  EmitCopyPinnedRegisters(true);
+  m_emit->ret();
+
+  s_load_pinned_registers = GetCurrentCodePointer();
+  EmitCopyPinnedRegisters(false);
+  m_emit->ret();
+
+  // Two instructions for each register.
+  s_commit_load_delay = GetCurrentCodePointer();
+  a64::Label registers;
+  m_emit->adr(a64::x2, &registers);
+  m_emit->add(a64::x2, a64::x2, a64::Operand(GetHostReg64(RSCRATCH), a64::LSL, 3));
+  m_emit->br(a64::x2);
+  m_emit->Bind(&registers);
+  for (uint32_t reg = 0; reg < static_cast<uint32_t>(Reg::count); reg++)
+  {
+    HostReg host_reg = HostReg_Invalid;
+    for (uint32_t i = 0; i < GetNumPinnedRegisters(); i++)
+    {
+      if (PINNED_REGISTERS[i].guest == static_cast<Reg>(reg))
+        host_reg = PINNED_REGISTERS[i].host;
+    }
+    if (host_reg != HostReg_Invalid)
+      m_emit->mov(GetHostReg32(host_reg), a64::w1);
+    else
+      m_emit->str(a64::w1, a64::MemOperand(GetCPUPtrReg(), State::GPRRegisterOffset(reg)));
+    m_emit->ret();
+  }
+}
+
+bool CodeGenerator::ChangeTargetOfLastInstruction(HostReg from_reg, HostReg to_reg)
+{
+  if (m_emit->GetCursorOffset() < static_cast<ptrdiff_t>(a64::kInstructionSize))
+    return false;
+
+  uint32_t* const code = static_cast<uint32_t*>(GetCurrentCodePointer()) - 1;
+  uint32_t bits;
+  std::memcpy(&bits, code, sizeof(bits));
+  const bool is_data_processing = (bits & UINT32_C(0x1C000000)) == UINT32_C(0x10000000) || // immediate
+                                  (bits & UINT32_C(0x0E000000)) == UINT32_C(0x0A000000);   // register
+  const bool keeps_target = (bits & UINT32_C(0x7F800000)) == UINT32_C(0x72800000) || // movk
+                            (bits & UINT32_C(0x7F800000)) == UINT32_C(0x33000000) || // bfm
+                            (bits & UINT32_C(0x3FE00000)) == UINT32_C(0x3A400000);   // ccmp, ccmn
+  if (!is_data_processing || keeps_target || (bits & 31u) != static_cast<uint32_t>(from_reg))
+    return false;
+
+  bits = (bits & ~UINT32_C(31)) | static_cast<uint32_t>(to_reg);
+  std::memcpy(code, &bits, sizeof(bits));
+  return true;
+}
+
 void CodeGenerator::EmitLoadDelayCheck()
 {
   // Its size is LOAD_DELAY_CHECK_SIZE.
   m_emit->ldrb(GetHostReg32(RSCRATCH), a64::MemOperand(GetCPUPtrReg(), offsetof(State, load_delay_reg)));
   m_emit->cmp(GetHostReg32(RSCRATCH), static_cast<uint32_t>(Reg::count));
-  m_emit->b(&m_load_delay_entry, a64::ne);
-  m_emit->Bind(&m_load_delay_done);
+  m_emit->b(AddFarCodeLabel(), a64::ne);
+
+  SwitchToFarCode();
+  EmitLoadDelayEntry();
+  SwitchToNearCode();
 }
 
 void CodeGenerator::EmitLoadDelayEntry()
 {
-  m_emit->Bind(&m_load_delay_entry);
-
   // The usual cases of CodeCache::FinishLoadDelay(), which knows only at run time what is known here already.
   const Instruction first = m_block->instructions.front().instruction;
   uint32_t reads, writes;
@@ -261,18 +510,18 @@ void CodeGenerator::EmitLoadDelayEntry()
     a64::Label interpret, value_not_seen;
     if (interpreted != 0)
     {
-      m_emit->Mov(a64::w9, interpreted);
-      m_emit->lsrv(a64::w9, a64::w9, GetHostReg32(RSCRATCH));
-      m_emit->tbnz(a64::w9, 0, &interpret);
+      m_emit->Mov(a64::w1, interpreted);
+      m_emit->lsrv(a64::w1, a64::w1, GetHostReg32(RSCRATCH));
+      m_emit->tbnz(a64::w1, 0, &interpret);
     }
     if (g_settings.gpu_pgxp_enable)
     {
       // A precise value is for the function.
       static_assert(static_cast<uint8_t>(PGXP::ValueState::Precise) == 2);
-      m_emit->ldrb(a64::w9, a64::MemOperand(GetCPUPtrReg(), offsetof(State, pgxp.load_delay.state)));
-      m_emit->tbnz(a64::w9, 1, &interpret);
-      m_emit->Mov(a64::w10, static_cast<uint32_t>(Reg::count));
-      m_emit->str(a64::w10, a64::MemOperand(GetCPUPtrReg(), offsetof(State, pgxp.load_delay.reg)));
+      m_emit->ldrb(a64::w1, a64::MemOperand(GetCPUPtrReg(), offsetof(State, pgxp.load_delay.state)));
+      m_emit->tbnz(a64::w1, 1, &interpret);
+      m_emit->Mov(a64::w2, static_cast<uint32_t>(Reg::count));
+      m_emit->str(a64::w2, a64::MemOperand(GetCPUPtrReg(), offsetof(State, pgxp.load_delay.reg)));
     }
     if (writes != 0)
     {
@@ -281,20 +530,19 @@ void CodeGenerator::EmitLoadDelayEntry()
     }
     if (g_settings.gpu_pgxp_enable)
     {
-      m_emit->lsl(a64::w10, GetHostReg32(RSCRATCH), 1);
-      m_emit->Mov(a64::x11, 3);
-      m_emit->lslv(a64::x11, a64::x11, a64::x10);
-      m_emit->lslv(a64::x9, a64::x9, a64::x10);
-      m_emit->bic(GetHostReg64(RPGXPSTATES), GetHostReg64(RPGXPSTATES), a64::x11);
-      m_emit->orr(GetHostReg64(RPGXPSTATES), GetHostReg64(RPGXPSTATES), a64::x9);
+      m_emit->lsl(a64::w2, GetHostReg32(RSCRATCH), 1);
+      m_emit->Mov(a64::x3, 3);
+      m_emit->lslv(a64::x3, a64::x3, a64::x2);
+      m_emit->lslv(a64::x1, a64::x1, a64::x2);
+      m_emit->bic(GetHostReg64(RPGXPSTATES), GetHostReg64(RPGXPSTATES), a64::x3);
+      m_emit->orr(GetHostReg64(RPGXPSTATES), GetHostReg64(RPGXPSTATES), a64::x1);
     }
-    m_emit->ldr(a64::w9, a64::MemOperand(GetCPUPtrReg(), offsetof(State, load_delay_value)));
-    m_emit->add(a64::x10, GetCPUPtrReg(), a64::Operand(GetHostReg64(RSCRATCH), a64::LSL, 2));
-    m_emit->str(a64::w9, a64::MemOperand(a64::x10, offsetof(State, regs.r)));
+    m_emit->ldr(a64::w1, a64::MemOperand(GetCPUPtrReg(), offsetof(State, load_delay_value)));
+    EmitCommitLoadDelay();
     m_emit->Bind(&value_not_seen);
-    m_emit->Mov(a64::w9, static_cast<uint32_t>(Reg::count));
-    m_emit->strb(a64::w9, a64::MemOperand(GetCPUPtrReg(), offsetof(State, load_delay_reg)));
-    m_emit->b(&m_load_delay_done);
+    m_emit->Mov(a64::w1, static_cast<uint32_t>(Reg::count));
+    m_emit->strb(a64::w1, a64::MemOperand(GetCPUPtrReg(), offsetof(State, load_delay_reg)));
+    EmitBranch(GetCurrentNearCodePointer()); // behind the check
     m_emit->Bind(&interpret);
   }
 
@@ -309,20 +557,64 @@ void CodeGenerator::EmitReturnToDispatcher(uint32_t pc)
   EmitBranch(s_dispatcher_return_address);
 }
 
-void CodeGenerator::EmitBlockExit(uint32_t pc, bool leaves_load_delay, void* host_branch_pc)
+void CodeGenerator::EmitStoreLoadAtBlockEnd(Reg reg, HostReg value)
+{
+  // The registers for the test of the branch are in use, but not the ones for arguments.
+  m_emit->Mov(GetHostReg32(RARG1), static_cast<uint32_t>(reg));
+  m_emit->strb(GetHostReg32(RARG1), a64::MemOperand(GetCPUPtrReg(), offsetof(State, load_delay_reg)));
+  m_emit->str(GetHostReg32(value), a64::MemOperand(GetCPUPtrReg(), offsetof(State, load_delay_value)));
+}
+
+uint32_t CodeGenerator::GetWriteInstruction(Reg reg, HostReg value) const
+{
+  if (m_register_cache.IsPinned(reg))
+  {
+    // mov: orr wd, wzr, wm
+    return UINT32_C(0x2A0003E0) | (static_cast<uint32_t>(value) << 16) |
+           static_cast<uint32_t>(m_register_cache.GetPinnedHostRegister(reg));
+  }
+
+  // str wt, [xn, #offset]
+  const uint32_t offset = State::GPRRegisterOffset(static_cast<uint32_t>(reg));
+  static_assert(offsetof(State, regs) < 4096);
+  return UINT32_C(0xB9000000) | ((offset / 4u) << 10) | (static_cast<uint32_t>(RCPUPTR) << 5) | static_cast<uint32_t>(value);
+}
+
+void CodeGenerator::EmitBlockExit(uint32_t pc, bool leaves_load_delay, void* host_branch_pc, const Value& load)
 {
   CodeBlock::Exit exit;
   exit.pc = pc;
   exit.leaves_load_delay = leaves_load_delay;
   exit.host_branch_pc = host_branch_pc;
-  exit.host_pc = GetCurrentCodePointer();
-  exit.host_resolve_pc = GetCurrentFarCodePointer();
-  EmitBranch(exit.host_resolve_pc);
+  if (load.IsInHostRegister())
+  {
+    exit.host_branch_pc = nullptr;
+    exit.load.reg = m_register_cache.GetLoadDelayRegister();
+    exit.load.host_pc = GetCurrentCodePointer();
+    exit.load.host_store_pc = GetCurrentFarCodePointer();
+    exit.load.write_instruction = GetWriteInstruction(exit.load.reg, load.host_reg);
+    EmitBranch(exit.load.host_store_pc);
+    EmitBranch(exit.load.host_store_pc); // becomes the jump to the block when the first one becomes the write
 
-  SwitchToFarCode();
+    SwitchToFarCode();
+    EmitStoreLoadAtBlockEnd(exit.load.reg, load.host_reg);
+    exit.host_pc = GetCurrentCodePointer();
+    exit.host_resolve_pc = static_cast<uint8_t*>(exit.host_pc) + a64::kInstructionSize;
+    EmitBranch(exit.host_resolve_pc);
+  }
+  else
+  {
+    exit.host_pc = GetCurrentCodePointer();
+    exit.host_resolve_pc = GetCurrentFarCodePointer();
+    EmitBranch(exit.host_resolve_pc);
+    SwitchToFarCode();
+  }
+
+  EmitStorePinnedRegisters();
   m_emit->Mov(GetHostReg64(RARG1), reinterpret_cast<uintptr_t>(m_block));
   m_emit->Mov(GetHostReg32(RARG2), static_cast<uint32_t>(m_block->exits.size()));
   EmitCall(reinterpret_cast<const void*>(&Thunks::ResolveBranch));
+  EmitLoadPinnedRegisters();
   exit.host_return_pc = GetCurrentCodePointer();
   EmitReturnToDispatcher(pc);
   SwitchToNearCode();
@@ -334,9 +626,14 @@ void CodeGenerator::EmitIndirectBlockEnd(const Value& target, bool leaves_load_d
 {
   // Same as the dispatcher's main loop. A copy in every block that ends in an indirect jump lets the branch predictor
   // learn each of them separately, instead of all of them sharing the one jump in the dispatcher.
-  a64::Label run_events;
   EmitAddPendingCyclesAndTestEvents();
-  m_emit->b(&run_events, a64::ge);
+  m_emit->b(AddFarCodeLabel(), a64::ge);
+  SwitchToFarCode();
+  if (target.IsValid())
+    m_emit->str(GetHostReg32(target), a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, regs.pc)));
+  EmitBranch(s_dispatcher_return_address);
+  SwitchToNearCode();
+
   if (target.IsValid())
   {
     EmitBlockLookup(target.GetHostRegister(), leaves_load_delay);
@@ -346,24 +643,21 @@ void CodeGenerator::EmitIndirectBlockEnd(const Value& target, bool leaves_load_d
     m_emit->ldr(GetHostReg32(RSCRATCH), a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, regs.pc)));
     EmitBlockLookup(RSCRATCH, leaves_load_delay);
   }
-  m_emit->Bind(&run_events);
-  if (target.IsValid())
-    m_emit->str(GetHostReg32(target), a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, regs.pc)));
-  EmitEndBlock(true, true);
+  EmitEndBlock(true, false);
 }
 
 void CodeGenerator::EmitBlockLookup(HostReg pc, bool leaves_load_delay)
 {
-  // x9 <- s_fast_map[pc >> 16], then go to x9[pc >> 2]. The table has the way in behind the check for a load delay. The PC
-  // can be in any of these registers but the first.
+  // x0 <- s_fast_map[pc >> 16], then go to x0[pc >> 2]. The table has the way in behind the check for a load delay. The PC
+  // can be in any register but x0 and x17.
   m_emit->lsr(a64::w17, GetHostReg32(pc), 16);
-  m_emit->lsr(a64::w10, GetHostReg32(pc), 2);
-  EmitLoadGlobalAddress(RSCRATCH, CodeCache::GetFastMapPointer());
-  m_emit->ldr(a64::x9, a64::MemOperand(GetHostReg64(RSCRATCH), a64::x17, a64::LSL, 3));
-  m_emit->ldr(a64::x9, a64::MemOperand(a64::x9, a64::x10, a64::LSL, 3));
+  m_emit->lsr(a64::w1, GetHostReg32(pc), 2);
+  EmitLoadGlobalAddress(RARG1, CodeCache::GetFastMapPointer());
+  m_emit->ldr(a64::x0, a64::MemOperand(a64::x0, a64::x17, a64::LSL, 3));
+  m_emit->ldr(a64::x0, a64::MemOperand(a64::x0, a64::x1, a64::LSL, 3));
   if (leaves_load_delay)
-    m_emit->sub(a64::x9, a64::x9, LOAD_DELAY_CHECK_SIZE);
-  m_emit->br(a64::x9);
+    m_emit->sub(a64::x0, a64::x0, LOAD_DELAY_CHECK_SIZE);
+  m_emit->br(a64::x0);
 }
 
 void CodeGenerator::EmitStoreTicks()
@@ -402,6 +696,12 @@ void CodeGenerator::EmitClearDowncount()
   m_emit->ldr(temp, a64::MemOperand(GetCPUPtrReg(), offsetof(State, downcount)));
   m_emit->add(GetHostReg32(RTICKS), GetHostReg32(RTICKS), temp);
   m_emit->str(a64::wzr, a64::MemOperand(GetCPUPtrReg(), offsetof(State, downcount)));
+
+  // like SetDowncount(0)
+  const a64::WRegister gte_done = GetHostReg32(RSCRATCH);
+  m_emit->ldr(gte_done, a64::MemOperand(GetCPUPtrReg(), offsetof(State, gte_done_after_downcount)));
+  m_emit->add(gte_done, gte_done, temp);
+  m_emit->str(gte_done, a64::MemOperand(GetCPUPtrReg(), offsetof(State, gte_done_after_downcount)));
 }
 
 void CodeGenerator::EmitCallWithTicks(const void* ptr)
@@ -416,11 +716,10 @@ void CodeGenerator::EmitStoreGTECompletionTick()
   if (m_gte_done_cycle <= m_delayed_cycles_add)
     return;
 
+  // Both are relative to the downcount.
   const a64::WRegister temp = a64::w17;
-  m_emit->ldr(temp, a64::MemOperand(GetCPUPtrReg(), offsetof(State, downcount)));
-  m_emit->add(temp, temp, GetHostReg32(RTICKS));
-  m_emit->Add(temp, temp, m_gte_done_cycle);
-  m_emit->str(temp, a64::MemOperand(GetCPUPtrReg(), offsetof(State, gte_completion_tick)));
+  m_emit->Add(temp, GetHostReg32(RTICKS), m_gte_done_cycle);
+  m_emit->str(temp, a64::MemOperand(GetCPUPtrReg(), offsetof(State, gte_done_after_downcount)));
 }
 
 void CodeGenerator::EmitAddPendingCyclesAndTestEvents()
@@ -437,6 +736,7 @@ void CodeGenerator::EmitCountdownSkip()
   a64::Label done;
   m_emit->Cmn(GetHostReg32(RTICKS), 2 * m_block->countdown_loop->ticks);
   m_emit->B(&done, a64::gt);
+  EmitStorePinnedRegisters();
   EmitFunctionCall(nullptr, &Thunks::SkipCountdown,
                    Value::FromConstantPtr(static_cast<const CountdownLoop*>(m_block->countdown_loop.get())));
   m_emit->Bind(&done);
@@ -450,10 +750,10 @@ void CodeGenerator::EmitIdleLoopSkip(LabelType* exit_label)
   const a64::Register scratch = GetHostReg32(RSCRATCH);
   a64::Label not_idle;
 
-  // The registers are all in the state by now, and the loop doesn't write these.
+  // The registers are all in their places by now, and the loop doesn't write these.
   for (const auto& [base, offset] : m_idle_loop.addresses)
   {
-    m_emit->Ldr(scratch, a64::MemOperand(GetCPUPtrReg(), State::GPRRegisterOffset(static_cast<uint32_t>(base))));
+    EmitLoadGuestRegister(RSCRATCH, base);
     if (offset != 0)
       m_emit->Add(scratch, scratch, static_cast<int32_t>(offset));
     m_emit->Tst(scratch, UINT32_C(0x7F800000));
@@ -1098,26 +1398,88 @@ void CodeGenerator::EmitTest(HostReg to_reg, const Value& value)
   EmitTest(to_reg, temp_value);
 }
 
-void CodeGenerator::EmitNot(HostReg to_reg, RegSize size)
+void CodeGenerator::EmitMergeLeftRight(Instruction instruction, HostReg mem, const Value& base, const Value& reg)
+{
+  const a64::WRegister mem_reg = GetHostReg32(mem);
+  const Value reg_value = GetValueInHostRegister(reg);
+  const a64::WRegister reg_reg = GetHostReg32(reg_value);
+  const a64::WRegister shift = GetHostReg32(RARG1), other = GetHostReg32(RARG2);
+  const uint32_t offset = instruction.i.imm_sext32();
+
+  // The bit in the word where the byte of the address starts. Shifts take only the low five bits of it.
+  if (base.IsConstant())
+  {
+    m_emit->Mov(shift, static_cast<uint32_t>(base.constant_value + offset) << 3);
+  }
+  else
+  {
+    m_emit->lsl(shift, GetHostReg32(base.host_reg), 3);
+    if ((offset & 3u) != 0)
+      m_emit->add(shift, shift, (offset & 3u) << 3);
+  }
+
+  // 24 - shift is shift ^ 24.
+  switch (instruction.op)
+  {
+    case InstructionOp::lwl:
+      // (reg & (0x00FFFFFF >> shift)) | (mem << (24 - shift))
+      m_emit->Mov(other, UINT32_C(0x00FFFFFF));
+      m_emit->lsrv(other, other, shift);
+      m_emit->and_(other, reg_reg, other);
+      m_emit->eor(shift, shift, 24);
+      m_emit->lslv(mem_reg, mem_reg, shift);
+      break;
+
+    case InstructionOp::lwr:
+      // (reg & (0xFFFFFF00 << (24 - shift))) | (mem >> shift)
+      m_emit->lsrv(mem_reg, mem_reg, shift);
+      m_emit->eor(shift, shift, 24);
+      m_emit->Mov(other, UINT32_C(0xFFFFFF00));
+      m_emit->lslv(other, other, shift);
+      m_emit->and_(other, reg_reg, other);
+      break;
+
+    case InstructionOp::swl:
+      // (mem & (0xFFFFFF00 << shift)) | (reg >> (24 - shift))
+      m_emit->Mov(other, UINT32_C(0xFFFFFF00));
+      m_emit->lslv(other, other, shift);
+      m_emit->and_(mem_reg, mem_reg, other);
+      m_emit->eor(shift, shift, 24);
+      m_emit->lsrv(other, reg_reg, shift);
+      break;
+
+    default:
+      // swr: (mem & (0x00FFFFFF >> (24 - shift))) | (reg << shift)
+      m_emit->lslv(other, reg_reg, shift);
+      m_emit->eor(shift, shift, 24);
+      m_emit->Mov(GetHostReg32(RARG3), UINT32_C(0x00FFFFFF));
+      m_emit->lsrv(GetHostReg32(RARG3), GetHostReg32(RARG3), shift);
+      m_emit->and_(mem_reg, mem_reg, GetHostReg32(RARG3));
+      break;
+  }
+  m_emit->orr(mem_reg, mem_reg, other);
+}
+
+void CodeGenerator::EmitNot(HostReg to_reg, HostReg from_reg, RegSize size)
 {
   switch (size)
   {
     case RegSize_8:
-      m_emit->mvn(GetHostReg8(to_reg), GetHostReg8(to_reg));
+      m_emit->mvn(GetHostReg8(to_reg), GetHostReg8(from_reg));
       m_emit->and_(GetHostReg8(to_reg), GetHostReg8(to_reg), 0xFF);
       break;
 
     case RegSize_16:
-      m_emit->mvn(GetHostReg16(to_reg), GetHostReg16(to_reg));
+      m_emit->mvn(GetHostReg16(to_reg), GetHostReg16(from_reg));
       m_emit->and_(GetHostReg16(to_reg), GetHostReg16(to_reg), 0xFFFF);
       break;
 
     case RegSize_32:
-      m_emit->mvn(GetHostReg32(to_reg), GetHostReg32(to_reg));
+      m_emit->mvn(GetHostReg32(to_reg), GetHostReg32(from_reg));
       break;
 
     case RegSize_64:
-      m_emit->mvn(GetHostReg64(to_reg), GetHostReg64(to_reg));
+      m_emit->mvn(GetHostReg64(to_reg), GetHostReg64(from_reg));
       break;
 
     default:
@@ -1159,6 +1521,7 @@ void CodeGenerator::EmitGTECommand(const GTE::Instruction inst, GTE::Instruction
   {
     // MAC0 = SX0 * (SY1 - SY2) + SX1 * (SY2 - SY0) + SX2 * (SY0 - SY1)
     const a64::WRegister xy0 = a64::w0, xy1 = a64::w1, xy2 = a64::w2, dy = a64::w3;
+    m_pgxp_state_base = Reg::count;
     m_emit->Ldr(xy0, gte(12));
     m_emit->Ldr(xy1, gte(13));
     m_emit->Ldr(xy2, gte(14));
@@ -1211,7 +1574,7 @@ void CodeGenerator::EmitGTECommand(const GTE::Instruction inst, GTE::Instruction
   m_call_uses_ticks = false;
   EmitFunctionCall(nullptr, func, bits);
   m_call_uses_ticks = true;
-  EmitBranch(GetCurrentNearCodePointer(), false);
+  EmitReturnFromFarCode();
   SwitchToNearCode();
 }
 
@@ -1323,6 +1686,9 @@ void CodeGenerator::RestoreStackAfterCall(uint32_t adjust_size)
 
 void CodeGenerator::EmitCall(const void* ptr)
 {
+  if (m_emit == &m_near_emitter)
+    m_pgxp_state_base = Reg::count;
+
   const int64_t displacement = GetPCDisplacement(GetCurrentCodePointer(), ptr);
   const bool use_blr = !vixl::IsInt26(displacement);
   if (use_blr)
@@ -1560,11 +1926,49 @@ void CodeGenerator::EmitStoreCPUStructField(uint32_t offset, const Value& value)
   }
 }
 
+static void EmitLoadStore(a64::MacroAssembler* emit, const a64::Register& value, const a64::MemOperand& location,
+                          RegSize size, bool store, bool sign_extend)
+{
+  switch (size)
+  {
+    case RegSize_8:
+      if (store)
+        emit->Strb(value, location);
+      else if (sign_extend)
+        emit->Ldrsb(value, location);
+      else
+        emit->Ldrb(value, location);
+      break;
+
+    case RegSize_16:
+      if (store)
+        emit->Strh(value, location);
+      else if (sign_extend)
+        emit->Ldrsh(value, location);
+      else
+        emit->Ldrh(value, location);
+      break;
+
+    default:
+      if (store)
+        emit->Str(value, location);
+      else
+        emit->Ldr(value, location);
+      break;
+  }
+}
+
 void CodeGenerator::EmitLoadGuestRAMFastmem(const Value& address, RegSize size, Value& result,
                                             bool sign_extend /* = false */)
 {
+  if (address.IsConstant() && g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
+  {
+    EmitLoadStore(m_emit, GetHostReg32(result.host_reg), EmitConstantRAMOperand(static_cast<uint32_t>(address.constant_value)),
+                  size, false, sign_extend);
+    return;
+  }
+
   HostReg address_reg;
-  a64::MemOperand actual_address;
   if (address.IsConstant())
   {
     m_emit->Mov(GetHostReg32(result.host_reg), address.constant_value);
@@ -1638,38 +2042,6 @@ static int32_t GetOffset(const Instruction instruction)
   return static_cast<int16_t>(instruction.i.imm.GetValue());
 }
 
-static void EmitLoadStore(a64::MacroAssembler* emit, const a64::Register& value, const a64::MemOperand& location,
-                          RegSize size, bool store, bool sign_extend)
-{
-  switch (size)
-  {
-    case RegSize_8:
-      if (store)
-        emit->Strb(value, location);
-      else if (sign_extend)
-        emit->Ldrsb(value, location);
-      else
-        emit->Ldrb(value, location);
-      break;
-
-    case RegSize_16:
-      if (store)
-        emit->Strh(value, location);
-      else if (sign_extend)
-        emit->Ldrsh(value, location);
-      else
-        emit->Ldrh(value, location);
-      break;
-
-    default:
-      if (store)
-        emit->Str(value, location);
-      else
-        emit->Ldr(value, location);
-      break;
-  }
-}
-
 void CodeGenerator::EmitScratchpadAccess(HostReg address_reg, HostReg value_reg, RegSize size, bool store,
                                          bool sign_extend, LabelType* not_scratchpad, LabelType* isolated)
 {
@@ -1733,32 +2105,32 @@ void CodeGenerator::EmitRAMAccessInFarCode(HostReg address_reg, HostReg value_re
     EmitLoadGlobalAddress(RARG3, Bus::g_ram);
     EmitLoadStore(m_emit, GetHostReg32(value_reg), a64::MemOperand(GetHostReg64(RARG3), offset, a64::UXTW), size, true,
                   false);
-    EmitBranch(GetCurrentNearCodePointer(), false);
+    EmitReturnFromFarCode();
     m_emit->Bind(&no_code);
   }
   EmitLoadStore(m_emit, GetHostReg32(value_reg), a64::MemOperand(GetFastmemBasePtrReg(), offset, a64::UXTW), size, store,
                 sign_extend);
   if (add_ticks)
     EmitAddTicks(Bus::RAM_READ_TICKS);
-  EmitBranch(GetCurrentNearCodePointer(), false);
+  EmitReturnFromFarCode();
 }
 
 void CodeGenerator::EmitMemoryAccessInFarCode(HostReg address_reg, HostReg value_reg, RegSize size, bool store,
-                                              bool sign_extend)
+                                              bool sign_extend, bool ram_ticks_counted)
 {
-  // Fastmem can't map the scratchpad, which is smaller than a page, so its accesses end up in the slow path. Some games
-  // make thousands of them per frame.
+  // The scratchpad isn't mapped where the RAM is, so its accesses end up in the slow path if it is not known beforehand
+  // where they go. Some games make thousands of them per frame.
   a64::Label not_scratchpad, slow;
   EmitScratchpadAccess(address_reg, value_reg, size, store, sign_extend, &not_scratchpad, &slow);
 
   // The block counts the ticks of a RAM read, and this one takes none.
-  if (!store)
+  if (ram_ticks_counted)
     EmitAddTicks(-Bus::RAM_READ_TICKS);
-  EmitBranch(GetCurrentNearCodePointer(), false);
+  EmitReturnFromFarCode();
   m_emit->Bind(&not_scratchpad);
 
   // An access that has faulted once stays here for good, but the same code may well work with the RAM most of the time.
-  EmitRAMAccessInFarCode(address_reg, value_reg, size, store, sign_extend, false, &slow);
+  EmitRAMAccessInFarCode(address_reg, value_reg, size, store, sign_extend, !store && !ram_ticks_counted, &slow);
   m_emit->Bind(&slow);
 }
 
@@ -1776,7 +2148,7 @@ void CodeGenerator::EmitLoadGuestMemoryScratchpad(const CodeBlockInstruction& cb
   EmitAddTicks(m_delayed_cycles_add);
   EmitLoadGuestMemorySlowmem(cbi, address, size, result, true, sign_extend);
   EmitAddTicks(-m_delayed_cycles_add);
-  EmitBranch(GetCurrentNearCodePointer(), false);
+  EmitReturnFromFarCode();
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
 }
@@ -1793,13 +2165,13 @@ void CodeGenerator::EmitStoreGuestMemoryScratchpad(const CodeBlockInstruction& c
   EmitAddTicks(m_delayed_cycles_add);
   EmitStoreGuestMemorySlowmem(cbi, address, size, value_in_hr, true);
   EmitAddTicks(-m_delayed_cycles_add);
-  EmitBranch(GetCurrentNearCodePointer(), false);
+  EmitReturnFromFarCode();
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
 }
 
 void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& usual_address,
-                                               RegSize size, Value& result, bool sign_extend /* = false */)
+                                               RegSize size, Value& result, bool sign_extend, bool scratchpad)
 {
   // An access through a host base has its address in a register only for the slow path.
   const Value slow_address = Value::FromHostReg(&m_register_cache, RARG4, RegSize_32);
@@ -1827,10 +2199,13 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
 
   if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
   {
+    const bool load_base = scratchpad && m_access_base == HostReg_Invalid;
+    if (load_base)
+      m_emit->ldr(GetHostReg64(RSCRATCH), a64::MemOperand(GetCPUPtrReg(), offsetof(State, scratchpad_base)));
     const a64::MemOperand location =
       (m_access_base != HostReg_Invalid) ?
         a64::MemOperand(GetHostReg64(m_access_base), GetOffset(cbi.instruction)) :
-        a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW);
+        a64::MemOperand(load_base ? GetHostReg64(RSCRATCH) : GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW);
     bpi.host_pc = GetCurrentNearCodePointer();
     EmitLoadStore(m_emit, GetHostReg32(result.host_reg), location, size, false, sign_extend);
   }
@@ -1874,23 +2249,21 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
   bpi.host_slowmem_pc = GetCurrentFarCodePointer();
   SwitchToFarCode();
   if (m_access_base != HostReg_Invalid)
-  {
-    m_emit->sub(GetHostReg64(RARG4), GetHostReg64(m_access_base), GetFastmemBasePtrReg());
-    m_emit->Add(GetHostReg32(RARG4), GetHostReg32(RARG4), GetOffset(cbi.instruction));
-  }
+    EmitSlowAddressFromHostBase(cbi, m_access_base, scratchpad);
   if (!address.IsConstant() && !g_settings.cpu_recompiler_memory_exceptions)
-    EmitMemoryAccessInFarCode(address_reg, result.host_reg, size, false, sign_extend);
+    EmitMemoryAccessInFarCode(address_reg, result.host_reg, size, false, sign_extend, !scratchpad);
 
   // we add the ticks *after* the add here, since we counted incorrectly, then correct for it below
   EmitAddTicks(m_delayed_cycles_add);
-  m_delayed_cycles_add += Bus::RAM_READ_TICKS;
+  if (!scratchpad)
+    m_delayed_cycles_add += Bus::RAM_READ_TICKS;
 
   EmitLoadGuestMemorySlowmem(cbi, address, size, result, true, sign_extend);
 
   EmitAddTicks(-m_delayed_cycles_add);
 
   // return to the block code
-  EmitBranch(GetCurrentNearCodePointer(), false);
+  EmitReturnFromFarCode();
 
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
@@ -1978,7 +2351,7 @@ void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, 
 }
 
 void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& usual_address,
-                                                RegSize size, const Value& value)
+                                                RegSize size, const Value& value, bool scratchpad)
 {
   Value value_in_hr = GetValueInHostRegister(value);
 
@@ -1993,8 +2366,16 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   bpi.guest_pc = m_current_instruction->pc;
   bpi.fault_count = 0;
 
-  HostReg address_reg;
-  if (address.IsConstant())
+  HostReg address_reg = HostReg_Invalid;
+  a64::MemOperand constant_location;
+  const bool is_constant_ram = address.IsConstant() && g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap &&
+                               (address.constant_value & UINT32_C(0x7FFFFFFF)) < Bus::RAM_MIRROR_END &&
+                               (address.constant_value & (size == RegSize_32 ? 3u : (size == RegSize_16 ? 1u : 0u))) == 0;
+  if (is_constant_ram)
+  {
+    constant_location = EmitConstantRAMOperand(static_cast<uint32_t>(address.constant_value));
+  }
+  else if (address.IsConstant())
   {
     m_emit->Mov(GetHostReg32(RSCRATCH), address.constant_value);
     address_reg = RSCRATCH;
@@ -2007,10 +2388,14 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   m_register_cache.InhibitAllocation();
   if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
   {
+    const bool load_base = scratchpad && m_access_base == HostReg_Invalid;
+    if (load_base)
+      m_emit->ldr(GetHostReg64(RSCRATCH), a64::MemOperand(GetCPUPtrReg(), offsetof(State, scratchpad_base)));
     const a64::MemOperand location =
+      is_constant_ram ? constant_location :
       (m_access_base != HostReg_Invalid) ?
         a64::MemOperand(GetHostReg64(m_access_base), GetOffset(cbi.instruction)) :
-        a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW);
+        a64::MemOperand(load_base ? GetHostReg64(RSCRATCH) : GetFastmemBasePtrReg(), GetHostReg32(address_reg), a64::UXTW);
     bpi.host_pc = GetCurrentNearCodePointer();
     EmitLoadStore(m_emit, GetHostReg32(value_in_hr), location, size, true, false);
   }
@@ -2049,15 +2434,12 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   bpi.host_slowmem_pc = GetCurrentFarCodePointer();
   SwitchToFarCode();
   if (m_access_base != HostReg_Invalid)
-  {
-    m_emit->sub(GetHostReg64(RARG4), GetHostReg64(m_access_base), GetFastmemBasePtrReg());
-    m_emit->Add(GetHostReg32(RARG4), GetHostReg32(RARG4), GetOffset(cbi.instruction));
-  }
+    EmitSlowAddressFromHostBase(cbi, m_access_base, scratchpad);
   a64::Label slow;
   if (!address.IsConstant())
   {
     if (!g_settings.cpu_recompiler_memory_exceptions)
-      EmitMemoryAccessInFarCode(address_reg, value_in_hr.host_reg, size, true, false);
+      EmitMemoryAccessInFarCode(address_reg, value_in_hr.host_reg, size, true, false, false);
   }
   else if ((address.constant_value & UINT32_C(0x7FFFFFFF)) < Bus::RAM_MIRROR_END &&
            !g_settings.cpu_recompiler_memory_exceptions)
@@ -2077,7 +2459,7 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   EmitAddTicks(-m_delayed_cycles_add);
 
   // return to the block code
-  EmitBranch(GetCurrentNearCodePointer(), false);
+  EmitReturnFromFarCode();
 
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
@@ -2198,16 +2580,18 @@ bool CodeGenerator::EmitHostBase(const CodeBlockInstruction& cbi, const Speculat
 {
   const Reg reg = cbi.instruction.i.rs;
   if (g_settings.cpu_fastmem_mode != CPUFastmemMode::MMap || !g_settings.cpu_fastmem_rewrite ||
-      g_settings.cpu_recompiler_memory_exceptions || g_settings.gpu_pgxp_enable || !CanUseHostBase(cbi.instruction) ||
-      m_register_cache.IsGuestRegisterConstant(reg) || SpeculativeIsCacheIsolated() ||
-      (address_spec && !Bus::CanUseFastmemForAddress(*address_spec)))
+      g_settings.cpu_recompiler_memory_exceptions || !CanUseHostBase(cbi.instruction) ||
+      m_register_cache.IsGuestRegisterConstant(reg) || SpeculativeIsCacheIsolated())
   {
     return false;
   }
+  const bool scratchpad = CanUseScratchpadRegion(address_spec);
+  if (address_spec && !scratchpad && !Bus::CanUseFastmemForAddress(*address_spec))
+    return false;
 
   for (uint32_t i = 0; i < NUM_HOST_BASES; i++)
   {
-    if (m_host_bases[i] == reg)
+    if (m_host_bases[i] == reg && m_host_base_is_scratchpad[i] == scratchpad)
     {
       m_last_host_base = i;
       m_access_base = static_cast<HostReg>(RHOSTBASE0 + i);
@@ -2215,9 +2599,11 @@ bool CodeGenerator::EmitHostBase(const CodeBlockInstruction& cbi, const Speculat
     }
   }
 
-  // Without an offset the usual way is one instruction as well, so it takes two accesses that have one.
+  // Without an offset the usual way is one instruction as well, so it takes two accesses that have one. In the scratchpad
+  // one is enough, as it takes the base from the memory in any case.
+  const uint32_t min_accesses = scratchpad ? 1 : 2;
   uint32_t num_accesses = 0;
-  for (const CodeBlockInstruction* next = &cbi; next != m_block_end && num_accesses < 2; next++)
+  for (const CodeBlockInstruction* next = &cbi; next != m_block_end && num_accesses < min_accesses; next++)
   {
     if (next->instruction.i.rs == reg && GetOffset(next->instruction) != 0 && CanUseHostBase(next->instruction))
       num_accesses++;
@@ -2229,16 +2615,51 @@ bool CodeGenerator::EmitHostBase(const CodeBlockInstruction& cbi, const Speculat
       break;
     }
   }
-  if (num_accesses < 2)
+  if (num_accesses < min_accesses)
     return false;
 
   m_last_host_base = (m_last_host_base + 1) % NUM_HOST_BASES;
   m_host_bases[m_last_host_base] = reg;
+  m_host_base_is_scratchpad[m_last_host_base] = scratchpad;
   m_access_base = static_cast<HostReg>(RHOSTBASE0 + m_last_host_base);
   const Value value = m_register_cache.ReadGuestRegister(reg);
-  m_emit->add(GetHostReg64(m_access_base), GetFastmemBasePtrReg(),
+
+  // PGXP uses all of the register for as long as the base is there, see EmitPGXPMemoryState(). Nothing writes more than
+  // the lower half of the pinned ones, which clears the upper one.
+  if (g_settings.gpu_pgxp_enable && !m_register_cache.IsPinned(reg))
+    m_emit->mov(GetHostReg32(value.GetHostRegister()), GetHostReg32(value.GetHostRegister()));
+  if (scratchpad)
+    m_emit->ldr(GetHostReg64(m_access_base), a64::MemOperand(GetCPUPtrReg(), offsetof(State, scratchpad_base)));
+  m_emit->add(GetHostReg64(m_access_base), scratchpad ? GetHostReg64(m_access_base) : GetFastmemBasePtrReg(),
               a64::Operand(GetHostReg32(value.GetHostRegister()), a64::UXTW));
   return true;
+}
+
+// Leaves the address in RARG4.
+void CodeGenerator::EmitSlowAddressFromHostBase(const CodeBlockInstruction& cbi, HostReg base, bool scratchpad)
+{
+  if (scratchpad)
+    m_emit->ldr(GetHostReg64(RARG4), a64::MemOperand(GetCPUPtrReg(), offsetof(State, scratchpad_base)));
+  m_emit->sub(GetHostReg64(RARG4), GetHostReg64(base), scratchpad ? GetHostReg64(RARG4) : GetFastmemBasePtrReg());
+  m_emit->Add(GetHostReg32(RARG4), GetHostReg32(RARG4), GetOffset(cbi.instruction));
+}
+
+a64::MemOperand CodeGenerator::EmitConstantRAMOperand(uint32_t address)
+{
+  const uint32_t ram_address = address & Bus::g_ram_mask;
+  const uint32_t page = ram_address & ~UINT32_C(0xFFF);
+  uint32_t index = 0;
+  while (index < NUM_HOST_BASES && (m_host_bases[index] != Reg::pc || m_host_base_pages[index] != page))
+    index++;
+  if (index == NUM_HOST_BASES)
+  {
+    index = (m_last_host_base + 1) % NUM_HOST_BASES;
+    m_host_bases[index] = Reg::pc;
+    m_host_base_pages[index] = page;
+    m_emit->add(GetHostReg64(static_cast<HostReg>(RHOSTBASE0 + index)), GetFastmemBasePtrReg(), page);
+  }
+  m_last_host_base = index;
+  return a64::MemOperand(GetHostReg64(static_cast<HostReg>(RHOSTBASE0 + index)), ram_address & UINT32_C(0xFFF));
 }
 
 void CodeGenerator::ForgetHostBase(Reg reg)
@@ -2248,11 +2669,14 @@ void CodeGenerator::ForgetHostBase(Reg reg)
     if (base == reg)
       base = Reg::count;
   }
+  if (m_pgxp_state_base == reg)
+    m_pgxp_state_base = Reg::count;
 }
 
 void CodeGenerator::ForgetHostBases()
 {
   m_host_bases.fill(Reg::count);
+  m_pgxp_state_base = Reg::count;
 }
 
 void CodeGenerator::EmitUpdateFastmemBase()
@@ -2285,6 +2709,12 @@ void CodeGenerator::BackpatchBranch(void* pc, const void* target)
   const int64_t jump_distance = static_cast<int64_t>(reinterpret_cast<intptr_t>(target) - reinterpret_cast<intptr_t>(pc));
   vixl::aarch64::MacroAssembler emit(static_cast<vixl::byte*>(pc), a64::kInstructionSize, a64::PositionDependentCode);
   emit.b(jump_distance >> 2);
+  JitCodeBuffer::FlushInstructionCache(pc, a64::kInstructionSize);
+}
+
+void CodeGenerator::BackpatchInstruction(void* pc, uint32_t bits)
+{
+  std::memcpy(pc, &bits, sizeof(bits));
   JitCodeBuffer::FlushInstructionCache(pc, a64::kInstructionSize);
 }
 
@@ -2375,19 +2805,100 @@ static uint32_t GetPGXPGTERegisterOffset(uint32_t reg, bool control)
          ((!control && reg == 15) ? 14 : reg) * sizeof(PGXP::PreciseValue);
 }
 
-static uint32_t GetPGXPMemoryIndex(VirtualMemoryAddress address)
-{
-  return (address >> 2) & ((1u << PGXP::MEMORY_STATE_INDEX_BITS) - 1u);
-}
-
 static bool HasPreciseMemory(VirtualMemoryAddress address)
 {
   return (address & PHYSICAL_MEMORY_ADDRESS_MASK) < Bus::RAM_MIRROR_END ||
-         (address & DCACHE_LOCATION_MASK) == DCACHE_LOCATION;
+         (address & UINT32_C(0x7FFFFFFF) & DCACHE_LOCATION_MASK) == DCACHE_LOCATION;
 }
 
+static uint32_t GetPGXPMemoryIndex(VirtualMemoryAddress address)
+{
+  // The first RAM of all is near the start, where one instruction gets at it.
+  const PhysicalMemoryAddress ram_address = address & UINT32_C(0x1FFFFFFF);
+  const uint32_t segment = address >> 29;
+  const bool is_ram = ram_address < Bus::RAM_MIRROR_END && (segment == 0 || segment == 4 || segment == 5);
+  return (is_ram ? (ram_address & Bus::g_ram_mask) : address) >> 2;
+}
+
+// Uses RSCRATCH.
+void CodeGenerator::EmitPGXPPendingStates(const PGXPPendingStates& pending)
+{
+  const a64::XRegister states = GetHostReg64(RPGXPSTATES), temp = GetHostReg64(RSCRATCH);
+  const auto count_moves = [](uint64_t bits) {
+    int count = 0;
+    for (; bits != 0; bits >>= 16)
+      count += (bits & 0xFFFFu) != 0;
+    return count;
+  };
+  const auto for_each_register = [](uint64_t bits, const auto& function) {
+    for (; bits != 0; bits &= bits - 1u)
+      function(static_cast<uint32_t>(__builtin_ctzll(bits)));
+  };
+
+  if (pending.integer != 0)
+  {
+    // The bits of hi and lo are one register each, the others have two.
+    const uint64_t others = pending.integer & ~UINT64_C(3) & UINT64_C(0x5555555555555555);
+    const int count = __builtin_popcountll(others) + ((pending.integer & 3u) != 0);
+    if (a64::Assembler::IsImmLogical(~pending.integer, a64::kXRegSize) || count > count_moves(pending.integer) + 1)
+    {
+      m_emit->Bic(states, states, pending.integer);
+    }
+    else
+    {
+      if ((pending.integer & 3u) != 0)
+        m_emit->Bic(states, states, pending.integer & 3u);
+      for_each_register(others, [&](uint32_t shift) { m_emit->Bic(states, states, UINT64_C(3) << shift); });
+    }
+  }
+
+  const int count = __builtin_popcountll(pending.unknown);
+  if (count > count_moves(pending.unknown) + 2)
+  {
+    m_emit->Mov(temp, pending.unknown);
+    m_emit->bic(states, states, a64::Operand(temp, a64::LSL, 1));
+    m_emit->orr(states, states, temp);
+  }
+  else if (count > 0)
+  {
+    for_each_register(pending.unknown,
+                      [&](uint32_t shift) { m_emit->bfi(states, GetHostReg64(RPGXPMEMORY), shift, 2); });
+  }
+}
+
+void CodeGenerator::FlushPGXPStates()
+{
+  EmitPGXPPendingStates(m_pgxp_pending);
+  m_pgxp_pending = {};
+}
+
+void CodeGenerator::FlushPGXPState(uint32_t reg)
+{
+  const uint64_t mask = GetPGXPStateMask(reg);
+  EmitPGXPPendingStates({m_pgxp_pending.integer & mask, m_pgxp_pending.unknown & mask});
+  DropPendingPGXPState(reg);
+}
+
+void CodeGenerator::DropPendingPGXPState(uint32_t reg)
+{
+  m_pgxp_pending.integer &= ~GetPGXPStateMask(reg);
+  if (reg < PGXP_HI)
+    m_pgxp_pending.unknown &= ~GetPGXPStateMask(reg);
+}
+
+LabelType* CodeGenerator::AddPGXPFarCodeLabel()
+{
+  LabelType* const label = AddFarCodeLabel();
+  m_pgxp_far_labels.emplace_back(label, m_pgxp_pending);
+  return label;
+}
+
+// Far code goes back to code that still has them to write.
 void CodeGenerator::EmitStorePGXPStates()
 {
+  EmitPGXPPendingStates(m_pgxp_pending);
+  if (m_emit != &m_far_emitter)
+    m_pgxp_pending = {};
   m_emit->Str(GetHostReg64(RPGXPSTATES), a64::MemOperand(GetCPUPtrReg(), offsetof(State, pgxp.register_states)));
 }
 
@@ -2406,14 +2917,20 @@ void CodeGenerator::EmitPGXPThunks()
 {
   static constexpr int64_t WORD_OFFSET = offsetof(PGXP::PreciseValue, value);
   static_assert(WORD_OFFSET == 16 && sizeof(PGXP::PreciseValue) == (1 + 4) * 4);
-  static constexpr uint32_t SCRATCHPAD_BIT = PGXP::MEMORY_STATE_INDEX_BITS - 1;
-  static_assert(PGXP::MEMORY_STATE_INDEX_SCRATCHPAD == (1u << SCRATCHPAD_BIT));
+
+  // Of the physical address, only the RAM has none of these bits. A precise value is there or in the scratchpad.
+  static constexpr uint32_t NOT_RAM_BITS = (PHYSICAL_MEMORY_ADDRESS_MASK & ~(Bus::RAM_MIRROR_END - 1u)) >> 2;
+  static constexpr uint32_t SCRATCHPAD_BIT = 21;
+  static_assert((PGXP::MEMORY_STATE_INDEX_SCRATCHPAD & NOT_RAM_BITS & (1u << SCRATCHPAD_BIT)) != 0);
   static constexpr int64_t SCRATCHPAD_WORDS = DCACHE_SIZE / sizeof(uint32_t);
   static constexpr int64_t unknown = static_cast<int64_t>(PGXP::ValueState::Unknown);
   const int64_t precise = static_cast<int64_t>(PGXP::ValueState::Precise);
   const a64::Register index = a64::w0, word = a64::w1, state = a64::w1;
   const a64::Register position = a64::x3, scratch = GetHostReg32(RSCRATCH), scratch64 = GetHostReg64(RSCRATCH);
-  const a64::MemOperand memory_state(GetHostReg64(RPGXPMEMORY), a64::x0);
+  const auto set_memory_state = [&]() {
+    m_emit->Add(a64::x0, a64::x0, GetHostReg64(RPGXPMEMORY));
+    m_emit->Strb(state, a64::MemOperand(a64::x0, -1));
+  };
   const a64::MemOperand ram_mask(GetCPUPtrReg(), offsetof(State, pgxp.memory_ram_mask));
   const auto check_word = [&](const a64::Register& from, a64::Label* changed) {
     m_emit->Ldr(scratch, a64::MemOperand(from, WORD_OFFSET));
@@ -2456,7 +2973,7 @@ void CodeGenerator::EmitPGXPThunks()
     m_emit->Ret();
     m_emit->Bind(&changed);
     m_emit->Mov(state, unknown);
-    m_emit->Strb(state, memory_state);
+    set_memory_state();
     m_emit->Ret();
     // It comes after the RAM.
     m_emit->Bind(&scratchpad);
@@ -2471,20 +2988,22 @@ void CodeGenerator::EmitPGXPThunks()
     a64::Label not_ram, have_position, changed, none;
     check_word(a64::x2, &changed);
     m_emit->Ldr(scratch, ram_mask);
-    m_emit->Tbnz(index, SCRATCHPAD_BIT, &not_ram);
+    m_emit->Tst(index, NOT_RAM_BITS);
+    m_emit->B(&not_ram, a64::ne);
     m_emit->And(position.W(), index, scratch);
     m_emit->Bind(&have_position);
     get_pointer();
     copy_value(a64::x2, position);
-    m_emit->Strb(state, memory_state);
+    set_memory_state();
     m_emit->Ret();
     m_emit->Bind(&changed);
     m_emit->Mov(state, unknown);
-    m_emit->Strb(state, memory_state);
+    set_memory_state();
     m_emit->Mov(state, 1);
     m_emit->Ret();
     m_emit->Bind(&not_ram);
-    m_emit->Sub(position.W(), index, PGXP::MEMORY_STATE_INDEX_SCRATCHPAD);
+    m_emit->And(position.W(), index, UINT32_C(0x7FFFFFFF) >> 2);
+    m_emit->Sub(position.W(), position.W(), PGXP::MEMORY_STATE_INDEX_SCRATCHPAD);
     m_emit->Cmp(position.W(), SCRATCHPAD_WORDS);
     m_emit->B(&none, a64::hs);
     m_emit->Add(position.W(), position.W(), scratch);
@@ -2501,11 +3020,17 @@ void CodeGenerator::EmitPGXPFarCode(LabelType* label, const PGXPCall& call, cons
 {
   if (!label)
     return;
+  const auto it = std::find_if(m_pgxp_far_labels.begin(), m_pgxp_far_labels.end(),
+                               [label](const auto& entry) { return entry.first == label; });
+  assert(it != m_pgxp_far_labels.end() && "not a label of AddPGXPFarCodeLabel()");
+  const PGXPPendingStates pending = m_pgxp_pending;
+  m_pgxp_pending = it->second;
   SwitchToFarCode();
   MoveFarCodeLabelHere(label);
   call();
-  EmitBranch(resume ? resume : GetCurrentNearCodePointer(), false);
+  EmitReturnFromFarCode(resume);
   SwitchToNearCode();
+  m_pgxp_pending = pending;
 }
 
 void CodeGenerator::ForgetPGXPStates()
@@ -2524,49 +3049,72 @@ LabelType* CodeGenerator::EmitPGXPPreciseCheck(std::initializer_list<uint32_t> r
     if (m_pgxp_known[reg] != PGXPKnown::Nothing || reg == last)
       continue;
     if (!label)
-      label = AddFarCodeLabel();
+      label = AddPGXPFarCodeLabel();
     EmitBranchIfBitSetToFarCode(RPGXPSTATES, GetPGXPPreciseBit(reg), label);
     last = reg;
   }
   return label;
 }
 
-void CodeGenerator::EmitPGXPSetInteger(uint32_t reg)
+void CodeGenerator::EmitPGXPSetInteger(uint32_t reg, bool at_once)
 {
-  if (m_pgxp_known[reg] == PGXPKnown::Integer)
+  const uint64_t mask = GetPGXPStateMask(reg);
+  const bool pending = (m_pgxp_pending.integer & mask) != 0;
+  if (m_pgxp_known[reg] == PGXPKnown::Integer && !(at_once && pending))
     return;
-  m_emit->And(GetHostReg64(RPGXPSTATES), GetHostReg64(RPGXPSTATES), ~GetPGXPStateMask(reg));
+  DropPendingPGXPState(reg);
   m_pgxp_known[reg] = PGXPKnown::Integer;
+  if (at_once)
+    m_emit->Bic(GetHostReg64(RPGXPSTATES), GetHostReg64(RPGXPSTATES), mask);
+  else
+    m_pgxp_pending.integer |= mask;
 }
 
-void CodeGenerator::EmitPGXPSetUnknown(uint32_t reg)
+void CodeGenerator::EmitPGXPSetUnknown(uint32_t reg, bool at_once)
 {
   const a64::XRegister states = GetHostReg64(RPGXPSTATES);
-  const uint32_t shift = PGXP::GetRegisterStateShift(reg);
-  if (m_pgxp_known[reg] == PGXPKnown::Unknown)
+  const uint64_t mask = GetPGXPStateMask(reg), unknown = mask & (mask >> 1);
+  const bool pending = ((m_pgxp_pending.integer | m_pgxp_pending.unknown) & mask) != 0;
+  if (m_pgxp_known[reg] == PGXPKnown::Unknown && !(at_once && pending))
     return;
-  if (m_pgxp_known[reg] == PGXPKnown::Nothing)
-    m_emit->And(states, states, ~(UINT64_C(2) << shift));
-  m_emit->Orr(states, states, UINT64_C(1) << shift);
+  if (!at_once)
+  {
+    DropPendingPGXPState(reg);
+    m_pgxp_pending.unknown |= unknown;
+  }
+  else
+  {
+    m_emit->bfi(states, GetHostReg64(RPGXPMEMORY), PGXP::GetRegisterStateShift(reg), 2);
+    DropPendingPGXPState(reg);
+  }
   m_pgxp_known[reg] = PGXPKnown::Unknown;
 }
 
 // Of a source that isn't precise.
-void CodeGenerator::EmitPGXPCopyState(uint32_t target, uint32_t source)
+void CodeGenerator::EmitPGXPCopyState(uint32_t target, uint32_t source, bool at_once)
 {
   if (target == source)
+  {
+    if (at_once)
+      FlushPGXPState(target);
     return;
+  }
   if (target >= PGXP_HI || source >= PGXP_HI || m_pgxp_known[source] == PGXPKnown::Integer)
   {
-    EmitPGXPSetInteger(target);
+    EmitPGXPSetInteger(target, at_once);
+    return;
+  }
+  if (m_pgxp_known[source] == PGXPKnown::Unknown)
+  {
+    EmitPGXPSetUnknown(target, at_once);
     return;
   }
 
+  DropPendingPGXPState(target);
   const a64::XRegister state = GetHostReg64(RARG2);
   m_emit->Lsr(state, GetHostReg64(RPGXPSTATES), PGXP::GetRegisterStateShift(source));
   m_emit->Bfi(GetHostReg64(RPGXPSTATES), state, PGXP::GetRegisterStateShift(target), 2);
-  m_pgxp_known[target] =
-    (m_pgxp_known[source] == PGXPKnown::Nothing) ? PGXPKnown::NotPrecise : m_pgxp_known[source];
+  m_pgxp_known[target] = PGXPKnown::NotPrecise;
 }
 
 void CodeGenerator::EmitPGXPCommitLoadDelay(Reg reg)
@@ -2575,7 +3123,8 @@ void CodeGenerator::EmitPGXPCommitLoadDelay(Reg reg)
   const a64::Register temp = GetHostReg32(RARG1);
   const a64::Register state = GetHostReg32(RARG2);
   const a64::MemOperand pending(GetCPUPtrReg(), offsetof(State, pgxp.load_delay.reg));
-  LabelType* const precise = AddFarCodeLabel();
+  FlushPGXPState(target); // it keeps the state it has if the load is cancelled
+  LabelType* const precise = AddPGXPFarCodeLabel();
   a64::Label cancelled;
   m_emit->Ldr(temp, pending);
   m_emit->Cmp(temp, target);
@@ -2610,7 +3159,7 @@ void CodeGenerator::EmitPGXPOperation(std::initializer_list<uint32_t> targets, u
     for (const uint32_t target : targets)
       m_pgxp_known[target] = PGXPKnown::Nothing;
   };
-  if (word && word->IsConstant())
+  if (word && word->IsConstant() && IsPGXPStateUsed(*targets.begin()))
   {
     if ((static_cast<uint32_t>(word->constant_value) & lost_bits) != 0)
     {
@@ -2622,43 +3171,52 @@ void CodeGenerator::EmitPGXPOperation(std::initializer_list<uint32_t> targets, u
   }
 
   const uint32_t target = *targets.begin();
+  if (!IsPGXPStateUsed(target))
+  {
+    EmitPGXPSetInteger(target);
+    return;
+  }
+
   const PGXPKnown first = m_pgxp_known[rs], second = m_pgxp_known[rt];
   LabelType* const precise = EmitPGXPPreciseCheck({rs, rt});
   LabelType* fraction = nullptr;
   const void* no_fraction = nullptr;
   if (lost_bits != 0 && !(keep_unknown && first == PGXPKnown::Unknown))
   {
-    fraction = AddFarCodeLabel();
+    fraction = AddPGXPFarCodeLabel();
     m_emit->Tst(GetHostReg32(*word), lost_bits);
     m_emit->B(fraction, a64::ne);
     no_fraction = GetCurrentNearCodePointer();
   }
 
+  const bool far_code = precise || fraction;
   if (!keep_unknown || first == PGXPKnown::Integer || second == PGXPKnown::Integer)
   {
-    if (targets.size() == 2)
+    if (targets.size() == 2 && far_code)
     {
       static_assert(static_cast<uint32_t>(Reg::lo) == PGXP_HI + 1);
-      if (m_pgxp_known[PGXP_HI] != PGXPKnown::Integer || m_pgxp_known[PGXP_HI + 1] != PGXPKnown::Integer)
-        m_emit->And(GetHostReg64(RPGXPSTATES), GetHostReg64(RPGXPSTATES), ~UINT64_C(3));
-      m_pgxp_known[PGXP_HI] = m_pgxp_known[PGXP_HI + 1] = PGXPKnown::Integer;
+      DropPendingPGXPState(PGXP_HI);
+      DropPendingPGXPState(PGXP_HI + 1);
+      m_emit->Bic(GetHostReg64(RPGXPSTATES), GetHostReg64(RPGXPSTATES), UINT64_C(3));
     }
     else
     {
-      EmitPGXPSetInteger(target);
+      for (const uint32_t integer_target : targets)
+        EmitPGXPSetInteger(integer_target, far_code);
     }
   }
-  else if (rs == rt)
+  else if (rs == rt || second == PGXPKnown::Unknown)
   {
-    EmitPGXPCopyState(target, rs);
+    EmitPGXPCopyState(target, rs, far_code);
   }
-  else if (first == PGXPKnown::Unknown && second == PGXPKnown::Unknown)
+  else if (first == PGXPKnown::Unknown)
   {
-    EmitPGXPSetUnknown(target);
+    EmitPGXPCopyState(target, rt, far_code);
   }
   else
   {
     // An unknown state is a one, and an integer is a zero.
+    DropPendingPGXPState(target);
     const a64::XRegister state = GetHostReg64(RARG2), states = GetHostReg64(RPGXPSTATES);
     m_emit->Lsr(state, states, PGXP::GetRegisterStateShift(rs));
     m_emit->And(state, state, a64::Operand(states, a64::LSR, PGXP::GetRegisterStateShift(rt)));
@@ -2680,7 +3238,7 @@ void CodeGenerator::EmitPGXPOperation(std::initializer_list<uint32_t> targets, u
       call();
     });
   }
-  if (precise || fraction)
+  if (far_code)
     forget_targets();
 }
 
@@ -2688,9 +3246,14 @@ void CodeGenerator::EmitPGXPMove(uint32_t target, uint32_t source, const Value& 
 {
   if (target == source)
     return;
+  if (!IsPGXPStateUsed(target))
+  {
+    EmitPGXPSetUnknown(target);
+    return;
+  }
 
   LabelType* const precise = EmitPGXPPreciseCheck({source});
-  EmitPGXPCopyState(target, source);
+  EmitPGXPCopyState(target, source, precise != nullptr);
   if (!precise)
     return;
 
@@ -2713,25 +3276,75 @@ void CodeGenerator::EmitPGXPMove(uint32_t target, uint32_t source, const Value& 
   m_pgxp_known[target] = PGXPKnown::Nothing;
 }
 
-// Where the state of a word in the memory is. The far code of it has to call EmitPGXPMemoryIndex() if it needs RARG1.
+void CodeGenerator::EmitBranchIfPGXPPrecise(uint32_t reg, LabelType* label)
+{
+  m_emit->tbnz(GetHostReg64(RPGXPSTATES), GetPGXPPreciseBit(reg), label);
+}
+
+// Returns what has the state of a register in its lowest byte: RARG2 unless nothing is known of it.
+a64::Register CodeGenerator::EmitPGXPReadState(uint32_t reg)
+{
+  if (m_pgxp_known[reg] == PGXPKnown::Unknown)
+    return GetHostReg32(RPGXPMEMORY);
+  m_emit->Ubfx(GetHostReg64(RARG2), GetHostReg64(RPGXPSTATES), PGXP::GetRegisterStateShift(reg), 2);
+  return GetHostReg32(RARG2);
+}
+
+// Where the state of a word in the memory is.
 a64::MemOperand CodeGenerator::EmitPGXPMemoryState(const Value& address)
 {
-  if (address.IsConstant())
+  if (m_pgxp_access_base != HostReg_Invalid)
+  {
+    // The base has cleared the upper half of the register. The pointer stays for the next access with the same one.
+    const int64_t offset = GetOffset(m_current_instruction->instruction);
+    const Reg reg = m_current_instruction->instruction.i.rs;
+    const Value base = m_register_cache.ReadGuestRegister(reg);
+    if ((offset & 3) == 0)
+    {
+      if (m_pgxp_state_base != reg)
+      {
+        m_pgxp_state_base = reg;
+        m_emit->add(GetHostReg64(RARG4), GetHostReg64(RPGXPMEMORY),
+                    a64::Operand(GetHostReg64(base.GetHostRegister()), a64::LSR, 2));
+      }
+      return a64::MemOperand(GetHostReg64(RARG4), offset / 4 - 1);
+    }
+    m_emit->Add(GetHostReg32(RARG1), GetHostReg32(base.GetHostRegister()), offset);
+  }
+  else if (address.IsConstant())
   {
     const uint32_t index = GetPGXPMemoryIndex(static_cast<uint32_t>(address.constant_value));
     if (index < 4096)
-      return a64::MemOperand(GetHostReg64(RPGXPMEMORY), index);
+      return a64::MemOperand(GetHostReg64(RPGXPMEMORY), static_cast<int64_t>(index) - 1);
+    m_emit->Mov(GetHostReg32(RARG1), index);
+    m_emit->add(GetHostReg64(RARG1), GetHostReg64(RARG1), GetHostReg64(RPGXPMEMORY));
+    return a64::MemOperand(GetHostReg64(RARG1), -1);
   }
-  EmitPGXPMemoryIndex(address);
-  return a64::MemOperand(GetHostReg64(RPGXPMEMORY), GetHostReg64(RARG1));
+
+  const HostReg host_reg = (m_pgxp_access_base != HostReg_Invalid) ? RARG1 : address.GetHostRegister();
+  m_emit->add(GetHostReg64(RARG1), GetHostReg64(RPGXPMEMORY), a64::Operand(GetHostReg64(host_reg), a64::LSR, 2));
+  return a64::MemOperand(GetHostReg64(RARG1), -1);
+}
+
+// The address of an access through a host base.
+Value CodeGenerator::EmitPGXPSlowAddress()
+{
+  EmitSlowAddressFromHostBase(*m_current_instruction, m_pgxp_access_base, m_pgxp_access_is_scratchpad);
+  return Value::FromHostReg(&m_register_cache, RARG4, RegSize_32);
 }
 
 void CodeGenerator::EmitPGXPMemoryIndex(const Value& address)
 {
+  if (m_pgxp_access_base != HostReg_Invalid)
+  {
+    m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(EmitPGXPSlowAddress()), 2);
+    return;
+  }
+
   if (address.IsConstant())
     m_emit->Mov(GetHostReg32(RARG1), GetPGXPMemoryIndex(static_cast<uint32_t>(address.constant_value)));
   else
-    m_emit->Ubfx(GetHostReg32(RARG1), GetHostReg32(address), 2, PGXP::MEMORY_STATE_INDEX_BITS);
+    m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(address), 2);
 }
 
 // What a load brings goes to the register at once or waits there for the next instruction.
@@ -2739,20 +3352,21 @@ void CodeGenerator::EmitPGXPLoadedState(uint32_t rt, const a64::Register& state,
 {
   if (now)
   {
+    DropPendingPGXPState(rt);
     m_emit->Bfi(GetHostReg64(RPGXPSTATES), state.X(), PGXP::GetRegisterStateShift(rt), 2);
     m_pgxp_known[rt] = PGXPKnown::Nothing;
     return;
   }
 
   m_emit->Strb(state, a64::MemOperand(GetCPUPtrReg(), offsetof(State, pgxp.load_delay.state)));
-  m_emit->Mov(GetHostReg32(RARG4), rt);
-  m_emit->Str(GetHostReg32(RARG4), a64::MemOperand(GetCPUPtrReg(), offsetof(State, pgxp.load_delay.reg)));
+  m_emit->Mov(GetHostReg32(RARG3), rt);
+  m_emit->Str(GetHostReg32(RARG3), a64::MemOperand(GetCPUPtrReg(), offsetof(State, pgxp.load_delay.reg)));
 }
 
-void CodeGenerator::EmitPGXPLoadedInteger(uint32_t rt, bool now)
+void CodeGenerator::EmitPGXPLoadedInteger(uint32_t rt, bool now, bool at_once)
 {
   if (now)
-    EmitPGXPSetInteger(rt);
+    EmitPGXPSetInteger(rt, at_once);
   else
     EmitPGXPLoadedState(rt, a64::wzr, false);
 }
@@ -2765,17 +3379,15 @@ void CodeGenerator::EmitPGXPLoadByte(uint32_t rt, bool now)
     return;
   }
 
-  const a64::Register state = GetHostReg32(RARG2);
-  m_emit->Mov(state, static_cast<uint32_t>(PGXP::ValueState::Unknown));
-  EmitPGXPLoadedState(rt, state, false);
+  EmitPGXPLoadedState(rt, GetHostReg32(RPGXPMEMORY), false);
 }
 
 void CodeGenerator::EmitPGXPLoadHalfWord(uint32_t rt, const Value& address, bool now, const PGXPCall& call)
 {
-  LabelType* const precise = AddFarCodeLabel();
+  LabelType* const precise = AddPGXPFarCodeLabel();
   m_emit->Ldrb(GetHostReg32(RARG2), EmitPGXPMemoryState(address));
   EmitBranchIfBitSetToFarCode(RARG2, 1, precise);
-  EmitPGXPLoadedInteger(rt, now);
+  EmitPGXPLoadedInteger(rt, now, true);
   EmitPGXPFarCode(precise, call);
   m_pgxp_known[rt] = now ? PGXPKnown::Nothing : m_pgxp_known[rt];
 }
@@ -2788,15 +3400,14 @@ static uint32_t GetPGXPLoadTarget(uint32_t rt, bool now)
 void CodeGenerator::EmitPGXPLoadWord(uint32_t rt, const Value& address, const Value& value, bool now)
 {
   const a64::Register state = GetHostReg32(RARG2);
-  LabelType* const precise = AddFarCodeLabel();
+  LabelType* const precise = AddPGXPFarCodeLabel();
   m_emit->Ldrb(state, EmitPGXPMemoryState(address));
   EmitBranchIfBitSetToFarCode(RARG2, 1, precise);
   const void* const resume = GetCurrentNearCodePointer();
   EmitPGXPLoadedState(rt, state, now);
 
   EmitPGXPFarCode(precise, [&]() {
-    if (address.IsConstant())
-      EmitPGXPMemoryIndex(address);
+    EmitPGXPMemoryIndex(address);
     m_emit->Add(GetHostReg64(RARG3), GetCPUPtrReg(), GetPGXPLoadTarget(rt, now));
     EmitCopyValue(RARG2, value);
     EmitCall(s_pgxp_load);
@@ -2807,12 +3418,12 @@ void CodeGenerator::EmitPGXPLoadGTE(uint32_t rt, uint32_t reg, bool control, con
 {
   if (reg == 31 || (!control && (reg == 28 || reg == 29)))
   {
-    EmitPGXPLoadedInteger(rt, now);
+    EmitPGXPLoadedInteger(rt, now, false);
     return;
   }
 
   const a64::Register state = GetHostReg32(RARG2);
-  LabelType* const precise = AddFarCodeLabel();
+  LabelType* const precise = AddPGXPFarCodeLabel();
   m_emit->Ldrb(state, GetPGXPGTEState(reg, control));
   EmitBranchIfBitSetToFarCode(RARG2, 1, precise);
   const void* const resume = GetCurrentNearCodePointer();
@@ -2831,11 +3442,11 @@ void CodeGenerator::EmitPGXPLoadGTE(uint32_t rt, uint32_t reg, bool control, con
 void CodeGenerator::EmitPGXPStoreGTE(uint32_t reg, bool control, bool half, uint32_t source, const Value* address,
                                      const Value& value, const PGXPCall& call)
 {
-  const a64::Register state = GetHostReg32(RARG2);
+  a64::Register state = GetHostReg32(RARG2);
   LabelType* precise;
   if (address)
   {
-    precise = AddFarCodeLabel();
+    precise = AddPGXPFarCodeLabel();
     m_emit->Ldrb(state, EmitPGXPMemoryState(*address));
     EmitBranchIfBitSetToFarCode(RARG2, 1, precise);
   }
@@ -2846,7 +3457,7 @@ void CodeGenerator::EmitPGXPStoreGTE(uint32_t reg, bool control, bool half, uint
 
   const bool integer = half || (!address && m_pgxp_known[source] == PGXPKnown::Integer);
   if (!address && !integer)
-    m_emit->Ubfx(state.X(), GetHostReg64(RPGXPSTATES), PGXP::GetRegisterStateShift(source), 2);
+    state = EmitPGXPReadState(source);
   const void* const resume = GetCurrentNearCodePointer();
   m_emit->Strb(integer ? a64::Register(a64::wzr) : state, GetPGXPGTEState(reg, control));
 
@@ -2858,7 +3469,7 @@ void CodeGenerator::EmitPGXPStoreGTE(uint32_t reg, bool control, bool half, uint
   EmitPGXPFarCode(precise, [&]() {
     if (!address)
       m_emit->Add(GetHostReg64(RARG1), GetCPUPtrReg(), GetPGXPRegisterOffset(source));
-    else if (address->IsConstant())
+    else
       EmitPGXPMemoryIndex(*address);
     m_emit->Add(GetHostReg64(RARG3), GetCPUPtrReg(), GetPGXPGTERegisterOffset(reg, control));
     EmitCopyValue(RARG2, value);
@@ -2874,7 +3485,7 @@ void CodeGenerator::EmitPGXPStorePart(uint32_t rt, const Value& address, RegSize
 
   LabelType* precise = (size == RegSize_16) ? EmitPGXPPreciseCheck({rt}) : nullptr;
   if (!precise)
-    precise = AddFarCodeLabel();
+    precise = AddPGXPFarCodeLabel();
   const a64::MemOperand state = EmitPGXPMemoryState(address);
   m_emit->Ldrb(GetHostReg32(RARG2), state);
   EmitBranchIfBitSetToFarCode(RARG2, 1, precise);
@@ -2888,7 +3499,7 @@ void CodeGenerator::EmitPGXPStorePart(uint32_t rt, const Value& address, RegSize
 void CodeGenerator::EmitPGXPStoreWord(uint32_t rt, bool from_gte, const Value& address, const Value& value,
                                       const PGXPCall& call)
 {
-  const a64::Register state = GetHostReg32(RARG2);
+  a64::Register state = GetHostReg32(RARG2);
   LabelType* precise = nullptr;
   bool integer;
   if (from_gte)
@@ -2896,7 +3507,7 @@ void CodeGenerator::EmitPGXPStoreWord(uint32_t rt, bool from_gte, const Value& a
     integer = (rt == 28 || rt == 29 || rt == 31);
     if (!integer)
     {
-      precise = AddFarCodeLabel();
+      precise = AddPGXPFarCodeLabel();
       m_emit->Ldrb(state, GetPGXPGTEState(rt, false));
       EmitBranchIfBitSetToFarCode(RARG2, 1, precise);
     }
@@ -2906,7 +3517,7 @@ void CodeGenerator::EmitPGXPStoreWord(uint32_t rt, bool from_gte, const Value& a
     precise = EmitPGXPPreciseCheck({rt});
     integer = (m_pgxp_known[rt] == PGXPKnown::Integer);
     if (!integer)
-      m_emit->Ubfx(state.X(), GetHostReg64(RPGXPSTATES), PGXP::GetRegisterStateShift(rt), 2);
+      state = EmitPGXPReadState(rt);
   }
   m_emit->Strb(integer ? a64::Register(a64::wzr) : state, EmitPGXPMemoryState(address));
 
@@ -2922,7 +3533,7 @@ void CodeGenerator::EmitPGXPStoreWord(uint32_t rt, bool from_gte, const Value& a
                 from_gte ? GetPGXPGTERegisterOffset(rt, false) : GetPGXPRegisterOffset(rt));
     EmitCopyValue(RARG2, value);
     EmitCall(s_pgxp_store);
-    m_emit->Cbnz(state, &done);
+    m_emit->Cbnz(GetHostReg32(RARG2), &done);
     call();
     m_emit->Bind(&done);
   });
@@ -2975,35 +3586,22 @@ void CodeGenerator::EmitStoreGlobal(void* ptr, const Value& value)
 
 void CodeGenerator::EmitFlushInterpreterLoadDelay()
 {
-  Value reg = m_register_cache.AllocateScratch(RegSize_32);
-  Value value = m_register_cache.AllocateScratch(RegSize_32);
-
+  // The argument registers are free here.
   const a64::MemOperand load_delay_reg(GetCPUPtrReg(), offsetof(State, load_delay_reg));
-  const a64::MemOperand load_delay_value(GetCPUPtrReg(), offsetof(State, load_delay_value));
-  const a64::MemOperand regs_base(GetCPUPtrReg(), offsetof(State, regs.r[0]));
-
   a64::Label skip_flush;
 
-  // reg = load_delay_reg
-  m_emit->Ldrb(GetHostReg32(reg), load_delay_reg);
-
   // if load_delay_reg == Reg::count goto skip_flush
-  m_emit->Cmp(GetHostReg32(reg), static_cast<uint8_t>(Reg::count));
+  m_emit->Ldrb(GetHostReg32(RSCRATCH), load_delay_reg);
+  m_emit->Cmp(GetHostReg32(RSCRATCH), static_cast<uint8_t>(Reg::count));
   m_emit->B(a64::eq, &skip_flush);
 
-  // value = load_delay_value
-  m_emit->Ldr(GetHostReg32(value), load_delay_value);
-
-  // reg = offset(r[0] + reg << 2)
-  m_emit->Lsl(GetHostReg32(reg), GetHostReg32(reg), 2);
-  m_emit->Add(GetHostReg32(reg), GetHostReg32(reg), offsetof(State, regs.r[0]));
-
-  // r[reg] = value
-  m_emit->Str(GetHostReg32(value), a64::MemOperand(GetCPUPtrReg(), GetHostReg32(reg)));
+  // r[load_delay_reg] = load_delay_value
+  m_emit->Ldr(a64::w1, a64::MemOperand(GetCPUPtrReg(), offsetof(State, load_delay_value)));
+  EmitCommitLoadDelay();
 
   // load_delay_reg = Reg::count
-  m_emit->Mov(GetHostReg32(reg), static_cast<uint8_t>(Reg::count));
-  m_emit->Strb(GetHostReg32(reg), load_delay_reg);
+  m_emit->Mov(a64::w1, static_cast<uint8_t>(Reg::count));
+  m_emit->Strb(a64::w1, load_delay_reg);
 
   m_emit->Bind(&skip_flush);
 }
@@ -3091,9 +3689,7 @@ void CodeGenerator::EmitStallUntilGTEComplete()
   EmitAddTicks(m_delayed_cycles_add);
   m_delayed_cycles_add = 0;
 
-  m_emit->ldr(GetHostReg32(RARG1), a64::MemOperand(GetCPUPtrReg(), offsetof(State, gte_completion_tick)));
-  m_emit->ldr(GetHostReg32(RARG2), a64::MemOperand(GetCPUPtrReg(), offsetof(State, downcount)));
-  m_emit->sub(GetHostReg32(RARG1), GetHostReg32(RARG1), GetHostReg32(RARG2));
+  m_emit->ldr(GetHostReg32(RARG1), a64::MemOperand(GetCPUPtrReg(), offsetof(State, gte_done_after_downcount)));
   m_emit->cmp(GetHostReg32(RARG1), GetHostReg32(RTICKS));
   m_emit->csel(GetHostReg32(RTICKS), GetHostReg32(RARG1), GetHostReg32(RTICKS), a64::Condition::gt);
 }
@@ -3361,7 +3957,10 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher(CodeBlock::HostCo
   if (g_settings.gpu_pgxp_enable)
   {
     EmitLoadPGXPStates();
+    static_assert(static_cast<uint8_t>(PGXP::ValueState::Unknown) == 1);
+    assert((reinterpret_cast<uintptr_t>(g_state.pgxp.memory_states) & 0xFFu) == 0);
     m_emit->Ldr(GetHostReg64(RPGXPMEMORY), a64::MemOperand(GetCPUPtrReg(), offsetof(State, pgxp.memory_states)));
+    m_emit->Add(GetHostReg64(RPGXPMEMORY), GetHostReg64(RPGXPMEMORY), 1);
   }
 
   // the frame the blocks use
@@ -3409,8 +4008,14 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher(CodeBlock::HostCo
   m_emit->ldr(a64::x8, a64::MemOperand(a64::x8, offsetof(TimingEvents::Queue, head)));
   m_emit->ldr(a64::w8, a64::MemOperand(a64::x8, offsetof(TimingEvent, m_run_time)));
   m_emit->sub(a64::w8, a64::w8, a64::w9);
+  m_emit->ldr(a64::w9, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, downcount)));
+  m_emit->ldr(a64::w10, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, gte_done_after_downcount)));
   m_emit->str(a64::w8, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, downcount)));
+  m_emit->sub(a64::w9, a64::w9, a64::w8);
+  m_emit->add(a64::w10, a64::w10, a64::w9);
+  m_emit->str(a64::w10, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, gte_done_after_downcount)));
   EmitLoadTicks();
+  EmitCopyPinnedRegisters(false);
 
   // Blocks keep the fastmem base up to date themselves, but what ran above may have changed it.
   EmitUpdateFastmemBase();
@@ -3434,12 +4039,14 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher(CodeBlock::HostCo
     void* const entry = GetCurrentCodePointer();
     if (stores_pc)
     {
-      m_emit->lsl(a64::w10, a64::w10, 2);
-      m_emit->str(a64::w10, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, regs.pc)));
+      m_emit->lsl(a64::w1, a64::w1, 2);
+      m_emit->str(a64::w1, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, regs.pc)));
     }
     if (pgxp)
       EmitStorePGXPStates();
+    EmitCopyPinnedRegisters(true);
     EmitCallWithTicks(reinterpret_cast<const void*>(function));
+    EmitCopyPinnedRegisters(false);
     if (pgxp)
       EmitLoadPGXPStates();
     EmitUpdateFastmemBase();
@@ -3456,6 +4063,7 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher(CodeBlock::HostCo
 
   // check events then for frame done
   EmitStoreTicks();
+  EmitCopyPinnedRegisters(true);
   m_emit->ldr(a64::w8, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, pending_ticks)));
   EmitLoadGlobalAddress(9, &TimingEvents::g_queue);
   m_emit->ldr(a64::w10, a64::MemOperand(a64::x9, offsetof(TimingEvents::Queue, time)));
@@ -3478,6 +4086,7 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher(CodeBlock::HostCo
   m_emit->ret();
   if (pgxp)
     EmitPGXPThunks();
+  EmitPinnedRegisterThunks();
 
   CodeBlock::HostCodePointer ptr;
   uint32_t code_size;

@@ -64,6 +64,16 @@ struct CodeBlock
 {
   using HostCodePointer = void (*)();
 
+  /// For a jump with a load in its delay slot. The value is stored for the next block to pick up behind its first
+  /// instruction, unless that one has nothing to do with the register: then it is written right away.
+  struct ExitLoad
+  {
+    Reg reg = Reg::count;
+    void* host_pc = nullptr;       // goes to host_store_pc, or writes the register. A jump to the block is behind it.
+    void* host_store_pc = nullptr;
+    uint32_t write_instruction = 0;
+  };
+
   struct LinkInfo
   {
     CodeBlock* block;
@@ -71,6 +81,7 @@ struct CodeBlock
     void* host_branch_pc;
     void* host_resolve_pc;
     bool leaves_load_delay;
+    ExitLoad load;
   };
 
   /// A jump to another block. It goes to the resolver first, which links it or turns it into a return to the dispatcher.
@@ -82,6 +93,7 @@ struct CodeBlock
     void* host_resolve_pc;
     void* host_return_pc; // stores the PC before it returns
     bool leaves_load_delay;
+    ExitLoad load;
   };
 
   CodeBlock(const CodeBlockKey key_) : key(key_) {}

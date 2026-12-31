@@ -40,10 +40,10 @@ struct DelayedLoad
 inline constexpr uint32_t NUM_CPU_REGISTERS = 34; // with hi and lo
 inline constexpr uint32_t NUM_GTE_REGISTERS = 32;
 
-/// The memory has a byte with a ValueState for every word. The bits 2 to 23 of an address are its index: the RAM comes
-/// first with all of its mirrors, then the scratchpad and what else is at 1F800000h.
-inline constexpr uint32_t MEMORY_STATE_INDEX_BITS = 22;
-inline constexpr uint32_t MEMORY_STATE_INDEX_SCRATCHPAD = UINT32_C(1) << (MEMORY_STATE_INDEX_BITS - 1);
+/// The memory has a byte with a ValueState for every word of the whole address space, so generated code gets from the
+/// base of an access to the state in one step. The RAM and the scratchpad are there in every segment and mirror.
+inline constexpr uint32_t MEMORY_STATE_INDEX_BITS = 30;
+inline constexpr uint32_t MEMORY_STATE_INDEX_SCRATCHPAD = UINT32_C(0x1F800000) >> 2;
 
 /// Where the state of a register other than hi and lo is.
 inline constexpr uint32_t GetRegisterStateShift(uint32_t reg)

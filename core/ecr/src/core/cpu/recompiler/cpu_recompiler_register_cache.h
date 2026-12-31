@@ -204,6 +204,9 @@ public:
 
   uint32_t GetActiveCalleeSavedRegisterCount() const { return m_state.callee_saved_order_count; }
 
+  /// Whether an instruction has needed more host registers than there are, so the code can't be used.
+  bool IsOutOfRegisters() const { return m_out_of_registers; }
+
   //////////////////////////////////////////////////////////////////////////
   // Register Allocation
   //////////////////////////////////////////////////////////////////////////
@@ -212,7 +215,16 @@ public:
   void SetCalleeSavedHostRegs(std::initializer_list<HostReg> regs);
   void SetCPUPtrHostReg(HostReg reg);
 
-  bool HasFreeHostRegister() const;
+  /// Keeps a guest register in a host register for good, in all blocks. The one in the CPU structure is out of date while
+  /// generated code runs. A constant is held back here and written to the host register at the next flush.
+  void PinGuestRegister(Reg guest_reg, HostReg host_reg);
+  void UnpinGuestRegisters();
+  HostReg GetPinnedHostRegister(Reg guest_reg) const { return m_pinned_host_regs[static_cast<uint8_t>(guest_reg)]; }
+  bool IsPinned(Reg guest_reg) const { return GetPinnedHostRegister(guest_reg) != HostReg_Invalid; }
+
+  /// Registers that the functions called from now on save themselves, as a mask.
+  void SetPreservedByCall(uint32_t host_regs) { m_preserved_by_call = host_regs; }
+
 
   /// Allocates a new host register. If there are no free registers, the guest register which was accessed the longest
   /// time ago will be evicted.
@@ -265,6 +277,13 @@ public:
     return guest_reg == Reg::zero || m_state.guest_reg_state[static_cast<uint8_t>(guest_reg)].IsConstant();
   }
 
+  /// Returns the host register with the value of the guest register, or HostReg_Invalid if it has none.
+  HostReg GetCachedHostRegister(Reg guest_reg) const
+  {
+    const Value& value = m_state.guest_reg_state[static_cast<uint8_t>(guest_reg)];
+    return value.IsInHostRegister() ? value.GetHostRegister() : HostReg_Invalid;
+  }
+
   /// Returns true if there is a load delay which will be stored at the end of the instruction.
   bool HasLoadDelay() const { return m_state.load_delay_register != Reg::count; }
 
@@ -275,8 +294,9 @@ public:
   /// from some other write.
   Value ReadGuestRegisterToScratch(Reg guest_reg);
 
-  /// Creates a copy of value, and stores it to guest_reg.
-  Value WriteGuestRegister(Reg guest_reg, Value&& value);
+  /// Creates a copy of value, and stores it to guest_reg. With is_last_result, the last instruction is the one that gave
+  /// the value, and there is no other way to here than through it.
+  Value WriteGuestRegister(Reg guest_reg, Value&& value, bool is_last_result = false);
 
   /// Stores the specified value to the guest register after the next instruction (load delay).
   void WriteGuestRegisterDelayed(Reg guest_reg, Value&& value);
@@ -311,12 +331,16 @@ private:
   void ClearRegisterFromOrder(Reg reg);
   void PushRegisterToOrder(Reg reg);
   void AppendRegisterToOrder(Reg reg);
+  void ResetPinnedGuestRegister(Reg reg);
+  bool HasToBeSavedForCall(uint32_t host_reg) const;
 
   CodeGenerator& m_code_generator;
 
   std::array<HostReg, HostReg_Count> m_host_register_allocation_order{};
 
   HostReg m_cpu_ptr_host_register = {};
+  std::array<HostReg, static_cast<uint8_t>(Reg::count)> m_pinned_host_regs;
+  uint32_t m_preserved_by_call = 0;
 
   struct RegAllocState
   {
@@ -338,6 +362,7 @@ private:
   } m_state;
 
   std::stack<RegAllocState> m_state_stack;
+  bool m_out_of_registers = false;
 };
 
 } // namespace CPU::Recompiler

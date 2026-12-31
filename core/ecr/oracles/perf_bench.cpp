@@ -22,6 +22,7 @@
 //                         cycles, instructions and what held them up. Only the measured frames count.
 //   --record <file>       a simpleperf profile of the measured frames alone, with the recompiler's code as it was then in
 //                         <file>.code: for each area its address and size, 8 bytes each, and the area
+//   --record-event <event> what the profile counts, cpu-cycles:u if not given
 //   --state               also times saving and loading a state
 //
 // To measure in the middle of a game, with the same buttons for every build:
@@ -116,6 +117,7 @@ struct BenchOptions {
   bool rewind = false;
   bool counters = false;
   std::string record;
+  std::string record_event = "cpu-cycles:u";
   uint32_t hash_every = 0;
   uint32_t stuck_after = 30;
   std::vector<std::pair<uint16_t, uint32_t>> script, lead;
@@ -1193,7 +1195,7 @@ BenchStats RunBenchmark(EcrApi& api, const std::string& sys_dir, const std::stri
     const std::string pid = std::to_string(getpid());
     recorder = fork();
     if (recorder == 0) {
-      execlp("simpleperf", "simpleperf", "record", "-e", "cpu-cycles:u", "-f", "4000", "-p", pid.c_str(), "-o", g_options.record.c_str(), nullptr);
+      execlp("simpleperf", "simpleperf", "record", "-e", g_options.record_event.c_str(), "-f", "4000", "-p", pid.c_str(), "-o", g_options.record.c_str(), nullptr);
       _exit(1);
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(700));
@@ -1531,6 +1533,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--rewind") == 0) g_options.rewind = true;
     else if (std::strcmp(argv[i], "--counters") == 0) g_options.counters = true;
     else if (std::strcmp(argv[i], "--record") == 0 && i + 1 < argc) g_options.record = argv[++i];
+    else if (std::strcmp(argv[i], "--record-event") == 0 && i + 1 < argc) g_options.record_event = argv[++i];
     else if (std::strcmp(argv[i], "--before") == 0 && i + 1 < argc) g_options.before = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
     else if (std::strcmp(argv[i], "--system") == 0 && i + 1 < argc) g_options.system = argv[++i];
     else if (std::strcmp(argv[i], "--pack") == 0 && i + 1 < argc) g_options.pack = argv[++i];
@@ -1662,6 +1665,7 @@ int main(int argc, char** argv) {
       {"JIT_PGXP_C_GL_2x",   "Recompiler", "MMap", "OpenGL",   false, 2, true,  true,  false},
       {"JIT_MMap_VK_1x",     "Recompiler", "MMap", "Vulkan",   false, 1, false, false, false},
       {"JIT_MMap_VK_2x",     "Recompiler", "MMap", "Vulkan",   false, 2, false, false, false},
+      {"JIT_PGXP_M_VK_2x",   "Recompiler", "MMap", "Vulkan",   false, 2, true,  false, false},
       {"JIT_PGXP_C_VK_2x",   "Recompiler", "MMap", "Vulkan",   false, 2, true,  true,  false},
     };
     for (const auto& g : games) {

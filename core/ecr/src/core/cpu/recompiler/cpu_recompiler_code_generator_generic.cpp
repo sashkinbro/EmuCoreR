@@ -7,12 +7,18 @@ namespace CPU::Recompiler {
 
 void CodeGenerator::EmitLoadGuestRegister(HostReg host_reg, Reg guest_reg)
 {
-  EmitLoadCPUStructField(host_reg, RegSize_32, State::GPRRegisterOffset(static_cast<uint32_t>(guest_reg)));
+  if (m_register_cache.IsPinned(guest_reg))
+    EmitCopyValue(host_reg, Value::FromHostReg(&m_register_cache, m_register_cache.GetPinnedHostRegister(guest_reg), RegSize_32));
+  else
+    EmitLoadCPUStructField(host_reg, RegSize_32, State::GPRRegisterOffset(static_cast<uint32_t>(guest_reg)));
 }
 
 void CodeGenerator::EmitStoreGuestRegister(Reg guest_reg, const Value& value)
 {
-  EmitStoreCPUStructField(State::GPRRegisterOffset(static_cast<uint32_t>(guest_reg)), value);
+  if (m_register_cache.IsPinned(guest_reg))
+    EmitCopyValue(m_register_cache.GetPinnedHostRegister(guest_reg), value);
+  else
+    EmitStoreCPUStructField(State::GPRRegisterOffset(static_cast<uint32_t>(guest_reg)), value);
 }
 
 void CodeGenerator::EmitStoreInterpreterLoadDelay(Reg reg, const Value& value)
@@ -22,11 +28,25 @@ void CodeGenerator::EmitStoreInterpreterLoadDelay(Reg reg, const Value& value)
   m_load_delay_dirty = true;
 }
 
+bool CodeGenerator::CanUseScratchpadRegion(const SpeculativeValue& address_spec) const
+{
+  return address_spec && *address_spec < UINT32_C(0xA0000000) &&
+         (*address_spec & DCACHE_LOCATION_MASK & UINT32_C(0x7FFFFFFF)) == DCACHE_LOCATION &&
+         g_settings.cpu_fastmem_rewrite && !g_settings.cpu_recompiler_memory_exceptions &&
+         Bus::GetScratchpadBase(false) != nullptr;
+}
+
 bool CodeGenerator::CanEmitScratchpadAccess(const Value& address, const SpeculativeValue& address_spec) const
 {
   // With memory exceptions the alignment has to be checked as well.
   return address_spec && (*address_spec & DCACHE_LOCATION_MASK) == DCACHE_LOCATION && !address.IsConstant() &&
          !g_settings.cpu_recompiler_memory_exceptions;
+}
+
+Value CodeGenerator::AllocateLoadResult(RegSize size)
+{
+  return (m_load_result_reg != HostReg_Invalid) ? Value::FromHostReg(&m_register_cache, m_load_result_reg, size) :
+                                                  m_register_cache.AllocateScratch(size);
 }
 
 Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const Value& address,
@@ -43,7 +63,7 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
       GetDirectReadMemoryPointer(static_cast<uint32_t>(address.constant_value), access_size, &read_ticks);
     if (ptr)
     {
-      Value result = m_register_cache.AllocateScratch(size);
+      Value result = AllocateLoadResult(size);
 
       if (g_settings.IsUsingFastmem() && g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap &&
           Bus::IsRAMAddress(CPU::VirtualAddressToPhysical(static_cast<uint32_t>(address.constant_value))))
@@ -81,14 +101,18 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
 
   PrepareForUnknownTicks();
 
-  Value result = m_register_cache.AllocateScratch(HostPointerSize);
+  Value result = AllocateLoadResult(HostPointerSize);
 
   const bool use_fastmem =
     (address_spec ? Bus::CanUseFastmemForAddress(*address_spec) : true) && !SpeculativeIsCacheIsolated();
 
   if (g_settings.IsUsingFastmem() && use_fastmem && g_settings.cpu_fastmem_rewrite)
   {
-    EmitLoadGuestMemoryFastmem(cbi, address, size, result, sign_extend);
+    EmitLoadGuestMemoryFastmem(cbi, address, size, result, sign_extend, false);
+  }
+  else if (!address.IsConstant() && CanUseScratchpadRegion(address_spec) && !SpeculativeIsCacheIsolated())
+  {
+    EmitLoadGuestMemoryFastmem(cbi, address, size, result, sign_extend, true);
   }
   else if (CanEmitScratchpadAccess(address, address_spec))
   {
@@ -139,7 +163,11 @@ void CodeGenerator::EmitStoreGuestMemory(const CodeBlockInstruction& cbi, const 
 
   if (g_settings.IsUsingFastmem() && use_fastmem && g_settings.cpu_fastmem_rewrite)
   {
-    EmitStoreGuestMemoryFastmem(cbi, address, size, value);
+    EmitStoreGuestMemoryFastmem(cbi, address, size, value, false);
+  }
+  else if (!address.IsConstant() && CanUseScratchpadRegion(address_spec) && !SpeculativeIsCacheIsolated())
+  {
+    EmitStoreGuestMemoryFastmem(cbi, address, size, value, true);
   }
   else if (CanEmitScratchpadAccess(address, address_spec))
   {

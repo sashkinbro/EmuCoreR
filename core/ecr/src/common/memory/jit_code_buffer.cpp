@@ -67,6 +67,16 @@ void JitCodeBuffer::Destroy()
   m_old_protection = 0;
 }
 
+void JitCodeBuffer::AlignCode(uint32_t alignment, uint32_t offset)
+{
+  const uint32_t padding = static_cast<uint32_t>(-(reinterpret_cast<uintptr_t>(m_free_code_ptr) + offset)) & (alignment - 1);
+  if (padding > GetFreeCodeSpace())
+    return;
+
+  m_free_code_ptr += padding;
+  m_code_used += padding;
+}
+
 void JitCodeBuffer::CommitCode(uint32_t length)
 {
   if (length == 0)

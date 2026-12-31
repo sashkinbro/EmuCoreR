@@ -176,6 +176,12 @@ static CodeBlock* LookupBlock(CodeBlockKey key, bool allow_flush);
 static bool RevalidateBlock(CodeBlock* block, bool allow_flush);
 
 static bool CompileBlock(CodeBlock* block, bool allow_flush);
+
+/// Collects the instructions of the block. Returns false if they can't be compiled.
+static bool ReadBlock(CodeBlock* block);
+
+/// The instruction cache for a block at the PC that is about to be interpreted, the same as for a compiled one.
+static void ChargeInterpretedBlock();
 static void RemoveReferencesToBlock(CodeBlock* block);
 static void AddBlockToPageMap(CodeBlock* block);
 static void RemoveBlockFromPageMap(CodeBlock* block, uint32_t page_to_skip = UINT32_MAX);
@@ -280,6 +286,7 @@ static void ExecuteImpl()
       CodeBlock* block = LookupBlock(next_block_key, true);
       if (!block)
       {
+        ChargeInterpretedBlock();
         InterpretUncachedBlock<pgxp_mode>();
         next_block_key = GetNextBlockKey();
         continue;
@@ -543,9 +550,18 @@ recompile:
   return true;
 }
 
-bool CompileBlock(CodeBlock* block, bool allow_flush)
+void ChargeInterpretedBlock()
 {
-  DEBUG_COUNT(BlocksCompiled);
+  if (!g_settings.cpu_recompiler_icache)
+    return;
+
+  CodeBlock block(GetNextBlockKey());
+  ReadBlock(&block);
+  CheckAndUpdateICacheTags(block.icache_line_count, block.uncached_fetch_ticks);
+}
+
+bool ReadBlock(CodeBlock* block)
+{
   uint32_t pc = block->GetPC();
   bool is_branch_delay_slot = false;
 
@@ -621,7 +637,13 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
   // The recompiler consumes that slot while compiling a linked branch, so
   // leave incomplete blocks to the uncached interpreter instead of reading
   // past the instruction vector.
-  if (block->instructions.empty() || block->instructions.back().is_branch_instruction)
+  return !block->instructions.empty() && !block->instructions.back().is_branch_instruction;
+}
+
+bool CompileBlock(CodeBlock* block, bool allow_flush)
+{
+  DEBUG_COUNT(BlocksCompiled);
+  if (!ReadBlock(block))
     return false;
 
   if (g_settings.IsUsingRecompiler())
@@ -642,6 +664,8 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
       }
     }
 
+    // Nearly every jump goes behind the check for a load delay.
+    s_code_buffer.AlignCode(16, Recompiler::CodeGenerator::LOAD_DELAY_CHECK_SIZE);
     Recompiler::CodeGenerator codegen(&s_code_buffer);
     const bool compile_result = codegen.CompileBlock(block, &block->host_code, &block->host_code_size);
 
@@ -677,6 +701,7 @@ const void* CompileOrInterpretBlock()
     return reinterpret_cast<const void*>(block->host_code);
   }
 
+  ChargeInterpretedBlock();
   InterpretBlockAtPC();
   return nullptr;
 }
@@ -684,6 +709,7 @@ const void* CompileOrInterpretBlock()
 const void* InterpretInvalidBlock()
 {
   Log_ErrorPrintf("Trying to execute invalid code at 0x%08X", g_state.regs.pc);
+  ChargeInterpretedBlock();
   InterpretBlockAtPC();
   return nullptr;
 }
@@ -943,6 +969,13 @@ void LinkBlock(CodeBlock* from, CodeBlock* to, const CodeBlock::Exit* exit)
     li.host_branch_pc = exit->host_branch_pc;
     li.host_resolve_pc = exit->host_resolve_pc;
     li.leaves_load_delay = exit->leaves_load_delay;
+
+    uint32_t reads, writes;
+    if (exit->load.host_pc && GetInstructionRegisters(to->instructions.front().instruction, &reads, &writes) &&
+        ((reads | writes) & (UINT32_C(1) << static_cast<uint32_t>(exit->load.reg))) == 0)
+    {
+      li.load = exit->load;
+    }
   }
   from->link_successors.push_back(li);
 
@@ -950,7 +983,13 @@ void LinkBlock(CodeBlock* from, CodeBlock* to, const CodeBlock::Exit* exit)
   to->link_predecessors.push_back(li);
 
   // apply in code
-  if (exit)
+  if (li.load.host_pc)
+  {
+    Recompiler::CodeGenerator::BackpatchBranch(static_cast<uint8_t*>(li.load.host_pc) + sizeof(uint32_t),
+                                               to->GetLinkEntry(false));
+    Recompiler::CodeGenerator::BackpatchInstruction(li.load.host_pc, li.load.write_instruction);
+  }
+  else if (exit)
   {
     void* const entry = to->GetLinkEntry(li.leaves_load_delay);
     Recompiler::CodeGenerator::BackpatchBranch(li.host_pc, entry);
@@ -965,6 +1004,12 @@ static void RestoreLink(const CodeBlock::LinkInfo& li)
 {
   if (!li.host_pc)
     return;
+
+  if (li.load.host_pc)
+  {
+    Recompiler::CodeGenerator::BackpatchBranch(li.load.host_pc, li.load.host_store_pc);
+    return;
+  }
 
   Recompiler::CodeGenerator::BackpatchBranch(li.host_pc, li.host_resolve_pc);
   if (li.host_branch_pc)
@@ -1048,9 +1093,14 @@ void ShutdownFastmem()
 
 Common::PageFaultHandler::HandlerResult MMapPageFaultHandler(void* exception_pc, void* fault_address, bool is_write)
 {
+  const auto is_in_region = [](ptrdiff_t offset) {
+    return offset >= -static_cast<ptrdiff_t>(Bus::FASTMEM_GUARD_SIZE) &&
+           offset < static_cast<ptrdiff_t>(Bus::FASTMEM_REGION_SIZE + Bus::FASTMEM_GUARD_SIZE);
+  };
   const ptrdiff_t fastmem_offset = static_cast<uint8_t*>(fault_address) - g_state.fastmem_base;
-  if (fastmem_offset < -static_cast<ptrdiff_t>(Bus::FASTMEM_GUARD_SIZE) ||
-      fastmem_offset >= static_cast<ptrdiff_t>(Bus::FASTMEM_REGION_SIZE + Bus::FASTMEM_GUARD_SIZE))
+  const bool is_scratchpad_access = !is_in_region(fastmem_offset);
+  if (is_scratchpad_access &&
+      (!g_state.scratchpad_base || !is_in_region(static_cast<uint8_t*>(fault_address) - g_state.scratchpad_base)))
   {
     return Common::PageFaultHandler::HandlerResult::ExecuteNextHandler;
   }
@@ -1059,7 +1109,7 @@ Common::PageFaultHandler::HandlerResult MMapPageFaultHandler(void* exception_pc,
   const PhysicalMemoryAddress fastmem_address = static_cast<PhysicalMemoryAddress>(fastmem_offset);
 
   // Some games keep their stack in a mirror and use it all the time.
-  if (Bus::MapFastmemMirror(fastmem_address))
+  if (!is_scratchpad_access && Bus::MapFastmemMirror(fastmem_address))
     return Common::PageFaultHandler::HandlerResult::ContinueExecution;
 
   // use upper_bound to find the next block after the pc
@@ -1079,7 +1129,7 @@ Common::PageFaultHandler::HandlerResult MMapPageFaultHandler(void* exception_pc,
     Recompiler::LoadStoreBackpatchInfo& lbi = *bpi_iter;
     if (lbi.host_pc == exception_pc)
     {
-      if (is_write && !g_state.cop0_regs.sr.Isc && Bus::IsRAMAddress(fastmem_address))
+      if (is_write && !is_scratchpad_access && !g_state.cop0_regs.sr.Isc && Bus::IsRAMAddress(fastmem_address))
       {
         // this is probably a code page, since we aren't going to fault due to requiring fastmem on RAM.
         const uint32_t code_page_index = Bus::GetRAMCodePageIndex(fastmem_address);

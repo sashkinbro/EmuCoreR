@@ -57,13 +57,21 @@ MemoryArena::~MemoryArena()
 
 void* MemoryArena::Reserve(size_t size)
 {
-  void* const address = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-  if (address == MAP_FAILED)
+  void* const mapping =
+    mmap(nullptr, size + VIEW_ALIGNMENT, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (mapping == MAP_FAILED)
   {
     Log_ErrorPrintf("Failed to reserve %zu bytes of address space: %d", size, errno);
     return nullptr;
   }
-  return address;
+
+  // Gives back what is left before the aligned part and after it.
+  uint8_t* const start = static_cast<uint8_t*>(mapping);
+  const size_t before = (VIEW_ALIGNMENT - reinterpret_cast<uintptr_t>(start) % VIEW_ALIGNMENT) % VIEW_ALIGNMENT;
+  if (before != 0)
+    ReleaseReservation(start, before);
+  ReleaseReservation(start + before + size, VIEW_ALIGNMENT - before);
+  return start + before;
 }
 
 bool MemoryArena::ReserveAgain(void* address, size_t size)

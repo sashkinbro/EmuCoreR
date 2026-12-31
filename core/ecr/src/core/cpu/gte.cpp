@@ -1325,20 +1325,28 @@ void ExecuteInstruction(uint32_t inst_bits)
   }
 }
 
+using CommandFunction = void (*)(Instruction);
+
+template<CommandFunction IMPL>
+ECR_JIT_CALL static void ExecuteAny(Instruction inst)
+{
+  [[clang::always_inline]] IMPL(inst);
+}
+
 /// A command whose bits are known when the core is built, so that nothing has to look at them.
-template<InstructionImpl IMPL, uint32_t BITS>
-static void ExecuteFixed(Instruction)
+template<CommandFunction IMPL, uint32_t BITS>
+ECR_JIT_CALL static void ExecuteFixed(Instruction)
 {
   [[clang::always_inline]] IMPL(Instruction{BITS});
 }
 
 static constexpr uint32_t SF_BIT = 1u << 19, LM_BIT = 1u << 10;
 
-template<InstructionImpl IMPL>
+template<CommandFunction IMPL>
 static InstructionImpl GetUsualImpl(Instruction inst)
 {
   if (!inst.sf)
-    return IMPL;
+    return &ExecuteAny<IMPL>;
   return inst.lm ? &ExecuteFixed<IMPL, SF_BIT | LM_BIT> : &ExecuteFixed<IMPL, SF_BIT>;
 }
 
@@ -1352,7 +1360,7 @@ static constexpr std::array<InstructionImpl, sizeof...(I)> MakeMVMVAImpls(std::i
 static InstructionImpl GetMVMVAImpl(Instruction inst)
 {
   static constexpr auto impls = MakeMVMVAImpls(std::make_index_sequence<128>());
-  return inst.sf ? impls[((inst.bits >> 13) & 63) | (inst.lm ? 64 : 0)] : &Execute_MVMVA;
+  return inst.sf ? impls[((inst.bits >> 13) & 63) | (inst.lm ? 64 : 0)] : &ExecuteAny<&Execute_MVMVA>;
 }
 
 InstructionImpl GetInstructionImpl(uint32_t inst_bits, TickCount* ticks)
@@ -1362,15 +1370,15 @@ InstructionImpl GetInstructionImpl(uint32_t inst_bits, TickCount* ticks)
   {
     case 0x01:
       *ticks = 15;
-      return g_settings.gpu_pgxp_enable ? &Execute_RTPS<true> : GetUsualImpl<&Execute_RTPS<false>>(inst);
+      return g_settings.gpu_pgxp_enable ? &ExecuteAny<&Execute_RTPS<true>> : GetUsualImpl<&Execute_RTPS<false>>(inst);
 
     case 0x06:
     {
       *ticks = 8;
       if (g_settings.gpu_pgxp_enable && g_settings.gpu_pgxp_culling)
-        return &Execute_NCLIP_PGXP;
+        return &ExecuteAny<&Execute_NCLIP_PGXP>;
       else
-        return &Execute_NCLIP;
+        return &ExecuteAny<&Execute_NCLIP>;
     }
 
     case 0x0C:
@@ -1431,15 +1439,15 @@ InstructionImpl GetInstructionImpl(uint32_t inst_bits, TickCount* ticks)
 
     case 0x2D:
       *ticks = 5;
-      return &Execute_AVSZ3;
+      return &ExecuteAny<&Execute_AVSZ3>;
 
     case 0x2E:
       *ticks = 6;
-      return &Execute_AVSZ4;
+      return &ExecuteAny<&Execute_AVSZ4>;
 
     case 0x30:
       *ticks = 23;
-      return g_settings.gpu_pgxp_enable ? &Execute_RTPT<true> : GetUsualImpl<&Execute_RTPT<false>>(inst);
+      return g_settings.gpu_pgxp_enable ? &ExecuteAny<&Execute_RTPT<true>> : GetUsualImpl<&Execute_RTPT<false>>(inst);
 
     case 0x3D:
       *ticks = 5;

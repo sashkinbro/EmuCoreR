@@ -17,7 +17,7 @@ ALWAYS_INLINE bool HasPendingInterrupt()
 ALWAYS_INLINE void CheckForPendingInterrupt()
 {
   if (HasPendingInterrupt())
-    g_state.downcount = 0;
+    SetDowncount(0);
 }
 
 void DispatchInterrupt();
@@ -108,18 +108,17 @@ bool WriteMemoryWord(VirtualMemoryAddress addr, uint32_t value);
 void* GetDirectReadMemoryPointer(VirtualMemoryAddress address, MemoryAccessSize size, TickCount* read_ticks);
 void* GetDirectWriteMemoryPointer(VirtualMemoryAddress address, MemoryAccessSize size);
 
-// gte_completion_tick is the earliest time the next GTE instruction can start. The recompiler uses the same rule, and
-// the two share it across interrupts. Both functions are for use inside an instruction, whose own cycle is already in
+// How long the GTE is busy. The recompiler uses the same rule, and the two share it across interrupts. Both functions are for use inside an instruction, whose own cycle is already in
 // pending_ticks, so it started at pending_ticks - 1.
 ALWAYS_INLINE void AddGTETicks(TickCount ticks)
 {
-  g_state.gte_completion_tick = g_state.pending_ticks + ticks;
+  SetGTECompletionTick(g_state.pending_ticks + ticks);
 }
 
 ALWAYS_INLINE void StallUntilGTEComplete()
 {
-  g_state.pending_ticks = (g_state.gte_completion_tick >= g_state.pending_ticks) ? (g_state.gte_completion_tick + 1) :
-                                                                                   g_state.pending_ticks;
+  const TickCount done = GetGTECompletionTick();
+  g_state.pending_ticks = (done >= g_state.pending_ticks) ? (done + 1) : g_state.pending_ticks;
 }
 
 } // namespace CPU

@@ -32,12 +32,12 @@ union CacheControl
   BitField<uint32_t, bool, 11, 1> icache_enable;
 };
 
-struct State
+struct alignas(HOST_PAGE_SIZE) State
 {
   // ticks the CPU has executed
   TickCount downcount = 0;
   TickCount pending_ticks = 0;
-  TickCount gte_completion_tick = 0;
+  TickCount gte_done_after_downcount = 0; // relative to the downcount, like the ticks in the recompiler
 
   Registers regs = {};
   Cop0Registers cop0_regs = {};
@@ -68,12 +68,16 @@ struct State
   bool use_debug_dispatcher = false;
 
   uint8_t* fastmem_base = nullptr;
+  uint8_t* scratchpad_base = nullptr; // like fastmem_base, with nothing but the scratchpad in its region
 
   PGXP::Data pgxp;
 
-  // data cache (used as scratchpad)
-  std::array<uint8_t, DCACHE_SIZE> dcache = {};
   std::array<uint32_t, ICACHE_LINES> icache_tags = {};
+
+  // data cache (used as scratchpad), in a host page of its own that Bus maps in the fastmem region as well. It ends where
+  // the page ends, so what is after it is not accessible there.
+  alignas(HOST_PAGE_SIZE) std::array<uint8_t, HOST_PAGE_SIZE - DCACHE_SIZE> dcache_page_start = {};
+  std::array<uint8_t, DCACHE_SIZE> dcache = {};
   std::array<uint8_t, ICACHE_SIZE> icache_data = {};
 
   // Compute the byte offset of a register within the State struct, for the
@@ -124,14 +128,30 @@ void ExecuteDebug();
 // Forces an early exit from the CPU dispatcher.
 void ForceDispatcherExit();
 
+ALWAYS_INLINE void SetDowncount(TickCount downcount)
+{
+  g_state.gte_done_after_downcount += g_state.downcount - downcount;
+  g_state.downcount = downcount;
+}
+
+/// The earliest time the next GTE instruction can start, on the clock of the pending ticks.
+ALWAYS_INLINE TickCount GetGTECompletionTick()
+{
+  return g_state.downcount + g_state.gte_done_after_downcount;
+}
+ALWAYS_INLINE void SetGTECompletionTick(TickCount tick)
+{
+  g_state.gte_done_after_downcount = tick - g_state.downcount;
+}
+
 ALWAYS_INLINE TickCount GetPendingTicks()
 {
   return g_state.pending_ticks;
 }
 ALWAYS_INLINE void ResetPendingTicks()
 {
-  g_state.gte_completion_tick =
-    (g_state.pending_ticks < g_state.gte_completion_tick) ? (g_state.gte_completion_tick - g_state.pending_ticks) : 0;
+  const TickCount gte_ticks_left = GetGTECompletionTick() - g_state.pending_ticks;
+  SetGTECompletionTick((gte_ticks_left > 0) ? gte_ticks_left : 0);
   g_state.pending_ticks = 0;
 }
 ALWAYS_INLINE void AddPendingTicks(TickCount ticks)

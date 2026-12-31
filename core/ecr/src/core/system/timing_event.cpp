@@ -54,7 +54,7 @@ void UpdateCPUDowncount()
 {
   if (!CPU::g_state.frame_done && (!CPU::HasPendingInterrupt() || CPU::g_using_interpreter))
   {
-    CPU::g_state.downcount = g_queue.head->GetDowncount();
+    CPU::SetDowncount(g_queue.head->GetDowncount());
   }
 }
 

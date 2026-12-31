@@ -1663,6 +1663,37 @@ std::vector<SyntheticTest> BuildSuite() {
       Out(V0);
     }
 
+    // The first instruction loads the register that the delay slot before it is loading, and the second one still sees the
+    // value from before both. More than once, as the blocks are linked after the first time.
+    b.Li32(T3, 0x80012000u);
+    b.Li32(S0, 4u);
+    BiosBuilder::Label loads;
+    b.Bind(loads);
+    for (const uint32_t reg : {A0, T8}) {
+      BiosBuilder::Label next, other;
+      b.Li32(reg, 0x0BADF00Du);
+      b.Beq(ZERO, ZERO, next);
+      b.Lw(reg, 0, T3);
+      b.Bind(next);
+      b.Lw(reg, 0x100, T3);
+      b.Addiu(V0, reg, 1);
+      b.Addiu(V1, reg, 2);
+      Out(V0);
+      Out(V1);
+      b.Li32(reg, 0x0BADF00Du);
+      b.Beq(S0, ZERO, other);
+      b.Lw(reg, 0, T3);
+      b.Lw(reg, 0x100, T3);
+      b.Addiu(V0, reg, 1);
+      b.Bind(other);
+      b.Addiu(V1, reg, 2);
+      Out(V0);
+      Out(V1);
+    }
+    b.Addiu(S0, S0, -1);
+    b.Bne(S0, ZERO, loads);
+    b.Nop();
+
     // A function that writes to itself in the delay slot of its return.
     b.Li32(S0, 0x80020000u);
     const uint32_t function[] = {BiosBuilder::I(0x09u, A0, V0, 5), BiosBuilder::I(0x0Fu, 0, T1, static_cast<int32_t>(0x8002u)),
@@ -1678,6 +1709,26 @@ std::vector<SyntheticTest> BuildSuite() {
       b.Jalr(RA, S0);
       b.Nop();
       Out(V0);
+    }
+
+    // A jump with a load in its delay slot to code that changes, in another page than the jump.
+    constexpr uint32_t kJump = 0x80021000u, kChanging = 0x80024000u;
+    b.SwImm32(kJump, 0x08000000u | ((kChanging >> 2) & 0x03FFFFFFu));
+    b.SwImm32(kJump + 4u, BiosBuilder::I(0x23u, T3, A0, 0));
+    b.SwImm32(kChanging + 4u, BiosBuilder::R(RA, 0u, 0u, 0u, 0x08u));
+    b.SwImm32(kChanging + 8u, 0u);
+    b.Li32(T3, 0x80012000u);
+    b.Li32(V0, 0u);
+    for (int i = 0; i < 5; i++) {
+      b.SwImm32(kChanging, BiosBuilder::I(0x09u, V0, V0, 1 << (i * 2)));
+      b.Li32(T9, kJump);
+      for (int j = 0; j < 2; j++) {
+        b.Li32(A0, 0u);
+        b.Jalr(RA, T9);
+        b.Nop();
+        Out(V0);
+        Out(A0);
+      }
     }
 
     // The cache is no longer isolated after code that isn't compiled.
@@ -2135,6 +2186,622 @@ std::vector<SyntheticTest> BuildSuite() {
     b.Sw(S7, 12, S6);  // the end of the log
     b.Sw(A0, 16, S6);
     EmitDoneMagic(b, kMagicBase + 24u);
+  }});
+
+  // 6c. the cycles an exception takes, with the first instruction of its handler: timer 2 before and after each kind
+  tests.push_back({"exception_times", 4, kMagicBase + 29u, false, true, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    b.Li32(S0, 0x1F801120u);  // timer 2, system clock
+    b.Li32(S1, 0x80028000u);  // where the times go
+    b.Li32(S2, 12u);
+    b.Sw(ZERO, 4, S0);
+    const auto log_time = [&b] {
+      b.Lhu(T3, 0, S0);
+      b.Nop();
+      b.Sw(T3, 0, S1);
+      b.Addiu(S1, S1, 4);
+    };
+    BiosBuilder::Label loop, slot;
+    b.Bind(loop);
+    log_time();
+    b.Syscall(1u);
+    log_time();
+    b.Break(2u);
+    log_time();
+    b.Emit(0x7C00003Bu);  // no such instruction
+    log_time();
+    b.Beq(ZERO, ZERO, slot);
+    b.Syscall(3u);
+    b.Nop();
+    b.Bind(slot);
+    log_time();
+    b.Addiu(S2, S2, -1);
+    b.Bne(S2, ZERO, loop);
+    b.Nop();
+    EmitDoneMagic(b, kMagicBase + 29u);
+  }});
+
+  // What becomes of the precise value of an operand: a zero makes a copy of the other one, and only the values tell. Each
+  // operation runs with every pair of precise values, integers, values of which nothing is known, zeros and ones.
+  tests.push_back({"pgxp_copies", 4, kMagicBase + 32u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    // A vertex with a precise value: V0 through an identity matrix.
+    b.Li32(T0, 0x1000u);
+    for (uint32_t r = 0; r < 8u; r++) b.Ctc2((r == 0u || r == 2u || r == 4u) ? T0 : ZERO, r);
+    b.Ctc2(T0, 7u);
+    b.Li32(T1, 160u << 16);
+    b.Ctc2(T1, 24u);
+    b.Ctc2(T1, 25u);
+    b.Li32(T1, 0x200u);
+    b.Ctc2(T1, 26u);
+    b.Li32(T1, (0x77u << 16) | 0x123u);
+    b.Mtc2(T1, 0u);
+    b.Li32(T1, 0x333u);
+    b.Mtc2(T1, 1u);
+    b.Nop();
+    b.Nop();
+    b.GteCmd(0x0180001u);
+    b.Nop();
+    constexpr int kKinds = 8;
+    b.Li32(S0, 0x80030000u);
+    b.Swc2(14u, 0, S0);
+    b.Li32(T1, 0x11223344u);
+    b.Sll(T1, T1, 1);
+    b.Sw(T1, 4, S0);     // nothing is known
+    b.Li32(T1, 0x00450067u);
+    b.Srl(T2, T1, 16);
+    b.Sh(T1, 8, S0);
+    b.Sh(T2, 10, S0);    // an integer
+    b.Sw(ZERO, 12, S0);
+    b.Li32(T1, 0x80000000u);
+    b.Sll(T1, T1, 1);
+    b.Sw(T1, 16, S0);    // a zero of which nothing is known
+    b.Li32(T1, 0xFFFFFFFFu);
+    b.Sw(T1, 20, S0);
+    b.Sh(T1, 24, S0);
+    b.Sh(T1, 26, S0);
+    b.Swc2(14u, 28, S0);
+    b.Sh(T2, 28, S0);    // half of it is precise
+
+    // A state that is known when the block is compiled, right after an instruction that the interpreter runs. The next
+    // block doesn't know it any more.
+    for (int i = 0; i < 4; i++) {
+      if ((i & 1) == 0) b.Lw(V1, 4, S0);
+      else b.Lhu(V1, 8, S0);
+      b.Nop();
+      b.Mfc0((i < 2) ? T5 : ZERO, 20u);  // no such register, and with r0 no load to finish either
+      if ((i & 1) == 0) b.Addu(V1, ZERO, ZERO);
+      else b.Lui(V1, 0x5678u);
+      BiosBuilder::Label next;
+      b.Beq(ZERO, ZERO, next);
+      b.Nop();
+      b.Bind(next);
+      b.Sw(V1, 0x40 + i * 4, S0);
+    }
+
+    // The instruction behind a load still has the precise value from before it.
+    for (uint32_t i = 0, to = 0x80; i < 2u * kKinds; i++, to += 16) {
+      const uint32_t x = (i < static_cast<uint32_t>(kKinds)) ? V0 : T8;
+      const int from = static_cast<int>(i % kKinds) * 4, other = static_cast<int>((i + 3u) % kKinds) * 4;
+      b.Lw(T5, from, S0);
+      b.Nop();
+      b.Addu(x, T5, ZERO);
+      b.Lw(x, other, S0);
+      b.Sw(x, to, S0);
+      b.Sw(x, to + 4, S0);
+      b.Lw(x, from, S0);
+      b.Nop();
+      b.Lw(x, other, S0);
+      b.Sw(x, to + 8, S0);
+      b.Sw(x, to + 12, S0);
+    }
+
+    b.Li32(S5, 0x80032000u);
+    b.Li32(S1, 0u);
+    BiosBuilder::Label next_first, next_second;
+    b.Bind(next_first);
+    b.Li32(S2, 0u);
+    b.Bind(next_second);
+    b.Addu(S3, S0, S1);
+    b.Addu(S4, S0, S2);
+    int offset = 0;
+    // The result as a word, and as a half of the vertex.
+    const auto put = [&](uint32_t r) {
+      b.Sw(r, offset, S5);
+      b.Swc2(14u, offset + 4, S5);
+      b.Sh(r, offset + 4, S5);
+      offset += 8;
+    };
+    static constexpr uint32_t kRegs[][2] = {{V0, V1}, {T8, T9}, {A0, T7}};
+    for (uint32_t set = 0; set < 3u; set++) {
+      const uint32_t x = kRegs[set][0], y = kRegs[set][1];
+      for (uint32_t target = 0; target < 3u; target++) {
+        for (uint32_t op = 0; op < 8u; op++) {
+          if ((op + target) % 3u != set) continue;
+          b.Lw(x, 0, S3);
+          b.Lw(y, 0, S4);
+          b.Nop();
+          // Now and then the state of an operand is known when the block is compiled.
+          if ((op % 4u) == 1u) b.Sll(x, x, 0);
+          if (op == 2u) b.Mfc2(y, 29u);
+          if (op == 6u) b.Lhu(y, 0, S4);
+          if ((op % 4u) == 3u) b.Addiu(x, x, 1);
+          if ((op % 4u) == 3u) b.Addiu(x, x, -1);
+          if (op == 7u) b.Srl(y, y, 1);
+          b.Nop();
+          const uint32_t d = (target == 0) ? x : ((target == 1) ? y : T5);
+          switch (op) {
+            case 0: b.Addu(d, x, y); break;
+            case 1: b.Or(d, x, y); break;
+            case 2: b.Xor(d, x, y); break;
+            case 3: b.And(d, x, y); break;
+            case 4: b.Subu(d, x, y); break;
+            case 5: b.Sllv(d, x, y); break;
+            case 6: b.And(d, x, y); break;
+            default: b.Addu(d, x, y); break;
+          }
+          b.Addu(T6, d, ZERO);
+          put(d);
+          if (op == 0u) put(T6);
+        }
+      }
+    }
+    b.Addiu(S5, S5, offset);
+    b.Addiu(S2, S2, 4);
+    b.Slti(T0, S2, kKinds * 4);
+    b.Bne(T0, ZERO, next_second);
+    b.Nop();
+    b.Addiu(S1, S1, 4);
+    b.Slti(T0, S1, kKinds * 4);
+    b.Bne(T0, ZERO, next_first);
+    b.Nop();
+    EmitDoneMagic(b, kMagicBase + 32u);
+  }});
+
+  // Halves for the GTE keep their sign, wherever the register got its value from, and the instruction behind a load still
+  // has the value from before.
+  tests.push_back({"gte_half_writes", 4, kMagicBase + 34u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    b.Li32(S0, 0x80012000u);
+    static constexpr uint32_t kValues[] = {0x8765C321u, 0x00007FFFu, 0xFFFF8000u, 0x12345678u, 0x8000FFFFu};
+    static constexpr uint32_t kNumValues = sizeof(kValues) / sizeof(kValues[0]);
+    for (uint32_t i = 0; i < kNumValues; i++) {
+      b.Li32(T0, kValues[i]);
+      b.Sw(T0, i * 4, S0);
+    }
+    b.Li32(S5, 0x80032000u);
+    int offset = 0;
+    static constexpr uint32_t kRegs[] = {V0, T8};
+    static constexpr uint32_t kHalves[] = {1u, 3u, 5u, 8u, 9u, 11u, 17u};
+    uint32_t number = 0;
+    for (uint32_t i = 0; i < kNumValues; i++) {
+      for (const uint32_t x : kRegs) {
+        const auto check = [&] {
+          const uint32_t to = kHalves[number++ % 7u];
+          b.Mtc2(x, to);
+          b.Nop();
+          b.Nop();
+          b.Mfc2(T5, to);
+          b.Nop();
+          b.Sw(T5, offset, S5);
+          offset += 4;
+        };
+        for (uint32_t kind = 0; kind < 14u; kind++) {
+          b.Lw(T0, i * 4, S0);
+          b.Lw(x, ((i + 1) % kNumValues) * 4, S0);
+          b.Nop();
+          switch (kind) {
+            case 0: b.Lh(x, i * 4, S0); b.Nop(); break;
+            case 1: b.Lhu(x, i * 4, S0); b.Nop(); break;
+            case 2: b.Lb(x, i * 4, S0); b.Nop(); break;
+            case 3: b.Lbu(x, i * 4, S0); b.Nop(); break;
+            case 4: b.Lw(x, i * 4, S0); b.Nop(); break;
+            case 5: b.Andi(x, T0, 0x7FFFu); break;
+            case 6: b.Andi(x, T0, 0xFFFFu); break;
+            case 7: b.Sra(x, T0, 16); break;
+            case 8: b.Sra(x, T0, 15); break;
+            case 9: b.Srl(x, T0, 16); break;
+            case 10: b.Lh(x, i * 4, S0); break;   // the value from before
+            case 11: b.Lbu(x, i * 4, S0); break;
+            case 12:  // the same with a half before, and a word behind it
+              b.Lh(x, i * 4, S0);
+              b.Nop();
+              b.Lw(x, i * 4, S0);
+              check();
+              break;
+            default: b.Lh(x, i * 4, S0); b.Nop(); b.Addiu(x, x, 0x7FFF); break;
+          }
+          check();
+        }
+      }
+    }
+    EmitDoneMagic(b, kMagicBase + 34u);
+  }});
+
+  // An interrupt that an instruction itself brings about while the GTE is at work: the time at which it is done stays.
+  tests.push_back({"gte_busy_at_interrupt", 4, kMagicBase + 35u, false, true, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    static constexpr uint32_t kHandlerWords = 16, kCodeWords = 512;
+    const auto copy = [&b](uint32_t from, uint32_t to, uint32_t words) {
+      BiosBuilder::Label next;
+      b.Li32(T0, from);
+      b.Li32(T1, to);
+      b.Li32(T2, words);
+      b.Bind(next);
+      b.Lw(T3, 0, T0);
+      b.Addiu(T0, T0, 4);
+      b.Sw(T3, 0, T1);
+      b.Addiu(T2, T2, -1);
+      b.Bne(T2, ZERO, next);
+      b.Addiu(T1, T1, 4);
+    };
+    copy(0xBFC01800u, 0x80000080u, kHandlerWords);
+    copy(0xBFC02000u, 0x80040000u, kCodeWords);
+    b.Li32(S0, 0x1F801120u);  // timer 2, system clock
+    b.Sw(ZERO, 4, S0);
+    b.Li32(S1, 0x80028000u);  // where the times go
+    b.Li32(S2, 12u);
+    b.Li32(T0, 0x80040000u);
+    b.Jr(T0);
+    b.Nop();
+
+    b.Seek(0x1800u);
+    b.Mfc2(K0, 24u);
+    b.Lhu(K1, 0, S0);
+    b.Mtc0(ZERO, 13u);
+    b.Sw(K1, 0, S1);
+    b.Addiu(S1, S1, 4);
+    b.Mfc0(K0, 14u);
+    b.Nop();
+    b.Jr(K0);
+    b.Rfe();
+
+    b.Seek(0x2000u);
+    b.Li32(S3, 0x40000100u);  // CU2 and the first software interrupt, but not enabled
+    b.Li32(S4, 0x40000101u);
+    b.Li32(S5, 0x100u);
+    BiosBuilder::Label loop;
+    b.Bind(loop);
+    for (uint32_t i = 0; i < 10u; i++) {
+      b.Mtc0(S3, 12u);
+      b.Nop();
+      b.Mtc0((i & 1u) ? S5 : ZERO, 13u);
+      b.Nop();
+      b.GteCmd((i % 3u == 0u) ? 0x0E80413u : ((i % 3u == 1u) ? 0x0F80416u : 0x0280030u));
+      for (uint32_t gap = 0; gap < i; gap++) b.Addiu(T4, T4, 1);
+      if ((i % 4u) != 1u) {  // the command is in the block before, most of the time
+        BiosBuilder::Label next;
+        b.Beq(ZERO, ZERO, next);
+        b.Nop();
+        b.Bind(next);
+      }
+      b.Mtc0(S4, 12u);
+      b.Nop();
+      b.Mfc2(T5, 25u);
+      b.Lhu(T3, 0, S0);
+      b.Nop();
+      b.Sw(T3, 0, S1);
+      b.Addiu(S1, S1, 4);
+    }
+    b.Addiu(S2, S2, -1);
+    b.Bne(S2, ZERO, loop);
+    b.Nop();
+    EmitDoneMagic(b, kMagicBase + 35u);
+  }});
+
+  // A shift and the operation that takes its result can be one instruction of the host if nothing else reads it. All kinds
+  // of pairs, and the cases in which something in between or behind them does see the first result or changes its operand.
+  tests.push_back({"fused_shifts", 12, kMagicBase + 33u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    static constexpr uint32_t kValues[] = {0x80000001u, 0x7FFF8000u, 0x12345678u, 0xFEDCBA98u, 0xFFFFFFFFu, 0x0000FFF9u};
+    static constexpr uint32_t kNumValues = sizeof(kValues) / sizeof(kValues[0]);
+    static constexpr uint32_t kAmounts[] = {1, 4, 13, 16, 24, 31};
+    static constexpr uint32_t kMasks[] = {1u, 0xFFu, 0x1FFFu, 0xFFFFu, 0xFFF8u, 0u};
+    b.Li32(S0, 0x80012000u);
+    for (uint32_t i = 0; i < kNumValues; i++) {
+      b.Li32(T0, kValues[i]);
+      b.Sw(T0, i * 4, S0);
+    }
+    b.Li32(S5, 0x80032000u);
+    b.Li32(S1, 0u);
+    BiosBuilder::Label next_value;
+    b.Bind(next_value);
+    b.Addu(S2, S0, S1);
+    int offset = 0;
+    uint32_t number = 0;
+    // Three sets of registers: pinned ones, others, and both.
+    static constexpr uint32_t kRegs[][3] = {{V0, V1, A0}, {T8, T9, T7}, {A1, T6, V0}};
+    const auto first = [&](uint32_t kind, uint32_t d, uint32_t x, uint32_t i) {
+      switch (kind) {
+        case 0: b.Sll(d, x, kAmounts[i]); break;
+        case 1: b.Srl(d, x, kAmounts[i]); break;
+        case 2: b.Sra(d, x, kAmounts[i]); break;
+        default: b.Andi(d, x, kMasks[i]); break;
+      }
+    };
+    for (uint32_t kind = 0; kind < 4u; kind++) {
+      for (uint32_t i = 0; i < 6u; i++) {
+        for (uint32_t second = 0; second < 36u; second++, number++) {
+          const uint32_t x = kRegs[number % 3u][0], y = kRegs[number % 3u][1], z = kRegs[number % 3u][2];
+          b.Lw(x, 0, S2);
+          b.Lw(z, 8, S0);
+          b.Nop();
+          // The target of the first one is the operand itself in every fifth case.
+          const uint32_t t = ((number % 5u) == 0u) ? x : y;
+          // The result goes to the same register, or to another one while that is written later.
+          const bool same = (number & 1u) == 0u;
+          const uint32_t d = same ? t : T5;
+          first(kind, t, x, i);
+          if ((number % 7u) == 0u) b.Addiu(T4, z, 5);
+          if (second < 24u) {
+            first(second / 6u, d, t, second % 6u);
+          } else {
+            switch (second) {
+              case 24: b.Addu(d, z, t); break;
+              case 25: b.Addu(d, t, z); break;
+              case 26: b.Subu(d, z, t); break;
+              case 27: b.Subu(d, t, z); break;
+              case 28: b.And(d, t, z); break;
+              case 29: b.Or(d, z, t); break;
+              case 30: b.Xor(d, t, z); break;
+              case 31: b.Subu(d, ZERO, t); break;
+              case 32: b.Addu(d, t, ZERO); break;
+              case 33: b.Or(d, ZERO, t); break;
+              case 34: b.And(d, ZERO, t); break;
+              default: b.Addu(d, t, t); break;
+            }
+          }
+          if (!same) b.Addu(t, d, z);
+          b.Sw(d, offset, S5);
+          b.Sw(t, offset + 4, S5);
+          offset += 8;
+          if (offset == 0x4000) {
+            b.Addiu(S5, S5, offset);
+            offset = 0;
+          }
+        }
+      }
+    }
+
+    // What must not be put together.
+    for (uint32_t i = 0; i < 26u * 3u; i++) {
+      const uint32_t x = kRegs[i / 26u][0], y = kRegs[i / 26u][1], z = kRegs[i / 26u][2];
+      b.Lw(x, 0, S2);
+      b.Lw(z, 8, S0);
+      b.Nop();
+      BiosBuilder::Label next;
+      switch (i % 26u) {
+        case 0:  // the operand is written in between
+          b.Sll(y, x, 3);
+          b.Addiu(x, x, 77);
+          b.Addu(y, z, y);
+          break;
+        case 1:  // a load into the operand ends behind the shift
+          b.Lw(x, 4, S0);
+          b.Sll(y, x, 3);
+          b.Addu(y, z, y);
+          break;
+        case 2:  // the same over the end of a block
+          b.Beq(ZERO, ZERO, next);
+          b.Lw(x, 4, S0);
+          b.Bind(next);
+          b.Sll(y, x, 3);
+          b.Addu(y, z, y);
+          break;
+        case 3:  // the first result is read twice
+          b.Srl(y, x, 7);
+          b.Addu(T5, z, y);
+          b.Sw(y, offset + 8, S5);
+          b.Addu(y, T5, y);
+          break;
+        case 4:  // and is stored in between
+          b.Srl(y, x, 7);
+          b.Sw(y, offset + 8, S5);
+          b.Addu(y, z, y);
+          break;
+        case 5:  // it is needed in the next block
+          b.Sra(y, x, 7);
+          b.Addu(T5, z, y);
+          b.Beq(ZERO, ZERO, next);
+          b.Nop();
+          b.Bind(next);
+          b.Addu(z, T5, y);
+          break;
+        case 6:  // and in the slot of a branch
+          b.Sra(y, x, 7);
+          b.Beq(ZERO, ZERO, next);
+          b.Addu(z, z, y);
+          b.Bind(next);
+          break;
+        case 7:  // both operands
+          b.Sll(y, x, 2);
+          b.Subu(y, y, y);
+          break;
+        case 8:  // the operand is the other operand too
+          b.Sll(y, x, 2);
+          b.Addu(y, y, x);
+          break;
+        case 9:  // two results for one instruction
+          b.Sll(y, x, 2);
+          b.Srl(T5, z, 9);
+          b.Addu(y, y, T5);
+          b.Addu(T5, ZERO, y);
+          break;
+        case 10:  // three in a row
+          b.Sll(y, x, 5);
+          b.Srl(y, y, 9);
+          b.Andi(y, y, 0x3FFu);
+          b.Addu(y, z, y);
+          break;
+        case 11:  // the first result is read by an operation behind the second one
+          b.Srl(y, x, 7);
+          b.Addu(T5, z, y);
+          b.Xor(z, z, y);
+          b.Addu(y, T5, z);
+          break;
+        case 12:  // a load in between, which has nothing to do with it
+          b.Srl(y, x, 9);
+          b.Lw(T5, 4, S0);
+          b.Andi(y, y, 0x1FFCu);
+          b.Addu(y, z, y);
+          break;
+        case 13:  // one into the operand
+          b.Srl(y, x, 9);
+          b.Lw(x, 4, S0);
+          b.Andi(y, y, 0x1FFCu);
+          b.Addu(y, z, y);
+          break;
+        case 14:  // and one into the first result, which the next instruction does not see yet
+          b.Srl(y, x, 9);
+          b.Lw(y, 4, S0);
+          b.Addu(z, z, y);
+          b.Addu(T5, z, y);
+          break;
+        case 15:  // the first result ends with a load, behind which it is still read
+          b.Srl(y, x, 9);
+          b.Addu(T5, z, y);
+          b.Lw(y, 4, S0);
+          b.Addu(z, z, y);
+          b.Addu(T5, T5, y);
+          break;
+        case 16:  // offsets into tables
+          b.Srl(y, x, 18);
+          b.Andi(y, y, 0x3FFCu);
+          b.Subu(T5, z, y);
+          b.Srl(y, y, 1);
+          b.Addu(y, z, y);
+          break;
+        case 17:
+          b.Sll(y, x, 3);
+          b.Andi(y, y, 0xFF0u);
+          b.Addu(y, z, y);
+          break;
+        case 18:  // with the sign
+          b.Sll(y, x, 16);
+          b.Sra(y, y, 14);
+          b.Subu(y, z, y);
+          break;
+        case 19:
+          b.Sll(y, x, 20);
+          b.Sra(y, y, 25);
+          b.Srl(y, y, 3);
+          b.Addu(y, y, z);
+          break;
+        case 20:  // a result that is always zero
+          b.Srl(y, x, 20);
+          b.Andi(y, y, 0xF000u);
+          b.Addu(y, y, z);
+          break;
+        case 21:  // a branch in between, whose slot has the reader
+          b.Srl(y, x, 20);
+          b.Beq(x, ZERO, next);
+          b.Addu(y, y, z);
+          b.Addu(z, z, y);
+          b.Bind(next);
+          break;
+        case 23:  // a half with its sign, and the negative of it
+          b.Sll(y, x, 16);
+          b.Sra(y, y, 16);
+          b.Subu(y, ZERO, y);
+          b.Andi(T5, x, 0xFFu);
+          b.Addu(T5, ZERO, T5);
+          break;
+        case 24:
+          b.Sll(y, x, 24);
+          b.Sra(y, y, 21);
+          b.Addu(y, z, y);
+          b.Andi(T5, x, 0xFFFFu);
+          b.Subu(T5, y, T5);
+          break;
+        case 22:  // the first instruction of a block, whose operand is loaded in the slot before
+          b.Beq(ZERO, ZERO, next);
+          b.Lw(y, 4, S0);
+          b.Bind(next);
+          b.Srl(y, x, 5);
+          b.Addu(y, y, z);
+          break;
+        default:  // a load into the target is still in progress
+          b.Lw(y, 4, S0);
+          b.Sll(y, x, 5);
+          b.Addu(y, z, y);
+          break;
+      }
+      b.Sw(x, offset, S5);
+      b.Sw(y, offset + 4, S5);
+      b.Sw(z, offset + 12, S5);
+      b.Sw(T5, offset + 16, S5);
+      offset += 20;
+    }
+
+    b.Addiu(S5, S5, offset);
+    b.Addiu(S1, S1, 4);
+    b.Slti(T0, S1, kNumValues * 4);
+    b.Bne(T0, ZERO, next_value);
+    b.Nop();
+    EmitDoneMagic(b, kMagicBase + 33u);
+  }});
+
+  // An overflow leaves the register that the result was for as it is, also if it is one of the operands, and a load into
+  // it that is still in progress arrives. Then the same without an overflow.
+  tests.push_back({"overflow_keeps_register", 4, kMagicBase + 31u, false, false, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    int off = 4;
+    b.Li32(S2, 0x80012000u);
+    b.Li32(T5, 0x13572468u);
+    b.Sw(T5, 0, S2);
+    const auto put = [&](uint32_t r) { b.Sw(r, off, S6); off += 4; };
+    static constexpr uint32_t kPairs[][2] = {{V0, V1}, {T8, T9}, {A0, T6}, {T4, S1}};
+    static constexpr uint32_t kValues[][2] = {{0x7FFFFFF0u, 0x7FFFFF00u}, {0x80000010u, 0x7FFFFFF1u}, {0x1234u, 0x80000000u},
+                                              {0x00001000u, 0x00000234u}};
+    for (const auto& registers : kPairs) {
+      const uint32_t x = registers[0], y = registers[1];
+      for (const auto& values : kValues) {
+        const uint32_t vx = values[0], vy = values[1];
+        const auto operation = [&](const auto& emit) {
+          b.Li32(x, vx);
+          b.Li32(y, vy);
+          // The recompiler must not know the values, or it needs no registers for them.
+          b.Sw(x, 8, S2);
+          b.Sw(y, 12, S2);
+          b.Lw(x, 8, S2);
+          b.Lw(y, 12, S2);
+          b.Nop();
+          emit();
+          b.Xor(T7, x, y);
+          b.Sll(T5, x, 7);
+          b.Addu(T7, T7, T5);
+          b.Addu(S0, S0, T7);
+          b.Sll(T5, S0, 3);
+          b.Xor(S0, S0, T5);
+        };
+        operation([&] { b.Add(x, x, y); });
+        operation([&] { b.Add(y, x, y); });
+        operation([&] { b.Add(x, x, x); });
+        operation([&] { b.Sub(x, x, y); });
+        operation([&] { b.Sub(y, x, y); });
+        operation([&] { b.Sub(x, x, x); });
+        operation([&] { b.Addi(x, x, 0x7000); });
+        operation([&] { b.Addi(x, x, -0x7000); });
+        operation([&] { b.Addi(x, x, 0); });
+        operation([&] { b.Addi(x, ZERO, -5); });
+        operation([&] { b.Add(x, ZERO, y); });
+        operation([&] { b.Lw(x, 0, S2); b.Add(x, x, y); });
+        operation([&] { b.Lw(y, 0, S2); b.Sub(x, x, y); });
+        operation([&] { b.Lw(y, 0, S2); b.Sub(y, x, y); b.Addu(T5, y, ZERO); b.Addu(S0, S0, T5); });
+      }
+      put(S0);
+    }
+    // Two values that are known.
+    b.Li32(V0, 0x7FFFFFFFu);
+    b.Addi(V0, V0, 1);
+    put(V0);
+    b.Li32(V0, 0x80000000u);
+    b.Li32(V1, 1u);
+    b.Sub(V0, V0, V1);
+    put(V0);
+    b.Add(V0, V0, V1);
+    put(V0);
+    EmitDoneMagic(b, kMagicBase + 31u);
   }});
 
   // 7. mem_align_exceptions (AdEL / AdES - requires MemoryExceptions=true)
@@ -3129,6 +3796,149 @@ std::vector<SyntheticTest> BuildSuite() {
     b.Bne(T0, ZERO, again);
     b.Sw(S1, 4, S6);
     EmitDoneMagic(b, kMagicBase + 28u);
+  }});
+  // Functions that run with the scratchpad first, so that the recompiler takes them for ones that work with it, and then
+  // with everything else: the scratchpad in KSEG0, the RAM, a timer, and again the scratchpad with the cache isolated.
+  // Timer 2 shows the cycles, as the scratchpad takes none.
+  tests.push_back({"scratchpad_first", 6, kMagicBase + 30u, false, true, [](BiosBuilder& b) {
+    EmitCommonPrologue(b);
+    constexpr uint32_t kTable = 0x80022000u;
+    static const uint32_t kBases[][2] = {
+      {0x1F800100u, 0x1F800200u}, {0x1F800100u, 0x1F800200u}, {0x9F800110u, 0x1F800240u}, {0x80031000u, 0x1F800200u},
+      {0x1F800120u, 0x80032000u}, {0x00031000u, 0xA0032000u}, {0x1F801120u, 0x1F800280u}, {0x1F800000u, 0x1F8003D0u},
+      {0x80031000u, 0x1F801120u}, {0x9F800100u, 0x9F800300u}, {0x1F800100u, 0x1F800200u}};
+    for (uint32_t i = 0; i < std::size(kBases); i++) {
+      b.SwImm32(kTable + i * 8u, kBases[i][0]);
+      b.SwImm32(kTable + i * 8u + 4u, kBases[i][1]);
+    }
+    const auto mix = [&b](uint32_t r) {
+      b.Sll(T7, S1, 5);
+      b.Addu(S1, S1, T7);
+      b.Xor(S1, S1, r);
+    };
+    b.Li32(S0, 0x1F801120u);
+    b.Li32(S1, 0x13579BDFu);
+    b.Li32(S3, 0u);
+    BiosBuilder::Label over, round, call, normal;
+    b.Beq(ZERO, ZERO, over);
+    b.Nop();
+
+    // Only the register that a timer has as well.
+    const uint32_t first = b.CurrentAddr();
+    b.Addiu(T5, S1, 0x111);
+    b.Sw(T5, 8, A0);
+    b.Lw(T1, 8, A0);
+    b.Sh(S1, 8, A0);
+    b.Lhu(T2, 8, A0);
+    b.Lw(T3, 8, A1);
+    b.Sw(T1, 8, A1);
+    b.Lh(T4, 8, A1);
+    mix(T1); mix(T2); mix(T3); mix(T4);
+    b.Jr(RA);
+    b.Nop();
+
+    // Every size, with and without an offset, through two registers that change.
+    const uint32_t second = b.CurrentAddr();
+    b.Sw(S1, 0, A0);
+    b.Sw(S3, 0x10, A1);
+    b.Lb(T1, 1, A0);
+    b.Lbu(T2, 0x11, A1);
+    b.Sb(S1, 0x15, A0);
+    b.Sh(S1, 0x1A, A1);
+    b.Lh(T3, 2, A0);
+    b.Lhu(T4, 0x1A, A1);
+    mix(T1); mix(T2); mix(T3); mix(T4);
+    b.Swl(S1, 0x22, A0);
+    b.Swr(S1, 0x25, A0);
+    b.Lwl(T1, 0x22, A0);
+    b.Lwr(T1, 0x1B, A1);
+    b.Lw(T2, 0x20, A0);
+    b.Addiu(A0, A0, 4);
+    b.Lw(T3, 0x20, A0);
+    b.Lw(T4, 0, A1);
+    b.Lw(A1, 0, A0);
+    b.Sw(S1, 0x24, A0);
+    mix(T1); mix(T2); mix(T3); mix(T4); mix(A1);
+    b.Jr(RA);
+    b.Lw(T1, 0x24, A0);
+
+    // This one never sees anything but the scratchpad, first as usual and later with the cache isolated.
+    const uint32_t third = b.CurrentAddr();
+    b.Sw(S1, 0x44, A0);
+    b.Sh(S1, 0x40, A0);
+    b.Sb(S1, 0, A1);
+    b.Lw(T1, 0x44, A0);
+    b.Lhu(T2, 0x40, A0);
+    b.Lbu(T3, 0, A1);
+    b.Lwc2(0u, 0x44, A0);
+    b.Swc2(0u, 0x48, A0);
+    b.Jr(RA);
+    b.Lw(T4, 0x48, A0);
+
+    b.Bind(over);
+    b.Sw(ZERO, 4, S0);
+    b.Bind(round);
+    b.Li32(S2, kTable);
+    b.Li32(S4, 0u);
+    b.Bind(call);
+    b.Lw(A0, 0, S2);
+    b.Lw(A1, 4, S2);
+    // The store with the cache isolated is for the last pair of the later rounds, which is the one of the first call.
+    b.Mfc0(S5, 12u);
+    b.Slti(T4, S4, static_cast<int32_t>(std::size(kBases)) - 1);
+    b.Xori(T4, T4, 1u);
+    b.Sltu(T5, ZERO, S3);
+    b.And(T4, T4, T5);
+    b.Sll(T4, T4, 16u);
+    b.Or(T4, T4, S5);
+    b.Mtc0(T4, 12u);
+    b.Nop();
+    b.Lhu(S7, 0, S0);
+    b.Li32(T9, first);
+    b.Jalr(RA, T9);
+    b.Nop();
+    b.Mtc0(S5, 12u);
+    b.Lw(A0, 0, S2);
+    b.Lw(A1, 4, S2);
+    b.Li32(T4, 0x1F801120u);
+    b.Beq(A0, T4, normal);
+    b.Nop();
+    b.Beq(A1, T4, normal);
+    b.Nop();
+    b.Li32(T9, second);
+    b.Jalr(RA, T9);
+    b.Nop();
+    mix(T1);
+    b.Bind(normal);
+    b.Lhu(T4, 0, S0);
+    b.Nop();
+    b.Subu(T4, T4, S7);
+    b.Andi(T4, T4, 0xFFFFu);
+    mix(T4);
+    b.Addiu(S4, S4, 1);
+    b.Slti(T0, S4, static_cast<int32_t>(std::size(kBases)));
+    b.Bne(T0, ZERO, call);
+    b.Addiu(S2, S2, 8);
+    b.Li32(T9, third);
+    b.Li32(A0, 0x1F800300u);
+    b.Li32(A1, 0x9F800350u);
+    b.Mfc0(S5, 12u);
+    b.Slti(T4, S3, 2);
+    b.Xori(T4, T4, 1u);
+    b.Sll(T4, T4, 16u);
+    b.Or(T4, T4, S5);
+    b.Mtc0(T4, 12u);
+    b.Nop();
+    b.Jalr(RA, T9);
+    b.Nop();
+    b.Mtc0(S5, 12u);
+    b.Nop();
+    mix(T1); mix(T2); mix(T3); mix(T4);
+    b.Addiu(S3, S3, 1);
+    b.Slti(T0, S3, 5);
+    b.Bne(T0, ZERO, round);
+    b.Sw(S1, 4, S6);
+    EmitDoneMagic(b, kMagicBase + 30u);
   }});
   // Unaligned accesses over the end of the RAM. The interpreter raises exceptions that the recompiler leaves out, so what
   // they load is thrown away: this asks that nothing beyond the RAM is touched, and that the last words are right.

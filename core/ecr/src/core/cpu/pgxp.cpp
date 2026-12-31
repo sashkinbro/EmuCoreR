@@ -454,8 +454,7 @@ ALWAYS_INLINE_RELEASE double f16Overflow(double in)
 ALWAYS_INLINE_RELEASE static ValueState& GetMemoryState(uint32_t addr)
 {
   static_assert(sizeof(ValueState) == 1);
-  return reinterpret_cast<ValueState*>(s_data.memory_states)[(addr >> 2) &
-                                                             ((UINT32_C(1) << MEMORY_STATE_INDEX_BITS) - 1u)];
+  return reinterpret_cast<ValueState*>(s_data.memory_states)[addr >> 2];
 }
 
 // Null where there are no precise values.
@@ -465,7 +464,8 @@ ALWAYS_INLINE_RELEASE static PGXP_value* GetPtr(uint32_t addr)
   if (paddr < Bus::RAM_MIRROR_END)
     return &Mem[(paddr & Bus::g_ram_mask) >> 2];
 
-  if ((addr & CPU::DCACHE_LOCATION_MASK) == CPU::DCACHE_LOCATION)
+  // in KUSEG and KSEG0
+  if ((addr & UINT32_C(0x7FFFFFFF) & CPU::DCACHE_LOCATION_MASK) == CPU::DCACHE_LOCATION)
     return &Mem[s_mem_scratch_offset + ((addr & CPU::DCACHE_OFFSET_MASK) >> 2)];
 
   return nullptr;
@@ -605,10 +605,14 @@ static void ClearRegisters()
   std::memset(GTE_ctrl_state, static_cast<int>(ValueState::Unknown), sizeof(GTE_ctrl_state));
 }
 
-// The states of all addresses, with the RAM's as often as the RAM itself is there.
+// The states of all addresses, with those of the RAM and the scratchpad as often as these are there.
 static constexpr size_t MEMORY_STATES_SIZE = size_t(1) << MEMORY_STATE_INDEX_BITS;
 static constexpr size_t MEMORY_STATES_RAM_SIZE = Bus::RAM_MIRROR_END / sizeof(uint32_t);
-static_assert(MEMORY_STATES_RAM_SIZE == MEMORY_STATE_INDEX_SCRATCHPAD);
+static_assert(MEMORY_STATE_INDEX_SCRATCHPAD == CPU::DCACHE_LOCATION / sizeof(uint32_t));
+
+// An access can start from a base on the other side of address 0. Its offset leads no further than this.
+static constexpr size_t MEMORY_STATES_GUARD_SIZE = 64 * 1024;
+static_assert(MEMORY_STATES_GUARD_SIZE >= 0x8000 / sizeof(uint32_t) && MEMORY_STATES_GUARD_SIZE % HOST_PAGE_SIZE == 0);
 static Common::MemoryArena s_memory_states_arena;
 
 static void ClearMemory()
@@ -625,7 +629,10 @@ static void FreeMemory()
   std::free(Mem);
   Mem = nullptr;
   if (s_data.memory_states)
-    Common::MemoryArena::ReleaseReservation(s_data.memory_states, MEMORY_STATES_SIZE);
+  {
+    Common::MemoryArena::ReleaseReservation(s_data.memory_states - MEMORY_STATES_GUARD_SIZE,
+                                            MEMORY_STATES_SIZE + MEMORY_STATES_GUARD_SIZE * 2);
+  }
   s_data.memory_states = nullptr;
   s_memory_states_arena.Destroy();
   s_mem_allocated_count = 0;
@@ -633,19 +640,39 @@ static void FreeMemory()
 
 static bool AllocateMemoryStates(size_t ram_states)
 {
-  uint8_t* const states = static_cast<uint8_t*>(Common::MemoryArena::Reserve(MEMORY_STATES_SIZE));
-  if (!states)
+  void* const reservation = Common::MemoryArena::Reserve(MEMORY_STATES_SIZE + MEMORY_STATES_GUARD_SIZE * 2);
+  if (!reservation)
     return false;
+  uint8_t* const states = static_cast<uint8_t*>(reservation) + MEMORY_STATES_GUARD_SIZE;
   s_data.memory_states = states;
-  if (!s_memory_states_arena.Create(ram_states, true, false) ||
-      !Common::MemoryArena::SetPageProtection(states + MEMORY_STATE_INDEX_SCRATCHPAD,
-                                              MEMORY_STATES_SIZE - MEMORY_STATE_INDEX_SCRATCHPAD, true, true, false))
+
+  // The arena has the states of the RAM, of the scratchpad and of the end of the address space. Of the others only the
+  // pages that the software uses take memory.
+  const size_t scratchpad_offset = ram_states;
+  const size_t end_offset = scratchpad_offset + MEMORY_STATES_GUARD_SIZE;
+  if (!s_memory_states_arena.Create(end_offset + MEMORY_STATES_GUARD_SIZE, true, false) ||
+      !Common::MemoryArena::SetPageProtection(states, MEMORY_STATES_SIZE, true, true, false))
   {
     return false;
   }
-  for (size_t offset = 0; offset < MEMORY_STATES_RAM_SIZE; offset += ram_states)
+  const auto map = [](size_t offset, size_t size, uint8_t* where) {
+    return s_memory_states_arena.CreateViewPtr(offset, size, true, false, where) != nullptr;
+  };
+  if (!map(0, MEMORY_STATES_GUARD_SIZE, states + MEMORY_STATES_SIZE) ||
+      !map(end_offset, MEMORY_STATES_GUARD_SIZE, states + MEMORY_STATES_SIZE - MEMORY_STATES_GUARD_SIZE) ||
+      !map(end_offset, MEMORY_STATES_GUARD_SIZE, states - MEMORY_STATES_GUARD_SIZE))
   {
-    if (!s_memory_states_arena.CreateViewPtr(0, ram_states, true, false, states + offset))
+    return false;
+  }
+  for (const uint32_t segment : {UINT32_C(0x00000000), UINT32_C(0x80000000), UINT32_C(0xA0000000)})
+  {
+    uint8_t* const segment_states = states + segment / sizeof(uint32_t);
+    for (size_t offset = 0; offset < MEMORY_STATES_RAM_SIZE; offset += ram_states)
+    {
+      if (!map(0, ram_states, segment_states + offset))
+        return false;
+    }
+    if (!map(scratchpad_offset, HOST_PAGE_SIZE, segment_states + MEMORY_STATE_INDEX_SCRATCHPAD))
       return false;
   }
   return true;

@@ -18,6 +18,12 @@
 
 namespace CPU::Recompiler {
 
+/// Registers that a function saves itself although they are the caller's: x9 to x15 with ECR_JIT_CALL.
+template<typename FunctionType>
+inline constexpr uint32_t REGISTERS_PRESERVED_BY_CALL = 0;
+template<typename Result, typename... Args>
+inline constexpr uint32_t REGISTERS_PRESERVED_BY_CALL<Result (ECR_JIT_CALL*)(Args...)> = 0xFE00;
+
 class CodeGenerator
 {
 public:
@@ -31,6 +37,7 @@ public:
   static constexpr uint32_t LOAD_DELAY_CHECK_SIZE = 12;
 
   static void BackpatchBranch(void* pc, const void* target);
+  static void BackpatchInstruction(void* pc, uint32_t bits);
 
   /// Points a conditional branch at the target, or at the other one if the target is too far away for it.
   static void BackpatchConditionalBranch(void* pc, const void* target, const void* near_target);
@@ -53,7 +60,7 @@ public:
   void EmitLoadDelayEntry();
   void EmitReturnToDispatcher(uint32_t pc);
   /// host_branch_pc: a conditional branch that does nothing but go here.
-  void EmitBlockExit(uint32_t pc, bool leaves_load_delay, void* host_branch_pc = nullptr);
+  void EmitBlockExit(uint32_t pc, bool leaves_load_delay, void* host_branch_pc = nullptr, const Value& load = Value());
   /// Goes to the block at the PC in the register. That is lost, except for its upper 30 bits in w10.
   void EmitBlockLookup(HostReg pc, bool leaves_load_delay);
 
@@ -64,6 +71,14 @@ public:
   void EmitAddTicks(TickCount ticks);
   void EmitAddTicks(const Value& ticks);
   void EmitClearDowncount();
+  /// The registers of PINNED_REGISTERS to or from the CPU structure, around functions that use guest registers.
+  void EmitStorePinnedRegisters();
+  void EmitLoadPinnedRegisters();
+  void EmitCopyPinnedRegisters(bool store);
+  void EmitCommitLoadDelay();
+  void EmitPinnedRegisterThunks();
+  /// Lets the last instruction write its result to another register, if from_reg is its result.
+  bool ChangeTargetOfLastInstruction(HostReg from_reg, HostReg to_reg);
   void EmitCallWithTicks(const void* ptr);
   /// AddPendingCycles() that leaves with "greater or equal" if there is an event to run.
   void EmitAddPendingCyclesAndTestEvents();
@@ -96,7 +111,10 @@ public:
   void EmitOr(HostReg to_reg, HostReg from_reg, const Value& value);
   void EmitXor(HostReg to_reg, HostReg from_reg, const Value& value);
   void EmitTest(HostReg to_reg, const Value& value);
-  void EmitNot(HostReg to_reg, RegSize size);
+  void EmitNot(HostReg to_reg, HostReg from_reg, RegSize size);
+  /// The part of lwl, lwr, swl and swr between the memory access and the end. Before it, mem has the aligned word from the
+  /// memory, and after it the new value of the register, or the word to store.
+  void EmitMergeLeftRight(Instruction instruction, HostReg mem, const Value& base, const Value& reg);
   void EmitCountLeadingSignBits(HostReg to_reg, HostReg from_reg);
   void EmitGTECommand(const GTE::Instruction inst, GTE::InstructionImpl func);
   void EmitReadGTEColor(HostReg to_reg);
@@ -118,6 +136,8 @@ public:
   void EmitStoreGlobal(void* ptr, const Value& value);
   void EmitLoadGlobalAddress(HostReg host_reg, const void* ptr);
 
+  Value AllocateLoadResult(RegSize size);
+
   // Automatically generates an exception handler.
   Value EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const Value& address, const SpeculativeValue& address_spec,
                             RegSize size, bool sign_extend = false);
@@ -126,27 +146,35 @@ public:
   bool EmitHostBase(const CodeBlockInstruction& cbi, const SpeculativeValue& address_spec);
   /// The address of a load or store, or nothing if it goes through a host base.
   Value EmitAddress(const CodeBlockInstruction& cbi, const SpeculativeValue& address_spec);
+  /// The same for an address in the RAM that is known already: one base for the variables in a page of 4 KB.
+  vixl::aarch64::MemOperand EmitConstantRAMOperand(uint32_t address);
+  /// How many instructions from here on don't need the value of the register, counted from the one that is being compiled.
+  uint32_t GetDistanceToNextRead(Reg reg) const;
   void ForgetHostBase(Reg reg);
   void ForgetHostBases();
   void EmitLoadGuestRAMFastmem(const Value& address, RegSize size, Value& result, bool sign_extend = false);
+  /// Whether it is an access to the scratchpad that needs no checks: it faults if the address is another one.
+  bool CanUseScratchpadRegion(const SpeculativeValue& address_spec) const;
+  void EmitSlowAddressFromHostBase(const CodeBlockInstruction& cbi, HostReg base, bool scratchpad);
   bool CanEmitScratchpadAccess(const Value& address, const SpeculativeValue& address_spec) const;
   void EmitScratchpadAccess(HostReg address_reg, HostReg value_reg, RegSize size, bool store, bool sign_extend,
                             LabelType* not_scratchpad, LabelType* isolated);
   void EmitRAMAccessInFarCode(HostReg address_reg, HostReg value_reg, RegSize size, bool store, bool sign_extend,
                               bool add_ticks, LabelType* not_ram);
-  void EmitMemoryAccessInFarCode(HostReg address_reg, HostReg value_reg, RegSize size, bool store, bool sign_extend);
+  void EmitMemoryAccessInFarCode(HostReg address_reg, HostReg value_reg, RegSize size, bool store, bool sign_extend,
+                                 bool ram_ticks_counted);
   void EmitLoadGuestMemoryScratchpad(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
                                      Value& result, bool sign_extend);
   void EmitStoreGuestMemoryScratchpad(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
                                       const Value& value);
   void EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result,
-                                  bool sign_extend = false);
+                                  bool sign_extend, bool scratchpad);
   void EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result,
                                   bool in_far_code, bool sign_extend = false);
   void EmitStoreGuestMemory(const CodeBlockInstruction& cbi, const Value& address, const SpeculativeValue& address_spec,
                             RegSize size, const Value& value);
   void EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
-                                   const Value& value);
+                                   const Value& value, bool scratchpad);
   void EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
                                    const Value& value, bool in_far_code);
   void EmitUpdateFastmemBase();
@@ -175,36 +203,12 @@ public:
   void EmitFunctionCallPtr(Value* return_value, const void* ptr, const Value& arg1, const Value& arg2,
                            const Value& arg3, const Value& arg4);
 
-  template<typename FunctionType>
-  void EmitFunctionCall(Value* return_value, const FunctionType ptr)
+  template<typename FunctionType, typename... Values>
+  void EmitFunctionCall(Value* return_value, const FunctionType ptr, const Values&... args)
   {
-    EmitFunctionCallPtr(return_value, reinterpret_cast<const void**>(ptr));
-  }
-
-  template<typename FunctionType>
-  void EmitFunctionCall(Value* return_value, const FunctionType ptr, const Value& arg1)
-  {
-    EmitFunctionCallPtr(return_value, reinterpret_cast<const void**>(ptr), arg1);
-  }
-
-  template<typename FunctionType>
-  void EmitFunctionCall(Value* return_value, const FunctionType ptr, const Value& arg1, const Value& arg2)
-  {
-    EmitFunctionCallPtr(return_value, reinterpret_cast<const void**>(ptr), arg1, arg2);
-  }
-
-  template<typename FunctionType>
-  void EmitFunctionCall(Value* return_value, const FunctionType ptr, const Value& arg1, const Value& arg2,
-                        const Value& arg3)
-  {
-    EmitFunctionCallPtr(return_value, reinterpret_cast<const void**>(ptr), arg1, arg2, arg3);
-  }
-
-  template<typename FunctionType>
-  void EmitFunctionCall(Value* return_value, const FunctionType ptr, const Value& arg1, const Value& arg2,
-                        const Value& arg3, const Value& arg4)
-  {
-    EmitFunctionCallPtr(return_value, reinterpret_cast<const void**>(ptr), arg1, arg2, arg3, arg4);
+    m_register_cache.SetPreservedByCall(REGISTERS_PRESERVED_BY_CALL<FunctionType>);
+    EmitFunctionCallPtr(return_value, reinterpret_cast<const void**>(ptr), args...);
+    m_register_cache.SetPreservedByCall(0);
   }
 
   // Host register saving.
@@ -228,8 +232,15 @@ public:
   Value NotValue(const Value& val);
 
   // Raising exception if condition is true.
+  /// Adds or subtracts, and raises an exception if it overflows. If the result replaces one of the operands in a host
+  /// register that belongs to the guest register, it goes there at once, and the exception puts the operand back.
+  Value EmitOverflowingOperation(const CodeBlockInstruction& cbi, bool subtract, Reg dest, const Value& lhs,
+                                 const Value& rhs);
+  void EmitExceptionInFarCode(const CodeBlockInstruction& cbi, Exception excode,
+                              const std::function<void()>& before = {});
   void GenerateExceptionExit(const CodeBlockInstruction& cbi, Exception excode,
-                             Condition condition = Condition::Always);
+                             Condition condition = Condition::Always,
+                             const std::function<void()>& before = {});
 
 private:
   // Host register setup
@@ -250,10 +261,11 @@ private:
   /// label is at the end of the block, with a branch that goes on from there. The usual way has no branch to take then.
   LabelType* AddFarCodeLabel();
   void MoveFarCodeLabelHere(LabelType* label); // the far code of it starts only now
-  void EmitFarCodeLabels();
+  bool EmitFarCodeLabels(); // false if the block has become too large for its branches
 
   /// tbnz reaches only 32 KB, which a long block may exceed.
   void EmitBranchIfBitSetToFarCode(HostReg reg, uint32_t bit, LabelType* label);
+  void EmitBranchIfBitToFarCode(HostReg reg, uint32_t bit, bool set, LabelType* label);
 
   //////////////////////////////////////////////////////////////////////////
   // Code Generation Helpers
@@ -296,22 +308,52 @@ private:
     EmitLoadPGXPStates();
   }
   void EmitRaiseException(const Value& cause, const Value& epc);
+  /// The states of registers that are known while the block is compiled are written later, many of them never: before
+  /// something else reads them, and at the end of the block. m_pgxp_known has them until then.
+  struct PGXPPendingStates
+  {
+    uint64_t integer = 0; // all bits of the state in PGXP::Data::register_states
+    uint64_t unknown = 0; // the lower bit of it
+  };
+  void EmitPGXPPendingStates(const PGXPPendingStates& states);
+  /// Writes all of them. A path that only some of the runs of a block take must not be the only one that does.
+  void FlushPGXPStates();
+  void FlushPGXPState(uint32_t reg);
+  void DropPendingPGXPState(uint32_t reg);
+  LabelType* AddPGXPFarCodeLabel();
   void EmitStorePGXPStates();
   void EmitLoadPGXPStates();
   void EmitPGXPThunks();
   void EmitPGXPFarCode(LabelType* label, const PGXPCall& call, const void* resume = nullptr);
   LabelType* EmitPGXPPreciseCheck(std::initializer_list<uint32_t> regs);
+  void FindUsedPGXPStates();
+  bool IsPGXPStateUsed(uint32_t reg) const;
   void ForgetPGXPStates();
-  void EmitPGXPSetInteger(uint32_t reg);
-  void EmitPGXPSetUnknown(uint32_t reg);
-  void EmitPGXPCopyState(uint32_t target, uint32_t source);
+  /// at_once: there is far code that writes the state of the same register and comes back.
+  void EmitPGXPSetInteger(uint32_t reg, bool at_once = false);
+  void EmitPGXPSetUnknown(uint32_t reg, bool at_once = false);
+  void EmitPGXPCopyState(uint32_t target, uint32_t source, bool at_once);
   void EmitPGXPOperation(std::initializer_list<uint32_t> targets, uint32_t rs, uint32_t rt, bool keep_unknown,
                          const Value* word, uint32_t lost_bits, const PGXPCall& call);
   void EmitPGXPMove(uint32_t target, uint32_t source, const Value& value);
   vixl::aarch64::MemOperand EmitPGXPMemoryState(const Value& address);
+  void EmitReturnFromFarCode(const void* resume = nullptr);
   void EmitPGXPMemoryIndex(const Value& address);
+
+  /// Calls a function for a memory access.
+  template<typename FunctionType>
+  void EmitPGXPMemoryCall(const FunctionType function, uint32_t bits, const Value& value, const Value& address)
+  {
+    if (m_pgxp_access_base != HostReg_Invalid)
+      EmitPGXPFunctionCall(function, Value::FromConstantU32(bits), value, EmitPGXPSlowAddress());
+    else
+      EmitPGXPFunctionCall(function, Value::FromConstantU32(bits), value, address);
+  }
+  Value EmitPGXPSlowAddress();
   void EmitPGXPLoadedState(uint32_t rt, const vixl::aarch64::Register& state, bool now);
-  void EmitPGXPLoadedInteger(uint32_t rt, bool now);
+  void EmitPGXPLoadedInteger(uint32_t rt, bool now, bool at_once);
+  vixl::aarch64::Register EmitPGXPReadState(uint32_t reg);
+  void EmitBranchIfPGXPPrecise(uint32_t reg, LabelType* label);
   void EmitPGXPLoadByte(uint32_t rt, bool now);
   void EmitPGXPLoadHalfWord(uint32_t rt, const Value& address, bool now, const PGXPCall& call);
   void EmitPGXPLoadWord(uint32_t rt, const Value& address, const Value& value, bool now);
@@ -332,7 +374,8 @@ private:
   void WriteNewPC(const Value& value, bool commit);
 
   Value DoGTERegisterRead(uint32_t index);
-  void DoGTERegisterWrite(uint32_t index, const Value& value);
+  bool IsSignedHalf(Reg reg) const;
+  void DoGTERegisterWrite(uint32_t index, const Value& value, bool is_signed_half = false);
 
   //////////////////////////////////////////////////////////////////////////
   // Instruction Code Generators
@@ -341,6 +384,30 @@ private:
   bool Compile_Fallback(const CodeBlockInstruction& cbi);
   bool Compile_Bitwise(const CodeBlockInstruction& cbi);
   bool Compile_Shift(const CodeBlockInstruction& cbi);
+
+  // Some bits of a register, which end up at another place. A shift by a constant is that, an AND with a run of ones too,
+  // and so are several of them in a row. They are done together with the instruction that needs the result, if nothing
+  // else looks at it.
+  struct FusedShift
+  {
+    Reg source = Reg::count;
+    Reg target = Reg::count; // has an old value until something else writes it
+    uint32_t first_bit = 0;
+    uint32_t num_bits = 32;
+    uint32_t shift = 0;       // to the left
+    bool sign_extend = false; // above the bits; there is something above them if this is set
+    bool IsOneInstruction() const { return first_bit == 0 || shift == 0 || (first_bit == shift && !sign_extend); }
+  };
+  static uint32_t CalculateFusedShift(const FusedShift& shift, uint32_t value);
+  static bool AddToFusedShift(FusedShift* shift, const Instruction instruction);
+  bool CanFuseOperand(const Instruction instruction, Reg operand) const;
+  bool Compile_FusedShift(const CodeBlockInstruction& cbi);
+  bool DelayShift(const CodeBlockInstruction& cbi, const FusedShift& shift, const SpeculativeValue& result_spec);
+  void EmitFusedShift(HostReg to_reg, HostReg from_reg, const FusedShift& shift);
+  void EmitFusedOperation(HostReg to_reg, HostReg lhs_reg, HostReg source_reg, InstructionFunct operation,
+                          const FusedShift& shift);
+  std::vector<FusedShift> m_fused_shifts; // of the operand of each instruction
+
   bool Compile_Load(const CodeBlockInstruction& cbi);
   bool Compile_Store(const CodeBlockInstruction& cbi);
   bool Compile_LoadLeftRight(const CodeBlockInstruction& cbi);
@@ -353,6 +420,10 @@ private:
   bool Compile_SignedDivide(const CodeBlockInstruction& cbi);
   bool Compile_SetLess(const CodeBlockInstruction& cbi);
   bool Compile_Branch(const CodeBlockInstruction& cbi);
+  bool CanWriteLoadNow(Reg reg) const;
+  void EmitStoreLoadAtBlockEnd(Reg reg, HostReg value);
+  /// The one instruction that writes a value to a guest register that is not in the cache.
+  uint32_t GetWriteInstruction(Reg reg, HostReg value) const;
   bool CanKeepIndirectTarget(const CodeBlockInstruction& cbi, Reg lr_reg) const;
   bool CompileDirectBranch(const CodeBlockInstruction& cbi, Condition condition, const Value& lhs, const Value& rhs,
                            Reg lr_reg, uint32_t target);
@@ -376,13 +447,21 @@ private:
   // being compiled goes through.
   static constexpr uint32_t NUM_HOST_BASES = 2;
   std::array<Reg, NUM_HOST_BASES> m_host_bases{Reg::count, Reg::count};
+  std::array<bool, NUM_HOST_BASES> m_host_base_is_scratchpad{};
+  std::array<uint32_t, NUM_HOST_BASES> m_host_base_pages{}; // for a base of a page, which has Reg::pc
   uint32_t m_last_host_base = 0;
   HostReg m_access_base = HostReg_Invalid;
+
+  // The same for what PGXP does with the access, before it or after it.
+  HostReg m_pgxp_access_base = HostReg_Invalid;
+  bool m_pgxp_access_is_scratchpad = false;
+
+  // The guest register whose value RARG4 has turned into a pointer to the state, or Reg::count. See EmitPGXPMemoryState().
+  Reg m_pgxp_state_base = Reg::count;
+  HostReg m_load_result_reg = HostReg_Invalid; // where the load that is being compiled puts its value, if not in a new one
   bool m_call_uses_ticks = true;
   TickCount m_gte_done_cycle = 0;
 
-  LabelType m_load_delay_entry;
-  LabelType m_load_delay_done;
 
   struct FarCodeLabel
   {
@@ -390,6 +469,7 @@ private:
     const void* target = nullptr;
   };
   std::deque<FarCodeLabel> m_far_code_labels;
+  ptrdiff_t m_first_short_branch = -1; // the offset of the first branch to them that doesn't reach far
 
   uint32_t m_pc = 0;
   bool m_pc_valid = false;
@@ -415,6 +495,9 @@ private:
   bool m_pgxp_load_finished = false;      // the load before this instruction has its precise value already
   bool m_pgxp_next_load_finished = false; // this one has
   std::array<PGXPKnown, PGXP::NUM_CPU_REGISTERS> m_pgxp_known = {};
+  PGXPPendingStates m_pgxp_pending;
+  std::vector<uint32_t> m_pgxp_used; // the registers with a state that something looks at after each instruction
+  std::vector<std::pair<LabelType*, PGXPPendingStates>> m_pgxp_far_labels; // with what was pending at the branch
   bool m_gte_busy_cycles_dirty = false;
 
   bool m_cop2_enabled_checked = false;

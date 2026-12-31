@@ -1,6 +1,10 @@
 #pragma once
 #include "common/types.h"
 
+/// For functions that generated code calls often. They save most of the registers themselves, if they use them at all, so
+/// that the code can keep its values there.
+#define ECR_JIT_CALL __attribute__((preserve_most))
+
 // Physical memory addresses are 32-bits wide
 using PhysicalMemoryAddress = uint32_t;
 using VirtualMemoryAddress = uint32_t;

@@ -48,7 +48,7 @@ void Reset()
   g_state.frame_done = true;
   g_state.pending_ticks = 0;
   g_state.downcount = 0;
-  g_state.gte_completion_tick = 0;
+  g_state.gte_done_after_downcount = 0;
 
   g_state.regs = {};
 
@@ -92,7 +92,8 @@ bool DoState(StateWrapper& sw)
 {
   sw.Do(&g_state.pending_ticks);
   sw.Do(&g_state.downcount);
-  sw.DoEx(&g_state.gte_completion_tick, 60, 0);
+  TickCount gte_completion_tick = GetGTECompletionTick();
+  sw.DoEx(&gte_completion_tick, 60, 0);
   sw.DoArray(g_state.regs.r, countof(g_state.regs.r));
   sw.Do(&g_state.cop0_regs.BPC);
   sw.Do(&g_state.cop0_regs.BDA);
@@ -139,11 +140,12 @@ bool DoState(StateWrapper& sw)
      * never go negative or reach a second of cycles; the run loop would otherwise spin to catch up. */
     if (g_state.load_delay_reg > Reg::count || g_state.next_load_delay_reg > Reg::count ||
         (g_state.regs.pc & 3u) != 0 || (g_state.regs.npc & 3u) != 0 || g_state.pending_ticks < 0 ||
-        g_state.pending_ticks > System::MASTER_CLOCK || g_state.gte_completion_tick < 0 ||
-        g_state.gte_completion_tick > System::MASTER_CLOCK)
+        g_state.pending_ticks > System::MASTER_CLOCK || gte_completion_tick < 0 ||
+        gte_completion_tick > System::MASTER_CLOCK)
     {
       return false;
     }
+    SetGTECompletionTick(gte_completion_tick);
 
     UpdateFastmemBase();
     UpdateDebugDispatcherFlag();
@@ -155,6 +157,7 @@ bool DoState(StateWrapper& sw)
 void UpdateFastmemBase()
 {
   g_state.fastmem_base = Bus::GetFastmemBase(g_state.cop0_regs.sr.Isc);
+  g_state.scratchpad_base = Bus::GetScratchpadBase(g_state.cop0_regs.sr.Isc);
 }
 
 ALWAYS_INLINE_RELEASE void SetPC(uint32_t new_pc)
@@ -1455,7 +1458,7 @@ void UpdateDebugDispatcherFlag()
 void ForceDispatcherExit()
 {
   // zero the downcount so we break out and switch
-  g_state.downcount = 0;
+  SetDowncount(0);
   g_state.frame_done = true;
 }
 
@@ -1624,6 +1627,10 @@ template void InterpretCachedBlock<PGXPMode::CPU>(const CodeBlock& block);
 template<PGXPMode pgxp_mode>
 void InterpretUncachedBlock()
 {
+  // What is left there is from the last instruction that was interpreted, not from the one before this block.
+  g_state.next_instruction_is_branch_delay_slot = false;
+  g_state.branch_was_taken = false;
+
   g_state.regs.npc = g_state.regs.pc;
   if (!FetchInstructionForInterpreterFallback())
     return;
@@ -1671,6 +1678,10 @@ void InterpretUncachedBlock()
 
     in_branch_delay_slot = branch;
   }
+
+  // Compiled code sets these only for a delay slot, and expects them clear everywhere else.
+  g_state.current_instruction_in_branch_delay_slot = false;
+  g_state.current_instruction_was_branch_taken = false;
 }
 
 template void InterpretUncachedBlock<PGXPMode::Disabled>();

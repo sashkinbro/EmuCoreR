@@ -93,6 +93,10 @@ static CPUFastmemMode m_fastmem_mode = CPUFastmemMode::Disabled;
 // stray access faults instead of reaching some other allocation of the process.
 static uint8_t* m_fastmem_base = nullptr;
 
+// Whether the page of the scratchpad in the CPU's state is one of the memory arena.
+static bool m_scratchpad_in_arena = false;
+static bool m_scratchpad_mapped = false;
+
 // FASTMEM_LUT_NUM_SLOTS slots for normal use, then the same again for use while the data cache is isolated.
 static uint8_t** m_fastmem_lut = nullptr;
 
@@ -325,9 +329,26 @@ bool AllocateMemory(bool enable_8mb_ram)
   // Create the base views.
   const uint32_t ram_size = enable_8mb_ram ? RAM_8MB_SIZE : RAM_2MB_SIZE;
   const uint32_t ram_mask = enable_8mb_ram ? RAM_8MB_MASK : RAM_2MB_MASK;
-  g_ram = static_cast<uint8_t*>(m_memory_arena.CreateViewPtr(MEMORY_ARENA_RAM_OFFSET, ram_size, true, false));
-  if (!g_ram)
+
+  // An inaccessible page follows the RAM. Without memory exceptions an unaligned access through the lookup table can go
+  // past the end, and has to fault there instead of changing whatever the system has put behind it.
+  void* const reservation = Common::MemoryArena::Reserve(ram_size + HOST_PAGE_SIZE);
+  if (!reservation)
     return false;
+  g_ram = static_cast<uint8_t*>(
+    m_memory_arena.CreateViewPtr(MEMORY_ARENA_RAM_OFFSET, ram_size, true, false, reservation));
+  if (!g_ram)
+  {
+    Common::MemoryArena::ReleaseReservation(reservation, ram_size + HOST_PAGE_SIZE);
+    return false;
+  }
+
+  // The page stays where it is when the arena goes. It works without this too, only slower.
+  const auto scratchpad = CPU::g_state.dcache;
+  m_scratchpad_in_arena = m_memory_arena.CreateViewPtr(MEMORY_ARENA_SCRATCHPAD_OFFSET, HOST_PAGE_SIZE, true, false,
+                                                       CPU::g_state.dcache_page_start.data()) != nullptr;
+  CPU::g_state.dcache_page_start.fill(0xFF); // the end of expansion region 1, where nothing is
+  CPU::g_state.dcache = scratchpad;
 
   g_ram_mask = ram_mask;
   g_ram_size = ram_size;
@@ -338,7 +359,7 @@ void ReleaseMemory()
 {
   if (g_ram)
   {
-    m_memory_arena.ReleaseViewPtr(g_ram, g_ram_size);
+    Common::MemoryArena::ReleaseReservation(g_ram, g_ram_size + HOST_PAGE_SIZE);
     g_ram = nullptr;
     g_ram_mask = 0;
     g_ram_size = 0;
@@ -378,8 +399,24 @@ uint8_t* GetFastmemBase(bool cache_isolated)
   return nullptr;
 }
 
+// The scratchpad is a part of the CPU's state, too, and its views have to go where they suit that address.
+static uint8_t* GetScratchpadRegion()
+{
+  return m_fastmem_base + FASTMEM_REGION_SIZE * 2 +
+         reinterpret_cast<uintptr_t>(CPU::g_state.dcache_page_start.data()) % Common::MemoryArena::VIEW_ALIGNMENT;
+}
+
+uint8_t* GetScratchpadBase(bool cache_isolated)
+{
+  if (m_fastmem_mode != CPUFastmemMode::MMap || !m_scratchpad_mapped)
+    return nullptr;
+
+  return GetScratchpadRegion() + (cache_isolated ? FASTMEM_REGION_SIZE : 0) + (HOST_PAGE_SIZE - CPU::DCACHE_SIZE);
+}
+
 static void ReleaseFastmemArena()
 {
+  m_scratchpad_mapped = false;
   if (!m_fastmem_base)
     return;
 
@@ -413,6 +450,17 @@ static bool MapFastmemArena()
       return false;
     }
     m_fastmem_views[m_fastmem_view_count++] = segment;
+  }
+
+  // The scratchpad isn't in KSEG1.
+  m_scratchpad_mapped = m_scratchpad_in_arena;
+  for (const uint32_t segment : {m_fastmem_segments[0], m_fastmem_segments[1]})
+  {
+    uint8_t* const view = GetScratchpadRegion() + segment + CPU::DCACHE_LOCATION;
+    m_scratchpad_mapped =
+      m_scratchpad_mapped &&
+      m_memory_arena.CreateViewPtr(MEMORY_ARENA_SCRATCHPAD_OFFSET, HOST_PAGE_SIZE, true, false, view) &&
+      m_memory_arena.CreateViewPtr(MEMORY_ARENA_SCRATCHPAD_OFFSET, HOST_PAGE_SIZE, false, false, view + FASTMEM_REGION_SIZE);
   }
 
   return true;
@@ -1669,7 +1717,7 @@ void* GetDirectWriteMemoryPointer(VirtualMemoryAddress address, MemoryAccessSize
 
 namespace Recompiler::Thunks {
 
-uint64_t ReadMemoryByte(uint32_t address)
+ECR_JIT_CALL uint64_t ReadMemoryByte(uint32_t address)
 {
   uint32_t temp;
   const TickCount cycles = DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Byte>(address, temp);
@@ -1680,7 +1728,7 @@ uint64_t ReadMemoryByte(uint32_t address)
   return static_cast<uint64_t>(temp & UINT32_C(0xFF));
 }
 
-uint64_t ReadMemoryHalfWord(uint32_t address)
+ECR_JIT_CALL uint64_t ReadMemoryHalfWord(uint32_t address)
 {
   if (!Common::IsAlignedPow2(address, 2))
   {
@@ -1697,7 +1745,7 @@ uint64_t ReadMemoryHalfWord(uint32_t address)
   return static_cast<uint64_t>(temp & UINT32_C(0xFFFF));
 }
 
-uint64_t ReadMemoryWord(uint32_t address)
+ECR_JIT_CALL uint64_t ReadMemoryWord(uint32_t address)
 {
   if (!Common::IsAlignedPow2(address, 4))
   {
@@ -1714,7 +1762,7 @@ uint64_t ReadMemoryWord(uint32_t address)
   return static_cast<uint64_t>(temp);
 }
 
-uint32_t WriteMemoryByte(uint32_t address, uint32_t value)
+ECR_JIT_CALL uint32_t WriteMemoryByte(uint32_t address, uint32_t value)
 {
   const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Byte>(address, value);
   if (cycles < 0)
@@ -1723,7 +1771,7 @@ uint32_t WriteMemoryByte(uint32_t address, uint32_t value)
   return 0;
 }
 
-uint32_t WriteMemoryHalfWord(uint32_t address, uint32_t value)
+ECR_JIT_CALL uint32_t WriteMemoryHalfWord(uint32_t address, uint32_t value)
 {
   if (!Common::IsAlignedPow2(address, 2))
   {
@@ -1738,7 +1786,7 @@ uint32_t WriteMemoryHalfWord(uint32_t address, uint32_t value)
   return 0;
 }
 
-uint32_t WriteMemoryWord(uint32_t address, uint32_t value)
+ECR_JIT_CALL uint32_t WriteMemoryWord(uint32_t address, uint32_t value)
 {
   if (!Common::IsAlignedPow2(address, 4))
   {
@@ -1753,38 +1801,38 @@ uint32_t WriteMemoryWord(uint32_t address, uint32_t value)
   return 0;
 }
 
-uint32_t UncheckedReadMemoryByte(uint32_t address)
+ECR_JIT_CALL uint32_t UncheckedReadMemoryByte(uint32_t address)
 {
   uint32_t temp = 0;
   g_state.pending_ticks += DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Byte>(address, temp);
   return temp & UINT32_C(0xFF);
 }
 
-uint32_t UncheckedReadMemoryHalfWord(uint32_t address)
+ECR_JIT_CALL uint32_t UncheckedReadMemoryHalfWord(uint32_t address)
 {
   uint32_t temp = 0;
   g_state.pending_ticks += DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::HalfWord>(address, temp);
   return temp & UINT32_C(0xFFFF);
 }
 
-uint32_t UncheckedReadMemoryWord(uint32_t address)
+ECR_JIT_CALL uint32_t UncheckedReadMemoryWord(uint32_t address)
 {
   uint32_t temp = 0;
   g_state.pending_ticks += DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Word>(address, temp);
   return temp;
 }
 
-void UncheckedWriteMemoryByte(uint32_t address, uint32_t value)
+ECR_JIT_CALL void UncheckedWriteMemoryByte(uint32_t address, uint32_t value)
 {
   g_state.pending_ticks += DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Byte>(address, value);
 }
 
-void UncheckedWriteMemoryHalfWord(uint32_t address, uint32_t value)
+ECR_JIT_CALL void UncheckedWriteMemoryHalfWord(uint32_t address, uint32_t value)
 {
   g_state.pending_ticks += DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::HalfWord>(address, value);
 }
 
-void UncheckedWriteMemoryWord(uint32_t address, uint32_t value)
+ECR_JIT_CALL void UncheckedWriteMemoryWord(uint32_t address, uint32_t value)
 {
   g_state.pending_ticks += DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Word>(address, value);
 }

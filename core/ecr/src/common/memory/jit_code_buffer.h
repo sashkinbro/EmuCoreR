@@ -20,6 +20,9 @@ public:
   ALWAYS_INLINE uint32_t GetFreeCodeSpace() const { return static_cast<uint32_t>(m_code_size - m_code_used); }
   void CommitCode(uint32_t length);
 
+  /// Leaves a few bytes out, so that what is offset bytes into the next code is aligned to a power of two.
+  void AlignCode(uint32_t alignment, uint32_t offset);
+
   ALWAYS_INLINE uint8_t* GetFreeFarCodePointer() const { return m_free_far_code_ptr; }
   ALWAYS_INLINE uint32_t GetFreeFarCodeSpace() const { return static_cast<uint32_t>(m_far_code_size - m_far_code_used); }
   void CommitFarCode(uint32_t length);

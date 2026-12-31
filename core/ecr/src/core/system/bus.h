@@ -29,21 +29,23 @@ inline constexpr uint32_t MEMCTRL_REG_COUNT = 9;
 inline constexpr TickCount RAM_READ_TICKS = 6;
 
 inline constexpr size_t
-  // Our memory arena contains storage for RAM.
-  MEMORY_ARENA_SIZE = RAM_8MB_SIZE,
+  // Our memory arena contains storage for RAM and the page of the scratchpad.
+  MEMORY_ARENA_SIZE = RAM_8MB_SIZE + HOST_PAGE_SIZE,
 
   // Offsets within the memory arena.
-  MEMORY_ARENA_RAM_OFFSET = 0
+  MEMORY_ARENA_RAM_OFFSET = 0, MEMORY_ARENA_SCRATCHPAD_OFFSET = RAM_8MB_SIZE
 
   // Fastmem region size is 4GB to cover the entire 32-bit address space.
   ,
   FASTMEM_REGION_SIZE = UINT64_C(0x100000000),
 
-  // Two regions back to back: the normal one, and the one used while the data cache is isolated.
-  FASTMEM_ARENA_SIZE = FASTMEM_REGION_SIZE * 2,
+  // Regions back to back: the normal one, and the one used while the data cache is isolated. Then the same again for
+  // code that is known to work with the scratchpad, which has nothing else in it.
+  FASTMEM_ARENA_SIZE = FASTMEM_REGION_SIZE * 4,
 
-  // Before the arena and after it. The offset of a load or store can lead out of the region at either end.
-  FASTMEM_GUARD_SIZE = 64 * 1024;
+  // Before the arena and after it. The offset of a load or store can lead out of the region at either end, and the
+  // regions of the scratchpad begin a little later than the others, see GetScratchpadRegion().
+  FASTMEM_GUARD_SIZE = 128 * 1024;
 
 inline constexpr uint32_t RAM_8MB_CODE_PAGE_COUNT = (RAM_8MB_SIZE + (HOST_PAGE_SIZE + 1)) / HOST_PAGE_SIZE,
 
@@ -60,6 +62,8 @@ bool DoState(StateWrapper& sw, bool keep_code_cache);
 
 /// Base for generated code. While the data cache is isolated RAM reads work and every store faults into the slow path.
 uint8_t* GetFastmemBase(bool cache_isolated);
+/// What to add an address to in order to get to the scratchpad. Null if it is not mapped.
+uint8_t* GetScratchpadBase(bool cache_isolated);
 
 /// Where the current read time of the BIOS region is kept, or null if the address isn't in the BIOS.
 const TickCount* GetBIOSReadTicksPointer(uint32_t address, MemoryAccessSize size);

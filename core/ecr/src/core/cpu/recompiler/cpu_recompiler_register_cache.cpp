@@ -91,6 +91,7 @@ void Value::Undiscard()
 RegisterCache::RegisterCache(CodeGenerator& code_generator) : m_code_generator(code_generator)
 {
   m_state.guest_reg_order.fill(Reg::count);
+  m_pinned_host_regs.fill(HostReg_Invalid);
 }
 
 RegisterCache::~RegisterCache()
@@ -125,15 +126,29 @@ void RegisterCache::SetCPUPtrHostReg(HostReg reg)
   m_cpu_ptr_host_register = reg;
 }
 
-bool RegisterCache::HasFreeHostRegister() const
+void RegisterCache::PinGuestRegister(Reg guest_reg, HostReg host_reg)
 {
-  for (const HostRegState state : m_state.host_reg_state)
-  {
-    if ((state & (HostRegState::Usable | HostRegState::InUse)) == (HostRegState::Usable))
-      return true;
-  }
+  AllocateHostReg(host_reg);
+  m_pinned_host_regs[static_cast<uint8_t>(guest_reg)] = host_reg;
+  ResetPinnedGuestRegister(guest_reg);
+}
 
-  return false;
+void RegisterCache::UnpinGuestRegisters()
+{
+  for (uint8_t reg = 0; reg < static_cast<uint8_t>(Reg::count); reg++)
+  {
+    if (!IsPinned(static_cast<Reg>(reg)))
+      continue;
+
+    FreeHostReg(m_pinned_host_regs[reg]);
+    m_pinned_host_regs[reg] = HostReg_Invalid;
+    m_state.guest_reg_state[reg].Clear();
+  }
+}
+
+void RegisterCache::ResetPinnedGuestRegister(Reg reg)
+{
+  m_state.guest_reg_state[static_cast<uint8_t>(reg)].SetHostReg(this, GetPinnedHostRegister(reg), RegSize_32);
 }
 
 HostReg RegisterCache::AllocateHostReg(HostRegState state /* = HostRegState::InUse */)
@@ -150,9 +165,14 @@ HostReg RegisterCache::AllocateHostReg(HostRegState state /* = HostRegState::InU
   }
 
   // evict one of the cached guest registers
-  EvictOneGuestRegister();
+  if (EvictOneGuestRegister())
+    return AllocateHostReg(state);
 
-  return AllocateHostReg(state);
+  // Everything is in use by the instruction itself. The block is compiled to its end, but it won't be run.
+  m_out_of_registers = true;
+  const HostReg reg = m_host_register_allocation_order[m_state.available_count - 1];
+  m_state.host_reg_state[reg] |= state;
+  return reg;
 }
 
 bool RegisterCache::AllocateHostReg(HostReg reg, HostRegState state /*= HostRegState::InUse*/)
@@ -204,21 +224,25 @@ Value RegisterCache::AllocateScratch(RegSize size, HostReg reg /* = HostReg_Inva
   return Value::FromScratch(this, reg, size);
 }
 
+bool RegisterCache::HasToBeSavedForCall(uint32_t host_reg) const
+{
+  return (m_state.host_reg_state[host_reg] & (HostRegState::CallerSaved | HostRegState::InUse | HostRegState::Discarded)) ==
+           (HostRegState::CallerSaved | HostRegState::InUse) &&
+         ((m_preserved_by_call >> host_reg) & 1u) == 0;
+}
+
 uint32_t RegisterCache::PushCallerSavedRegisters() const
 {
   uint32_t position = GetActiveCalleeSavedRegisterCount();
   uint32_t count = 0;
   for (uint32_t i = 0; i < HostReg_Count; i++)
   {
-    if ((m_state.host_reg_state[i] & (HostRegState::CallerSaved | HostRegState::InUse | HostRegState::Discarded)) ==
-        (HostRegState::CallerSaved | HostRegState::InUse))
+    if (HasToBeSavedForCall(i))
     {
       bool paired = false;
       for (uint32_t reg_pair = i + 1; reg_pair < HostReg_Count; reg_pair++)
       {
-        if ((m_state.host_reg_state[reg_pair] &
-             (HostRegState::CallerSaved | HostRegState::InUse | HostRegState::Discarded)) ==
-            (HostRegState::CallerSaved | HostRegState::InUse))
+        if (HasToBeSavedForCall(reg_pair))
         {
           m_code_generator.EmitPushHostRegPair(static_cast<HostReg>(i), static_cast<HostReg>(reg_pair),
                                                 position + count);
@@ -245,8 +269,7 @@ uint32_t RegisterCache::PopCallerSavedRegisters() const
   uint32_t count = 0;
   for (uint32_t i = 0; i < HostReg_Count; i++)
   {
-    if ((m_state.host_reg_state[i] & (HostRegState::CallerSaved | HostRegState::InUse | HostRegState::Discarded)) ==
-        (HostRegState::CallerSaved | HostRegState::InUse))
+    if (HasToBeSavedForCall(i))
     {
       count++;
     }
@@ -258,15 +281,12 @@ uint32_t RegisterCache::PopCallerSavedRegisters() const
   uint32_t i = (HostReg_Count - 1);
   do
   {
-    if ((m_state.host_reg_state[i] & (HostRegState::CallerSaved | HostRegState::InUse | HostRegState::Discarded)) ==
-        (HostRegState::CallerSaved | HostRegState::InUse))
+    if (HasToBeSavedForCall(i))
     {
       uint32_t reg_pair;
       for (reg_pair = (i - 1); reg_pair > 0 && reg_pair < HostReg_Count; reg_pair--)
       {
-        if ((m_state.host_reg_state[reg_pair] &
-             (HostRegState::CallerSaved | HostRegState::InUse | HostRegState::Discarded)) ==
-            (HostRegState::CallerSaved | HostRegState::InUse))
+        if (HasToBeSavedForCall(reg_pair))
         {
           m_code_generator.EmitPopHostRegPair(static_cast<HostReg>(reg_pair), static_cast<HostReg>(i), position);
           position -= 2;
@@ -442,6 +462,12 @@ Value RegisterCache::ReadGuestRegister(Reg guest_reg, bool cache /* = true */, b
     }
     else if (force_host_register)
     {
+      if (IsPinned(guest_reg) && (forced_host_reg == HostReg_Invalid || forced_host_reg == GetPinnedHostRegister(guest_reg)))
+      {
+        FlushGuestRegister(guest_reg, true, true);
+        return cache_value;
+      }
+
       // if it's not in a register, it should be constant
       HostReg host_reg;
       if (forced_host_reg == HostReg_Invalid)
@@ -510,7 +536,7 @@ Value RegisterCache::ReadGuestRegisterToScratch(Reg guest_reg)
   return Value::FromScratch(this, host_reg, RegSize_32);
 }
 
-Value RegisterCache::WriteGuestRegister(Reg guest_reg, Value&& value)
+Value RegisterCache::WriteGuestRegister(Reg guest_reg, Value&& value, bool is_last_result)
 {
   // ignore writes to register zero
   if (guest_reg == Reg::zero)
@@ -520,6 +546,25 @@ Value RegisterCache::WriteGuestRegister(Reg guest_reg, Value&& value)
   m_code_generator.ForgetHostBase(guest_reg);
 
   Value& cache_value = m_state.guest_reg_state[static_cast<uint8_t>(guest_reg)];
+  if (IsPinned(guest_reg))
+  {
+    if (value.IsConstant())
+    {
+      cache_value = value;
+      cache_value.SetDirty();
+      return cache_value;
+    }
+
+    const HostReg host_reg = GetPinnedHostRegister(guest_reg);
+    if (value.host_reg != host_reg &&
+        !(is_last_result && value.IsScratch() && m_code_generator.ChangeTargetOfLastInstruction(value.host_reg, host_reg)))
+    {
+      m_code_generator.EmitCopyValue(host_reg, value);
+    }
+    ResetPinnedGuestRegister(guest_reg);
+    return cache_value;
+  }
+
   if (cache_value.IsInHostRegister() && value.IsInHostRegister() && cache_value.host_reg == value.host_reg)
   {
     // updating the register value.
@@ -665,6 +710,12 @@ void RegisterCache::InvalidateGuestRegister(Reg guest_reg)
 {
   m_code_generator.ForgetHostBase(guest_reg);
 
+  if (IsPinned(guest_reg))
+  {
+    ResetPinnedGuestRegister(guest_reg);
+    return;
+  }
+
   Value& cache_value = m_state.guest_reg_state[static_cast<uint8_t>(guest_reg)];
   if (!cache_value.IsValid())
     return;
@@ -695,7 +746,8 @@ void RegisterCache::FlushAllGuestRegisters(bool invalidate, bool clear_dirty)
   for (uint8_t reg = 0; reg < static_cast<uint8_t>(Reg::count); reg++)
   {
     Value& value = m_state.guest_reg_state[reg];
-    if (value.IsDirty() && (reg + 1) < static_cast<uint8_t>(Reg::count) && m_state.guest_reg_state[reg + 1].IsDirty())
+    if (value.IsDirty() && (reg + 1) < static_cast<uint8_t>(Reg::count) && m_state.guest_reg_state[reg + 1].IsDirty() &&
+        !IsPinned(static_cast<Reg>(reg)) && !IsPinned(static_cast<Reg>(reg + 1)))
     {
       // Neighbours are written together.
       Value& next_value = m_state.guest_reg_state[reg + 1];
@@ -735,14 +787,27 @@ void RegisterCache::FlushCallerSavedGuestRegisters(bool invalidate, bool clear_d
 
 bool RegisterCache::EvictOneGuestRegister()
 {
-  if (m_state.guest_reg_order_count == 0)
+
+  // evict the register that the block uses again the latest, and of those the one used the longest time ago
+  Reg evict_reg = Reg::count;
+  uint32_t evict_distance = 0;
+  for (uint32_t i = m_state.guest_reg_order_count; i-- > 0;)
+  {
+    const Reg reg = m_state.guest_reg_order[i];
+    const uint32_t distance = m_code_generator.GetDistanceToNextRead(reg);
+    if (evict_reg == Reg::count || distance > evict_distance)
+    {
+      evict_reg = reg;
+      evict_distance = distance;
+    }
+  }
+
+  // One that the instruction reads or writes itself may be an operand right now.
+  if (evict_distance == 0)
     return false;
 
-  // evict the register used the longest time ago
-  Reg evict_reg = m_state.guest_reg_order[m_state.guest_reg_order_count - 1];
   FlushGuestRegister(evict_reg, true, true);
-
-  return HasFreeHostRegister();
+  return true;
 }
 
 void RegisterCache::ClearRegisterFromOrder(Reg reg)

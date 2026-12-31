@@ -16,7 +16,7 @@ void WriteRegister(uint32_t index, uint32_t value);
 
 void ExecuteInstruction(uint32_t inst_bits);
 
-using InstructionImpl = void (*)(Instruction);
+using InstructionImpl = void (ECR_JIT_CALL*)(Instruction);
 InstructionImpl GetInstructionImpl(uint32_t inst_bits, TickCount* ticks);
 
 } // namespace GTE
