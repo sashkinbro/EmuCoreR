@@ -3526,7 +3526,11 @@ bool CodeGenerator::CompileDirectBranch(const CodeBlockInstruction& cbi, Conditi
 
   // What seldom runs is in the far code, so that the blocks take less of the instruction cache.
   EmitAddPendingCyclesAndTestEvents();
-  EmitConditionalBranch(Condition::GreaterEqual, false, AddFarCodeLabel());
+  LabelType* const event = AddFarCodeLabel();
+  const bool compares_with_event = condition != Condition::Always && late_test && rhs.IsValid() &&
+                                   CanCompareUnlessEvent(condition, test_rhs);
+  if (!compares_with_event)
+    EmitConditionalBranch(Condition::GreaterEqual, false, event);
   SwitchToFarCode();
   if (load.IsValid())
     EmitStoreLoadAtBlockEnd(m_register_cache.GetLoadDelayRegister(), load.GetHostRegister());
@@ -3540,11 +3544,14 @@ bool CodeGenerator::CompileDirectBranch(const CodeBlockInstruction& cbi, Conditi
   EmitReturnToDispatcher(target);
   SwitchToNearCode();
 
-  LabelType branch_taken;
+  LabelType branch_taken, event_nearby;
   void* host_branch_pc = nullptr;
   if (condition != Condition::Always)
   {
-    host_branch_pc = branch_if_taken(&branch_taken);
+    if (compares_with_event)
+      host_branch_pc = EmitCompareUnlessEvent(condition, test_lhs.GetHostRegister(), test_rhs, &branch_taken, &event_nearby);
+    else
+      host_branch_pc = branch_if_taken(&branch_taken);
     EmitBlockExit(next_pc, leaves_load_delay, nullptr, load);
     EmitBindLabel(&branch_taken);
   }
@@ -3563,6 +3570,12 @@ bool CodeGenerator::CompileDirectBranch(const CodeBlockInstruction& cbi, Conditi
   if (m_idle_loop.ticks > 0 || m_block->countdown_loop)
     host_branch_pc = nullptr;
   EmitBlockExit(target, leaves_load_delay, host_branch_pc, load);
+  if (compares_with_event)
+  {
+    // The test of a single bit doesn't reach the far code.
+    EmitBindLabel(&event_nearby);
+    EmitBranch(event);
+  }
   return true;
 }
 

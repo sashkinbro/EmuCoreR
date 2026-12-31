@@ -1249,6 +1249,7 @@ void CPU::Recompiler::Thunks::SkipCountdown(const CountdownLoop* loop)
 
 // The way a block goes first is most likely the usual one, and should be the one with a single jump:
 //   b.eq taken; b not_taken; taken: b target  ->  b.ne not_taken; b target; not_taken: b not_taken
+// There can be the test for events after the branch, which is for both ways.
 static void PreferExit(CPU::CodeBlock* block, uint32_t exit_index)
 {
   using CPU::CodeBlock;
@@ -1261,7 +1262,8 @@ static void PreferExit(CPU::CodeBlock* block, uint32_t exit_index)
   if (!taken.host_branch_pc || not_taken.host_branch_pc || not_taken.load.host_pc)
     return;
   uint32_t* const branch = static_cast<uint32_t*>(taken.host_branch_pc);
-  if (not_taken.host_pc != branch + 1 || taken.host_pc != branch + 2 ||
+  const uint32_t* const first_exit = branch + (CodeGenerator::IsEventTest(branch + 1) ? 2 : 1);
+  if (not_taken.host_pc != first_exit || taken.host_pc != first_exit + 1 ||
       !CodeGenerator::IsBranchTo(taken.host_pc, taken.host_resolve_pc))
   {
     return; // something between them, or it has gone the other way already

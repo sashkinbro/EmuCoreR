@@ -42,6 +42,8 @@ public:
   /// Points a conditional branch at the target, or at the other one if the target is too far away for it.
   static void BackpatchConditionalBranch(void* pc, const void* target, const void* near_target);
   static void InvertConditionalBranch(void* pc);
+  /// The test between the conditional branch and the exits, if the branch has compared unless there is an event.
+  static bool IsEventTest(const void* pc);
   static bool IsBranchTo(const void* pc, const void* target);
 
   bool CompileBlock(CodeBlock* block, CodeBlock::HostCodePointer* out_host_code, uint32_t* out_host_code_size);
@@ -84,6 +86,10 @@ public:
   void EmitCallWithTicks(const void* ptr);
   /// AddPendingCycles() that leaves with "greater or equal" if there is an event to run.
   void EmitAddPendingCyclesAndTestEvents();
+  /// The branch at the end of a block and the test for events in one: the branch isn't taken if there is an event, and the
+  /// way that goes on tests for it. Returns where the conditional branch is.
+  static bool CanCompareUnlessEvent(Condition condition, const Value& rhs);
+  void* EmitCompareUnlessEvent(Condition condition, HostReg lhs, const Value& rhs, LabelType* taken, LabelType* event);
   void EmitStoreGTECompletionTick();
   void EmitCountdownSkip();
   /// Leaves the block through exit_label with the passes until the next event already counted, if it only waits.

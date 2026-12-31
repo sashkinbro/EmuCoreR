@@ -794,6 +794,28 @@ void CodeGenerator::EmitAddPendingCyclesAndTestEvents()
   m_delayed_cycles_add = 0;
 }
 
+bool CodeGenerator::CanCompareUnlessEvent(Condition condition, const Value& rhs)
+{
+  // Whether a register is zero takes a single instruction already.
+  if (condition == Condition::Equal || condition == Condition::NotEqual)
+    return rhs.IsInHostRegister() || (rhs.IsConstant() && rhs.constant_value - 1 < 31);
+  return (condition == Condition::LessEqual || condition == Condition::Greater) && rhs.HasConstantValue(0);
+}
+
+void* CodeGenerator::EmitCompareUnlessEvent(Condition condition, HostReg lhs, const Value& rhs, LabelType* taken,
+                                            LabelType* event)
+{
+  // With an event the flags are those for which the condition isn't met. See InvertConditionalBranch().
+  const bool is_met_by_zero = condition == Condition::Equal || condition == Condition::LessEqual;
+  const a64::Operand operand = rhs.IsInHostRegister() ? a64::Operand(GetHostReg32(rhs)) :
+                                                        a64::Operand(static_cast<int64_t>(rhs.constant_value));
+  m_emit->ccmp(GetHostReg32(lhs), operand, is_met_by_zero ? a64::NoFlag : a64::ZFlag, a64::lt);
+  EmitConditionalBranch(condition, false, taken);
+  void* const branch_pc = static_cast<uint8_t*>(GetCurrentCodePointer()) - a64::kInstructionSize;
+  m_emit->tbz(GetHostReg32(RTICKS), 31, event);
+  return branch_pc;
+}
+
 void CodeGenerator::EmitCountdownSkip()
 {
   // Two passes or more, so that the last ones before the event, which the skip leaves, don't call it again.
@@ -2890,6 +2912,19 @@ void CodeGenerator::InvertConditionalBranch(void* pc)
   bits ^= ((bits & UINT32_C(0xFF000000)) == UINT32_C(0x54000000)) ? UINT32_C(1) : UINT32_C(1) << 24;
   std::memcpy(pc, &bits, sizeof(bits));
   JitCodeBuffer::FlushInstructionCache(pc, a64::kInstructionSize);
+
+  // EmitCompareUnlessEvent(): with an event the new condition must not be met either.
+  uint8_t* const compare_pc = static_cast<uint8_t*>(pc) - a64::kInstructionSize;
+  std::memcpy(&bits, compare_pc, sizeof(bits));
+  if ((bits & UINT32_C(0x7FE00410)) == UINT32_C(0x7A400000))
+    BackpatchInstruction(compare_pc, bits ^ static_cast<uint32_t>(a64::ZFlag >> 28));
+}
+
+bool CodeGenerator::IsEventTest(const void* pc)
+{
+  uint32_t bits;
+  std::memcpy(&bits, pc, sizeof(bits));
+  return (bits & UINT32_C(0xFFF8001F)) == (UINT32_C(0x36F80000) | RTICKS);
 }
 
 void CodeGenerator::BackpatchConditionalBranch(void* pc, const void* target, const void* near_target)
