@@ -29,8 +29,9 @@ class HomeLibraryVirtualizationInstrumentedTest {
         val active = mutableSetOf<String>()
         val games = List(10000) { index -> GameItem("Game $index", "/$index", "$index.chd", 1, 0) }
         compose.setContent {
+            val clear = rememberRecentGamesClear<GameItem>()
             LazyVerticalGrid(GridCells.Fixed(1), Modifier.testTag("library")) {
-                homeLibraryItems(games, 6, false,
+                homeLibraryItems(clear, games, 6, false,
                     row = { games, _ ->
                         Row(Modifier.fillMaxWidth().height(120.dp)) {
                             games.forEach { game ->
