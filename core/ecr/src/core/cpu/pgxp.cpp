@@ -844,6 +844,15 @@ static bool DoLoadDelay(StateWrapper& sw)
   }
   for (DelayedLoad* load : {&s_load_delay, &s_next_load_delay})
   {
+    if (sw.IsWriting() && load->reg == NO_LOAD_DELAY)
+    {
+      // What the last load has left behind says nothing, and depends on how the code was compiled.
+      DelayedLoad none = {NO_LOAD_DELAY, ValueState::Integer, PGXP_value_invalid};
+      sw.Do(&none.reg);
+      DoValue(sw, none.state, none.value, 0);
+      continue;
+    }
+
     sw.Do(&load->reg);
     DoValue(sw, load->state, load->value,
             (load == &s_load_delay) ? CPU::g_state.load_delay_value : CPU::g_state.next_load_delay_value);
