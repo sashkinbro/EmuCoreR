@@ -77,6 +77,8 @@ internal object CoreRuntime {
         private set
     /** The core still has a surface that Android has taken away. */
     @Volatile private var surfaceLeft = false
+    /** See [reserveSurface]. Guarded by [sessionLock]. */
+    private var surfaceReserved = false
     @Volatile private var surfaceWidth = 0
     @Volatile private var surfaceHeight = 0
     @Volatile private var renderedFirstFrame = false
@@ -489,6 +491,7 @@ internal object CoreRuntime {
             adoptDisc(disc)
         }
         session = handle
+        surfaceReserved = false
         sessionNumber++
         activeCoreRenderer = coreRenderer
         detachLeftSurfaceLocked()
@@ -959,6 +962,7 @@ internal object CoreRuntime {
             // Destroyed while this waited for a load or a save.
             if (surface !== value) return@withLock false
             surfaceLeft = false
+            if (surfaceReserved && session != 0L) return@withLock true
             val attached = session == 0L || bridge.setSurface(session, value, activeCoreRenderer) == 0
             if (!attached)
                 Log.e(TAG, "Failed to attach ${RendererDefaults.coreRendererName(activeCoreRenderer)} presentation surface")
@@ -989,6 +993,19 @@ internal object CoreRuntime {
         surfaceLeft = false
         if (surface == null && session != 0L && bridge.setSurface(session, null, activeCoreRenderer) != 0)
             Log.w(TAG, "Failed to detach presentation surface")
+    }
+
+    /**
+     * While this is on, the running session gets no new Surface: one frame of the software renderer on it, as a paused
+     * game draws it again, and neither Vulkan nor OpenGL can take it any more. The session started next has it.
+     */
+    fun reserveSurface(reserve: Boolean) = sessionLock.withLock {
+        if (surfaceReserved == reserve) return@withLock
+        surfaceReserved = reserve
+        val value = surface
+        // The renderer was not changed after all: what runs on goes on to the Surface it was not given.
+        if (!reserve && value != null && session != 0L && bridge.setSurface(session, value, activeCoreRenderer) != 0)
+            Log.e(TAG, "Failed to attach the reserved presentation surface")
     }
 
     /** The presentation Surface, or null while detached. */

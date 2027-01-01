@@ -247,6 +247,9 @@ private:
   // new fps; an audio resampler driven by the stale ratio drifts.
   float m_last_vertical_frequency = 60.0f;
 
+  /// A state was loaded and nothing has made its picture yet, see ShowFrame().
+  bool m_display_outdated = false;
+
   std::array<uint32_t, NUM_CONTROLLER_AND_CARD_PORTS> pad_device = {ECR_DEVICE_JOYPAD};
 
   bool controller_dirty = false;

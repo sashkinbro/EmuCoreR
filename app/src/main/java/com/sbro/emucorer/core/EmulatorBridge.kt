@@ -778,12 +778,18 @@ object EmulatorBridge {
                 // session started on the same Surface fails and silently falls
                 // back. Recreate the SurfaceView and wait until the replacement
                 // Surface is bound before the single session restart.
-                if (CoreRuntime.isActiveRendererSoftware() && resolvedRenderer != RendererDefaults.SOFTWARE) {
-                    recreatePresentationSurfaceAndWait()
+                val replaceSurface = CoreRuntime.isActiveRendererSoftware() && resolvedRenderer != RendererDefaults.SOFTWARE
+                val restarted = try {
+                    if (replaceSurface) {
+                        CoreRuntime.reserveSurface(true)
+                        recreatePresentationSurfaceAndWait()
+                    }
+                    // The core re-negotiates the renderer only on boot, so the
+                    // in-game switch is a state-preserving session restart.
+                    runSerial { NativeApp.restartRenderer(resolvedRenderer) }
+                } finally {
+                    if (replaceSurface) CoreRuntime.reserveSurface(false)
                 }
-                // The core re-negotiates the renderer only on boot, so the
-                // in-game switch is a state-preserving session restart.
-                val restarted = runSerial { NativeApp.restartRenderer(resolvedRenderer) }
                 isVmActive = NativeApp.hasOwnedVm()
                 if (!restarted) {
                     // Not what runs now: the next try must not be taken for "nothing changed".

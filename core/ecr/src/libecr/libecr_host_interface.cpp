@@ -1237,6 +1237,7 @@ void HostInterface::ecr_run_frame()
 
   UpdateControllers();
 
+  m_display_outdated = false;
   System::RunFrame();
 
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
@@ -1282,6 +1283,12 @@ void HostInterface::ShowFrame()
   {
     controller_dirty = false;
     UpdateSettings();
+    m_display_outdated = true;
+  }
+
+  if (m_display_outdated)
+  {
+    m_display_outdated = false;
     g_gpu->RemakeDisplay();
     if (m_display->GetDisplayAspectRatio() != m_last_aspect_ratio)
       UpdateGeometry();
@@ -1334,6 +1341,8 @@ bool HostInterface::ecr_unserialize(const void* data, size_t size)
   // Runahead and netplay states come from this core; only a state from elsewhere (a file, normal context)
   // can be rejected part way through, so only those pay for a copy of the running state to fall back to.
   const bool restore_on_failure = !preserve_code_cache && ctx != ECR_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY;
+  // The next frame makes the picture. A paused game has none.
+  m_display_outdated = true;
   return System::LoadState(stream.get(), preserve_code_cache, restore_on_failure);
 }
 

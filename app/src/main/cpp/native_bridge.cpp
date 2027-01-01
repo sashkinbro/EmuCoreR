@@ -2391,6 +2391,8 @@ Java_com_sbro_emucorer_core_NativeCoreBridge_loadState(JNIEnv* env, jobject, jlo
     fclose(file);
     if (buffer.empty()) return -2;
     if (read != buffer.size() || !ecr_unserialize(buffer.data(), buffer.size())) return -3;
+    // A session that was started anew while paused, as for another renderer, has only shown an empty picture so far.
+    g_frontend.redraw_wanted = true;
     emucorer::shader_chain::ResetHistory();
     AdpfBreakChain();
     EmuCoreRAchievementsOnReset();
