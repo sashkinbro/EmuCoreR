@@ -215,10 +215,12 @@ float dist2d(vec2 pt1, vec2 pt2)
 
 vec4 jinc2_resampler(vec4 x)
 {
-  vec4 res = mix(sin(x * JINC2_WA) * sin(x * JINC2_WB) / (x * x),
-                 vec4(JINC2_WA * JINC2_WB),
-                 vec4(equal(x, vec4(0.0))));
-  return res;
+  // In the middle of a texel this is 0/0, and next to it the sine of some GPUs is not precise enough to be divided by so
+  // little. The first two terms of the series do there. The choice has to be one: a NaN times zero is still a NaN.
+  vec4 xx = x * x;
+  vec4 near = (JINC2_WA * JINC2_WB) * (1.0 - xx * ((JINC2_WA * JINC2_WA + JINC2_WB * JINC2_WB) / 6.0));
+  vec4 far = sin(x * JINC2_WA) * sin(x * JINC2_WB) / max(xx, vec4(0.01));
+  return mix(far, near, lessThan(xx, vec4(0.01)));
 }
 
 void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,

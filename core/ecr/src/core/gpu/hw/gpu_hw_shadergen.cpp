@@ -358,13 +358,12 @@ float4 max4(float4 a, float4 b, float4 c, float4 d)
 
 float4 resampler(float4 x)
 {
-   float4 res;
-
-   // res = (x==float4(0.0, 0.0, 0.0, 0.0)) ?  float4(wa*wb)  :  sin(x*wa)*sin(x*wb)/(x*x);
-   // Need to use mix(.., equal(..)) since we want zero check to be component wise
-   res = lerp(sin(x*wa)*sin(x*wb)/(x*x), float4(wa*wb, wa*wb, wa*wb, wa*wb), VECTOR_COMP_EQ(x,float4(0.0, 0.0, 0.0, 0.0)));
-
-   return res;
+   // In the middle of a texel sin(x*wa)*sin(x*wb)/(x*x) is 0/0, and next to it the sine of some GPUs is not precise enough
+   // to be divided by so little. The first two terms of the series do there.
+   float4 xx = x * x;
+   float4 near = (wa * wb) * (1.0 - xx * ((wa * wa + wb * wb) / 6.0));
+   float4 far = sin(x*wa) * sin(x*wb) / max(xx, float4(0.01, 0.01, 0.01, 0.01));
+   return lerp(far, near, lessThan(xx, float4(0.01, 0.01, 0.01, 0.01)));
 }
 
 void FilteredSampleFromVRAM(uint4 texpage, float2 coords, float4 uv_limits,
