@@ -62,6 +62,7 @@ private val SCREEN_TITLES = setOf(
 )
 
 private val TOUCH_TITLES = setOf(
+    R.string.settings_home_swipes,
     R.string.settings_floating_quick_actions,
     R.string.settings_overlay_scale,
     R.string.settings_overlay_opacity,
