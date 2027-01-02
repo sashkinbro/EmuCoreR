@@ -745,6 +745,8 @@ class AppPreferences(private val context: Context) {
         private val SHOW_DEBUG_OPTIONS = booleanPreferencesKey("show_debug_options")
         private val PREFER_ENGLISH_GAME_TITLES = booleanPreferencesKey("prefer_english_game_titles")
         private val RECENT_GAMES = stringPreferencesKey("recent_games")
+        /** The value of the library view that is the PS1 mode. */
+        const val HOME_LIBRARY_VIEW_CONSOLE = 2
         private val HOME_LIBRARY_VIEW_MODE = intPreferencesKey("home_library_view_mode")
         private val SETTINGS_LOOK = intPreferencesKey("settings_look")
         private val SETTINGS_FOUND = stringPreferencesKey("settings_found")

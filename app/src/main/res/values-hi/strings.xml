@@ -131,6 +131,7 @@
     <string name="settings_help_home_swipes">होम स्क्रीन पर बाएँ या दाएँ स्वाइप करने से चुनी हुई स्क्रीन खुलती है। साइड मेन्यू पहले की तरह अपने किनारे से स्वाइप करने पर खुलता है और हाल के गेम की पंक्ति पहले की तरह चलती है।</string>
     <string name="settings_home_swipe_left">बाएँ स्वाइप</string>
     <string name="settings_home_swipe_right">दाएँ स्वाइप</string>
+    <string name="shell_ps1_mode">PS1 मोड</string>
     <string name="tv_storage_picker_install_title">फ़ाइल मैनेजर इंस्टॉल करें</string>
     <string name="tv_storage_picker_install_message">इस टीवी पर कोई फ़ाइल मैनेजर नहीं मिला। कोई एक इंस्टॉल करें, जैसे AnExplorer, या फ़ाइलें Wi-Fi से भेजें।</string>
     <string name="tv_storage_picker_install_confirm">इंस्टॉल करें</string>

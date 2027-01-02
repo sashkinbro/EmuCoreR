@@ -148,6 +148,7 @@
     <string name="settings_help_home_swipes">Membuka layar pilihan dengan geseran ke kiri atau ke kanan di layar utama. Menu samping tetap dibuka dengan geseran dari tepinya, dan baris game terbaru tetap bergulir seperti biasa.</string>
     <string name="settings_home_swipe_left">Geser ke kiri</string>
     <string name="settings_home_swipe_right">Geser ke kanan</string>
+    <string name="shell_ps1_mode">Mode PS1</string>
     <string name="tv_storage_picker_install_title">Pasang pengelola file</string>
     <string name="tv_storage_picker_install_message">Tidak ada pengelola file di TV ini. Pasang salah satu, misalnya AnExplorer, atau kirim file lewat Wi-Fi.</string>
     <string name="tv_storage_picker_install_confirm">Pasang</string>

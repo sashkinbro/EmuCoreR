@@ -139,6 +139,7 @@
     <string name="settings_help_home_swipes">Ana ekranda sola veya sağa kaydırınca seçtiğiniz ekranı açar. Yan menü yine kendi kenarından kaydırılarak açılır, son oyunlar sırası da eskisi gibi kayar.</string>
     <string name="settings_home_swipe_left">Sola kaydırma</string>
     <string name="settings_home_swipe_right">Sağa kaydırma</string>
+    <string name="shell_ps1_mode">PS1 modu</string>
     <string name="tv_storage_picker_install_title">Bir dosya yöneticisi yükleyin</string>
     <string name="tv_storage_picker_install_message">Bu TV\'de dosya yöneticisi bulunamadı. Örneğin AnExplorer yükleyin veya dosyaları Wi-Fi ile gönderin.</string>
     <string name="tv_storage_picker_install_confirm">Yükle</string>

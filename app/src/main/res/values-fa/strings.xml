@@ -148,6 +148,7 @@
     <string name="settings_help_home_swipes">با کشیدن به چپ یا راست در صفحهٔ اصلی، صفحهٔ انتخابی شما باز می‌شود. منوی کناری همچنان با کشیدن از لبهٔ خودش باز می‌شود و ردیف بازی‌های اخیر مانند قبل حرکت می‌کند.</string>
     <string name="settings_home_swipe_left">کشیدن به چپ</string>
     <string name="settings_home_swipe_right">کشیدن به راست</string>
+    <string name="shell_ps1_mode">حالت PS1</string>
     <string name="tv_storage_picker_install_title">یک مدیر فایل نصب کنید</string>
     <string name="tv_storage_picker_install_message">هیچ مدیر فایلی روی این تلویزیون پیدا نشد. یکی نصب کنید، مثلاً AnExplorer، یا فایل‌ها را با Wi-Fi بفرستید.</string>
     <string name="tv_storage_picker_install_confirm">نصب</string>

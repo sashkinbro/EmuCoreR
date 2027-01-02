@@ -131,6 +131,7 @@
     <string name="settings_help_home_swipes">Apre la schermata scelta scorrendo a sinistra o a destra nella schermata principale. Il menu laterale si apre ancora scorrendo dal suo bordo e la fila dei giochi recenti scorre come prima.</string>
     <string name="settings_home_swipe_left">Scorrimento a sinistra</string>
     <string name="settings_home_swipe_right">Scorrimento a destra</string>
+    <string name="shell_ps1_mode">Modalità PS1</string>
     <string name="tv_storage_picker_install_title">Installa un file manager</string>
     <string name="tv_storage_picker_install_message">Su questo televisore non è stato trovato alcun file manager. Installane uno, ad esempio AnExplorer, oppure invia i file tramite Wi-Fi.</string>
     <string name="tv_storage_picker_install_confirm">Installa</string>

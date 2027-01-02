@@ -547,9 +547,14 @@ onNavigateAchievements = navigateAchievements,
                 ) { openDrawer ->
                     val swipes by remember(context) { preferences.homeSwipes }.collectAsState(initial = HomeSwipes())
                     val tvUi = LocalTvUiEnvironment.current.enabled
+                    // The PS1 mode is a view of the library, which is here already.
+                    val openConsoleMode: () -> Unit = {
+                        scope.launch { preferences.setHomeLibraryViewMode(AppPreferences.HOME_LIBRARY_VIEW_CONSOLE) }
+                    }
                     val swiped = { target: DrawerItemId? ->
                         when (target) {
                             DrawerItemId.APP_SETTINGS -> ({ navController.navigate(SettingsRoute()) { launchSingleTop = true } })
+                            DrawerItemId.PS1_MODE -> openConsoleMode
                             DrawerItemId.GAME_SETTINGS -> navigateGameSettingsManager
                             DrawerItemId.HUB -> navigateHub
                             DrawerItemId.CATALOG_SEARCH -> ({ navController.navigate(CatalogSearchRoute) { launchSingleTop = true } })

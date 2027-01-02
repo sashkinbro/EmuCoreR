@@ -3,6 +3,7 @@
 
 package com.sbro.emucorer.ui.settings
 
+import androidx.compose.material.icons.rounded.ViewCarousel
 import com.sbro.emucorer.core.staysWhenScaled
 import com.sbro.emucorer.ui.common.tvChosen
 import androidx.compose.foundation.selection.toggleable
@@ -1302,6 +1303,7 @@ internal fun drawerItemIcon(item: DrawerItemId): ImageVector = when (item) {
     DrawerItemId.LIBRARY -> Icons.Rounded.Home
     DrawerItemId.CATALOG_SEARCH -> Icons.Rounded.Search
     DrawerItemId.HUB -> Icons.Rounded.Newspaper
+    DrawerItemId.PS1_MODE -> Icons.Rounded.ViewCarousel
     DrawerItemId.LAUNCH_GAME -> Icons.Rounded.PlayArrow
     DrawerItemId.LAUNCH_BIOS -> Icons.Rounded.DeveloperBoard
     DrawerItemId.GAME_SETTINGS -> Icons.Rounded.Tune
@@ -1342,6 +1344,7 @@ internal fun drawerItemLabel(item: DrawerItemId): String = when (item) {
     DrawerItemId.LIBRARY -> stringResource(R.string.shell_library)
     DrawerItemId.CATALOG_SEARCH -> stringResource(R.string.shell_catalog_search)
     DrawerItemId.HUB -> stringResource(R.string.hub_title)
+    DrawerItemId.PS1_MODE -> stringResource(R.string.shell_ps1_mode)
     DrawerItemId.LAUNCH_GAME -> stringResource(R.string.shell_launch_game)
     DrawerItemId.LAUNCH_BIOS -> stringResource(R.string.shell_launch_bios)
     DrawerItemId.GAME_SETTINGS -> stringResource(R.string.shell_game_settings_manager)

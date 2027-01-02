@@ -6,13 +6,13 @@ package com.sbro.emucorer.data
 /** What a swipe on the home screen opens, by the way the finger goes; null opens nothing. Off until the user asks for it. */
 data class HomeSwipes(
     val on: Boolean = false,
-    val left: DrawerItemId? = DrawerItemId.HUB,
+    val left: DrawerItemId? = DrawerItemId.PS1_MODE,
     val right: DrawerItemId? = DrawerItemId.APP_SETTINGS
 ) {
     companion object {
-        /** The places of the side menu a swipe may lead to. */
+        /** The PS1 mode and the places of the side menu a swipe may lead to. */
         val TARGETS = listOf(
-            DrawerItemId.APP_SETTINGS, DrawerItemId.GAME_SETTINGS, DrawerItemId.HUB, DrawerItemId.CATALOG_SEARCH,
+            DrawerItemId.APP_SETTINGS, DrawerItemId.PS1_MODE, DrawerItemId.GAME_SETTINGS, DrawerItemId.HUB, DrawerItemId.CATALOG_SEARCH,
             DrawerItemId.ACHIEVEMENTS, DrawerItemId.PLAY_TIME, DrawerItemId.SAVE_STATES, DrawerItemId.MEMORY_CARDS,
             DrawerItemId.TEXTURE_MANAGER, DrawerItemId.CHEAT_MANAGER, DrawerItemId.PROFILE
         )

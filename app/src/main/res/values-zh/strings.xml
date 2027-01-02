@@ -107,6 +107,7 @@
     <string name="settings_help_home_swipes">在主屏幕上向左或向右滑动即可打开所选界面。侧边菜单仍从其边缘滑动打开，最近游戏一行照常滚动。</string>
     <string name="settings_home_swipe_left">向左滑动</string>
     <string name="settings_home_swipe_right">向右滑动</string>
+    <string name="shell_ps1_mode">PS1 模式</string>
     <string name="tv_storage_picker_install_title">安装文件管理器</string>
     <string name="tv_storage_picker_install_message">此电视上没有文件管理器。请安装一个，例如 AnExplorer，或通过 Wi-Fi 发送文件。</string>
     <string name="tv_storage_picker_install_confirm">安装</string>

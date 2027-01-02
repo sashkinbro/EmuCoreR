@@ -107,6 +107,7 @@
     <string name="settings_help_home_swipes">Abre la pantalla que elijas al deslizar a la izquierda o a la derecha en la pantalla principal. El menú lateral se sigue abriendo al deslizar desde su borde y la fila de juegos recientes se desplaza como antes.</string>
     <string name="settings_home_swipe_left">Deslizar a la izquierda</string>
     <string name="settings_home_swipe_right">Deslizar a la derecha</string>
+    <string name="shell_ps1_mode">Modo PS1</string>
     <string name="tv_storage_picker_install_title">Instala un gestor de archivos</string>
     <string name="tv_storage_picker_install_message">No se ha encontrado ningún gestor de archivos en este televisor. Instala uno, por ejemplo AnExplorer, o envía los archivos por Wi-Fi.</string>
     <string name="tv_storage_picker_install_confirm">Instalar</string>

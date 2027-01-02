@@ -139,6 +139,7 @@
     <string name="settings_help_home_swipes">ホーム画面で左または右にスワイプすると、選んだ画面を開きます。サイドメニューはこれまでどおり端からのスワイプで開き、最近のゲームの列もこれまでどおりスクロールします。</string>
     <string name="settings_home_swipe_left">左へスワイプ</string>
     <string name="settings_home_swipe_right">右へスワイプ</string>
+    <string name="shell_ps1_mode">PS1モード</string>
     <string name="tv_storage_picker_install_title">ファイルマネージャーをインストール</string>
     <string name="tv_storage_picker_install_message">このテレビにはファイルマネージャーがありません。AnExplorerなどをインストールするか、Wi-Fiでファイルを送ってください。</string>
     <string name="tv_storage_picker_install_confirm">インストール</string>

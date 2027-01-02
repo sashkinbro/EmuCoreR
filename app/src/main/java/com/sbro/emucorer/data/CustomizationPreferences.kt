@@ -149,7 +149,10 @@ enum class DrawerItemId(val required: Boolean = false) {
     SUPPORTED_FORMATS,
     FEEDBACK,
     DISCORD,
-    PROJECTS(required = true)
+    PROJECTS(required = true),
+
+    /** Not in the drawer: it is opened from the library itself, or by a swipe of the home screen. */
+    PS1_MODE
 }
 
 /** The parts of the drawer, with their items in the order they have until the user changes it. */

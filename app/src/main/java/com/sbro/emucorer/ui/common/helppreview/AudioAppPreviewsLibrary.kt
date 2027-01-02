@@ -89,19 +89,32 @@ private val aaRecentGames = PreviewDrawer { c, w, h, t, after, _, d ->
     AudioAppKit.endScreen(c, false)
 }
 
-/** The place a swipe of the home screen leads to: the round covers of the Hub, or the rows of the settings. */
+/** The place a swipe of the home screen leads to: the spheres and the disc of the PS1 mode, or the rows of the settings. */
 private fun aaSwipeTarget(c: Canvas, t: Float, settings: Boolean) {
     val u = screen.width() / 20f
     rr(c, screen.left, screen.top, screen.right, screen.bottom, 0f, APP_BG)
     if (!settings) {
-        bar(c, screen.left + u * 2f, screen.top + u * 4f, u * 6f, u, INK)
-        for (i in 0 until 6) {
-            val x = screen.left + u * (1.5f + 8.8f * (i % 2))
-            val y = screen.top + u * (6f + 11f * (i / 2))
-            rr(c, x, y, x + u * 8.2f, y + u * 10.2f, u, PANEL_HI)
-            AudioAppKit.cover(c, x + u * 1.3f, y + u, x + u * 6.9f, y + u * 6.6f, i + 1, u * 2.8f)
-            dot(c, x + u * 4.1f, y + u * 3.8f, u * (0.9f + 0.1f * sin(t * 3f + i)), PANEL_HI)
-            bar(c, x + u * 1.2f, y + u * 8.4f, u * (4f + i % 3), u * 0.8f, MUTED)
+        rr(c, screen.left, screen.top, screen.right, screen.bottom, 0f, 0xFF0B0B3C.toInt())
+        glow(c, screen.centerX(), screen.top + u * 16f, u * 14f, 0xFF777CFC.toInt(), 0.9f)
+        for (i in 0 until 7) {
+            val a = t * 0.5f + i * 0.9f
+            val x = screen.centerX() + kotlin.math.cos(a) * u * 8f
+            val y = screen.top + u * 14f + sin(a) * u * 9f
+            dot(c, x, y, u * 1.5f, 0xFF4347C8.toInt())
+            dot(c, x - u * 0.4f, y - u * 0.5f, u * 0.6f, 0xFFA3A9FF.toInt())
+        }
+        val y = screen.top + u * 14f
+        dot(c, screen.centerX(), y, u * 5.4f, 0xFF15151F.toInt())
+        for (i in 0 until 3) {
+            val a = t * 2.4f + i * 2.094f
+            line(c, screen.centerX() + kotlin.math.cos(a) * u * 2.2f, y + sin(a) * u * 2.2f, screen.centerX() + kotlin.math.cos(a) * u * 4.8f, y + sin(a) * u * 4.8f, 0xFF6F76E8.toInt(), u * 0.5f)
+        }
+        ring(c, screen.centerX(), y, u * 1.7f, 0xFF9AA0FF.toInt(), u * 0.3f)
+        dot(c, screen.centerX(), y, u * 0.8f, 0xFF0B0B3C.toInt())
+        for (i in 0 until 3) {
+            val row = screen.top + u * (26.5f + 3.2f * i)
+            if (i == 0) rr(c, screen.left + u * 3f, row - u * 1.3f, screen.right - u * 3f, row + u * 1.3f, u * 0.4f, 0xFF3A3FB4.toInt())
+            bar(c, screen.centerX() - u * (4f - 0.7f * i), row, u * (8f - 1.4f * i), u * 0.8f, if (i == 0) 0xFFFFFFFF.toInt() else 0xFF9AA0E0.toInt())
         }
         return
     }

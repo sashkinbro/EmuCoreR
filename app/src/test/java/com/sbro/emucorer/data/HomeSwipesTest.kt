@@ -25,7 +25,7 @@ class HomeSwipesTest {
 
     @Test fun offUntilAskedForThenKeptAndBackedUp() = runBlocking {
         assertEquals(
-            HomeSwipes(on = false, left = DrawerItemId.HUB, right = DrawerItemId.APP_SETTINGS),
+            HomeSwipes(on = false, left = DrawerItemId.PS1_MODE, right = DrawerItemId.APP_SETTINGS),
             preferences.homeSwipes.first()
         )
         val chosen = HomeSwipes(on = true, left = DrawerItemId.PROFILE, right = null)
@@ -40,11 +40,17 @@ class HomeSwipesTest {
         assertEquals("a backup of a version without them changes nothing", chosen, preferences.homeSwipes.first())
     }
 
+    /** It has no row in the drawer, which a stored order or a hidden item must not change. */
+    @Test fun theConsoleModeIsForTheSwipesAlone() {
+        assertTrue(DrawerGroupId.entries.none { DrawerItemId.PS1_MODE in it.items })
+        assertTrue(DrawerItemId.PS1_MODE !in sanitizeDrawerItemOrder(null))
+    }
+
     @Test fun everyPlaceCanBeChosenAndAnUnknownOneIsTheUsual() {
         for (place in HomeSwipes.TARGETS) assertEquals(place, HomeSwipes.target(place.name, null))
-        assertNull(HomeSwipes.target(HomeSwipes.NOTHING, DrawerItemId.HUB))
-        assertEquals(DrawerItemId.HUB, HomeSwipes.target("A_SCREEN_OF_LATER", DrawerItemId.HUB))
-        assertEquals(DrawerItemId.HUB, HomeSwipes.target(null, DrawerItemId.HUB))
+        assertNull(HomeSwipes.target(HomeSwipes.NOTHING, DrawerItemId.PS1_MODE))
+        assertEquals(DrawerItemId.PS1_MODE, HomeSwipes.target("A_SCREEN_OF_LATER", DrawerItemId.PS1_MODE))
+        assertEquals(DrawerItemId.PS1_MODE, HomeSwipes.target(null, DrawerItemId.PS1_MODE))
         assertTrue("the usual places are among those to choose", HomeSwipes.TARGETS.containsAll(listOfNotNull(HomeSwipes().left, HomeSwipes().right)))
     }
 }

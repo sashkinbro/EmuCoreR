@@ -107,6 +107,7 @@
     <string name="settings_help_home_swipes">Ouvre l’écran de votre choix d’un balayage vers la gauche ou vers la droite sur l’écran d’accueil. Le menu latéral s’ouvre toujours en balayant depuis son bord et la rangée des jeux récents défile comme avant.</string>
     <string name="settings_home_swipe_left">Balayage vers la gauche</string>
     <string name="settings_home_swipe_right">Balayage vers la droite</string>
+    <string name="shell_ps1_mode">Mode PS1</string>
     <string name="tv_storage_picker_install_title">Installez un gestionnaire de fichiers</string>
     <string name="tv_storage_picker_install_message">Aucun gestionnaire de fichiers n\'a été trouvé sur ce téléviseur. Installez-en un, par exemple AnExplorer, ou envoyez les fichiers par Wi-Fi.</string>
     <string name="tv_storage_picker_install_confirm">Installer</string>
